@@ -80,3 +80,14 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - PR #7's own test is stricter (ball shown on > 80% of frames of a synthetic clip, metres within 2 cm
   when calibrated). Ask: count a frame as drawn only where the ball marker/trail is drawn near the true
   ball, or compare against a frame with an empty overlay.
+
+## Q-9 (2026-12-18) AC-2.10 sits close to what D-013's ±5% acceptance allows
+- Gate: AC-2.10 `SCALE.R1.p95_rel_err_accepted` ≤ 0.02; D-013 accepts any scene whose 95% interval is
+  within ±5%. With PR #8 the bench gives 0.0158 (seed 0) / 0.0159 (seed 2000).
+- Over 60 blocks of 400 R1 scenes (scenes 10,000,000+, qc's ranges, used only to report): mean 0.0175,
+  SD 0.0012, worst 0.0206 — 1 of 60 blocks fails. The tail is not bias (mean signed error −0.00001): 63%
+  of it comes from scenes with honest ±2–3% intervals, 25% from ±3–4% (small A4 or a ball).
+- Refusing at a width tighter than ±5% to protect AC-2.10 would refuse more than 2% of R1 and break
+  AC-2.11. So an honest estimator that accepts every ±5% scene has roughly a 2% chance per hidden
+  400-scene block of failing AC-2.10. Ask: either accept that, or align the two numbers (e.g. AC-2.10
+  ≤ 0.025, or a tighter D-013 width with a looser AC-2.11).
