@@ -1,0 +1,88 @@
+# LiveWall acceptance gates — the single source of truth for "done".
+# Read by tests/test_acceptance.py and by `python -m livewall bench`.
+# Rule: a gate is changed only through a DECISIONS.md entry with evidence (never to make a run pass).
+#
+# Why these numbers (docs/ACCEPTANCE.md §0): the product is a MEASURING INSTRUMENT for a study
+# that injects controlled latency (smallest planned step 33 ms) and spatial error (smallest
+# planned step 1 cm). The instrument's own error and jitter must be well below the smallest
+# step it is used to test, otherwise the study measures the instrument, not children.
+#
+# Fields: id, milestone, metric (dotted path into the bench report), op (<=, >=), value, why.
+# status: active (checked now) | pending_hardware (checked in M6 with a real camera+projector)
+
+gates:
+  # ---------- M1: ball tracking on synthetic suites ----------
+  - {id: AC-1.1, milestone: M1, metric: S1_clean.median_err_cm, op: "<=", value: 0.5,
+     why: "half of the smallest planned injected error step (1 cm)"}
+  - {id: AC-1.2, milestone: M1, metric: S1_clean.p95_err_cm, op: "<=", value: 1.5}
+  - {id: AC-1.3, milestone: M1, metric: S1_clean.availability, op: ">=", value: 0.99}
+  - {id: AC-1.4, milestone: M1, metric: S2_hard.median_err_cm, op: "<=", value: 1.0}
+  - {id: AC-1.5, milestone: M1, metric: S2_hard.p95_err_cm, op: "<=", value: 3.0}
+  - {id: AC-1.6, milestone: M1, metric: S2_hard.availability, op: ">=", value: 0.95}
+  - {id: AC-1.7, milestone: M1, metric: S3_occlusion.availability, op: ">=", value: 0.85,
+     why: "availability counts visible frames only; re-acquisition after the arm passes"}
+  - {id: AC-1.8, milestone: M1, metric: S3_occlusion.max_loss_run, op: "<=", value: 6,
+     why: "<= 100 ms at 60 fps without a real hit on a visible ball"}
+  - {id: AC-1.9, milestone: M1, metric: S4_projector_feedback.false_lock_rate, op: "<=", value: 0.01,
+     why: "the camera sees our own ball-coloured projection; locking onto it is a feedback loop"}
+  - {id: AC-1.10, milestone: M1, metric: S4_projector_feedback.availability, op: ">=", value: 0.95}
+  - {id: AC-1.11, milestone: M1, metric: S5_fast.availability, op: ">=", value: 0.90}
+  - {id: AC-1.12, milestone: M1, metric: S5_fast.median_err_cm, op: "<=", value: 1.5}
+  - {id: AC-1.13, milestone: M1, metric: ALL.false_lock_rate, op: "<=", value: 0.01}
+
+  # ---------- M2: what the class reads off the wall (kinematics) ----------
+  - {id: AC-2.1, milestone: M2, metric: S1_clean.phys_rel_err.g, op: "<=", value: 0.02,
+     why: "a free-fall lesson that reports g = 9.6 instead of 9.81 teaches the wrong thing"}
+  - {id: AC-2.2, milestone: M2, metric: S2_hard.phys_rel_err.g, op: "<=", value: 0.04}
+  - {id: AC-2.3, milestone: M2, metric: S1_clean.phys_rel_err.half_period, op: "<=", value: 0.01}
+  - {id: AC-2.4, milestone: M2, metric: S1_clean.phys_rel_err.a_along, op: "<=", value: 0.03}
+  - {id: AC-2.5, milestone: M2, metric: S1_clean.speed_rel_rmse, op: "<=", value: 0.05}
+  - {id: AC-2.6, milestone: M2, metric: S2_hard.speed_rel_rmse, op: "<=", value: 0.10}
+  - {id: AC-2.7, milestone: M2, metric: WALK.pos_rmse_cm, op: "<=", value: 5.0,
+     why: "walk-the-graph: the student's own x(t) on the wall"}
+  - {id: AC-2.8, milestone: M2, metric: WALK.vel_rmse_mps, op: "<=", value: 0.10}
+
+  # ---------- M3: latency instrumentation and the study instrument ----------
+  - {id: AC-3.1, milestone: M3, metric: LATENCY.total.p95, op: "<=", value: 25.0,
+     why: "software path capture->overlay at 960x540, reference laptop; CI runs at 3x (see SPEC §7)"}
+  - {id: AC-3.2, milestone: M3, metric: LATENCY.total.jitter_sd, op: "<=", value: 5.0,
+     why: "jitter must be < 1/6 of the 33 ms smallest injected step"}
+  - {id: AC-3.3, milestone: M3, metric: G2G.sim_mean_abs_err_ms, op: "<=", value: 2.0,
+     why: "glass-to-glass analyzer recovers a known simulated latency (240 fps recording)"}
+  - {id: AC-3.4, milestone: M3, metric: G2G.barcode_decode_rate, op: ">=", value: 0.995}
+  - {id: AC-3.5, milestone: M3, metric: STAIR.median_rel_bias, op: "<=", value: 0.10,
+     why: "1-up/3-down staircase recovers simulated observers' 79.4% point"}
+  - {id: AC-3.6, milestone: M3, metric: STAIR.median_trials, op: "<=", value: 80,
+     why: "a child can do ~80 trials per condition in one lesson block"}
+
+  # ---------- M4: sketch -> constrained simulation (no free-form code generation) ----------
+  - {id: AC-4.1, milestone: M4, metric: SKETCH.template_acc, op: ">=", value: 0.95,
+     why: "synthetic hand-drawn set: 5 templates x 100 sketches (SPEC §5.3)"}
+  - {id: AC-4.2, milestone: M4, metric: SKETCH.angle_mae_deg, op: "<=", value: 3.0}
+  - {id: AC-4.3, milestone: M4, metric: SKETCH.length_rel_mae, op: "<=", value: 0.05}
+  - {id: AC-4.4, milestone: M4, metric: SKETCH.unsupported_reject_rate, op: ">=", value: 0.95,
+     why: "out-of-library drawings are refused, never hallucinated into a wrong simulation (Mol26, Sac26)"}
+  - {id: AC-4.5, milestone: M4, metric: SKETCH.p95_latency_s, op: "<=", value: 3.0,
+     why: "CPU rule-based path; a VLM path may be added later but must meet the same gates"}
+
+  # ---------- M5: projector bridge, demo and study runner, all in simulation ----------
+  - {id: AC-5.1, milestone: M5, metric: PROJ.sim_reproj_mean_px, op: "<=", value: 1.0,
+     why: "projector-camera calibration from a projected pattern seen by the synthetic camera"}
+  - {id: AC-5.2, milestone: M5, metric: PROJ.sim_static_registration_cm, op: "<=", value: 1.0}
+  - {id: AC-5.3, milestone: M5, metric: PROJ.sim_dynamic_lag_cm_at_3mps_pred, op: "<=", value: 5.0,
+     why: "attached overlays slip by speed x latency; prediction must cut slip (Kni15b reports ~37%)"}
+  - {id: AC-5.4, milestone: M5, metric: STUDY.replay_identical, op: ">=", value: 1,
+     why: "a logged session replays bit-for-bit (seeded injectors, recorded inputs)"}
+  - {id: AC-5.5, milestone: M5, metric: STUDY.injected_delay_abs_err_ms_p95, op: "<=", value: 2.0,
+     why: "the delay a child saw is the delay we report"}
+
+  # ---------- M6: hardware bring-up (projector + camera). Not checked until then. ----------
+  - {id: AC-6.1, milestone: M6, status: pending_hardware, metric: HW.proj_cam_reproj_mean_px, op: "<=", value: 3.0}
+  - {id: AC-6.2, milestone: M6, status: pending_hardware, metric: HW.g2g_latency_p95_ms, op: "<=", value: 60.0,
+     why: "the base floor must sit below the lowest expected threshold to be measurable: full-body
+           performance/simultaneity effects reported from ~75-80 ms (Wal16, Hoy19). If hardware cannot
+           reach it, Study A reports the floor and adds a motion-prediction condition (DECISIONS D-005)"}
+  - {id: AC-6.3, milestone: M6, status: pending_hardware, metric: HW.g2g_latency_sd_ms, op: "<=", value: 8.0}
+  - {id: AC-6.4, milestone: M6, status: pending_hardware, metric: HW.real_median_err_cm, op: "<=", value: 2.0,
+     why: "real recordings vs manual labels (WildTrack3D pseudo-labels only after agreement check)"}
+  - {id: AC-6.5, milestone: M6, status: pending_hardware, metric: HW.walk_pos_rmse_cm, op: "<=", value: 8.0}

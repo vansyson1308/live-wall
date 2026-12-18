@@ -1,0 +1,52 @@
+# LiveWall bench
+
+- generated: 2026-12-19 00:57:35
+- machine: Linux x86_64 x86_64
+- tracker: baseline
+
+| Gate | Metric | Target | Measured | Result |
+|---|---|---|---|---|
+| AC-1.1 | `S1_clean.median_err_cm` | <= 0.5 | 0.04711 | PASS |
+| AC-1.2 | `S1_clean.p95_err_cm` | <= 1.5 | 0.1365 | PASS |
+| AC-1.3 | `S1_clean.availability` | >= 0.99 | 1 | PASS |
+| AC-1.4 | `S2_hard.median_err_cm` | <= 1.0 | 115.5 | FAIL |
+| AC-1.5 | `S2_hard.p95_err_cm` | <= 3.0 | 241.4 | FAIL |
+| AC-1.6 | `S2_hard.availability` | >= 0.95 | 0 | FAIL |
+| AC-1.7 | `S3_occlusion.availability` | >= 0.85 | 1 | PASS |
+| AC-1.8 | `S3_occlusion.max_loss_run` | <= 6 | 0 | PASS |
+| AC-1.9 | `S4_projector_feedback.false_lock_rate` | <= 0.01 | 0 | PASS |
+| AC-1.10 | `S4_projector_feedback.availability` | >= 0.95 | 0 | FAIL |
+| AC-1.11 | `S5_fast.availability` | >= 0.9 | 0.9792 | PASS |
+| AC-1.12 | `S5_fast.median_err_cm` | <= 1.5 | 0.2517 | PASS |
+| AC-1.13 | `ALL.false_lock_rate` | <= 0.01 | 1 | FAIL |
+| AC-2.1 | `S1_clean.phys_rel_err.g` | <= 0.02 | 0.0003922 | PASS |
+| AC-2.2 | `S2_hard.phys_rel_err.g` | <= 0.04 | 1.018 | FAIL |
+| AC-2.3 | `S1_clean.phys_rel_err.half_period` | <= 0.01 | 0.000166 | PASS |
+| AC-2.4 | `S1_clean.phys_rel_err.a_along` | <= 0.03 | 0.0007254 | PASS |
+| AC-2.5 | `S1_clean.speed_rel_rmse` | <= 0.05 | 0.006453 | PASS |
+| AC-2.6 | `S2_hard.speed_rel_rmse` | <= 0.1 | 1.083 | FAIL |
+| AC-2.7 | `WALK.pos_rmse_cm` | <= 5.0 | 25.56 | FAIL |
+| AC-2.8 | `WALK.vel_rmse_mps` | <= 0.1 | 0.1473 | FAIL |
+| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 7.294 | PASS |
+| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 1.531 | PASS |
+| AC-3.3 | `G2G.sim_mean_abs_err_ms` | <= 2.0 | 0.0498 | PASS |
+| AC-3.4 | `G2G.barcode_decode_rate` | >= 0.995 | 1 | PASS |
+| AC-3.5 | `STAIR.median_rel_bias` | <= 0.1 | 0.107 | FAIL |
+| AC-3.6 | `STAIR.median_trials` | <= 80 | 59 | PASS |
+| AC-4.1 | `SKETCH.template_acc` | >= 0.95 | — | MISSING |
+| AC-4.2 | `SKETCH.angle_mae_deg` | <= 3.0 | — | MISSING |
+| AC-4.3 | `SKETCH.length_rel_mae` | <= 0.05 | — | MISSING |
+| AC-4.4 | `SKETCH.unsupported_reject_rate` | >= 0.95 | — | MISSING |
+| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | — | MISSING |
+| AC-5.1 | `PROJ.sim_reproj_mean_px` | <= 1.0 | — | MISSING |
+| AC-5.2 | `PROJ.sim_static_registration_cm` | <= 1.0 | — | MISSING |
+| AC-5.3 | `PROJ.sim_dynamic_lag_cm_at_3mps_pred` | <= 5.0 | — | MISSING |
+| AC-5.4 | `STUDY.replay_identical` | >= 1 | — | MISSING |
+| AC-5.5 | `STUDY.injected_delay_abs_err_ms_p95` | <= 2.0 | — | MISSING |
+| AC-6.1 | `HW.proj_cam_reproj_mean_px` | <= 3.0 | — | PENDING_HW |
+| AC-6.2 | `HW.g2g_latency_p95_ms` | <= 60.0 | — | PENDING_HW |
+| AC-6.3 | `HW.g2g_latency_sd_ms` | <= 8.0 | — | PENDING_HW |
+| AC-6.4 | `HW.real_median_err_cm` | <= 2.0 | — | PENDING_HW |
+| AC-6.5 | `HW.walk_pos_rmse_cm` | <= 8.0 | — | PENDING_HW |
+
+**17 pass, 10 fail, 10 missing, 5 pending hardware.**
