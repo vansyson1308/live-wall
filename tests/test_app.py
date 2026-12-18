@@ -9,10 +9,10 @@ import pytest
 from livewall import app
 from livewall.__main__ import APP_MODES, build_parser, main
 from livewall.geometry import make_wall_camera
-from livewall.overlay import Overlay
+from livewall.overlay import VEL, Overlay
 from livewall.synth.render import render_clip
 from livewall.synth.scenes import default_scenes
-from livewall.synth.suites import CLEAN
+from livewall.synth.suites import CLEAN, iter_suite
 
 
 @pytest.fixture(scope="module")
@@ -100,6 +100,80 @@ def test_hud_lines_report_timing_scale_and_keys():
     assert "p50 2.0 ms" in lines[0] and "last 3 frames" in lines[0]
     assert "uncalibrated" in lines[1] and "q/Esc" in lines[2]
     assert len(app.hud_lines(st, [], "", "x", keys=False)) == 2
+    live = app.hud_lines(st, [1.0], "ball", "x", keys=True, recent_submit_ms=[10.0, 20.0, 30.0], fps=29.97)
+    assert "capture->screen p50 20.0 ms" in live[1] and "display 30.0 fps" in live[1] and len(live) == 4
+
+
+def test_display_fps():
+    assert app.display_fps([0.0, 1 / 30, 2 / 30, 3 / 30]) == pytest.approx(30.0)
+    assert app.display_fps([1.0]) is None and app.display_fps([2.0, 2.0]) is None
+
+
+# ---------------------------------------------------------------- what is shown on a miss
+def _vel_pixels_outside_panel(inp, out, panel=(20, 20, 300, 140)):
+    changed = np.any(out != inp, axis=2)
+    vel = changed & np.all(np.abs(out.astype(int) - np.array(VEL)) <= 30, axis=2)
+    x0, y0, w, h = panel
+    vel[y0:y0 + h + 1, x0:x0 + w + 1] = False
+    return int(vel.sum())
+
+
+def test_no_velocity_arrow_on_frames_without_a_ball():
+    cam = make_wall_camera()
+    checked = 0
+    for k, (name, sc, nuis, seed) in enumerate(iter_suite("S3_occlusion", (0,))):
+        if k >= 2:
+            break
+        src = [(f.t, f.image.copy()) for f in render_clip(sc, cam, 60.0, nuis, seed)]
+        st = app.run(iter(src), headless=True, max_frames=len(src), wall=cam, hud=False)
+        tracked = False
+        for s, (_, im), o in zip(st["shown"], src, st["out_frames"]):
+            tracked |= s is not None
+            if tracked and s is None:
+                checked += 1
+                assert _vel_pixels_outside_panel(im, o) == 0, name
+    assert checked > 5        # the occlusion clips do have misses after the track started
+
+
+def test_overlay_end_run_drops_arrow_breaks_lines_and_scrolls_graph():
+    to_px = lambda xy: np.asarray(xy, float) * 100.0          # noqa: E731
+    panel = (0, 300, 90, 90)
+    ov = Overlay(to_px, panel=panel)                           # no gap_s: end_run alone must break
+    for i in range(10):
+        ov.push(i / 60, (1.0 + 0.02 * i, 1.0), (1.2, 0.0))
+    blank = np.zeros((400, 400, 3), np.uint8)
+    assert _vel_pixels_outside_panel(blank, ov.draw(blank.copy()), panel) > 0   # arrow while tracked
+    ov.end_run(1.0)
+    img = ov.draw(blank.copy())
+    assert _vel_pixels_outside_panel(blank, img, panel) == 0                    # no stale arrow
+    graph = img[panel[1]:panel[1] + panel[3] + 1, panel[0]:panel[0] + panel[2] + 1]
+    newest_x = int((9 / 60 - 1.0 + ov.graph_seconds) / ov.graph_seconds * panel[2])
+    assert graph[:, :newest_x + 1].any(axis=2).any()
+    assert not np.any(graph[:, newest_x + 3:panel[2] - 1] != 40)               # right edge = now: empty
+    ov.push(1.02, (3.0, 1.0), None)
+    ov.push(1.04, (3.02, 1.0), (1.0, 0.0))
+    img = ov.draw(blank.copy())
+    assert not img[100, 200].any() and img[100, 110].any()    # no trail line across the miss
+    # speed samples around the miss: first sample after it has no velocity, the line still breaks
+    assert ov._runs([8 / 60, 9 / 60, 1.04]) == [slice(0, 2)]
+
+
+def test_overlay_end_run_forgets_old_samples():
+    ov = Overlay(lambda xy: np.asarray(xy, float) * 100.0)
+    for i in range(5):
+        ov.push(i / 60, (1.0, 1.0), None)
+    ov.end_run(10.0)
+    assert len(ov.trail) == len(ov.trail_t) == len(ov.series) == 0
+
+
+def test_uncalibrated_frames_carry_a_permanent_tag():
+    blank = [(i / 60, np.full((360, 640, 3), 90, np.uint8)) for i in range(3)]
+    top_right = (slice(0, 30), slice(330, 640))               # right of the graph panel
+    tagged = app.run(iter(blank), headless=True, max_frames=3, hud=False)["out_frames"]
+    assert all(np.any(o[top_right] != 90) for o in tagged)
+    calibrated = app.run(iter(blank), headless=True, max_frames=3, hud=False,
+                         wall=app.default_wall(640, 360))["out_frames"]
+    assert all(not np.any(o[top_right] != 90) for o in calibrated)
 
 
 # ---------------------------------------------------------------- keyboard and window loop
@@ -117,15 +191,42 @@ def test_handle_key():
 class _FakeGui:
     def __init__(self, monkeypatch, keys, visible=None):
         self.keys, self.visible = list(keys), list(visible or [])
-        self.shown, self.props, self.destroyed = [], [], 0
+        self.shown, self.props, self.destroyed, self.waits = [], [], 0, []
         monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
         monkeypatch.setattr(app.cv2, "namedWindow", lambda *a, **k: None)
         monkeypatch.setattr(app.cv2, "setWindowProperty", lambda *a: self.props.append(a))
         monkeypatch.setattr(app.cv2, "imshow", lambda name, img: self.shown.append(img))
-        monkeypatch.setattr(app.cv2, "waitKey", lambda ms: self.keys.pop(0) if self.keys else -1)
+        monkeypatch.setattr(app.cv2, "waitKey", self._wait)
         monkeypatch.setattr(app.cv2, "getWindowProperty",
                             lambda *a: self.visible.pop(0) if self.visible else 1.0)
         monkeypatch.setattr(app.cv2, "destroyWindow", lambda *a: setattr(self, "destroyed", self.destroyed + 1))
+
+    def _wait(self, ms):
+        self.waits.append(ms)
+        return self.keys.pop(0) if self.keys else -1
+
+
+def test_live_source_is_never_paced(clip, monkeypatch):
+    """A live camera stamped on arrival must not wait for the first frame's extra latency."""
+    _, fr = clip
+    gui = _FakeGui(monkeypatch, [])
+    ticks = {"now": 100.0}
+
+    def clock():                       # every call: +5 ms; the first frames are much later than t
+        ticks["now"] += 0.005
+        return ticks["now"]
+    src = [(100.0 + 0.150 * (i == 0) + i / 30, im) for i, (_, im) in enumerate(_src(fr[:8]))]
+    src[0] = (100.0, src[0][1])        # first frame shown 150+ ms after it arrived
+    st = app.run(iter(src), headless=False, live=True, clock=clock)
+    assert gui.waits == [1] * 8
+    assert len(st["submit_ms"]) == 8 and all(np.isfinite(st["submit_ms"]))
+
+
+def test_recorded_source_is_paced_to_its_timestamps(clip, monkeypatch):
+    _, fr = clip
+    gui = _FakeGui(monkeypatch, [])
+    st = app.run(iter(_src(fr[:4])), headless=False, pace=True, clock=lambda: 5.0)
+    assert gui.waits == [1, 16, 33, 50] and st["submit_ms"] == []
 
 
 def test_window_loop_reads_keys(clip, monkeypatch):
@@ -162,8 +263,10 @@ def test_gui_problem_detection():
 
 def test_open_window_failure_tells_how_to_fix(monkeypatch):
     monkeypatch.setattr(app, "gui_problem", lambda *a, **k: "this OpenCV build has no GUI support")
-    with pytest.raises(app.GuiUnavailable, match="pip install opencv-python"):
+    with pytest.raises(app.GuiUnavailable, match="pip install opencv-python") as e:
         app.open_window()
+    msg = str(e.value)
+    assert msg.index("pip uninstall -y opencv-python-headless") < msg.index("pip install opencv-python")
     monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
 
     def boom(*a, **k):
@@ -254,14 +357,30 @@ def test_cli_unknown_tracker_is_reported_before_the_camera(monkeypatch, capsys):
     assert e.value.code == 2 and "unknown tracker 'nope'" in capsys.readouterr().err
 
 
-def test_cli_bad_calibration_is_reported(tmp_path, monkeypatch, capsys):
-    clip_path = tmp_path / "clip.avi"
-    _write_clip(clip_path, n=3)
+def test_cli_bad_calibration_is_reported_before_window_and_camera(tmp_path, monkeypatch, capsys):
     bad = tmp_path / "calib.json"
     bad.write_text(json.dumps({"wall_points": [[0, 0], [1, 0]], "image_points": [[0, 0], [9, 0]]}))
+
+    def never(*a, **k):
+        raise AssertionError("opened before the calibration was checked")
+    monkeypatch.setattr(app, "open_window", never)
+    monkeypatch.setattr(app.cv2, "VideoCapture", never)
     with pytest.raises(SystemExit) as e:
-        main(["app", "--video", str(clip_path), "--headless", "--calib", str(bad)])
+        main(["app", "--webcam", "0", "--calib", str(bad)])
     assert e.value.code == 2 and ">= 4 points" in capsys.readouterr().err
+
+
+def test_cli_calibration_of_another_aspect_ratio_is_refused(tmp_path, capsys):
+    clip_path = tmp_path / "clip.avi"
+    _write_clip(clip_path, n=3, size=(320, 240))                # 4:3 frames
+    cam = make_wall_camera()
+    world = np.array([[0, 0], [4, 0], [4, 2.25], [0, 2.25]], float)
+    f = tmp_path / "calib.json"                                 # made on 16:9 frames
+    f.write_text(json.dumps({"wall_points": world.tolist(), "image_points": cam.to_img(world).tolist(),
+                             "image_size": [960, 540]}))
+    with pytest.raises(SystemExit) as e:
+        main(["app", "--video", str(clip_path), "--headless", "--calib", str(f)])
+    assert e.value.code == 2 and "aspect ratio" in capsys.readouterr().err
 
 
 def test_capture_frames_timestamps():
@@ -304,6 +423,20 @@ def test_load_wall_points_matrix_and_resize(tmp_path):
     g = tmp_path / "h.json"
     g.write_text(json.dumps({"H_img_from_world": cam.H_img_from_world.tolist(), "width_m": 4.0, "height_m": 2.25}))
     assert np.allclose(app.load_wall(g, 960, 540).H_img_from_world, cam.H_img_from_world)
+    g.write_text(json.dumps({"H_img_from_world": cam.H_img_from_world.tolist(), "width_m": None}))
+    w = app.load_wall(g, 960, 540)                             # null = not given: derived from the frame
+    assert 3.5 < w.width_m < 5.0 and 2.0 < w.height_m < 2.6
+    with pytest.raises(ValueError, match="aspect ratio"):
+        app.load_wall(f, 640, 480)
+
+
+def test_load_wall_refuses_a_horizon_inside_the_frame(tmp_path):
+    Hinv = np.array([[0.01, 0, 0], [0, -0.01, 5.4], [0.001, 0, -0.5]])   # w = 0 at u = 500 px
+    f = tmp_path / "h.json"
+    f.write_text(json.dumps({"H_img_from_world": np.linalg.inv(Hinv).tolist()}))
+    with pytest.raises(ValueError, match="horizon"):
+        app.load_wall(f, 960, 540)
+    assert app.load_wall(f, 400, 300).width_px == 400          # horizon right of a smaller frame
 
 
 @pytest.mark.parametrize("payload", [
@@ -311,7 +444,14 @@ def test_load_wall_points_matrix_and_resize(tmp_path):
     {"wall_points": [[0, 0], [1, 0], [2, 0], [3, 0]], "image_points": [[0, 0], [1, 0], [2, 0], [3, 0]]},
     {"H_img_from_world": [[1, 0], [0, 1]]},
     {"H_img_from_world": np.zeros((3, 3)).tolist()},
+    {"H_img_from_world": None},
+    {"wall_points": [[0, 0], [1, 0], [1, 1], [0, "x"]], "image_points": [[0, 0], [9, 0], [9, 9], [0, 9]]},
+    {"H_img_from_world": np.eye(3).tolist(), "width_m": "wide"},
+    {"H_img_from_world": np.eye(3).tolist(), "height_m": -1},
+    {"H_img_from_world": np.eye(3).tolist(), "image_size": [640]},
+    {"H_img_from_world": np.eye(3).tolist(), "image_size": 640},
     {"something": 1},
+    [1, 2, 3],
 ])
 def test_load_wall_rejects_bad_calibrations(tmp_path, payload):
     f = tmp_path / "c.json"
