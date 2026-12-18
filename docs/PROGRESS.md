@@ -4,15 +4,36 @@ Update after every merge. A fresh session reads this first and continues from "N
 
 ## Status (main)
 - Bench 2026-12-19, baseline system: 20 pass / 30 fail / 5 missing / 2 skip-machine / 8 pending hw.
+  Re-run 2026-12-18 on the run machine (Linux x86_64, 4 cores, 15 GB, Python 3.13, ~95 s/bench): same
+  totals on seed 0 and on --seed-start 2000; unit suite 46 passed.
+- main is unchanged by the autonomous run: the agent may not merge (Q-7). Approved rounds wait as open
+  PRs; the table below says which are ready.
 - Open gates by workstream: A tracking (AC-1.4–1.6, 1.9, 1.10, 1.13, 2.2, 2.6), B kinematics &
   geometry (AC-2.7–2.10, 2.12, 2.13, 2.15–2.19, 2.21, 2.22), C instrument & study (AC-3.3–3.5, 3.7,
   5.4, 5.5), D sketch (AC-4.1–4.3), E projector & app (AC-5.1–5.3, 5.6, 5.7).
 
 ## Rounds
-| Date | WS | PR | Hypothesis | Gates before → after | Result |
+| Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
 |---|---|---|---|---|---|
+| 2026-12-18 | C | #1 | Staircase error is run-to-run noise: use the whole 80-trial budget (hard cap) and average every final-step reversal (even count) | AC-3.5 0.107 → 0.0797 PASS (bench uses a fixed seed; off-bench seeds 1–10, 2000–2004: 0 of 16 over 0.10, main 9 of 16); AC-3.6 59 → 80 (at cap, Q-5); AC-3.8 0.010 → 0.022 | reviewer APPROVE, qc PASS, CI green; ready, awaiting owner merge |
+| 2026-12-18 | B | #2 | Walk position from the heel floor contacts through the floor homography + constant-velocity Kalman | AC-2.7 33.21 → 0.9555 PASS; AC-2.8 0.4027 → 0.1013 PASS (identical on 2000; qc off-bench walkers 500–519, 9000–9009, 777000–777049, 300 pooled: all pass) | qc PASS, CI green; review pending |
+| 2026-12-18 | E | #4 | Projector calibration by Gray-code + complement structured light (24 captures) instead of a checkerboard | AC-5.1 72.5 → 0.0039 / 70.22 → 0.0015 PASS; AC-5.2 20.88 → 0.0015 / 21.58 → 0.0005 PASS (qc: unseen rooms and keystone/scale/rotation stress ≤ 0.004 px) | reviewer APPROVE, qc PASS, CI green; ready, awaiting owner merge |
+| 2026-12-18 | D | #3 | Rule-based stroke primitives + structural template matching | AC-4.1 0 → 1.0 / 1.0; AC-4.2 → 0.7345 / 0.7929; AC-4.3 → 0.0133 / 0.0141 PASS | qc PASS; reviewer CHANGES (projectile matcher too loose), fix in progress |
 
 ## Tried and failed (do not repeat without new evidence)
+
+## Blocked by the referee (evidence in QUESTIONS.md)
+- AC-5.3 (Q-1): protected test_baseline_predictor_shows_the_full_lag runs the live Predictor and needs
+  lag > 15 cm; a quadratic predictor gives 2.71 cm (gate ≤ 5). Mutually exclusive.
+- AC-2.16–2.18 (Q-2): protected test_plane_only_estimator_fails_offplane runs the live
+  OffPlaneEstimator and needs O12 g error > 0.15 on seed 0; AC-2.17 needs ≤ 0.10 on seeds 0–3.
+- D-013 ±5% refusal on R3 (Q-3): protected test_r3_is_actually_biased divides `.scale` without a None
+  check, so any R3 refusal crashes the unit suite.
+
+## Process notes (lead)
+- Bench queue: a flock wrapper with two slots; builders and qc run `python -m` from their worktree root;
+  ad-hoc scripts need PYTHONPATH=<worktree> (the editable install otherwise loads the main checkout).
+- One worktree per round under ../wt/<branch>; reviewer and qc get their own read-only checkouts.
 
 ## Next
 - A: initialise only on moving candidates with a size prior (S2 poster lock).
