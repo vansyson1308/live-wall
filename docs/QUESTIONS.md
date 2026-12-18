@@ -34,8 +34,16 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Conflict: `tests/test_harness.py::test_r3_is_actually_biased` computes
   `estimate_scale(sc.rulers, cat).scale / sc.s_true` on the LIVE estimator for 100 R3 scenes without a
   None check, so a single refusal raises TypeError and the protected unit suite goes red.
-- Ask: skip refused scenes in that test (it is meant to check the world, not the system). See the scale
-  PR for what was shipped meanwhile.
+- Ask: skip refused scenes in that test (it is meant to check the world, not the system).
+- Shipped meanwhile (PR #8, WS-B round B2): D-013's ±5% width refusal is kept for every scene that
+  contains a manufactured ruler. Scenes made only of looked-up sizes from ≥ 2 categories get the MAP
+  with an honest interval (looked-up categories pooled as a geometric mean, so k categories do not
+  shrink it like 1/√k; R3 half-width median ±23%) and the reason "approximate … put an A4 sheet on the
+  wall for a precise scale". A single looked-up category is refused.
+- Strict D-013 is one line: `livewall/scale.py: STRICT_D013 = True`. Both variants measured with the
+  referee's `bench_scale` (seed 0 / seed 2000): identical on R1, R2, R4; R3 honest 1.000 / 1.000 in
+  both (shipped: covered 400/400; strict: refuse 1.0), but strict makes `test_r3_is_actually_biased`
+  raise TypeError. Flip the constant once the test skips refused scenes.
 
 ## Q-4 (2026-12-18) No feasibility reference for the M1 tracking gates
 - reports/FEASIBILITY.md has no row for AC-1.4–1.6, 1.9, 1.10, 1.13, 2.2 (S2 and S4 tracking), although
