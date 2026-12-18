@@ -21,14 +21,16 @@ depth); they are never used as floor points by `WalkEstimator`.
    stands in for a low-confidence heel of the same foot, and when both are confident the fusion
    (inverse-covariance weighting) lowers the noise. Until a foot has learned its own offset it borrows
    the other foot's (students face the wall, both feet point the same way).
-4. Body measurement = midpoint of the two heel estimates. With one foot missing entirely, the remaining
-   heel is used with its covariance inflated by half a step (the midpoint is within half a step of
-   either heel), so the filter barely moves on it; with no floor contact at all there is no measurement.
+4. Body measurement = midpoint of the two heel estimates. It needs BOTH feet: one heel alone is up to
+   half a step from the midpoint, so a frame with one foot only (or with a hidden heel before any
+   heel-toe offset is known) is no measurement, and `measure_reason` says why.
 5. A causal constant-velocity Kalman filter on the floor position (white-noise acceleration sized to a
    walker's acceleration, ~2.4 m/s^2 peak for a 1.2 m/s reversal over 0.8 s, D-011) gives the shown
-   position and velocity. Velocity is shown only once its posterior SD is small enough to defend.
-   No floor contact for longer than `max_coast_s`, or a time gap longer than `max_gap_s`, resets the
-   filter and returns (None, None): nothing is forward-filled across a gap.
+   position and velocity. It starts only from a two-foot measurement. Velocity is shown only once its
+   posterior SD is small enough to defend. Frames without a measurement coast on the prediction for at
+   most `max_coast_s`; longer, a time gap longer than `max_gap_s`, or a timestamp that does not
+   increase resets everything (filter AND per-foot state: the next person may be someone else) and
+   returns (None, None) with a `reason`. Nothing is forward-filled across a gap.
 """
 from __future__ import annotations
 
@@ -124,26 +126,34 @@ class WalkEstimator:
     Heel-midpoint measurement + constant-velocity Kalman filter (module docstring).
 
     Parameters: `sigma_px` pose-model pixel noise; `min_score` keypoint confidence threshold;
-    `accel_sd_mps2` white-noise acceleration of the walker model; `half_step_m` bound on the distance
-    from one heel to the heel midpoint (used when one foot is missing); `max_vel_sd_mps` velocity is
-    shown only when its posterior SD is below this; `max_coast_s` / `max_gap_s` reset limits."""
+    `accel_sd_mps2` white-noise acceleration of the walker model; `max_vel_sd_mps` velocity is shown
+    only when its posterior SD is below this; `max_coast_s` longest prediction shown without a two-foot
+    measurement (3 frames at 30 fps: at a walker's peak acceleration a CV coast drifts ~1 cm and
+    ~0.08 m/s per frame); `max_gap_s` longest time between frames before everything is reset.
+    After each push, `reason` is None for a fresh two-foot estimate, else why nothing (or only a
+    coasting prediction) was shown."""
 
     def __init__(self, mapper: FloorMapper, sigma_px: float = 2.0, min_score: float = 0.3,
-                 accel_sd_mps2: float = 2.0, half_step_m: float = 0.35, max_vel_sd_mps: float = 0.3,
-                 max_coast_s: float = 0.15, max_gap_s: float = 0.25, offset_window: int = 60,
+                 accel_sd_mps2: float = 2.0, max_vel_sd_mps: float = 0.3,
+                 max_coast_s: float = 0.1, max_gap_s: float = 0.25, offset_window: int = 60,
                  offset_min_n: int = 5, gate_chi2: float = 30.0, max_rejects: int = 3):
         self.mapper = mapper
         self.sigma_px, self.min_score = sigma_px, min_score
-        self.accel_sd, self.half_step_m = accel_sd_mps2, half_step_m
+        self.accel_sd = accel_sd_mps2
         self.max_vel_sd, self.max_coast_s, self.max_gap_s = max_vel_sd_mps, max_coast_s, max_gap_s
         self.offset_window, self.offset_min_n = offset_window, offset_min_n
         self.gate_chi2, self.max_rejects = gate_chi2, max_rejects
-        self.feet = [_Foot(offset_window), _Foot(offset_window)]
-        self.reason: str | None = None     # why the last push returned None (or coasted)
-        self._reset_filter()
+        self.reason: str | None = None          # why the last push showed nothing (or only coasted)
+        self.measure_reason: str | None = None  # why the last measure() returned None
+        self.reset()
         self.t_prev: float | None = None
 
-    # ---------- filter state ----------
+    # ---------- state ----------
+    def reset(self):
+        """Forget the filter AND the per-foot state (learned offsets, last foot positions)."""
+        self.feet = [_Foot(self.offset_window), _Foot(self.offset_window)]
+        self._reset_filter()
+
     def _reset_filter(self):
         self.x: np.ndarray | None = None   # [X, Y, VX, VY]
         self.P: np.ndarray | None = None
@@ -224,21 +234,24 @@ class WalkEstimator:
         return heels
 
     def measure(self, keypoints, scores=None):
-        """Heel-midpoint measurement of one frame: (z [x, y], R 2x2) or None (no floor contact)."""
-        heels = self._heels(self._assign(self._groups(keypoints, scores)))
-        a, b = heels
+        """Heel-midpoint measurement of one frame: (z [x, y], R 2x2), or None with `measure_reason`.
+        Both feet are required: one heel alone is up to half a step from the midpoint."""
+        groups = self._assign(self._groups(keypoints, scores))
+        a, b = self._heels(groups)
         if a is not None and b is not None:
+            self.measure_reason = None
             return (a[0] + b[0]) / 2, (a[1] + b[1]) / 4
-        one = a if a is not None else b
-        if one is None:
-            return None
-        return one[0], one[1] + np.eye(2) * self.half_step_m ** 2
+        if not groups[0] and not groups[1]:
+            self.measure_reason = "no confident heel/toe keypoint"
+        elif not groups[0] or not groups[1]:
+            self.measure_reason = "one foot only"
+        else:                        # both feet seen, but one only by its toes and no offset is known
+            self.measure_reason = "heel hidden and no heel-toe offset learned yet"
+        return None
 
     # ---------- Kalman filter ----------
     def _predict(self, t):
-        dt = t - self.t_x
-        if dt <= 0:
-            return
+        dt = t - self.t_x          # > 0: push() resets on a timestamp that does not increase
         F = np.eye(4)
         F[0, 2] = F[1, 3] = dt
         q = self.accel_sd ** 2
@@ -276,25 +289,33 @@ class WalkEstimator:
 
     def push(self, t, keypoints, scores=None):
         t = float(t)
+        if self.t_prev is not None and t <= self.t_prev:   # replayed/duplicated stream: start over
+            self.reset()
+            self.t_prev = t
+            self.reason = "timestamp did not increase: estimator reset"
+            return None, None
         if self.t_prev is not None and t - self.t_prev > self.max_gap_s:
-            self._reset_filter()                       # frames stopped: never bridge the gap
+            self.reset()               # frames stopped: never bridge the gap (maybe another person)
         self.t_prev = t
         m = self.measure(keypoints, scores)
         if self.x is None:
             if m is None:
-                self.reason = "no confident heel/toe keypoint"
+                self.reason = self.measure_reason
                 return None, None
             self._init(t, *m)
-            self.reason = None
         else:
             self._predict(t)
             if m is not None:
                 self._update(t, *m)
+        if self.t_meas == t:
+            self.reason = None
+        else:
+            why = self.measure_reason if m is None else "measurement rejected by the gate"
             if t - self.t_meas > self.max_coast_s:
-                self._reset_filter()
-                self.reason = "no floor contact for longer than max_coast_s"
+                self.reset()
+                self.reason = f"no heel midpoint for longer than max_coast_s ({why})"
                 return None, None
-            self.reason = None if self.t_meas == t else "coasting"
+            self.reason = f"coasting ({why})"
         pos = self.x[:2].copy()
         vel_sd = float(np.sqrt(max(self.P[2, 2], self.P[3, 3])))
         vel = self.x[2:].copy() if vel_sd <= self.max_vel_sd else None
