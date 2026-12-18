@@ -71,3 +71,12 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Merging them one after another conflicts only in reports/BENCH.md and reports/bench.json (every PR
   regenerates them). Resolve by taking either side, then run `python -m livewall bench` on the merged
   tree and commit the two reports. The code files of the PRs do not overlap (one module per workstream).
+
+## Q-8 (2026-12-18) AC-5.6 passes without any tracking
+- Gate: AC-5.6 `APP.frames_ok` ≥ 1 ("draws the overlay on ≥ 90% of frames"). The referee counts a frame
+  as drawn when > 0.2% of its pixels changed (`livewall/bench.py` bench_app). `Overlay` always draws its
+  graph panel, which alone changes ~8% of the pixels, so an app that never finds the ball also passes
+  (PR #7 reviewer probe on blank frames: n_shown 0, changed fraction 0.082 without HUD, 0.119 with HUD).
+- PR #7's own test is stricter (ball shown on > 80% of frames of a synthetic clip, metres within 2 cm
+  when calibrated). Ask: count a frame as drawn only where the ball marker/trail is drawn near the true
+  ball, or compare against a frame with an empty overlay.
