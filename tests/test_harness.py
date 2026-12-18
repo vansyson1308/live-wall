@@ -130,6 +130,7 @@ def _imports(path):
 
 
 SYSTEM = ["livewall/track", "livewall/kinematics.py", "livewall/floor.py", "livewall/overlay.py",
+          "livewall/scale.py", "livewall/depth.py",
           "livewall/inject.py", "livewall/latency", "livewall/study", "livewall/geometry.py"]
 
 
@@ -158,3 +159,52 @@ def test_protected_files_match_manifest():
         if not f.exists() or hashlib.sha256(f.read_bytes()).hexdigest() != digest:
             bad.append(rel)
     assert not bad, f"protected files changed (owner/QC only): {bad}"
+
+
+# ---------- auto-scale (MAGE) and off-plane (WildTrack3D) worlds ----------
+def test_ruler_scenes_are_deterministic_across_processes():
+    import subprocess, sys
+    code = "from livewall.synth.rulers import make_scene;print(make_scene('R2_outliers',5).s_true)"
+    a = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout
+    b = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout
+    assert a and a == b
+
+
+def test_ruler_world_measures_what_it_claims():
+    from livewall.synth.rulers import iter_scale_suite
+    long = [(sc, x) for sc in iter_scale_suite("R1_clean", range(50)) for x in sc.rulers if x.length_px > 200]
+    assert long
+    for sc, x in long:                      # long rulers: only rectification residual + 1 px ends
+        assert abs(x.true_m / sc.s_true / x.length_px - 1) < 0.03
+
+
+def test_system_and_world_share_the_catalogue():
+    from livewall.scale import load_catalogue as sys_cat
+    from livewall.synth.rulers import load_catalogue as world_cat
+    assert sys_cat() == world_cat()
+
+
+def test_r3_is_actually_biased():
+    """Every scene in R3 must put the categories at the same extreme (MAGE's failure mode)."""
+    from livewall.scale import estimate_scale, load_catalogue
+    from livewall.synth.rulers import iter_scale_suite
+    cat = load_catalogue()
+    errs = [abs(estimate_scale(sc.rulers, cat).scale / sc.s_true - 1) for sc in iter_scale_suite("R3_correlated_bias", range(100))]
+    assert np.median(errs) > 0.05
+
+
+def test_offplane_radius_matches_depth():
+    from livewall.synth.offplane import OffPlaneCamera, make_clip
+    from livewall.synth.render import BALL_RADIUS_M
+    cam = OffPlaneCamera()
+    clip, _ = make_clip("O2_toward_camera", 0, 0, radius_sd_px=0.0, centre_sd_px=0.0)
+    d = cam.pos[2] - clip.gt_xyz[:, 2]
+    assert np.allclose(clip.radius_px * d / (cam.f_px * BALL_RADIUS_M), clip.radius_px[0] * d[0] / (cam.f_px * BALL_RADIUS_M))
+    uv, _ = cam.project(clip.gt_xyz)
+    assert np.abs(uv - clip.centre_px).max() < 1e-9
+
+
+def test_plane_only_estimator_fails_offplane():
+    from livewall.bench import bench_offplane
+    r = bench_offplane(seeds=(0,))
+    assert r["O12"]["g_rel_err"] > 0.15 and r["O3"]["g_rel_err"] < 0.02

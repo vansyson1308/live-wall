@@ -7,10 +7,11 @@ without breaking a passing one.
 ## Hard rules
 1. **The referee is not yours.** Protected (owner/QC only, listed in `PROTECTED.sha256`):
    `livewall/synth/**`, `livewall/metrics/**`, `livewall/bench.py`, `livewall/feasibility.py`,
-   `livewall/geometry.py`, `livewall/protect.py`, `tests/test_acceptance.py`, `tests/test_harness.py`,
+   `livewall/geometry.py`, `livewall/protect.py`, `livewall/data/**`, `tests/test_acceptance.py`, `tests/test_harness.py`,
    `acceptance.yaml`, `MILESTONE`, `reports/RATCHET.json`. Never edit them and never run
    `python -m livewall protect`. If a gate looks wrong, write the evidence in `docs/QUESTIONS.md`.
 2. **Yours:** `livewall/track/**` (register trackers in `track/__init__.py: REGISTRY`), `kinematics.py`,
+   `scale.py` (auto-scale), `depth.py` (off-plane),
    `floor.py` (`WalkEstimator`), `overlay.py`, `inject.py`, `latency/**`, `study/**`, `demo.py`, new
    modules (`sketch/`, `app.py`, `projector/`, `pose/`). System code must never import
    `livewall.synth`, `livewall.metrics`, `livewall.bench` (test-enforced): a tracker sees only images,
@@ -36,7 +37,7 @@ pytest -q -m acceptance            # enforces gates up to the current MILESTONE
 python -m livewall demo --scene projectile --delay-ms 0   # MP4 of what the wall shows
 ```
 
-## Backlog (bench 2026-12-19, baseline tracker: 14 pass / 14 fail / 10 missing)
+## Backlog (bench 2026-12-19, baseline system: 18 pass / 25 fail / 10 missing)
 Root causes were observed, not guessed; fixes are hypotheses to test. Every gate is reachable by a
 reference implementation (`reports/FEASIBILITY.md`).
 
@@ -54,6 +55,14 @@ reference implementation (`reports/FEASIBILITY.md`).
 - AC-2.7/2.8 (WALK 33.2 cm, 0.40 m/s): `WalkEstimator` maps ankles, which are 6–11 cm above the floor,
   through the floor homography. Use the heel floor contacts (Halpe 24/25), keep a position when one
   heel drops out, then a causal filter for velocity. Reference reaches 1.3 cm / 0.135 m/s.
+
+- AC-2.9..2.15, 2.21, 2.22 (SCALE, baseline median of nominal/measured): no outlier handling, no
+  interval, no refusal (R1 p95 6.0%, coverage 0, R3 honest 0, R4 refuse 0.35). Implement MAGE's MAP
+  (D-013, formulas in the catalogue header): Student-t per ruler in log space, one shared size per
+  category, RANSAC across categories, grid posterior for the interval, refuse when ±5% is not met.
+- AC-2.16..2.19 (OFFPLANE, baseline intersects rays with the wall): pos 48 cm, g 34%, flag 0.67. Depth
+  from the known ball radius (Z = f·R/r), causal smoothing of 1/r, keep O3 exact (AC-2.20/2.23 already
+  pass: do not regress them), planar flag from the depth trend.
 
 **M3 study instrument**
 - AC-3.3 (per-event P95 7.3 ms): onsets are taken at a fixed threshold, so the slow, dim response is

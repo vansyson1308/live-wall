@@ -1,0 +1,19 @@
+# Accidental rulers for a classroom (MAGE, arXiv 2612.17342: objects whose physical size is known or
+# can be looked up). PROTECTED: the synthetic world and the system both read this file, so neither
+# side can tune priors to the other. Lengths in metres.
+#
+# kind: known    -> log L ~ Student-t(log L0, lambda0^2, nu0)    (manufactured to a standard)
+#       samples  -> sizes seen in the wild; MAGE's sample formula gives a Student-t
+# MAGE's formula for samples (M values): mu = mean(log L), nu = M - 1,
+#   lambda^2 = (M + 1) / (M (M - 1)) * sum (log L - mu)^2
+known_defaults: {lambda0: 0.004, nu0: 30}
+rulers:
+  a4_long:        {kind: known, L0: 0.297, what: "A4 sheet, long edge (ISO 216)"}
+  a4_short:       {kind: known, L0: 0.210, what: "A4 sheet, short edge (ISO 216)"}
+  a1_long:        {kind: known, L0: 0.841, what: "A1 poster, long edge (ISO 216)"}
+  ball_diameter:  {kind: known, L0: 0.066, lambda0: 0.012, what: "LiveWall kit ball (supplier tolerance)"}
+  tile_60:        {kind: known, L0: 0.600, lambda0: 0.006, what: "60x60 ceramic tile edge"}
+  whiteboard_h:   {kind: samples, values: [1.20, 1.20, 1.20, 1.22, 1.00, 1.25], what: "classroom whiteboard height"}
+  door_h:         {kind: samples, values: [2.10, 2.10, 2.20, 2.20, 2.40, 2.00], what: "classroom door leaf height"}
+  desk_w:         {kind: samples, values: [1.20, 1.20, 1.10, 1.00, 1.30, 1.20], what: "two-seat student desk width"}
+  textbook_h:     {kind: samples, values: [0.265, 0.270, 0.250, 0.240, 0.270], what: "school textbook height"}

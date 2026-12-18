@@ -44,6 +44,24 @@ coasted. The tracker's own `predicted` flag is diagnostic only (D-010).
   points, 2% left/right swaps, random ankle height 6–11 cm. Truth = midpoint of the two heels' floor
   contacts; students face the wall. Nothing shown = 1 m error; velocity scored after the first 0.3 s.
 
+## 2b. Auto-scale from accidental rulers (MAGE) — `livewall/metrics/scale.py`
+Scene = a plane rectified up to one unknown scale + rulers (category, measured length in px). Truth
+and priors come from the same protected catalogue. 400 scenes per suite.
+- **rel_err** = |ŝ/s − 1|; a refusal on a solvable scene counts as inf in `p95_rel_err` and is gated
+  separately as **refuse_rate**; **p95_rel_err_accepted** is over scenes not refused.
+- **coverage95** = share of accepted scenes whose reported 95% interval contains the true scale.
+- **honest_rate** = refused, or interval covers the truth (R3, where data cannot reveal the bias).
+- Suites: R1 clean (solvable: manufactured rulers span ≥ 150 px); R2 + 25% misidentified/truncated;
+  R3 all categories at the same extreme of their size distribution; R4 unsolvable (refuse).
+
+## 2c. Off the wall plane (WildTrack3D) — `livewall/metrics/offplane.py`
+Detector-level clips (centre + apparent radius per frame, 0.3 px / 0.2 px noise, ±1% per-clip radius
+bias), camera 3.5 m from the wall, ball radius 3.3 cm (~7–11 px). O1 flights/pendulums 0.15–0.8 m in
+front of the wall; O2 throws toward the camera; O3 on the wall.
+- **pos3d_rmse_cm** after 0.1 s; nothing shown = 1 m. **g_rel_err**: quadratic fit of y(t) on the shown
+  track, worst flight. **speed_scale_err**: median in-plane speed shown / true (what the wall draws),
+  worst clip. **flag_acc**: the system's end-of-clip "planar" answer vs truth (depth SD < 3 cm).
+
 ## 3. Latency and the study instrument
 - **LATENCY.total.p95 / jitter_sd**: software time from frame arrival to overlay drawn, all suites.
   Judged only when `LIVEWALL_MACHINE_ID=reference-laptop` (the owner's laptop); elsewhere SKIP_MACHINE.

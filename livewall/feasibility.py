@@ -23,6 +23,13 @@ from livewall.synth.keypoints import PinholeCamera, floor_marks, walker_keypoint
 from livewall.synth.scenes import Walker
 from livewall.synth.suites import iter_suite
 from livewall.floor import FloorMapper
+from scipy.stats import t as student
+from livewall.depth import BALL_RADIUS_M
+from livewall.metrics.offplane import clip_metrics, pool_offplane
+from livewall.metrics.scale import scale_metrics
+from livewall.scale import ScaleEstimate, load_catalogue
+from livewall.synth.offplane import OffPlaneCamera, iter_offplane
+from livewall.synth.rulers import iter_scale_suite
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -170,6 +177,107 @@ def onset_reference(seed=0):
         g2g.paired_latencies = saved
 
 
+# ---------- MAGE-style auto-scale reference (log-space Student-t, per-category shared size, RANSAC,
+# 6001-point grid posterior, refusal when the 95% interval is wider than +-5%) ----------
+
+def prior(entry, cat):
+    if entry["kind"] == "known":
+        d = cat["known_defaults"]
+        return np.log(entry["L0"]), entry.get("lambda0", d["lambda0"]), d["nu0"]
+    v = np.log(np.asarray(entry["values"], float)); M = len(v); mu = v.mean()
+    lam2 = (M + 1) / (M * (M - 1)) * np.sum((v - mu) ** 2)
+    return mu, np.sqrt(lam2), M - 1
+
+def mage_reference(rulers, cat, max_halfwidth=0.05, endpoint_sd=1.0, resid=0.004):
+    groups = {}
+    for r in rulers:
+        if r.category in cat["rulers"] and r.length_px > 2:
+            groups.setdefault(r.category, []).append(r.length_px)
+    if not groups:
+        return ScaleEstimate(None, reason="no rulers")
+    comps = []   # (category, ybar, sd, mu, lam, nu, n)
+    for c, ys in groups.items():
+        ly = np.log(ys); sd_i = np.sqrt((np.sqrt(2) * endpoint_sd / np.asarray(ys)) ** 2 + resid ** 2)
+        med = np.median(ly)
+        keep = np.abs(ly - med) <= np.maximum(3 * sd_i, 0.03)       # same size inside a category
+        if keep.sum() < max(1, len(ly) / 2):
+            keep = np.ones_like(keep)
+        w = 1 / sd_i[keep] ** 2
+        ybar = float(np.sum(w * ly[keep]) / w.sum()); sd = float(np.sqrt(1 / w.sum()))
+        mu, lam, nu = prior(cat["rulers"][c], cat)
+        comps.append((c, ybar, sd, mu, lam, nu, int(keep.sum())))
+    # RANSAC over categories: theta_c = mu_c - ybar_c
+    th = np.array([c[3] - c[1] for c in comps]); sc = np.array([np.hypot(c[4], c[2]) for c in comps])
+    best, best_key = None, None
+    for i in range(len(comps)):
+        inl = np.abs(th - th[i]) <= 3 * np.hypot(sc, sc[i])
+        key = (inl.sum(), -np.sum(sc[inl]))
+        if best_key is None or key > best_key:
+            best, best_key = inl, key
+    support = best.sum()
+    if len(comps) >= 2 and support == 1:
+        return ScaleEstimate(None, reason="rulers disagree, no consensus")
+    if support < len(comps) - support:
+        return ScaleEstimate(None, reason="no majority")
+    use = [c for c, k in zip(comps, best) if k]
+    grid = np.linspace(th[best].min() - 0.5, th[best].max() + 0.5, 6001)
+    lp = np.zeros_like(grid)
+    for (_, ybar, sd, mu, lam, nu, n) in use:
+        lp += student.logpdf(grid + ybar, df=nu, loc=mu, scale=np.hypot(lam, sd))
+    p = np.exp(lp - lp.max()); p /= p.sum(); cdf = np.cumsum(p)
+    lo, hi = grid[np.searchsorted(cdf, 0.025)], grid[np.searchsorted(cdf, 0.975)]
+    s = float(np.exp(grid[np.argmax(p)]))
+    if (np.exp(hi) - np.exp(lo)) / 2 / s > max_halfwidth:
+        return ScaleEstimate(None, (float(np.exp(lo)), float(np.exp(hi))), sum(u[6] for u in use), "interval too wide")
+    return ScaleEstimate(s, (float(np.exp(lo)), float(np.exp(hi))), sum(u[6] for u in use))
+
+
+def scale_reference(n=400):
+    cat = load_catalogue()
+    return {sname: scale_metrics([(sc, mage_reference(sc.rulers, cat)) for sc in iter_scale_suite(sname, range(n))])
+            for sname in ("R1_clean", "R2_outliers", "R3_correlated_bias", "R4_unsolvable")}
+
+
+# ---------- off-plane reference: depth from the known ball size ----------
+class RefOffPlane:
+    """Causal. Depth from apparent radius (the kit ball is an accidental ruler), smoothed by a causal
+    linear fit of 1/r; snaps to the wall plane while the mean depth so far is statistically
+    indistinguishable from it (allowing a 1.5% radius bias)."""
+    def __init__(self, cam, win=40, bias=0.015):
+        self.cam, self.win, self.bias, self.h = cam, win, bias, []
+    def push(self, t, c, r):
+        self.h.append((t, 1.0 / max(r, 1e-3)))
+        a = np.array(self.h[-self.win:])
+        k = self.cam.f_px * BALL_RADIUS_M
+        inv = np.polyfit(a[:, 0] - t, a[:, 1], 1)[1] if len(a) >= 6 else a[:, 1].mean()
+        Z = k * inv
+        allz = k * np.array(self.h)[:, 1]
+        D = self.cam.pos[2]
+        se = allz.std(ddof=1) / np.sqrt(len(allz)) if len(allz) > 2 else 0.1 * D
+        if abs(allz.mean() - D) < 2.5 * se + self.bias * D and allz.std() < 0.12 * D:
+            Z = D
+        u, v = c
+        return (self.cam.pos[0] + (u - self.cam.cx) * Z / self.cam.f_px,
+                self.cam.pos[1] - (v - self.cam.cy) * Z / self.cam.f_px, self.cam.pos[2] - Z)
+    def planar(self):
+        a = np.array(self.h); Z = self.cam.f_px * BALL_RADIUS_M * a[:, 1]
+        k = np.polyfit(a[:, 0], Z, 1)
+        return bool(abs(k[0]) * (a[-1, 0] - a[0, 0]) < 0.15)
+
+
+def offplane_reference(seeds=(0, 1, 2, 3)):
+    cam, rows = OffPlaneCamera(), {}
+    for suite in ("O1_planar_offset", "O2_toward_camera", "O3_on_wall"):
+        rows[suite] = []
+        for c, fl in iter_offplane(suite, seeds):
+            e = RefOffPlane(cam)
+            shown = np.array([e.push(t, cc, r) for t, cc, r in zip(c.t, c.centre_px, c.radius_px)], float)
+            rows[suite].append(clip_metrics(c, fl, shown, e.planar()))
+    return {"O12": pool_offplane(rows["O1_planar_offset"] + rows["O2_toward_camera"]),
+            "O3": pool_offplane(rows["O3_on_wall"]),
+            "flag_acc": pool_offplane(sum(rows.values(), []))["flag_acc"]}
+
+
 def main():
     rows = [
         ("AC-2.5", "S1 speed rel RMSE", 0.05, speed_reference("S1_clean", 0.001, window=9), "quad w9, 1 mm noise (baseline tracker: 0.035)"),
@@ -185,6 +293,23 @@ def main():
     mae, bias = staircase_reference()
     rows += [("AC-3.5", "STAIR median |rel err|", 0.10, mae, "14 reversals, last 10, <= 80 trials"),
              ("AC-3.8", "STAIR |median bias|", 0.05, bias, "same")]
+    sr = scale_reference()
+    rows += [("AC-2.9", "SCALE R1 median rel err", 0.01, sr["R1_clean"]["median_rel_err"], "MAGE-style MAP + category sharing"),
+             ("AC-2.10", "SCALE R1 p95 (accepted)", 0.02, sr["R1_clean"]["p95_rel_err_accepted"], "same"),
+             ("AC-2.11", "SCALE R1 refuse rate", 0.02, sr["R1_clean"]["refuse_rate"], "same"),
+             ("AC-2.12", "SCALE R1 coverage95", 0.90, sr["R1_clean"]["coverage95"], "same"),
+             ("AC-2.13", "SCALE R2 p95 (accepted)", 0.05, sr["R2_outliers"]["p95_rel_err_accepted"], "same + RANSAC"),
+             ("AC-2.14", "SCALE R2 refuse rate", 0.10, sr["R2_outliers"]["refuse_rate"], "same"),
+             ("AC-2.15", "SCALE R2 coverage95", 0.88, sr["R2_outliers"]["coverage95"], "same"),
+             ("AC-2.21", "SCALE R3 honest rate", 0.90, sr["R3_correlated_bias"]["honest_rate"], "same"),
+             ("AC-2.22", "SCALE R4 refuse rate", 0.95, sr["R4_unsolvable"]["refuse_rate"], "same")]
+    orf = offplane_reference()
+    rows += [("AC-2.16", "OFFPLANE O1+O2 pos3d RMSE cm", 6.0, orf["O12"]["pos3d_rmse_cm"], "size-depth, causal 1/r fit, plane snap"),
+             ("AC-2.17", "OFFPLANE O1+O2 g rel err", 0.10, orf["O12"]["g_rel_err"], "same"),
+             ("AC-2.18", "OFFPLANE O1+O2 speed scale err", 0.12, orf["O12"]["speed_scale_err"], "same"),
+             ("AC-2.19", "OFFPLANE flag accuracy", 0.95, orf["flag_acc"], "depth trend over the clip < 15 cm"),
+             ("AC-2.20", "OFFPLANE O3 g rel err", 0.02, orf["O3"]["g_rel_err"], "same"),
+             ("AC-2.23", "OFFPLANE O3 speed scale err", 0.03, orf["O3"]["speed_scale_err"], "same")]
     lines = ["# Gate feasibility (reference implementations, not shipped to the agent)", "",
              "| Gate | Metric | Gate value | Reference reaches | Reference |", "|---|---|---|---|---|"]
     for gid, name, gv, ref, how in rows:

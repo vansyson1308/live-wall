@@ -11,3 +11,18 @@
 | AC-3.7 | blend wrong rate | 0.0 | 0 | true corners (perfect locator) |
 | AC-3.5 | STAIR median |rel err| | 0.1 | 0.09162 | 14 reversals, last 10, <= 80 trials |
 | AC-3.8 | STAIR |median bias| | 0.05 | 0.02201 | same |
+| AC-2.9 | SCALE R1 median rel err | 0.01 | 0.004533 | MAGE-style MAP + category sharing |
+| AC-2.10 | SCALE R1 p95 (accepted) | 0.02 | 0.01815 | same |
+| AC-2.11 | SCALE R1 refuse rate | 0.02 | 0 | same |
+| AC-2.12 | SCALE R1 coverage95 | 0.9 | 0.9775 | same |
+| AC-2.13 | SCALE R2 p95 (accepted) | 0.05 | 0.02552 | same + RANSAC |
+| AC-2.14 | SCALE R2 refuse rate | 0.1 | 0.055 | same |
+| AC-2.15 | SCALE R2 coverage95 | 0.88 | 0.9259 | same |
+| AC-2.21 | SCALE R3 honest rate | 0.9 | 1 | same |
+| AC-2.22 | SCALE R4 refuse rate | 0.95 | 0.975 | same |
+| AC-2.16 | OFFPLANE O1+O2 pos3d RMSE cm | 6.0 | 3.777 | size-depth, causal 1/r fit, plane snap |
+| AC-2.17 | OFFPLANE O1+O2 g rel err | 0.1 | 0.09112 | same |
+| AC-2.18 | OFFPLANE O1+O2 speed scale err | 0.12 | 0.08651 | same |
+| AC-2.19 | OFFPLANE flag accuracy | 0.95 | 1 | depth trend over the clip < 15 cm |
+| AC-2.20 | OFFPLANE O3 g rel err | 0.02 | 0.00538 | same |
+| AC-2.23 | OFFPLANE O3 speed scale err | 0.03 | 0.01041 | same |

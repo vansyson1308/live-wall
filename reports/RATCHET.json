@@ -1,5 +1,5 @@
 {
-  "signed_off": "2026-12-19 M0 harness (baseline tracker)",
+  "signed_off": "2026-12-19 M0 harness + MAGE/WildTrack3D extension (baseline system)",
   "passing": [
     "AC-1.1",
     "AC-1.2",
@@ -14,6 +14,10 @@
     "AC-2.4",
     "AC-2.5",
     "AC-3.8",
-    "AC-3.6"
+    "AC-3.6",
+    "AC-2.11",
+    "AC-2.14",
+    "AC-2.20",
+    "AC-2.23"
   ]
 }

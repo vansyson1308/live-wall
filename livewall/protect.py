@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PATTERNS = ["livewall/synth/**/*.py", "livewall/metrics/**/*.py", "livewall/bench.py", "livewall/feasibility.py",
             "livewall/geometry.py", "livewall/protect.py", "tests/test_acceptance.py", "tests/test_harness.py",
-            "acceptance.yaml", "MILESTONE", "reports/RATCHET.json"]
+            "livewall/data/*.yaml", "acceptance.yaml", "MILESTONE", "reports/RATCHET.json"]
 
 
 def files():

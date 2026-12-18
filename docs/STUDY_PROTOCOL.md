@@ -61,3 +61,10 @@ video only if separately consented; data stored in Vietnam; withdrawal at any ti
 
 ## 7. Partner roles
 Institute: ethics review route, school access, co-authorship, GPU for offline WildTrack3D labelling.
+
+## Spatial-error budget (D-015)
+The spatial error a child sees is the sum of three measured parts, each with its own gate: scale
+from accidental rulers (AC-2.9..2.15; refuses above ±5%), tracking on the wall plane (AC-1.x), and
+depth when the ball leaves the plane (AC-2.16..2.19). Injected error levels (from 1 cm) are only
+interpretable once the session log records all three for that classroom; trials in sessions whose
+auto-scale refused, or whose off-plane flag fired, are analysed separately.

@@ -1,6 +1,6 @@
 # LiveWall bench
 
-- generated: 2026-12-19 01:23:12  |  seeds: [0, 1]  |  tracker: baseline
+- generated: 2026-12-19 03:57:37  |  seeds: [0, 1]  |  tracker: baseline
 - machine: Linux x86_64 x86_64  |  machine_id: unknown
 
 | Gate | Metric | Target | Measured | Result |
@@ -27,8 +27,23 @@
 | AC-2.6 | `S2_hard.speed_rel_rmse` | <= 0.12 | 1.074 | FAIL |
 | AC-2.7 | `WALK.pos_rmse_cm` | <= 5.0 | 33.21 | FAIL |
 | AC-2.8 | `WALK.vel_rmse_mps` | <= 0.15 | 0.4027 | FAIL |
-| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 5.547 | SKIP_MACHINE(PASS) |
-| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 0.6983 | SKIP_MACHINE(PASS) |
+| AC-2.9 | `SCALE.R1.median_rel_err` | <= 0.01 | 0.0129 | FAIL |
+| AC-2.10 | `SCALE.R1.p95_rel_err_accepted` | <= 0.02 | 0.06014 | FAIL |
+| AC-2.11 | `SCALE.R1.refuse_rate` | <= 0.02 | 0 | PASS |
+| AC-2.12 | `SCALE.R1.coverage95` | >= 0.9 | 0 | FAIL |
+| AC-2.13 | `SCALE.R2.p95_rel_err_accepted` | <= 0.05 | 0.06463 | FAIL |
+| AC-2.14 | `SCALE.R2.refuse_rate` | <= 0.1 | 0 | PASS |
+| AC-2.15 | `SCALE.R2.coverage95` | >= 0.88 | 0 | FAIL |
+| AC-2.21 | `SCALE.R3.honest_rate` | >= 0.9 | 0 | FAIL |
+| AC-2.22 | `SCALE.R4.refuse_rate` | >= 0.95 | 0.3525 | FAIL |
+| AC-2.16 | `OFFPLANE.O12.pos3d_rmse_cm` | <= 6.0 | 48.49 | FAIL |
+| AC-2.17 | `OFFPLANE.O12.g_rel_err` | <= 0.1 | 0.3373 | FAIL |
+| AC-2.18 | `OFFPLANE.O12.speed_scale_err` | <= 0.12 | 0.2815 | FAIL |
+| AC-2.19 | `OFFPLANE.flag_acc` | >= 0.95 | 0.6667 | FAIL |
+| AC-2.20 | `OFFPLANE.O3.g_rel_err` | <= 0.02 | 0.00538 | PASS |
+| AC-2.23 | `OFFPLANE.O3.speed_scale_err` | <= 0.03 | 0.01041 | PASS |
+| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 3.325 | SKIP_MACHINE(PASS) |
+| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 0.3248 | SKIP_MACHINE(PASS) |
 | AC-3.3 | `G2G.per_event_p95_abs_err_ms` | <= 4.2 | 7.337 | FAIL |
 | AC-3.4 | `G2G.barcode_decode_rate` | >= 0.995 | 0.825 | FAIL |
 | AC-3.7 | `G2G.blend_wrong_rate` | <= 0.0 | 0.05 | FAIL |
@@ -50,5 +65,8 @@
 | AC-6.3 | `HW.g2g_latency_sd_ms` | <= 8.0 | — | PENDING_HW |
 | AC-6.4 | `HW.real_median_err_cm` | <= 2.0 | — | PENDING_HW |
 | AC-6.5 | `HW.walk_pos_rmse_cm` | <= 8.0 | — | PENDING_HW |
+| AC-6.6 | `HW.autoscale_vs_tape_rel_err` | <= 0.02 | — | PENDING_HW |
+| AC-6.7 | `HW.wildtrack3d_vs_manual_median_cm` | <= 5.0 | — | PENDING_HW |
+| AC-6.8 | `HW.offplane_pendulum_period_rel_err` | <= 0.01 | — | PENDING_HW |
 
-**14 pass, 14 fail, 10 missing, 2 skipped (not reference machine), 5 pending hardware.**
+**18 pass, 25 fail, 10 missing, 2 skipped (not reference machine), 8 pending hardware.**

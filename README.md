@@ -34,5 +34,8 @@ python -m livewall demo --scene projectile --delay-ms 300 --out reports/demo_300
 - **Chống "ăn gian" chỉ tiêu:** file trọng tài được khoá bằng mã băm, agent không được import dữ
   liệu đáp án, QC chạy thêm seed ẩn, và chỉ tiêu đã đạt không được tụt (ratchet).
 - **Chỉ tiêu nào cũng làm được:** `feasibility` chứng minh bằng bản cài đặt tham chiếu.
+- **Hai điểm đột phá từ bài báo mới:** tự đo tỉ lệ mét bằng "thước tình cờ" (tờ A4, gạch 60 cm,
+  quả bóng của bộ kit — theo MAGE, arXiv 2612.17342), có khoảng tin cậy và biết từ chối; và theo vết
+  ra khỏi mặt tường (theo cấu trúc WildTrack3D, arXiv 2612.12963) bằng độ sâu từ kích thước quả bóng.
 - **Bài công bố:** nhắm vào ngưỡng độ trễ và sai số theo vết chấp nhận được với học sinh. Đây là
   khoảng trống chưa có nghiên cứu nào đo.

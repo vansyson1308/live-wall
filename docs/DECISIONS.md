@@ -40,3 +40,27 @@
   `python -m livewall protect`), import boundary (system code may not import synth/metrics/bench),
   hidden seeds (QC runs `--seed-start 1000`, results printed, never written), and a ratchet
   (reports/RATCHET.json: gates passing at the last sign-off may not regress).
+- **D-013 (2026-12-19) MAGE → auto-scale from accidental rulers.** MAGE (He et al., arXiv 2612.17342)
+  turns relative geometry metric using objects of known or looked-up size: log-space Student-t per
+  ruler (known size, distribution, or samples with M-1 degrees of freedom), uniform prior, RANSAC,
+  grid of 6001 values + golden-section MAP. Its scale posterior SD is 1.62% median (2.02% max); it
+  cuts average AbsRel 24.2% vs the best prior model (10.88 vs 14.36). Its own failure case: three
+  traffic signs all larger than the retrieved standard, scale 14% short, kept by RANSAC. We use the
+  method at set-up time (no live cost) so a teacher does not need a tape measure, and we add what
+  that failure calls for: instances of a category share one true size (same desks, same doors), so
+  stacking them does not shrink the interval; and the system refuses when the 95% interval is wider
+  than ±5% (scale error goes 1:1 into g, AC-2.1 allows 2%). Suites R1–R4, gates AC-2.9..2.15,
+  2.21, 2.22; catalogue `livewall/data/ruler_catalogue.yaml` is protected and read by both sides.
+  MAGE's own model (MoGe-3 backbone, offline agent ~11 s/image + VLM calls) is not in the live loop.
+- **D-014 WildTrack3D → off-plane 3D, live by size-depth, network offline.** WildTrack3D (Huang et
+  al., arXiv 2612.12963) tracks prompted objects to oriented 3D boxes per frame: SAM 3.1 tracker +
+  LingBot-Depth metric depth + a 3D head that predicts the centre as a projected offset plus a
+  correction on the median depth inside the mask. 3D AUC 37.4 vs 26.6 (depth lifting, seen) and 49.0
+  vs 30.5 (unseen); RGB-only 25.4 vs 13.0 (MoGe-2 lifting). No tracker FPS reported; one policy step
+  255 ms. So: (a) live, we keep its structure and replace the depth network with the known ball size
+  (Z = f·R/r), which costs nothing; suites O1–O3, gates AC-2.16..2.20, 2.23. The plane-only baseline
+  reads g 24–43% wrong on these flights without knowing it. (b) offline, WildTrack3D labels real
+  classroom video for M6, used as a reference only after AC-6.7 (agreement with manual 3D labels).
+- **D-015 Science claim this enables.** Study A's spatial-error budget can now be stated end to end
+  (scale from rulers + tracking + off-plane depth), and the instrument refuses instead of showing a
+  wrong number. Measured on synthetic data now; on real classrooms in M6 (AC-6.6..6.8).

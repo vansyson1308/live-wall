@@ -34,6 +34,12 @@ from livewall.synth.scenes import Walker
 from livewall.synth.suites import SUITES, iter_suite
 from livewall.floor import WalkEstimator
 from livewall.track import REGISTRY as TRACKERS
+from livewall import scale as scale_sys
+from livewall.depth import OffPlaneEstimator
+from livewall.metrics.offplane import clip_metrics as offplane_clip_metrics, pool_offplane
+from livewall.metrics.scale import scale_metrics
+from livewall.synth.offplane import OffPlaneCamera, iter_offplane
+from livewall.synth.rulers import SCALE_SUITES, iter_scale_suite, load_catalogue as load_ruler_world
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE_MACHINE = "reference-laptop"   # set LIVEWALL_MACHINE_ID on the owner's laptop
@@ -118,6 +124,35 @@ def bench_walk(seeds=range(5), settle_s=0.3, fps=30.0):
     pe, ve = np.array(pos_err), np.array(vel_err)
     return {"pos_rmse_cm": float(np.sqrt(np.mean(pe ** 2)) * 100),
             "vel_rmse_mps": float(np.sqrt(np.mean(ve ** 2)))}
+
+
+def bench_scale(seed_start=0, n=400):
+    """Auto-scale from accidental rulers (MAGE). The system reads the same protected catalogue."""
+    cat = scale_sys.load_catalogue()
+    assert cat == load_ruler_world(), "system and world must read the same ruler catalogue"
+    out = {}
+    for suite in SCALE_SUITES:
+        pairs = [(sc, scale_sys.estimate_scale(sc.rulers, cat))
+                 for sc in iter_scale_suite(suite, range(seed_start * 1000, seed_start * 1000 + n))]
+        out[suite.split("_")[0]] = scale_metrics(pairs)
+    return out
+
+
+def bench_offplane(seeds=(0, 1, 2, 3)):
+    """Off-plane 3D flights (WildTrack3D-inspired; depth from the known ball size)."""
+    cam = OffPlaneCamera()
+    rows = {"O1_planar_offset": [], "O2_toward_camera": [], "O3_on_wall": []}
+    for suite in rows:
+        for clip, fl in iter_offplane(suite, seeds):
+            est = OffPlaneEstimator(cam)
+            shown = []
+            for t, c, r in zip(clip.t, clip.centre_px, clip.radius_px):
+                p = est.push(float(t), c, float(r))
+                shown.append([np.nan] * 3 if p is None else list(p))
+            rows[suite].append(offplane_clip_metrics(clip, fl, np.array(shown, float), est.planar()))
+    return {"O12": pool_offplane(rows["O1_planar_offset"] + rows["O2_toward_camera"]),
+            "O3": pool_offplane(rows["O3_on_wall"]),
+            "flag_acc": pool_offplane(sum(rows.values(), []))["flag_acc"]}
 
 
 def bench_g2g(seed=0):
@@ -254,6 +289,8 @@ def main(tracker="baseline", quiet=False, seeds=(0, 1), write=True):
         print("tracking suites:")
     report |= bench_tracking(tracker, seeds=seeds, quiet=quiet)
     report["WALK"] = bench_walk()
+    report["SCALE"] = bench_scale(seed_start=seeds[0])
+    report["OFFPLANE"] = bench_offplane(seeds=tuple(seeds[0] * 1000 + k for k in range(4)) if seeds[0] else (0, 1, 2, 3))
     report["G2G"] = bench_g2g()
     report["STAIR"] = bench_staircase()
     report["meta"]["seconds"] = round(time.time() - t0, 1)

@@ -46,6 +46,36 @@ gates:
   - {id: AC-2.8, milestone: M2, metric: WALK.vel_rmse_mps, op: "<=", value: 0.15,
      why: "reference CV-Kalman on heel midpoint 0.135; 2 px heel noise along the depth axis (D-009)"}
 
+  # ---------- M2b: metric scale without a tape measure (MAGE, arXiv 2612.17342; D-013) ----------
+  - {id: AC-2.9, milestone: M2, metric: SCALE.R1.median_rel_err, op: "<=", value: 0.01,
+     why: "MAGE dataset posterior scale SD: median 1.62%; classroom rulers (A4, tiles) are tighter"}
+  - {id: AC-2.10, milestone: M2, metric: SCALE.R1.p95_rel_err_accepted, op: "<=", value: 0.02,
+     why: "g error is proportional to scale error; AC-2.1 allows 2%"}
+  - {id: AC-2.11, milestone: M2, metric: SCALE.R1.refuse_rate, op: "<=", value: 0.02}
+  - {id: AC-2.12, milestone: M2, metric: SCALE.R1.coverage95, op: ">=", value: 0.90,
+     why: "the reported 95% interval must mean 95%"}
+  - {id: AC-2.13, milestone: M2, metric: SCALE.R2.p95_rel_err_accepted, op: "<=", value: 0.05,
+     why: "25% misidentified/truncated rulers (MAGE uses RANSAC for this)"}
+  - {id: AC-2.14, milestone: M2, metric: SCALE.R2.refuse_rate, op: "<=", value: 0.10}
+  - {id: AC-2.15, milestone: M2, metric: SCALE.R2.coverage95, op: ">=", value: 0.88}
+  - {id: AC-2.21, milestone: M2, metric: SCALE.R3.honest_rate, op: ">=", value: 0.90,
+     why: "MAGE's KITTI failure (all rulers biased one way, 14% error, kept by RANSAC): refuse or cover"}
+  - {id: AC-2.22, milestone: M2, metric: SCALE.R4.refuse_rate, op: ">=", value: 0.95,
+     why: "no rulers, one wide-prior ruler, or two exact rulers that disagree: say so, show no number"}
+
+  # ---------- M2c: off the wall plane (WildTrack3D, arXiv 2612.12963; D-014) ----------
+  - {id: AC-2.16, milestone: M2, metric: OFFPLANE.O12.pos3d_rmse_cm, op: "<=", value: 6.0,
+     why: "plane-only baseline 40-65 cm; depth from the known ball size reaches ~3.5-5.3 cm"}
+  - {id: AC-2.17, milestone: M2, metric: OFFPLANE.O12.g_rel_err, op: "<=", value: 0.10,
+     why: "plane-only baseline 24-43%; with a 7 px ball, size-depth limits g to ~5-9% (report it to the teacher)"}
+  - {id: AC-2.18, milestone: M2, metric: OFFPLANE.O12.speed_scale_err, op: "<=", value: 0.12,
+     why: "speeds drawn on the wall at true scale; baseline 25-33%"}
+  - {id: AC-2.19, milestone: M2, metric: OFFPLANE.flag_acc, op: ">=", value: 0.95,
+     why: "the wall must know when its 2D graph is not the whole motion"}
+  - {id: AC-2.20, milestone: M2, metric: OFFPLANE.O3.g_rel_err, op: "<=", value: 0.02,
+     why: "depth must not make on-wall motion worse than the 2D pipeline"}
+  - {id: AC-2.23, milestone: M2, metric: OFFPLANE.O3.speed_scale_err, op: "<=", value: 0.03}
+
   # ---------- M3: latency instrumentation and the study instrument ----------
   - {id: AC-3.1, milestone: M3, metric: LATENCY.total.p95, op: "<=", value: 25.0, reference_machine_only: true,
      why: "software path capture->overlay at 960x540, all suites, judged only on the reference laptop"}
@@ -95,3 +125,10 @@ gates:
   - {id: AC-6.4, milestone: M6, status: pending_hardware, metric: HW.real_median_err_cm, op: "<=", value: 2.0,
      why: "real recordings vs manual labels (WildTrack3D pseudo-labels only after agreement check)"}
   - {id: AC-6.5, milestone: M6, status: pending_hardware, metric: HW.walk_pos_rmse_cm, op: "<=", value: 8.0}
+  - {id: AC-6.6, milestone: M6, metric: HW.autoscale_vs_tape_rel_err, op: "<=", value: 0.02, status: pending_hardware,
+     why: "3 classrooms: accidental-ruler scale vs a tape-measured reference"}
+  - {id: AC-6.7, milestone: M6, metric: HW.wildtrack3d_vs_manual_median_cm, op: "<=", value: 5.0, status: pending_hardware,
+     why: "WildTrack3D offline labels are used as reference only after agreeing with manual 3D labels (200 frames)"}
+  - {id: AC-6.8, milestone: M6, metric: HW.offplane_pendulum_period_rel_err, op: "<=", value: 0.01, status: pending_hardware,
+     why: "real pendulum 0.3 m in front of the wall: period is scale-free, a sanity check of timing"}
+
