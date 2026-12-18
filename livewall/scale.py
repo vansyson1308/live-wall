@@ -11,7 +11,9 @@ Model (everything in log space, theta = log s, s = metres per rectified px):
 - All instances of a category share ONE true size (same desks, same doors), so stacking them does not
   shrink the size uncertainty; only their measurement noise averages. Measurement noise of one ruler
   (log px) is sqrt(RECTIFY_REL_SD^2 + 2 (ENDPOINT_SD_PX / length_px)^2): a rectification residual and
-  ~1 px per endpoint, independent per instance.
+  ENDPOINT_SD_PX per endpoint, independent per instance. Both are ASSUMED detector noise (not given by
+  the spec; 1 px per end, and a conservative 1% for rectifying a real wall); they must be calibrated on
+  real detections (M5 detector, M6 tape-measure check, AC-6.6).
 - With the instances of category c pooled (weighted mean m_c, SD s_c), the likelihood of theta is the
   Student-t convolved with the measurement Gaussian: f_c(theta) = (t(0, lambda_c, nu_c) * N(0, s_c^2))
   (theta - (mu_c - m_c)).
@@ -22,21 +24,33 @@ Model (everything in log space, theta = log s, s = metres per rectified px):
   1/sqrt(k).
 - Uniform prior on theta; posterior on a grid of 6001 values (MAGE), MAP refined by golden-section
   search, 95% interval = equal-tailed quantiles of the grid posterior.
-- RANSAC (one-ruler hypotheses + local refit) drops misidentified / truncated rulers. If the
-  manufactured rulers split into two groups of equal support, the data cannot say which is wrong:
-  refuse.
 
-Refusal (None + reason): no rulers; one looked-up category only (its spread is the answer's spread);
-manufactured rulers that disagree; and D-013's rule "the 95% interval is wider than +-5%". The width
-rule is applied to every scene that contains a manufactured ruler. Scenes made only of looked-up sizes
-from >= 2 categories get the MAP with an honest (wide) interval and a reason that says the scale is
-approximate and how to fix it, unless STRICT_D013 is True (then they are refused on width as well;
-see docs/QUESTIONS.md Q-3 for why that is not the default yet).
+Outliers (misidentified / truncated rulers), counted by CATEGORY because a category is one fact:
+1. Within a category the instances must agree to measurement noise (they share one size). The strict
+   majority cluster is kept; if the instances split evenly, all are kept and the category is widened
+   by their spread (it can no longer outvote anything).
+2. Across categories: consensus over category subsets (RANSAC with every subset as a hypothesis; the
+   catalogue has <= 9 categories). A subset is consistent if every member agrees, within OUTLIER_K SD,
+   with the pooled estimate of the others. The largest consistent subset wins. A tie is broken by
+   fit (chi^2 lower by >= TIE_CHI2: a category in both answers sits nearer its typical size under one
+   of them), then by manufactured categories (one looked-up size alone cannot overrule a standard).
+   Anything still tied (e.g. two standards that disagree) is ambiguous: refuse. One wrong A4 sheet
+   (or three A3 sheets read as A4) therefore never outvotes categories that agree with each other.
+
+Refusal (None + reason): no usable rulers; rulers that disagree (tie above); manufactured rulers that
+all disagree with the looked-up sizes; one looked-up category only (its spread is the answer's
+spread); and D-013's rule "the 95% interval is wider than +-5%". The width rule is applied to every
+scene that contains a manufactured ruler. Scenes made only of looked-up sizes from >= 2 categories get
+the MAP with an honest (wide) interval, `approximate=True` and a reason that says how to fix it,
+unless STRICT_D013 is True (then they are refused on width as well: docs/QUESTIONS.md Q-3 explains
+why that is not the default yet). Downstream code must not use an approximate scale for g.
 """
 from __future__ import annotations
 
 import math
+import numbers
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -46,11 +60,12 @@ from scipy.signal import fftconvolve
 
 CATALOGUE_PATH = Path(__file__).resolve().parent / "data" / "ruler_catalogue.yaml"
 
-ENDPOINT_SD_PX = 1.0        # endpoint localisation SD per end (px)
-RECTIFY_REL_SD = 0.004      # relative length error left by plane rectification, per ruler
+ENDPOINT_SD_PX = 1.0        # ASSUMED endpoint localisation SD per end (px); calibrate in M5/M6
+RECTIFY_REL_SD = 0.01       # ASSUMED relative length error left by plane rectification, per ruler
 MAX_HALF_WIDTH = 0.05       # D-013: refuse when the 95% interval is wider than +-5%
 STRICT_D013 = False         # True = refuse on width for every scene (D-013 as written), see Q-3
-OUTLIER_K = 3.0             # RANSAC inlier threshold in standard deviations
+OUTLIER_K = 3.0             # consistency threshold in standard deviations
+TIE_CHI2 = 4.0              # a tie between category sets is broken by fit only if chi^2 differs by >= 2 SD^2
 GRID_N = 6001               # MAGE: grid of 6001 values + golden-section MAP
 FIX_HINT = "put an A4 sheet on the wall"
 
@@ -61,6 +76,7 @@ class ScaleEstimate:
     ci95: tuple | None = None         # (lo, hi) metres per px
     n_used: int = 0
     reason: str = ""
+    approximate: bool = False         # True: looked-up sizes only (wide interval); not for g
 
 
 @dataclass(frozen=True)
@@ -73,24 +89,28 @@ class RulerPrior:
 
     @property
     def var(self) -> float:
-        """Variance used for inlier tests (Student-t variance; nu <= 2 -> (3 lambda)^2)."""
+        """Variance used for consistency tests (Student-t variance; nu <= 2 -> (3 lambda)^2)."""
         return self.lam ** 2 * self.nu / (self.nu - 2) if self.nu > 2 else (3 * self.lam) ** 2
 
 
 @dataclass(frozen=True)
-class _Obs:
+class Unit:
+    """One category: its prior and its instances pooled (shared size)."""
     cat: str
-    z: float          # log length_px
-    sig: float        # measurement SD of z
     prior: RulerPrior
+    m: float           # pooled log length (px)
+    s: float           # SD of m (measurement; widened when the instances split evenly)
+    n: int             # instances used
+    n_dropped: int = 0  # instances dropped as a minority within the category
+    split: bool = False
 
     @property
-    def a(self) -> float:            # one-ruler estimate of theta = log(L / length_px)
-        return self.prior.mu - self.z
+    def a(self) -> float:            # this category's estimate of theta = log(L / length_px)
+        return self.prior.mu - self.m
 
     @property
-    def var(self) -> float:          # variance of that estimate (size prior + measurement)
-        return self.prior.var + self.sig ** 2
+    def var(self) -> float:          # its variance (size prior + measurement)
+        return self.prior.var + self.s ** 2
 
 
 def load_catalogue(path=CATALOGUE_PATH) -> dict:
@@ -119,6 +139,14 @@ def measurement_sd(length_px: float) -> float:
     return math.sqrt(RECTIFY_REL_SD ** 2 + 2.0 * (ENDPOINT_SD_PX / length_px) ** 2)
 
 
+def valid_length(v) -> float | None:
+    """A ruler length in px, or None: must be a real number (not bool/str/None), finite and > 1 px."""
+    if isinstance(v, bool) or not isinstance(v, numbers.Real):
+        return None
+    y = float(v)
+    return y if math.isfinite(y) and y > 1.0 else None
+
+
 def t_logpdf(x, lam: float, nu: float):
     x = np.asarray(x, float)
     c = math.lgamma((nu + 1) / 2) - math.lgamma(nu / 2) - 0.5 * math.log(nu * math.pi) - math.log(lam)
@@ -136,75 +164,112 @@ def t_gauss_pdf(x0: float, dx: float, n: int, lam: float, nu: float, sd: float) 
     return np.maximum(g, 1e-300)
 
 
-def _categories(obs, idx):
-    """Pool the instances of each category in idx: {cat: (prior, m_c, s_c, n)}."""
-    out = {}
-    for c in dict.fromkeys(obs[i].cat for i in idx):
-        mem = [obs[i] for i in idx if obs[i].cat == c]
-        w = np.array([1 / o.sig ** 2 for o in mem])
-        z = np.array([o.z for o in mem])
-        out[c] = (mem[0].prior, float(np.sum(w * z) / w.sum()), float(1 / math.sqrt(w.sum())), len(mem))
-    return out
+def majority_cluster(z, sig, k=None):
+    """Instances of one category share one size: find the clusters that agree to measurement noise.
+    Returns (kept indices, split). A strict largest cluster is kept; an even split keeps everything."""
+    k = OUTLIER_K if k is None else k
+    z, sig = np.asarray(z, float), np.asarray(sig, float)
+    n = len(z)
+    if n == 1:
+        return [0], False
+    found = set()
+    for i in range(n):
+        m, s2, mem = z[i], sig[i] ** 2, None
+        for _ in range(6):
+            new = tuple(int(j) for j in np.flatnonzero(np.abs(z - m) <= k * np.sqrt(sig ** 2 + s2)))
+            if new == mem:
+                break
+            mem = new
+            w = 1 / sig[list(mem)] ** 2
+            m, s2 = float(np.sum(w * z[list(mem)]) / w.sum()), float(1 / w.sum())
+        found.add(mem)
+    top = max(len(c) for c in found)
+    tops = [c for c in found if len(c) == top]
+    if len(tops) == 1:
+        return list(tops[0]), False
+    return list(range(n)), True
 
 
-def _weights(cats) -> dict:
+def make_unit(cat: str, prior: RulerPrior, lengths_px, k=None) -> Unit:
+    """Pool the instances of one category (majority cluster; even split -> all, widened by spread)."""
+    y = np.asarray(lengths_px, float)
+    z = np.log(y)
+    sig = np.array([measurement_sd(v) for v in y])
+    keep, split = majority_cluster(z, sig, k)
+    w = 1 / sig[keep] ** 2
+    m = float(np.sum(w * z[keep]) / w.sum())
+    s2 = float(1 / w.sum())
+    if split:
+        spread = float(np.sum(w * (z[keep] - m) ** 2) / w.sum()) * len(keep) / (len(keep) - 1)
+        s2 = max(s2, spread)
+    return Unit(cat, prior, m, math.sqrt(s2), len(keep), len(y) - len(keep), split)
+
+
+def _weights(units) -> list:
     """Evidence weight per category: 1 for manufactured, 1/k for k looked-up categories (shared bias)."""
-    k = sum(1 for p, *_ in cats.values() if not p.known)
-    return {c: (1.0 if p.known else 1.0 / k) for c, (p, *_) in cats.items()}
+    k = sum(1 for u in units if not u.prior.known)
+    return [1.0 if u.prior.known else 1.0 / k for u in units]
 
 
-def _pool(obs, idx):
-    """Gaussian approximation of the posterior from the rulers in idx: (theta, variance)."""
-    cats = _categories(obs, idx)
-    wt = _weights(cats)
+def pool(units):
+    """Gaussian approximation of the posterior from the given categories: (theta, variance)."""
     num = den = 0.0
-    for c, (p, m, s, _) in cats.items():
-        prec = wt[c] / (p.var + s ** 2)
-        num += prec * (p.mu - m)
+    for u, w in zip(units, _weights(units)):
+        prec = w / u.var
+        num += prec * u.a
         den += prec
     return num / den, 1.0 / den
 
 
-def _consensus(obs, theta, var, k):
-    return [i for i, o in enumerate(obs) if abs(o.a - theta) <= k * math.sqrt(o.var + var)]
-
-
-def ransac(obs, k=None):
-    """Best consensus set from one-ruler hypotheses with local refit.
-    Score: manufactured inliers, then all inliers, then the truncated (MSAC) cost."""
+def consistent(units, k=None) -> bool:
+    """Every category agrees (within k SD) with the pooled estimate of the others."""
     k = OUTLIER_K if k is None else k
-    best, best_key = [], None
-    for j in range(len(obs)):
-        theta, var, inl = obs[j].a, obs[j].var, None
-        for _ in range(6):
-            new = _consensus(obs, theta, var, k)
-            if not new or new == inl:
-                break
-            inl = new
-            theta, var = _pool(obs, inl)
-        if not inl:
-            continue
-        cost = sum(min((o.a - theta) ** 2 / (o.var + var), k * k) for o in obs)
-        key = (sum(obs[i].prior.known for i in inl), len(inl), -cost)
-        if best_key is None or key > best_key:
-            best, best_key = inl, key
-    return best
+    if len(units) < 2:
+        return True
+    for i, u in enumerate(units):
+        theta, var = pool(units[:i] + units[i + 1:])
+        if abs(u.a - theta) > k * math.sqrt(u.var + var):
+            return False
+    return True
 
 
-def _posterior(obs, idx):
-    """Grid posterior of theta from the rulers in idx -> (theta_map, lo, hi) in log space."""
-    cats = _categories(obs, idx)
-    wt = _weights(cats)
-    theta0, var = _pool(obs, idx)
+def chi2(units) -> float:
+    """How well the given categories fit their own pooled estimate (weighted like the posterior)."""
+    theta, _ = pool(units)
+    return float(sum(w * (u.a - theta) ** 2 / u.var for u, w in zip(units, _weights(units))))
+
+
+def consensus(units, k=None) -> list:
+    """The best consistent subsets of categories (index tuples). More than one returned = ambiguous.
+    Order: most categories; then a better fit (chi^2 lower by >= TIE_CHI2: a category shared by both
+    answers sits nearer its typical size under one of them); then more manufactured categories (one
+    looked-up size alone cannot overrule a standard). Two standards that still tie stay ambiguous."""
+    for size in range(len(units), 0, -1):
+        found = [c for c in combinations(range(len(units)), size) if consistent([units[i] for i in c], k)]
+        if len(found) > 1:
+            x = [chi2([units[i] for i in c]) for c in found]
+            order = np.argsort(x, kind="stable")
+            if x[order[1]] - x[order[0]] >= TIE_CHI2:
+                return [found[order[0]]]
+            found = [found[i] for i in order]
+            nk = [sum(units[i].prior.known for i in c) for c in found]
+            return [c for c, v in zip(found, nk) if v == max(nk)]
+        if found:
+            return found
+    return []
+
+
+def _posterior(units):
+    """Grid posterior of theta from the given categories -> (theta_map, lo, hi) in log space."""
+    theta0, var = pool(units)
     half = float(np.clip(12 * math.sqrt(var), 0.02, 1.5))
     grid = theta0 + np.linspace(-half, half, GRID_N)
     dx = grid[1] - grid[0]
     logp = np.zeros(GRID_N)
-    for c, (p, m, s, _) in cats.items():
-        logp += wt[c] * np.log(t_gauss_pdf(grid[0] - (p.mu - m), dx, GRID_N, p.lam, p.nu, s))
+    for u, w in zip(units, _weights(units)):
+        logp += w * np.log(t_gauss_pdf(grid[0] - u.a, dx, GRID_N, u.prior.lam, u.prior.nu, u.s))
     logp -= logp.max()
-    post = np.exp(logp)
-    cdf = np.cumsum(post)
+    cdf = np.cumsum(np.exp(logp))
     cdf /= cdf[-1]
     lo, hi = np.interp([0.025, 0.975], cdf, grid)
     k = int(np.argmax(logp))
@@ -231,8 +296,8 @@ def _golden_max(f, a, b, tol=1e-9):
     return float((a + b) / 2)
 
 
-def _names(obs, idx):
-    return ", ".join(dict.fromkeys(obs[i].cat for i in idx))
+def _names(units):
+    return ", ".join(u.cat for u in units)
 
 
 def estimate_scale(rulers, catalogue: dict) -> ScaleEstimate:
@@ -241,51 +306,65 @@ def estimate_scale(rulers, catalogue: dict) -> ScaleEstimate:
     if not rulers:
         return ScaleEstimate(None, reason=f"no rulers: {FIX_HINT}")
     defaults = catalogue.get("known_defaults", {})
-    priors = {}
-    obs = []
+    lengths, priors, skipped = {}, {}, 0
     for x in rulers:
-        entry = catalogue["rulers"].get(x.category)
-        y = float(x.length_px)
-        if entry is None or not np.isfinite(y) or y <= 1.0:
+        cat, y = getattr(x, "category", None), valid_length(getattr(x, "length_px", None))
+        entry = catalogue["rulers"].get(cat) if isinstance(cat, str) else None
+        if entry is None or y is None:
+            skipped += 1
             continue
-        if x.category not in priors:
-            priors[x.category] = ruler_prior(entry, defaults)
-        if priors[x.category] is not None:
-            obs.append(_Obs(x.category, math.log(y), measurement_sd(y), priors[x.category]))
-    if not obs:
-        return ScaleEstimate(None, reason=f"no usable rulers (unknown categories or bad lengths): {FIX_HINT}")
+        if cat not in priors:
+            priors[cat] = ruler_prior(entry, defaults)
+        if priors[cat] is None:
+            skipped += 1
+            continue
+        lengths.setdefault(cat, []).append(y)
+    skip = f"; skipped {skipped} ruler(s) with an unknown category or invalid length" if skipped else ""
+    if not lengths:
+        return ScaleEstimate(None, reason=f"no usable rulers{skip}: {FIX_HINT}")
 
-    inl = ransac(obs)
-    n_known = sum(obs[i].prior.known for i in inl)
-    out_known = [i for i, o in enumerate(obs) if o.prior.known and i not in inl]
-    if out_known:
-        sub = [obs[i] for i in out_known]
-        alt = ransac(sub)
-        if len(alt) >= n_known:
-            grp = [out_known[i] for i in alt]
-            return ScaleEstimate(None, reason=f"manufactured rulers disagree ({_names(obs, inl)} vs "
-                                              f"{_names(obs, grp)}): cannot tell which is wrong; "
-                                              "remove or re-measure them")
-    cats = _categories(obs, inl)
-    has_known = any(o.prior.known for o in obs)
-    if not has_known and len(cats) < 2:
-        c = next(iter(cats))
-        spread = math.exp(1.96 * math.sqrt(cats[c][0].var)) - 1
-        return ScaleEstimate(None, reason=f"only one looked-up size ({c}, real sizes vary about "
+    units = [make_unit(c, priors[c], v) for c, v in lengths.items()]
+    best = consensus(units)
+    if len(best) > 1:
+        a, b = set(best[0]), set(best[1])
+        return ScaleEstimate(None, reason=f"rulers disagree ({_names([units[i] for i in sorted(a - b)])} vs "
+                                          f"{_names([units[i] for i in sorted(b - a)])}): cannot tell which "
+                                          "is wrong; remove or re-measure them")
+    kept = [units[i] for i in best[0]]
+    dropped = [u for i, u in enumerate(units) if i not in best[0]]
+    has_known = any(u.prior.known for u in units)
+    if has_known and not any(u.prior.known for u in kept):
+        return ScaleEstimate(None, reason=f"manufactured rulers ({_names([u for u in dropped if u.prior.known])})"
+                                          f" disagree with the looked-up sizes ({_names(kept)}): check them; "
+                                          f"{FIX_HINT}")
+    if not has_known and len(kept) < 2:
+        u = kept[0]
+        spread = math.exp(1.96 * math.sqrt(u.prior.var)) - 1
+        return ScaleEstimate(None, reason=f"only one looked-up size ({u.cat}, real sizes vary about "
                                           f"+-{spread:.0%}): {FIX_HINT}")
 
-    theta, lo, hi = _posterior(obs, inl)
+    theta, lo, hi = _posterior(kept)
     s = math.exp(theta)
     ci = (math.exp(lo), math.exp(hi))
     half = max(ci[1] / s - 1, 1 - ci[0] / s)
-    dropped = len(obs) - len(inl)
-    note = f"; dropped {dropped} outlier ruler(s)" if dropped else ""
+    n_used = sum(u.n for u in kept)
+    notes = []
+    if dropped:
+        notes.append(f"dropped {_names(dropped)} (disagrees with the rest)")
+    n_minor = sum(u.n_dropped for u in kept)
+    if n_minor:
+        notes.append(f"dropped {n_minor} ruler(s) that disagree with their own category")
+    split = [u.cat for u in kept if u.split]
+    if split:
+        notes.append(f"{', '.join(split)} instances disagree (widened)")
+    note = "".join(f"; {t}" for t in notes) + skip
     if half > MAX_HALF_WIDTH and (has_known or STRICT_D013):
         return ScaleEstimate(None, reason=f"95% interval +-{half:.1%} is wider than +-{MAX_HALF_WIDTH:.0%}"
-                                          f" ({_names(obs, inl)}{note}): {FIX_HINT}")
+                                          f" ({_names(kept)}{note}): {FIX_HINT}")
     if not has_known:
-        return ScaleEstimate(s, ci, len(inl), reason=f"approximate: only looked-up sizes ({_names(obs, inl)}), "
-                                                     f"which may all be off the same way; 95% interval "
-                                                     f"+-{half:.0%}{note}; {FIX_HINT} for a precise scale")
-    return ScaleEstimate(s, ci, len(inl), reason=f"MAP of {len(inl)} rulers ({_names(obs, inl)}), "
-                                                 f"95% interval +-{half:.1%}{note}")
+        return ScaleEstimate(s, ci, n_used, approximate=True,
+                             reason=f"approximate: only looked-up sizes ({_names(kept)}), which may all be off "
+                                    f"the same way; 95% interval +-{half:.0%}{note}; {FIX_HINT} for a precise "
+                                    "scale")
+    return ScaleEstimate(s, ci, n_used, reason=f"MAP of {n_used} rulers ({_names(kept)}), "
+                                               f"95% interval +-{half:.1%}{note}")

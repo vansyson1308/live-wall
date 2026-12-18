@@ -1,6 +1,6 @@
 # LiveWall bench
 
-- generated: 2026-12-18 22:26:15  |  seeds: [0, 1]  |  tracker: baseline
+- generated: 2026-12-18 23:22:13  |  seeds: [0, 1]  |  tracker: baseline
 - machine: Linux x86_64 x86_64  |  machine_id: unknown
 
 | Gate | Metric | Target | Measured | Result |
@@ -27,13 +27,13 @@
 | AC-2.6 | `S2_hard.speed_rel_rmse` | <= 0.12 | 1.074 | FAIL |
 | AC-2.7 | `WALK.pos_rmse_cm` | <= 5.0 | 33.21 | FAIL |
 | AC-2.8 | `WALK.vel_rmse_mps` | <= 0.15 | 0.4027 | FAIL |
-| AC-2.9 | `SCALE.R1.median_rel_err` | <= 0.01 | 0.0045 | PASS |
-| AC-2.10 | `SCALE.R1.p95_rel_err_accepted` | <= 0.02 | 0.01643 | PASS |
+| AC-2.9 | `SCALE.R1.median_rel_err` | <= 0.01 | 0.004554 | PASS |
+| AC-2.10 | `SCALE.R1.p95_rel_err_accepted` | <= 0.02 | 0.01583 | PASS |
 | AC-2.11 | `SCALE.R1.refuse_rate` | <= 0.02 | 0 | PASS |
-| AC-2.12 | `SCALE.R1.coverage95` | >= 0.9 | 0.975 | PASS |
-| AC-2.13 | `SCALE.R2.p95_rel_err_accepted` | <= 0.05 | 0.01621 | PASS |
-| AC-2.14 | `SCALE.R2.refuse_rate` | <= 0.1 | 0.0025 | PASS |
-| AC-2.15 | `SCALE.R2.coverage95` | >= 0.88 | 0.9699 | PASS |
+| AC-2.12 | `SCALE.R1.coverage95` | >= 0.9 | 0.9875 | PASS |
+| AC-2.13 | `SCALE.R2.p95_rel_err_accepted` | <= 0.05 | 0.01661 | PASS |
+| AC-2.14 | `SCALE.R2.refuse_rate` | <= 0.1 | 0.0225 | PASS |
+| AC-2.15 | `SCALE.R2.coverage95` | >= 0.88 | 0.9821 | PASS |
 | AC-2.21 | `SCALE.R3.honest_rate` | >= 0.9 | 1 | PASS |
 | AC-2.22 | `SCALE.R4.refuse_rate` | >= 0.95 | 0.975 | PASS |
 | AC-2.16 | `OFFPLANE.O12.pos3d_rmse_cm` | <= 6.0 | 48.49 | FAIL |
@@ -42,8 +42,8 @@
 | AC-2.19 | `OFFPLANE.flag_acc` | >= 0.95 | 0.6667 | FAIL |
 | AC-2.20 | `OFFPLANE.O3.g_rel_err` | <= 0.02 | 0.00538 | PASS |
 | AC-2.23 | `OFFPLANE.O3.speed_scale_err` | <= 0.03 | 0.01041 | PASS |
-| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 13.34 | SKIP_MACHINE(PASS) |
-| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 3.068 | SKIP_MACHINE(PASS) |
+| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 14.81 | SKIP_MACHINE(PASS) |
+| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 3.041 | SKIP_MACHINE(PASS) |
 | AC-3.3 | `G2G.per_event_p95_abs_err_ms` | <= 4.2 | 7.337 | FAIL |
 | AC-3.4 | `G2G.barcode_decode_rate` | >= 0.995 | 0.825 | FAIL |
 | AC-3.7 | `G2G.blend_wrong_rate` | <= 0.0 | 0.05 | FAIL |
@@ -54,7 +54,7 @@
 | AC-4.2 | `SKETCH.angle_mae_deg` | <= 3.0 | nan | MISSING |
 | AC-4.3 | `SKETCH.length_rel_mae` | <= 0.05 | nan | MISSING |
 | AC-4.4 | `SKETCH.unsupported_reject_rate` | >= 0.95 | 1 | PASS |
-| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 3.225e-06 | PASS |
+| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 2.722e-06 | PASS |
 | AC-5.1 | `PROJ.sim_reproj_mean_px` | <= 1.0 | 72.5 | FAIL |
 | AC-5.2 | `PROJ.sim_static_registration_cm` | <= 1.0 | 20.88 | FAIL |
 | AC-5.3 | `PROJ.sim_dynamic_lag_cm_at_3mps_pred` | <= 5.0 | 18.4 | FAIL |

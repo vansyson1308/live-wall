@@ -75,24 +75,67 @@ def test_golden_max():
     assert S._golden_max(lambda t: -(t - 0.123) ** 2, 0.0, 1.0) == pytest.approx(0.123, abs=1e-7)
 
 
-# ---------- RANSAC ----------
-def _obs(rulers):
-    out = []
-    for r in rulers:
-        p = S.ruler_prior(CAT["rulers"][r.category], DEF)
-        out.append(S._Obs(r.category, math.log(r.length_px), S.measurement_sd(r.length_px), p))
-    return out
+# ---------- outliers: within a category, then across categories ----------
+def unit(cat, *factors, s=SCALE):
+    return S.make_unit(cat, S.ruler_prior(CAT["rulers"][cat], DEF), [px(cat, f, s) for f in factors])
 
 
-def test_ransac_drops_a_misidentified_sheet():
-    rulers = [R("a4_long", px("a4_long")), R("a4_long", px("a4_long")), R("a4_long", px("a4_long", 1.414)),
-              R("tile_60", px("tile_60"))]
-    assert S.ransac(_obs(rulers)) == [0, 1, 3]
+def test_valid_length():
+    assert S.valid_length(74.25) == 74.25 and S.valid_length(np.float32(10.0)) == 10.0 and S.valid_length(12) == 12.0
+    for bad in (None, "74.25", True, float("nan"), float("inf"), 0.0, -3.0, 1.0):
+        assert S.valid_length(bad) is None
 
 
-def test_ransac_keeps_consistent_rulers():
-    rulers = [R("a4_short", px("a4_short")), R("a1_long", px("a1_long")), R("desk_w", px("desk_w", 1.08))]
-    assert S.ransac(_obs(rulers)) == [0, 1, 2]
+def test_majority_cluster_keeps_the_strict_majority():
+    z = np.log([100.0, 100.5, 141.4])                      # two sheets agree, one is an A3
+    sig = np.array([S.measurement_sd(v) for v in (100.0, 100.5, 141.4)])
+    assert S.majority_cluster(z, sig) == ([0, 1], False)
+    assert S.majority_cluster(z[:1], sig[:1]) == ([0], False)
+
+
+def test_even_split_keeps_all_and_widens():
+    u = unit("a4_long", 1.0, 1.414)
+    assert u.split and u.n == 2 and u.n_dropped == 0
+    assert u.s > 0.2                                        # covers both readings
+    v = unit("a4_long", 1.0, 1.0, 1.414)
+    assert not v.split and v.n == 2 and v.n_dropped == 1 and v.s < 0.05
+
+
+def test_consistent_uses_leave_one_out():
+    assert S.consistent([unit("a4_long", 1.0), unit("tile_60", 1.0), unit("desk_w", 1.1)])
+    assert not S.consistent([unit("a4_long", 1.0), unit("tile_60", 0.5)])
+    assert S.consistent([unit("a4_long", 1.0)])
+
+
+def test_consensus_counts_categories_not_instances():
+    """Three A3 sheets read as A4 are one fact; a tile and an A1 that agree are two."""
+    units = [S.make_unit("a4_long", S.ruler_prior(CAT["rulers"]["a4_long"], DEF), [px("a4_long", 1.414)] * 3),
+             unit("tile_60", 1.0), unit("a1_long", 1.0)]
+    assert S.consensus(units) == [(1, 2)]
+
+
+def test_consensus_reports_a_tie_between_two_standards():
+    units = [unit("a4_long", 1.0), unit("tile_60", 1.6)]
+    assert len(S.consensus(units)) == 2
+
+
+def test_tie_broken_by_fit_of_a_shared_category():
+    """A4 x1.414 vs a door, with a desk that fits both: the desk sits at its typical size only if the
+    door is right (chi^2 lower by >= TIE_CHI2), so the door's side wins."""
+    units = [unit("a4_long", 1.414), unit("door_h", 1.0), unit("desk_w", 1.0)]
+    best = S.consensus(units)
+    assert best == [(1, 2)]
+    assert S.chi2([units[0], units[2]]) - S.chi2([units[1], units[2]]) >= S.TIE_CHI2
+
+
+def test_lone_looked_up_size_does_not_overrule_a_standard():
+    units = [unit("tile_60", 1.0, 1.0, 1.0, 1.0), unit("door_h", 1.414)]
+    assert S.consensus(units) == [(0,)]
+
+
+def test_chi2_is_zero_for_one_category_and_grows_with_disagreement():
+    assert S.chi2([unit("a4_long", 1.0)]) == 0.0
+    assert S.chi2([unit("a4_long", 1.0), unit("a1_long", 1.03)]) > S.chi2([unit("a4_long", 1.0), unit("a1_long", 1.0)])
 
 
 # ---------- estimate_scale ----------
@@ -105,9 +148,11 @@ def test_refuses_without_rulers():
 
 def test_skips_invalid_lengths():
     rulers = [R("a4_long", px("a4_long")), R("a4_long", float("nan")), R("a4_long", 0.0), R("a4_long", -5.0),
-              R("a1_long", px("a1_long"))]
+              R("a4_long", None), R("a4_long", "74.25"), R("a1_long", px("a1_long"))]
     e = S.estimate_scale(rulers, CAT)
-    assert e.scale == pytest.approx(SCALE, rel=0.005) and e.n_used == 2
+    assert e.scale == pytest.approx(SCALE, rel=0.005) and e.n_used == 2 and "skipped 5" in e.reason
+    e = S.estimate_scale([R("a4_long", None), R(None, 100.0), R(["a4_long"], 100.0)], CAT)
+    assert e.scale is None and "skipped 3" in e.reason
 
 
 def test_exact_sheets_give_the_scale_with_a_tight_interval():
@@ -115,8 +160,8 @@ def test_exact_sheets_give_the_scale_with_a_tight_interval():
               R("door_h", px("door_h"))]
     e = S.estimate_scale(rulers, CAT)
     assert e.scale == pytest.approx(SCALE, rel=0.002)
-    assert e.ci95[0] < SCALE < e.ci95[1] and half_width(e) < 0.02
-    assert e.n_used == 4 and "MAP" in e.reason
+    assert e.ci95[0] < SCALE < e.ci95[1] and half_width(e) < 0.03
+    assert e.n_used == 4 and "MAP" in e.reason and not e.approximate
 
 
 def test_outlier_is_dropped_and_reported():
@@ -128,6 +173,41 @@ def test_outlier_is_dropped_and_reported():
 
 def test_exact_rulers_that_disagree_are_refused():
     e = S.estimate_scale([R("a4_long", px("a4_long")), R("tile_60", px("tile_60", 1.6))], CAT)
+    assert e.scale is None and "disagree" in e.reason
+
+
+LOOKED_UP = ("door_h", "desk_w", "whiteboard_h", "textbook_h")
+
+
+@pytest.mark.parametrize("s", [0.002, 0.004, 0.008])
+@pytest.mark.parametrize("known,f", [("a4_long", 1.414), ("a4_short", 1.414), ("a4_long", 0.6), ("a4_long", 0.75),
+                                     ("tile_60", 0.5), ("a1_long", 0.707), ("a1_long", 1.414)])
+@pytest.mark.parametrize("n_lookup", [2, 3, 4])
+def test_one_wrong_standard_never_beats_agreeing_looked_up_sizes(s, known, f, n_lookup):
+    """Reviewer B1(a): a misread / truncated sheet + furniture of typical size must not give a tight,
+    wrong number (refusing is fine; an answer must cover the truth)."""
+    rulers = [R(known, px(known, f, s))] + [R(c, px(c, 1.0, s)) for c in LOOKED_UP[:n_lookup]]
+    e = S.estimate_scale(rulers, CAT)
+    assert e.scale is None or e.ci95[0] <= s <= e.ci95[1]
+
+
+def test_wrong_a4_with_furniture_is_refused_with_a_reason():
+    e = S.estimate_scale([R("a4_long", px("a4_long", 1.414))] + [R(c, px(c)) for c in LOOKED_UP[:3]], CAT)
+    assert e.scale is None and "a4_long" in e.reason and "looked-up" in e.reason
+
+
+def test_misread_sheets_do_not_outvote_two_agreeing_categories():
+    """Reviewer B1(b): three A3 sheets read as A4 vs a tile and an A1 that agree (+ door, desk)."""
+    for extra in ([], ["door_h", "desk_w"]):
+        rulers = [R("a4_long", px("a4_long", 1.414))] * 3 + [R("tile_60", px("tile_60")), R("a1_long", px("a1_long"))]
+        rulers += [R(c, px(c)) for c in extra]
+        e = S.estimate_scale(rulers, CAT)
+        assert e.scale == pytest.approx(SCALE, rel=0.02) and e.ci95[0] <= SCALE <= e.ci95[1]
+        assert "dropped a4_long" in e.reason and not e.approximate
+
+
+def test_misread_sheets_against_one_standard_are_refused():
+    e = S.estimate_scale([R("a4_long", px("a4_long", 1.414))] * 2 + [R("tile_60", px("tile_60"))], CAT)
     assert e.scale is None and "disagree" in e.reason
 
 
@@ -156,7 +236,7 @@ def test_looked_up_sizes_only_give_an_approximate_but_honest_answer():
     e = S.estimate_scale(_all_at_max(), CAT)
     assert e.scale is not None and e.scale / SCALE - 1 < -0.05           # biased, as it must be
     assert e.ci95[0] <= SCALE <= e.ci95[1]
-    assert "approximate" in e.reason and "A4" in e.reason
+    assert "approximate" in e.reason and "A4" in e.reason and e.approximate
 
 
 def test_strict_d013_refuses_looked_up_only_scenes(monkeypatch):
