@@ -39,7 +39,7 @@ Decisions the spec leaves open go to `DECISIONS.md` (D-xxx). Acceptance = `accep
 camera frame (t_capture)
   -> tracker.update(image, t, proj_mask)      # livewall/track/*
   -> world mapping (homography)               # geometry.py / floor.py
-  -> kinematics (segment-wise SG)              # kinematics.py
+  -> kinematics (causal, LiveKinematics)       # kinematics.py
   -> study injectors (DelayLine, ErrorInjector)# inject.py  (identity outside studies)
   -> overlay render (wall or projector pixels) # overlay.py
 ```
@@ -52,15 +52,21 @@ capture-arrival. Camera exposure, USB and projector scan-out are measured glass-
 projecting a pattern and detecting it with the camera (M5 builds and tests this in simulation).
 4.3 **Projector feedback:** the camera sees what we project. Overlays may share the ball's colour.
 The tracker receives `proj_mask` (what we drew, mapped into camera pixels) and must neither lock onto
-it (AC-1.9) nor lose the real ball when they overlap (AC-1.10). Masking alone fails the second gate.
+it (AC-1.9) nor lose the real ball when they overlap (AC-1.10). In simulation (S4) the loop is closed:
+the projector draws the system's own shown positions 3 frames late plus an independent virtual ball,
+composited over the real ball; `proj_mask` is unshaken while the camera image shakes, so the mask is
+slightly misaligned as on real hardware. Masking alone fails AC-1.10; reading the mask fails both.
 
 ## 5. Modes
 5.1 **Throw / roll (ball).** Free fall, horizontal/oblique throw, pendulum, incline. Shows trail,
 velocity arrow, x(t)/y(t)/v(t), recovered g or a. Synthetic suites S1–S5 (`synth/suites.py`).
 5.2 **Walk the graph (body).** Student walks toward/away from the wall; the wall draws their x(t)
-and v(t) live, optionally against a target graph to match. Position = ankle keypoints (rtmlib,
-Apache-2.0) through a floor homography from 4 tape marks. Tested now on synthetic keypoints (exact
-geometry + realistic pose errors: noise, swaps, low confidence, ankle height above floor).
+and v(t) live, optionally against a target graph to match. Students face the wall (they watch their
+graph), so walking away is walking backwards. **Position = midpoint of the two heels' floor contacts**,
+from Halpe26 foot keypoints (rtmlib, Apache-2.0) through a floor homography from 4 tape marks; ankles
+sit 6–11 cm above the floor and must not be mapped as floor points. The camera looks along the walking
+axis, so pixel noise is largest in depth. Implementation: `floor.WalkEstimator` (agent-owned).
+Tested now on synthetic keypoints (exact geometry + noise, swaps, low confidence, smooth speed changes).
 5.3 **Draw the world (sketch → simulation).** A drawing (paper/whiteboard photo) becomes one of a
 **closed library** of templates (incline, ramp+ball, pendulum, projectile launcher, wall/obstacle);
 the model only extracts template + parameters into a JSON the teacher can inspect and edit; physics

@@ -19,3 +19,24 @@
   Mage-VL streaming VLM). Waiting for the exact link before assigning a role.
 - **D-007 Projector feedback is a first-class test (S4).** Render-aware masking alone loses the real
   ball when an overlay overlaps it; the baseline fails AC-1.10 by design to make this visible.
+- **D-008 (2026-12-19) Independent review of the M0 harness; all 15 findings fixed.** Main ones:
+  `proj_mask` leaked ground truth (now a closed-loop projector built from the system's own output);
+  coasts were self-labelled and unscored (now everything shown is scored, a miss = inf); speed was
+  scored offline instead of as displayed; sensor noise repeated every 6 frames (now fresh per frame,
+  seeded per frame so clips are deterministic even when interleaved); one fixed trajectory per scene
+  (now parameters drawn per seed); a missing physics estimate was skipped (now inf); the
+  glass-to-glass test gave the decoder its corners and averaged errors (now self-locating decoder,
+  per-event P95, blended frames); latency judged on any machine (now reference laptop only).
+- **D-009 Every software gate must be reachable.** `python -m livewall feasibility` runs simple
+  reference implementations (not shipped) and writes reports/FEASIBILITY.md. Recalibrated on that
+  evidence: AC-2.6 0.10 → 0.12 (reference 0.091), AC-2.8 0.10 → 0.15 m/s (reference 0.135: 2 px heel
+  noise along the camera's depth axis). All other values unchanged; each is reached by a reference.
+- **D-010 Score what the wall shows.** The tracker's `predicted` flag never changes a score; a
+  coasting prediction that is wrong is a false lock, a frame with nothing shown is a miss.
+- **D-011 Walk-the-graph truth = midpoint of the two heels' floor contacts; students face the wall;
+  speed changes are smooth (0.8 s raised cosine, peak ~2.4 m/s²).** A point-mass walker with instant
+  speed changes made the velocity gate unreachable by any causal estimator.
+- **D-012 Anti-gaming.** Protected files (PROTECTED.sha256, owner/QC regenerate with
+  `python -m livewall protect`), import boundary (system code may not import synth/metrics/bench),
+  hidden seeds (QC runs `--seed-start 1000`, results printed, never written), and a ratchet
+  (reports/RATCHET.json: gates passing at the last sign-off may not regress).

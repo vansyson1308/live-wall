@@ -33,10 +33,13 @@ class Nuisance:
     colour_cast: float = 0.0          # per-clip white-balance error amplitude (fraction)
     ball_desat: float = 0.0           # per-clip saturation loss of the ball, up to this fraction
     hands: int = 0                    # skin-coloured moving blobs (students' hands/faces)
+    hands_over: bool = False          # hands pass in front of the ball (drawn over it)
+    shake_px: float = 0.25            # per-frame camera shake SD (pixels)
+    exposure_drift: float = 0.03      # slow auto-exposure wander amplitude (fraction)
     orange_posters: int = 0           # static ball-hued rectangles
     occluder_x_m: tuple | None = None  # (x_left, x_right) vertical arm band, world metres
-    decoys: bool = False              # projected same-colour overlay in view
-    decoy_lag_s: float = 0.12
+    projection: bool = False          # closed-loop projected overlay (built by the bench from the
+                                      # tracker's own past outputs, synth/projector.py)
     jpeg_quality: int | None = None
     clutter: int = 12
 
@@ -48,7 +51,7 @@ class Frame:
     image: np.ndarray           # HxWx3 uint8 BGR
     gt_px: np.ndarray           # (2,) ball centre in pixels (blur centroid)
     gt_m: np.ndarray            # (2,) ball centre on the wall at t, metres
-    visible: bool               # >= 40% of the ball's coverage is unoccluded and in frame
+    visible: bool               # >= 40% of the ball's disc area is unoccluded and inside the frame
     proj_mask: np.ndarray | None = field(default=None, repr=False)  # where *we* projected
 
 
@@ -102,7 +105,10 @@ def _ball_shade(alpha_shape, centre_rel, radius_px, colour):
 
 
 def render_clip(scene: Scene, cam: WallCamera, fps: float = 60.0,
-                nuisance: Nuisance = Nuisance(), seed: int = 0) -> Iterator[Frame]:
+                nuisance: Nuisance = Nuisance(), seed: int = 0, projector=None) -> Iterator[Frame]:
+    """`projector(i, t) -> (alpha HxW float32 in [0,1], bgr colour) | None` is called lazily for
+    frame i, so it can be built from the tracker's outputs up to frame i-1 (closed loop). Its light
+    is composited OVER the scene, ball included, before sensor effects."""
     rng = np.random.default_rng(seed)
     n = nuisance
     bg = _background(cam, rng, n)
@@ -116,8 +122,8 @@ def render_clip(scene: Scene, cam: WallCamera, fps: float = 60.0,
         grey = ball.mean()
         ball = ball + (grey - ball) * rng.uniform(0, n.ball_desat)
     cast = 1 + rng.uniform(-n.colour_cast, n.colour_cast, 3) if n.colour_cast else np.ones(3)
-    noise_bank = [rng.normal(0, n.noise_sigma, (*shape, 3)).astype(np.float32) for _ in range(6)] \
-        if n.noise_sigma else None
+    drift_phase = rng.uniform(0, 2 * np.pi)
+    noise = np.empty((*shape, 3), np.float32)
     hand_paths = [(rng.uniform(0.3, cam.width_m - 0.3, 2), rng.uniform(0.3, 1.8, 2), rng.uniform(0.3, 1.2))
                   for _ in range(n.hands)]
 
@@ -134,50 +140,62 @@ def render_clip(scene: Scene, cam: WallCamera, fps: float = 60.0,
         gt_px = sub_px.mean(0)
 
         img = bg.copy()
-        proj_mask = None
-        if n.decoys:
-            proj = np.zeros(shape, np.uint8)
-            lag_t = np.clip(t - n.decoy_lag_s - np.arange(0, 0.3, 0.03), 0, None)
-            for p in cam.to_img(scene.pos(lag_t)):
-                cv2.circle(proj, (int(p[0]), int(p[1])), max(2, int(r_px * 0.6)), 255, -1, cv2.LINE_AA)
-            mp = cam.to_img(np.array([[cam.width_m - gt_m[0], gt_m[1]]]))[0]
-            cv2.circle(proj, (int(mp[0]), int(mp[1])), int(r_px), 255, -1, cv2.LINE_AA)
-            a = (proj.astype(np.float32) / 255.0)[..., None] * 0.85
-            img = img * (1 - a) + ball * a
-            proj_mask = cv2.dilate(proj, np.ones((5, 5), np.uint8))
 
+        hand_mask = np.zeros(shape, np.uint8) if n.hands else None
         for (xa, ya, f) in hand_paths:  # hands drift around the wall
             hx = xa[0] + (xa[1] - xa[0]) * (0.5 + 0.5 * np.sin(2 * np.pi * f * t))
             hy = ya[0] + (ya[1] - ya[0]) * (0.5 + 0.5 * np.cos(2 * np.pi * f * t))
             hp = cam.to_img(np.array([[hx, hy]]))[0]
-            cv2.ellipse(img, (int(hp[0]), int(hp[1])), (int(r_px * 1.6), int(r_px * 2.2)), 20, 0, 360,
-                        tuple(float(c) for c in SKIN_BGR), -1, cv2.LINE_AA)
+            cv2.ellipse(hand_mask, (int(hp[0]), int(hp[1])), (int(r_px * 1.6), int(r_px * 2.2)), 20, 0, 360,
+                        1, -1, cv2.LINE_AA)
+        if hand_mask is not None and not n.hands_over:
+            img[hand_mask > 0] = SKIN_BGR
 
         alpha, ay, ax = _alpha_roi(sub_px, r_px, shape)
-        cover_total = 0.0
         if alpha is not None:
             h_, w_ = alpha.shape
             shade = _ball_shade(alpha.shape, gt_px - (ax, ay), r_px, ball)
             roi = img[ay:ay + h_, ax:ax + w_]
             img[ay:ay + h_, ax:ax + w_] = roi * (1 - alpha[..., None]) + shade * alpha[..., None]
-            cover_total = float(alpha.sum())
 
-        visible = cover_total > 0
+        occl = np.zeros(shape, np.uint8)
         if occ_poly is not None:
-            occ = np.zeros(shape, np.uint8)
-            cv2.fillConvexPoly(occ, occ_poly, 1)
-            if alpha is not None:
-                covered = float((alpha * occ[ay:ay + alpha.shape[0], ax:ax + alpha.shape[1]]).sum())
-                visible = visible and (cover_total - covered) >= 0.4 * cover_total
-            img[occ > 0] = SKIN_BGR * 0.85
-        if not (0 <= gt_px[0] < cam.width_px and 0 <= gt_px[1] < cam.height_px):
-            visible = False
+            cv2.fillConvexPoly(occl, occ_poly, 1)
+            img[occl > 0] = SKIN_BGR * 0.85
+        if hand_mask is not None and n.hands_over:
+            img[hand_mask > 0] = SKIN_BGR
+            occl |= hand_mask
+        visible = False
+        if alpha is not None:
+            unocc = float((alpha * (1 - occl[ay:ay + alpha.shape[0], ax:ax + alpha.shape[1]])).sum())
+            visible = unocc >= 0.4 * np.pi * r_px ** 2   # in-frame and unoccluded share of the disc
 
-        img = img * cast
+        proj_mask = None
+        if projector is not None:
+            pr = projector(i, t)
+            if pr is not None:
+                pa, pcol = pr
+                img = img * (1 - pa[..., None]) + np.asarray(pcol, np.float32) * pa[..., None]
+                proj_mask = cv2.dilate((pa > 0.02).astype(np.uint8) * 255, np.ones((5, 5), np.uint8))
+
+        # camera: sub-pixel shake, auto-exposure drift
+        if n.shake_px:
+            dx, dy = rng.normal(0, n.shake_px, 2)
+            M = np.float32([[1, 0, dx], [0, 1, dy]])
+            img = cv2.warpAffine(img, M, (shape[1], shape[0]), borderMode=cv2.BORDER_REFLECT)
+            # proj_mask is NOT shaken: the system knows what it drew in calibrated coordinates,
+            # the camera sees it shifted -> realistic small mask misalignment
+            gt_px = gt_px + (dx, dy)
+        gain = 1 + n.exposure_drift * np.sin(2 * np.pi * 0.4 * t + drift_phase)
         if n.gain_jitter:
-            img = img * (1 + rng.uniform(-n.gain_jitter, n.gain_jitter))
-        if noise_bank is not None:
-            img = img + noise_bank[i % len(noise_bank)]
+            gain *= 1 + rng.uniform(-n.gain_jitter, n.gain_jitter)
+        img = img * (cast * gain)
+        if n.noise_sigma:
+            # fresh sensor noise every frame; cv2.randn uses OpenCV's global RNG, so seed it per frame
+            # (keeps clips deterministic even when several generators are interleaved)
+            cv2.setRNGSeed((int(seed) * 1_000_003 + i * 7919 + 1) & 0x7FFFFFFF)
+            cv2.randn(noise, (0, 0, 0), (n.noise_sigma,) * 3)
+            img = img + noise
         img = np.clip(img, 0, 255).astype(np.uint8)
         if n.jpeg_quality:
             ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, n.jpeg_quality])

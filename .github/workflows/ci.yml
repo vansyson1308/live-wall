@@ -20,6 +20,7 @@ jobs:
       # Enforces gates up to MILESTONE. Latency gates are judged on the reference laptop
       # (SPEC §7); CI numbers are recorded in the artifact, not compared across machines.
       - run: pytest -q -m acceptance
+      - run: python -m livewall bench --quiet --seeds 2 --seed-start 1000   # hidden-style seeds, printed only
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: bench, path: reports/}

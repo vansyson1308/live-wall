@@ -124,33 +124,55 @@ class InclineRoll(Scene):
 @dataclass
 class Walker(Scene):
     """Walk-the-graph: a person's floor position x(t) (metres from the wall origin).
-    Piecewise: stand, walk away at v1, stop, walk back at v2. Used for the pose path,
-    which is tested on keypoints rather than rendered pixels (docs/SPEC.md §5.2)."""
-    segments: tuple = ((0.6, 0.0), (1.5, 0.9), (0.8, 0.0), (1.2, -1.2))  # (seconds, velocity m/s)
+    Segments of constant target velocity (stand, walk away, stop, walk back); people do not change
+    speed instantly, so velocity moves between targets with a raised-cosine ramp of `ramp_s`.
+    Tested on keypoints rather than rendered pixels (docs/SPEC.md §5.2)."""
+    segments: tuple = ((0.8, 0.0), (1.8, 0.9), (1.0, 0.0), (1.6, -1.2))  # (seconds, velocity m/s)
     x0: float = 0.8
+    ramp_s: float = 0.8   # peak acceleration ~2.4 m/s^2 for the 1.2 m/s reversal
 
     def __post_init__(self):
         self.duration = float(sum(s for s, _ in self.segments))
+        dt = 1e-3
+        tg = np.arange(0, self.duration + 0.5, dt)
+        v = np.zeros_like(tg)
+        start, prev = 0.0, 0.0
+        for dur, vt in self.segments:
+            m = tg >= start
+            ramp = np.clip((tg[m] - start) / self.ramp_s, 0, 1)
+            v[m] = prev + (vt - prev) * (0.5 - 0.5 * np.cos(np.pi * ramp))
+            prev, start = vt, start + dur
+        self._tg = tg
+        self._x = self.x0 + np.concatenate([[0], np.cumsum((v[1:] + v[:-1]) / 2 * dt)])
 
     def pos(self, t):
         t = np.asarray(t, float)
-        x = np.full_like(t, self.x0)
-        start, xs = 0.0, self.x0
-        for dur, v in self.segments:
-            m = (t >= start) & (t < start + dur)
-            x[m] = xs + v * (t[m] - start)
-            later = t >= start + dur
-            x[later] = xs + v * dur
-            xs += v * dur
-            start += dur
+        x = np.interp(t, self._tg, self._x)
         return np.stack([x, np.zeros_like(x)], 1)
 
 
-def default_scenes() -> dict[str, Scene]:
+def default_scenes(seed: int | None = None) -> dict[str, Scene]:
+    """The benchmark scenes. seed=None -> nominal parameters (docs, demo). An integer seed draws
+    every physical parameter from a range, so trackers cannot be tuned to one trajectory and QC
+    can run hidden seeds (AGENTS.md)."""
+    if seed is None:
+        return {
+            "free_fall": FreeFall("free_fall", duration=1.0),
+            "projectile": Projectile("projectile", duration=1.2),
+            "pendulum": Pendulum("pendulum", duration=3.0),
+            "incline": InclineRoll("incline", duration=1.6),
+            "fast_throw": Projectile("fast_throw", duration=0.8, x0=0.3, y0=0.5, vx=5.5, vy=3.0, t0=0.1),
+        }
+    r = np.random.default_rng(10_000 + seed)
+    u = lambda a, b: float(r.uniform(a, b))
     return {
-        "free_fall": FreeFall("free_fall", duration=1.0),
-        "projectile": Projectile("projectile", duration=1.2),
-        "pendulum": Pendulum("pendulum", duration=3.0),
-        "incline": InclineRoll("incline", duration=1.6),
-        "fast_throw": Projectile("fast_throw", duration=0.8, x0=0.3, y0=0.5, vx=5.5, vy=3.0, t0=0.1),
+        "free_fall": FreeFall("free_fall", duration=1.0, x0=u(0.6, 1.6), y0=u(1.7, 2.05), hold=u(0.2, 0.4)),
+        "projectile": Projectile("projectile", duration=1.3, x0=u(0.3, 0.8), y0=u(0.4, 0.9),
+                                 vx=u(2.0, 3.0), vy=u(3.4, 4.4), t0=u(0.1, 0.3)),
+        "pendulum": Pendulum("pendulum", duration=3.0, px=u(1.2, 2.8), py=u(2.0, 2.15), length=u(1.0, 1.5),
+                             theta0_deg=u(20, 35), damping=u(0.02, 0.1)),
+        "incline": InclineRoll("incline", duration=1.6, x0=u(0.3, 0.8), y0=u(1.4, 1.8), angle_deg=u(12, 28),
+                               t0=u(0.2, 0.4)),
+        "fast_throw": Projectile("fast_throw", duration=0.8, x0=u(0.2, 0.5), y0=u(0.4, 0.7), vx=u(4.5, 6.0),
+                                 vy=u(2.5, 3.5), t0=u(0.05, 0.15)),
     }

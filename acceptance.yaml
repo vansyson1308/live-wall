@@ -29,6 +29,8 @@ gates:
   - {id: AC-1.11, milestone: M1, metric: S5_fast.availability, op: ">=", value: 0.90}
   - {id: AC-1.12, milestone: M1, metric: S5_fast.median_err_cm, op: "<=", value: 1.5}
   - {id: AC-1.13, milestone: M1, metric: ALL.false_lock_rate, op: "<=", value: 0.01}
+  - {id: AC-1.14, milestone: M1, metric: S3_occlusion.max_reacquire_frames, op: "<=", value: 6,
+     why: "after the arm or a hand uncovers the ball, it is shown correctly again within 100 ms"}
 
   # ---------- M2: what the class reads off the wall (kinematics) ----------
   - {id: AC-2.1, milestone: M2, metric: S1_clean.phys_rel_err.g, op: "<=", value: 0.02,
@@ -37,21 +39,28 @@ gates:
   - {id: AC-2.3, milestone: M2, metric: S1_clean.phys_rel_err.half_period, op: "<=", value: 0.01}
   - {id: AC-2.4, milestone: M2, metric: S1_clean.phys_rel_err.a_along, op: "<=", value: 0.03}
   - {id: AC-2.5, milestone: M2, metric: S1_clean.speed_rel_rmse, op: "<=", value: 0.05}
-  - {id: AC-2.6, milestone: M2, metric: S2_hard.speed_rel_rmse, op: "<=", value: 0.10}
+  - {id: AC-2.6, milestone: M2, metric: S2_hard.speed_rel_rmse, op: "<=", value: 0.12,
+     why: "oracle + 4 mm noise, causal quadratic window 13: worst clip 0.10 (D-009)"}
   - {id: AC-2.7, milestone: M2, metric: WALK.pos_rmse_cm, op: "<=", value: 5.0,
      why: "walk-the-graph: the student's own x(t) on the wall"}
-  - {id: AC-2.8, milestone: M2, metric: WALK.vel_rmse_mps, op: "<=", value: 0.10}
+  - {id: AC-2.8, milestone: M2, metric: WALK.vel_rmse_mps, op: "<=", value: 0.15,
+     why: "reference CV-Kalman on heel midpoint 0.135; 2 px heel noise along the depth axis (D-009)"}
 
   # ---------- M3: latency instrumentation and the study instrument ----------
-  - {id: AC-3.1, milestone: M3, metric: LATENCY.total.p95, op: "<=", value: 25.0,
-     why: "software path capture->overlay at 960x540, reference laptop; CI runs at 3x (see SPEC §7)"}
-  - {id: AC-3.2, milestone: M3, metric: LATENCY.total.jitter_sd, op: "<=", value: 5.0,
+  - {id: AC-3.1, milestone: M3, metric: LATENCY.total.p95, op: "<=", value: 25.0, reference_machine_only: true,
+     why: "software path capture->overlay at 960x540, all suites, judged only on the reference laptop"}
+  - {id: AC-3.2, milestone: M3, metric: LATENCY.total.jitter_sd, op: "<=", value: 5.0, reference_machine_only: true,
      why: "jitter must be < 1/6 of the 33 ms smallest injected step"}
-  - {id: AC-3.3, milestone: M3, metric: G2G.sim_mean_abs_err_ms, op: "<=", value: 2.0,
-     why: "glass-to-glass analyzer recovers a known simulated latency (240 fps recording)"}
-  - {id: AC-3.4, milestone: M3, metric: G2G.barcode_decode_rate, op: ">=", value: 0.995}
-  - {id: AC-3.5, milestone: M3, metric: STAIR.median_rel_bias, op: "<=", value: 0.10,
-     why: "1-up/3-down staircase recovers simulated observers' 79.4% point"}
+  - {id: AC-3.3, milestone: M3, metric: G2G.per_event_p95_abs_err_ms, op: "<=", value: 4.2,
+     why: "per event, not on the mean; 4.2 ms = one 240 fps recording frame (Warburton 2022)"}
+  - {id: AC-3.4, milestone: M3, metric: G2G.barcode_decode_rate, op: ">=", value: 0.995,
+     why: "decoder must locate the strip itself (no corners given)"}
+  - {id: AC-3.7, milestone: M3, metric: G2G.blend_wrong_rate, op: "<=", value: 0.0,
+     why: "a frame blending two consecutive codes may decode to either or to None, never to a third"}
+  - {id: AC-3.5, milestone: M3, metric: STAIR.median_rel_abs_err, op: "<=", value: 0.10,
+     why: "1-up/3-down staircase recovers simulated observers' 79.4% point (per observer)"}
+  - {id: AC-3.8, milestone: M3, metric: STAIR.abs_median_bias, op: "<=", value: 0.05,
+     why: "systematic over/under-estimation across observers"}
   - {id: AC-3.6, milestone: M3, metric: STAIR.median_trials, op: "<=", value: 80,
      why: "a child can do ~80 trials per condition in one lesson block"}
 

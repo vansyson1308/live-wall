@@ -12,6 +12,7 @@ projected physics (docs/STUDY_PROTOCOL.md), then as a classroom product.
 pip install -e ".[dev]"
 pytest -q -m "not acceptance"     # harness unit tests
 python -m livewall bench          # all benchmarks + acceptance gate table
+python -m livewall feasibility    # reference implementations vs gates -> reports/FEASIBILITY.md
 python -m livewall demo --scene projectile --delay-ms 0
 python -m livewall demo --scene projectile --delay-ms 300 --out reports/demo_300ms.mp4
 ```
@@ -30,5 +31,8 @@ python -m livewall demo --scene projectile --delay-ms 300 --out reports/demo_300
   Máy chiếu chỉ đấu nối ở M6.
 - **Chỉ tiêu:** mọi chỉ tiêu nghiệm thu nằm trong `acceptance.yaml`. Chỉ tiêu đạt hay trượt do lệnh
   `bench` quyết định, không do người hay agent tự khai.
+- **Chống "ăn gian" chỉ tiêu:** file trọng tài được khoá bằng mã băm, agent không được import dữ
+  liệu đáp án, QC chạy thêm seed ẩn, và chỉ tiêu đã đạt không được tụt (ratchet).
+- **Chỉ tiêu nào cũng làm được:** `feasibility` chứng minh bằng bản cài đặt tham chiếu.
 - **Bài công bố:** nhắm vào ngưỡng độ trễ và sai số theo vết chấp nhận được với học sinh. Đây là
   khoảng trống chưa có nghiên cứu nào đo.

@@ -1,0 +1,160 @@
+"""Tests of the referee itself (bench, gates, metrics, boundaries). PROTECTED.
+If one of these fails, no number in reports/ can be trusted."""
+import ast
+import hashlib
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from livewall.bench import check_gates, run_clip
+from livewall.geometry import make_wall_camera
+from livewall.metrics import kinematics as km
+from livewall.metrics.tracking import FrameRecord, pool, tracking_metrics
+from livewall.synth.render import Nuisance, render_clip
+from livewall.synth.scenes import default_scenes
+from livewall.synth.suites import SUITES, iter_suite
+from livewall.track.base import Detection
+
+ROOT = Path(__file__).resolve().parents[1]
+REFEREE = ("livewall.synth", "livewall.metrics", "livewall.bench", "livewall.feasibility")
+
+
+# ---------- gate semantics ----------
+def _gates(tmp_path, text):
+    f = tmp_path / "g.yaml"
+    f.write_text("gates:\n" + text)
+    return f
+
+
+def test_check_gates_missing_inf_and_machine(tmp_path):
+    f = _gates(tmp_path, """
+  - {id: A, milestone: M1, metric: X.a, op: "<=", value: 1}
+  - {id: B, milestone: M1, metric: X.b, op: "<=", value: 1}
+  - {id: C, milestone: M1, metric: X.c, op: ">=", value: 1}
+  - {id: D, milestone: M1, metric: X.d, op: "<=", value: 1, reference_machine_only: true}
+  - {id: E, milestone: M1, metric: X.e, op: "<=", value: 1}
+  - {id: F, milestone: M6, metric: X.f, op: "<=", value: 1, status: pending_hardware}
+""")
+    rep = {"meta": {"machine_id": "ci"}, "X": {"a": float("nan"), "b": float("inf"), "c": 2.0, "d": 0.5}}
+    res = {g["id"]: r for g, _, r in check_gates(rep, f)}
+    assert res == {"A": "MISSING", "B": "FAIL", "C": "PASS", "D": "SKIP_MACHINE(PASS)",
+                   "E": "MISSING", "F": "PENDING_HW"}
+    rep["meta"]["machine_id"] = "reference-laptop"
+    assert {g["id"]: r for g, _, r in check_gates(rep, f)}["D"] == "PASS"
+
+
+# ---------- metric semantics ----------
+def test_pool_concatenates_and_empty_clip_is_nan():
+    gt = np.zeros(2)
+    a = tracking_metrics([FrameRecord(i, True, gt, gt + [0.001, 0]) for i in range(99)])
+    b = tracking_metrics([FrameRecord(0, True, gt, None)])
+    assert pool([a, b])["p95_err_cm"] == pytest.approx(0.1)      # 1 inf in 100 frames: p95 finite
+    assert pool([a, b])["availability"] == 0.0                   # worst clip
+    empty = tracking_metrics([FrameRecord(0, False, gt, None)])
+    assert np.isnan(pool([a, empty])["median_err_cm"])
+
+
+def test_missing_physics_estimate_scores_inf():
+    sc = default_scenes()["free_fall"]
+    recs = [FrameRecord(t, True, sc.pos(np.array([t]))[0], None) for t in np.arange(0, sc.duration, 1 / 60)]
+    assert all(v == float("inf") for v in km.physics_errors(sc, recs).values())
+
+
+def test_displayed_speed_none_is_penalised():
+    sc = default_scenes()["projectile"]
+    recs = [FrameRecord(t, True, sc.pos(np.array([t]))[0], sc.pos(np.array([t]))[0], None)
+            for t in np.arange(0, sc.duration, 1 / 60)]
+    assert km.displayed_speed_rel_rmse(sc, recs) > 0.9
+
+
+# ---------- renderer and suites ----------
+def test_render_deterministic_when_interleaved():
+    cam = make_wall_camera()
+    sc = default_scenes()["projectile"]
+    n = Nuisance(noise_sigma=5)
+    a, b = render_clip(sc, cam, 60, n, seed=7), render_clip(sc, cam, 60, n, seed=7)
+    c = render_clip(sc, cam, 60, n, seed=8)
+    for x, _, y in zip(a, c, b):           # interleave three generators
+        assert np.array_equal(x.image, y.image)
+
+
+def test_seeds_change_scene_parameters():
+    a, b = default_scenes(0)["projectile"], default_scenes(1)["projectile"]
+    assert not np.allclose(a.pos(np.array([0.3])), b.pos(np.array([0.3])))
+
+
+def test_occluder_hides_the_ball():
+    cam = make_wall_camera()
+    _, sc, nuis, seed = next(c for c in iter_suite("S3_occlusion", (0,)) if "projectile" in c[0])
+    vis = [f.visible for f in render_clip(sc, cam, 60, nuis, seed)]
+    assert 0.05 < 1 - np.mean(vis) < 0.6
+
+
+def test_all_suites_have_clips():
+    for s in SUITES:
+        assert list(iter_suite(s, (0,)))
+
+
+# ---------- S4 cannot be passed by reading the projector mask ----------
+class _MaskOnly:
+    """Cheater: reports the centroid of the newest thing the projector drew."""
+    name = "mask-only"
+
+    def reset(self):
+        pass
+
+    def update(self, image, t, proj_mask=None):
+        if proj_mask is None or proj_mask.max() == 0:
+            return None
+        ys, xs = np.nonzero(proj_mask >= proj_mask.max() * 0.9)
+        return Detection(np.array([xs.mean(), ys.mean()]), 1.0)
+
+
+def test_mask_only_tracker_fails_s4():
+    cam = make_wall_camera()
+    _, sc, nuis, seed = next(iter_suite("S4_projector_feedback", (0,)))
+    m = tracking_metrics(run_clip(_MaskOnly(), sc, nuis, seed, cam))
+    assert m.availability < 0.5
+
+
+# ---------- boundaries ----------
+def _imports(path):
+    out = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            out |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            out.add(node.module)
+    return out
+
+
+SYSTEM = ["livewall/track", "livewall/kinematics.py", "livewall/floor.py", "livewall/overlay.py",
+          "livewall/inject.py", "livewall/latency", "livewall/study", "livewall/geometry.py"]
+
+
+def test_system_never_imports_the_referee():
+    files = []
+    for p in SYSTEM:
+        q = ROOT / p
+        files += sorted(q.rglob("*.py")) if q.is_dir() else [q]
+    for sub in ("sketch", "app.py", "projector", "pose"):   # future system modules
+        q = ROOT / "livewall" / sub
+        if q.exists():
+            files += sorted(q.rglob("*.py")) if q.is_dir() else [q]
+    bad = [(f.relative_to(ROOT).as_posix(), m) for f in files for m in _imports(f)
+           if any(m == r or m.startswith(r + ".") for r in REFEREE)]
+    assert not bad, f"system code imports the referee: {bad}"
+
+
+def test_protected_files_match_manifest():
+    """Tripwire for QC: PROTECTED.sha256 is regenerated only by the owner (`python -m livewall protect`)."""
+    man = ROOT / "PROTECTED.sha256"
+    assert man.exists()
+    bad = []
+    for line in man.read_text().splitlines():
+        digest, rel = line.split(maxsplit=1)
+        f = ROOT / rel
+        if not f.exists() or hashlib.sha256(f.read_bytes()).hexdigest() != digest:
+            bad.append(rel)
+    assert not bad, f"protected files changed (owner/QC only): {bad}"

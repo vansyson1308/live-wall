@@ -11,8 +11,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from livewall.geometry import apply_h, estimate_homography
+from livewall.kinematics import LiveKinematics
 
-# Halpe26 / COCO-17 ankle indices (rtmlib body models)
+# Halpe26 ankle indices (rtmlib body models); heels/toes are 20-25 (synth/keypoints.py)
 L_ANKLE, R_ANKLE = 15, 16
 
 
@@ -33,3 +34,19 @@ class FloorMapper:
         if not idx:
             return None
         return apply_h(self.H_floor_from_img, keypoints[idx]).mean(0)
+
+
+class WalkEstimator:
+    """Live walk-the-graph estimate, called once per pose frame by the bench and the app.
+    push(t, keypoints[26,2], scores[26]) -> (position_m [x, y] | None, velocity_mps [vx, vy] | None).
+    Baseline: ankle midpoint + causal quadratic velocity. Agent-owned: improve freely."""
+
+    def __init__(self, mapper: FloorMapper):
+        self.mapper = mapper
+        self.kin = LiveKinematics(max_gap_s=0.1)
+
+    def push(self, t, keypoints, scores=None):
+        p = self.mapper.feet_position(keypoints, scores)
+        if p is None:
+            return None, None
+        return p, self.kin.push(t, p)

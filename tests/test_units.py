@@ -79,12 +79,13 @@ def test_tracking_metrics_definitions():
             FrameRecord(1, True, gt, gt + [0.2, 0]),           # false lock (20 cm)
             FrameRecord(2, True, gt, None),                    # miss
             FrameRecord(3, False, gt, None),                   # invisible, no output: fine
-            FrameRecord(4, True, gt, gt, predicted=True)]      # coast: not a hit
+            FrameRecord(4, True, gt, gt + [0.3, 0], real=False)]  # bad coast: still scored
     m = tracking_metrics(recs)
     assert m.visible_frames == 4
     assert m.availability == pytest.approx(0.25)
-    assert m.false_lock_rate == pytest.approx(0.5)
+    assert m.false_lock_rate == pytest.approx(2 / 3)
     assert m.max_loss_run == 3
+    assert m.p95_err_cm == float("inf")      # the miss counts as an infinite error
 
 
 def test_velocity_handles_gaps_without_inventing_numbers():
@@ -138,7 +139,7 @@ def test_observer_inverse():
 # ---------- glass-to-glass ----------
 @pytest.mark.parametrize("code", [0, 1, 12345, 65535])
 def test_barcode_roundtrip(code):
-    assert g2g.decode_barcode(g2g.render_barcode(code)) == code
+    assert g2g.decode_barcode(g2g.render_barcode(code), locate=False) == code
 
 
 def test_barcode_rejects_garbage():

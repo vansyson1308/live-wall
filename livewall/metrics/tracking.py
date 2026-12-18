@@ -1,11 +1,13 @@
-"""Tracking accuracy metrics, computed in metres on the wall plane.
+"""Tracking accuracy metrics, in metres on the wall plane. PROTECTED (AGENTS.md).
 
-Definitions are normative (docs/ACCEPTANCE.md §1). A detection "hits" when it is a real
-measurement (not a Kalman coast) within HIT_RADIUS_M of ground truth on a visible frame.
+Normative definitions: docs/ACCEPTANCE.md §1. What is scored is what the wall SHOWS on every
+visible frame — real measurements and coasting predictions alike. A frame with nothing shown is a
+miss with infinite error. The tracker's own `predicted` flag is diagnostic only and never changes
+a score, so a tracker cannot hide its bad frames by relabelling them.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
@@ -17,72 +19,88 @@ class FrameRecord:
     t: float
     visible: bool
     gt_m: np.ndarray
-    det_m: np.ndarray | None      # None = no output
-    predicted: bool = False
+    shown_m: np.ndarray | None          # position the wall displays for this frame (None = nothing)
+    shown_v: np.ndarray | None = None   # velocity the wall displays (m/s), None = not shown
+    real: bool = True                   # diagnostic: tracker said it measured (not coasted)
 
 
 @dataclass
 class TrackingMetrics:
     frames: int
     visible_frames: int
-    median_err_cm: float
-    p95_err_cm: float
-    rmse_cm: float
-    availability: float           # hits / visible frames
-    false_lock_rate: float        # real detections > HIT_RADIUS_M from the ball / all real detections
-    max_loss_run: int             # longest run of visible frames without a hit
+    median_err_cm: float      # over visible frames; misses count as +inf
+    p95_err_cm: float         # over visible frames; misses count as +inf
+    availability: float       # visible frames shown within HIT_RADIUS_M / visible frames
+    false_lock_rate: float    # shown frames > HIT_RADIUS_M from the ball / shown frames
+    max_loss_run: int         # longest run of visible frames without a hit
+    max_reacquire_frames: int  # after each invisible->visible transition, frames until the first hit
+    errors_cm: list = field(default_factory=list, repr=False)  # per visible frame (inf = miss)
 
     def as_dict(self):
-        return asdict(self)
+        d = asdict(self)
+        d.pop("errors_cm")
+        return d
+
+
+def _err(r: FrameRecord) -> float:
+    return float("inf") if r.shown_m is None else float(np.linalg.norm(r.shown_m - r.gt_m))
 
 
 def tracking_metrics(recs: list[FrameRecord]) -> TrackingMetrics:
-    errs, hits_flags, wrong, real = [], [], 0, 0
-    for r in recs:
-        real_det = r.det_m is not None and not r.predicted
-        if real_det:
-            real += 1
-            e = float(np.linalg.norm(r.det_m - r.gt_m))
-            if r.visible:
-                errs.append(e)
-            if e > HIT_RADIUS_M:  # locked onto something that is not the ball
-                wrong += 1
-        if r.visible:
-            hits_flags.append(real_det and float(np.linalg.norm(r.det_m - r.gt_m)) <= HIT_RADIUS_M)
+    vis_err = [(_err(r) * 100) for r in recs if r.visible]
+    shown = [r for r in recs if r.shown_m is not None]
+    wrong = sum(1 for r in shown if _err(r) > HIT_RADIUS_M)
 
+    hits = [r.visible and _err(r) <= HIT_RADIUS_M for r in recs]
     run = best = 0
-    for h in hits_flags:
-        run = 0 if h else run + 1
-        best = max(best, run)
+    for r, h in zip(recs, hits):
+        if r.visible:
+            run = 0 if h else run + 1
+            best = max(best, run)
 
-    vis = len(hits_flags)
-    if not errs:
-        return TrackingMetrics(len(recs), vis, float("nan"), float("nan"), float("nan"),
-                               0.0 if vis else float("nan"), float(wrong / real) if real else 0.0, int(best))
-    e = np.array(errs) * 100
+    reacq, waiting, k = 0, False, 0
+    for idx, r in enumerate(recs):
+        if not r.visible:
+            waiting, k = True, 0
+            continue
+        if waiting:
+            if hits[idx]:
+                reacq = max(reacq, k)
+                waiting = False
+            else:
+                k += 1
+    if waiting:
+        reacq = max(reacq, k)
+
+    e = np.array(vis_err, float)
+    nvis = len(e)
     return TrackingMetrics(
         frames=len(recs),
-        visible_frames=vis,
-        median_err_cm=float(np.nanmedian(e)),
-        p95_err_cm=float(np.nanpercentile(e, 95)),
-        rmse_cm=float(np.sqrt(np.nanmean(e ** 2))),
-        availability=float(np.mean(hits_flags)) if vis else float("nan"),
-        false_lock_rate=float(wrong / real) if real else 0.0,
+        visible_frames=nvis,
+        median_err_cm=float(np.median(e)) if nvis else float("nan"),
+        p95_err_cm=float(np.percentile(e, 95, method="higher")) if nvis else float("nan"),
+        availability=float(np.mean(e <= HIT_RADIUS_M * 100)) if nvis else float("nan"),
+        false_lock_rate=float(wrong / len(shown)) if shown else 0.0,
         max_loss_run=int(best),
+        max_reacquire_frames=int(reacq),
+        errors_cm=vis_err,
     )
 
 
 def pool(ms: list[TrackingMetrics]) -> dict:
-    """Suite-level summary: worst case for rates, frame-weighted for errors (conservative)."""
-    if not ms:
-        return {}
-    w = np.array([m.visible_frames for m in ms], float)
-    w = w / w.sum() if w.sum() else np.ones(len(ms)) / len(ms)
+    """Suite-level: medians/percentiles over the concatenated per-frame errors of all clips
+    (misses included as inf); rates and runs take the worst clip. A clip with no visible frames
+    makes the suite NaN (= MISSING = not passed)."""
+    if not ms or any(m.visible_frames == 0 for m in ms):
+        nan = float("nan")
+        return {"median_err_cm": nan, "p95_err_cm": nan, "availability": nan, "false_lock_rate": nan,
+                "max_loss_run": nan, "max_reacquire_frames": nan}
+    e = np.concatenate([np.asarray(m.errors_cm, float) for m in ms])
     return {
-        "median_err_cm": float(np.nansum([m.median_err_cm for m in ms] * w)),
-        "p95_err_cm": float(np.nanmax([m.p95_err_cm for m in ms])),
-        "rmse_cm": float(np.sqrt(np.nansum(np.array([m.rmse_cm for m in ms]) ** 2 * w))),
-        "availability": float(np.nanmin([m.availability for m in ms])),
-        "false_lock_rate": float(np.nanmax([m.false_lock_rate for m in ms])),
+        "median_err_cm": float(np.median(e)),
+        "p95_err_cm": float(np.percentile(e, 95, method="higher")),
+        "availability": float(min(m.availability for m in ms)),
+        "false_lock_rate": float(max(m.false_lock_rate for m in ms)),
         "max_loss_run": int(max(m.max_loss_run for m in ms)),
+        "max_reacquire_frames": int(max(m.max_reacquire_frames for m in ms)),
     }

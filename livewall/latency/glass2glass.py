@@ -7,7 +7,7 @@ event onset, per trial. A frame-counter barcode in the projected image additiona
 which camera frame each response came from, so the end-to-end delay can be split into
 camera+capture vs processing vs display.
 
-Everything here is testable now on simulated recordings (tests/test_glass2glass.py).
+Everything here is testable now on simulated recordings (tests/test_units.py, bench G2G).
 """
 from __future__ import annotations
 
@@ -37,24 +37,69 @@ def encode_bits(counter: int) -> list[int]:
     return [1, 0, 1] + bits + [parity, 0, 1]  # start guard, payload, parity, stop guard
 
 
+FRAME = 4   # white quiet-frame thickness (px at native scale) so the strip can be located
+MARGIN = 4  # dark gap between frame and cells
+
+
 def render_barcode(counter: int, cell: int = 12, height: int = 24) -> np.ndarray:
+    """Cells inside a white frame: [frame][margin][cells][margin][frame]."""
     bits = encode_bits(counter)
-    img = np.zeros((height, cell * len(bits)), np.uint8)
+    w_cells = cell * len(bits)
+    pad = FRAME + MARGIN
+    img = np.zeros((height + 2 * pad, w_cells + 2 * pad), np.uint8)
+    img[:FRAME, :] = img[-FRAME:, :] = 255
+    img[:, :FRAME] = img[:, -FRAME:] = 255
     for i, b in enumerate(bits):
         if b:
-            img[:, i * cell:(i + 1) * cell] = 255
+            img[pad:pad + height, pad + i * cell: pad + (i + 1) * cell] = 255
     return img
 
 
-def decode_barcode(img: np.ndarray, corners: np.ndarray | None = None) -> int | None:
-    """Decode a (possibly warped, blurred, noisy) barcode. `corners` = 4 points TL,TR,BR,BL of
-    the strip in `img`; None = img is already the strip. Returns None if guards/parity fail."""
+def locate_barcode(gray: np.ndarray) -> np.ndarray | None:
+    """Find the white frame of the strip; returns its 4 outer corners TL,TR,BR,BL or None."""
+    _, bw = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    cnts, hier = cv2.findContours(bw, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    n = len(encode_bits(0))
+    want = (n * 12 + 2 * (FRAME + MARGIN)) / (24 + 2 * (FRAME + MARGIN))
+    best, best_score = None, 0.0
+    for c in cnts:
+        a = cv2.contourArea(c)
+        if a < 500:
+            continue
+        rect = cv2.minAreaRect(c)
+        (w, h) = rect[1]
+        if min(w, h) < 5:
+            continue
+        ar = max(w, h) / min(w, h)
+        score = a / (1 + abs(ar - want))
+        if score > best_score:
+            best, best_score = c, score
+    if best is None:
+        return None
+    approx = cv2.approxPolyDP(best, 0.02 * cv2.arcLength(best, True), True)
+    if len(approx) != 4:
+        approx = cv2.boxPoints(cv2.minAreaRect(best))
+    p = np.asarray(approx, np.float32).reshape(4, 2)
+    s, d = p.sum(1), np.diff(p, axis=1).ravel()
+    return np.float32([p[np.argmin(s)], p[np.argmin(d)], p[np.argmax(s)], p[np.argmax(d)]])
+
+
+def decode_barcode(img: np.ndarray, locate: bool = True) -> int | None:
+    """Decode a (possibly warped, blurred, noisy) barcode somewhere in `img`. The strip is located
+    by its white frame (locate=False: img is exactly the rendered strip). None if not found or
+    guards/parity fail. A frame blending two consecutive codes decodes to one of them or None
+    (Gray code: consecutive counters differ in one bit)."""
     n = len(encode_bits(0))
     g = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    if corners is not None:
-        w, h = n * 12, 24
-        M = cv2.getPerspectiveTransform(np.float32(corners), np.float32([[0, 0], [w, 0], [w, h], [0, h]]))
-        g = cv2.warpPerspective(g, M, (w, h))
+    pad = FRAME + MARGIN
+    W, H = n * 12 + 2 * pad, 24 + 2 * pad
+    if locate:
+        corners = locate_barcode(g)
+        if corners is None:
+            return None
+        M = cv2.getPerspectiveTransform(corners, np.float32([[0, 0], [W, 0], [W, H], [0, H]]))
+        g = cv2.warpPerspective(g, M, (W, H))
+    g = g[pad:-pad, pad:-pad]
     h, w = g.shape
     row = g[h // 4: 3 * h // 4].mean(0)
     centres = ((np.arange(n) + 0.5) * w / n).astype(int)

@@ -6,13 +6,13 @@ Changing a suite's content requires a DECISIONS.md entry (it moves every number)
 from __future__ import annotations
 
 from livewall.synth.render import Nuisance
-from livewall.synth.scenes import default_scenes
+from livewall.synth.scenes import default_scenes  # noqa: F401  (seeded parameters)
 
 CLEAN = Nuisance(noise_sigma=2.0)
 HARD = Nuisance(noise_sigma=6.0, gain_jitter=0.12, exposure_s=1 / 120, jpeg_quality=80,
                vignette=0.3, colour_cast=0.08, ball_desat=0.35, hands=3, orange_posters=1)
-OCCLUDED = Nuisance(noise_sigma=3.0, occluder_x_m=(1.7, 2.1))
-PROJECTOR = Nuisance(noise_sigma=3.0, decoys=True, hands=1)
+OCCLUDED = Nuisance(noise_sigma=3.0, occluder_x_m=(1.3, 2.1), hands=2, hands_over=True)
+PROJECTOR = Nuisance(noise_sigma=3.0, projection=True, hands=1)
 FAST = Nuisance(noise_sigma=3.0, exposure_s=1 / 60, subframes=10)
 
 SUITES = {
@@ -30,7 +30,8 @@ SUITES = {
 
 
 def iter_suite(name: str, seeds=(0, 1)):
-    scenes = default_scenes()
+    """Each seed draws new scene parameters AND new nuisances. Public seeds: 0, 1.
+    QC also runs hidden seeds (AGENTS.md), so tuning to the public clips does not pay."""
     for scene_name, nuis in SUITES[name]:
         for s in seeds:
-            yield f"{name}/{scene_name}/seed{s}", scenes[scene_name], nuis, s
+            yield f"{name}/{scene_name}/seed{s}", default_scenes(s)[scene_name], nuis, s

@@ -15,34 +15,52 @@ clearly more precise than the smallest difference it is used to detect, so:
 Thresholds for *children in classrooms* are not in the literature; they are what Study A produces.
 When it does, product gates (not instrument gates) are set from it via a DECISIONS entry.
 
-## 1. Tracking (metres on the wall plane)
-- **error** = Euclidean distance between the tracker's output (mapped to the wall) and ground truth
-  at the frame's capture time. Computed on *visible* frames with a real (non-coasting) detection.
-- **visible** = at least 40% of the ball's rendered coverage is unoccluded and inside the frame.
-- **hit** = real detection with error ≤ 5 cm on a visible frame. **availability** = hits / visible frames.
-- **false lock** = real detection with error > 5 cm (visible or not). **false_lock_rate** = false
-  locks / real detections. A Kalman coast never counts as a hit or a false lock.
-- **max_loss_run** = longest run of consecutive visible frames without a hit.
-- Suite pooling (conservative): median error frame-weighted; P95 error = worst clip; availability =
-  worst clip; false lock = worst clip; loss run = worst clip.
+## 1. Tracking (metres on the wall plane) — `livewall/metrics/tracking.py`
+What is scored is **what the wall shows**, on every visible frame, whether the tracker measured or
+coasted. The tracker's own `predicted` flag is diagnostic only (D-010).
+- **visible** = at least 40% of the ball disc is unoccluded and inside the frame.
+- **error** = distance between the shown position and ground truth at capture time. Nothing shown on
+  a visible frame = miss = error +inf.
+- **median_err_cm / p95_err_cm** over visible frames (misses included as inf; P95 uses the
+  `higher` method, so ≥ 5% misses makes P95 = inf).
+- **availability** = visible frames shown within 5 cm / visible frames.
+- **false_lock_rate** = shown frames more than 5 cm off / shown frames (visible or not).
+- **max_loss_run** = longest run of visible frames without a hit; **max_reacquire_frames** = after
+  each invisible→visible transition, frames until the first hit.
+- **Suite pooling**: median and P95 over the concatenated per-frame errors of all clips; rates and
+  runs take the worst clip; a clip with no visible frame makes the suite NaN (= MISSING).
+- **S4 projector feedback** is closed-loop: the projector draws the system's own shown positions
+  (3 frames late, trail) plus an independent virtual ball, OVER the real ball. A tracker that reads
+  the projector mask instead of the image fails (tests/test_harness.py::test_mask_only_tracker_fails_s4).
 
-## 2. Kinematics
-- **phys_rel_err.g / a_along / half_period**: relative error of the constant recovered from the
-  track vs. the *same estimator applied to the ground-truth track* (so estimator bias cancels and
-  only tracking error is scored). Missing estimate = reported as `missing_*` = 1.0 (fail).
-- **speed_rel_rmse**: RMSE of displayed speed / mean true speed, over frames whose Savitzky–Golay
-  window does not straddle a true motion discontinuity (release, impact).
-- **WALK.pos_rmse_cm / vel_rmse_mps**: floor-position and velocity error of walk-the-graph over 5
-  synthetic walkers (stand, walk away 0.9 m/s, stop, walk back 1.2 m/s).
+## 2. Kinematics — `livewall/metrics/kinematics.py`
+- **phys_rel_err.g / a_along / half_period**: the constant estimated from the shown track vs. the same
+  estimator on dense ground truth. A missing estimate scores +inf (fail), never "skipped".
+- **speed_rel_rmse**: RMSE of the *displayed causal velocity* / mean true speed, worst clip of the
+  suite. Frames within 150 ms after a true discontinuity (release, impact) are excluded; any other
+  frame with no velocity shown scores error = true speed.
+- **WALK.pos_rmse_cm / vel_rmse_mps**: 5 synthetic walkers (stand, walk away, stop, walk back, with
+  0.8 s raised-cosine speed changes), 26 Halpe keypoints at 30 fps with 2 px noise, 3% low-confidence
+  points, 2% left/right swaps, random ankle height 6–11 cm. Truth = midpoint of the two heels' floor
+  contacts; students face the wall. Nothing shown = 1 m error; velocity scored after the first 0.3 s.
 
 ## 3. Latency and the study instrument
-- **LATENCY.total**: software time from frame arrival to overlay drawn, per frame, on S1+S2;
-  `p95`, `jitter_sd` (SD of per-frame latency). Machine is recorded in the report.
-- **G2G.sim_mean_abs_err_ms**: the glass-to-glass analyzer on a simulated 240 fps recording with
-  known latencies (incl. 60 Hz display quantisation) — |mean measured − mean true|.
-- **G2G.barcode_decode_rate**: frame-counter barcode decoded correctly under warp/blur/noise.
-- **STAIR.median_rel_bias / median_trials**: 1-up/3-down staircase on 200 simulated 2AFC observers
-  (Weibull, random slope/threshold, 2% lapse): |estimate − true 79.4% point| / true point.
+- **LATENCY.total.p95 / jitter_sd**: software time from frame arrival to overlay drawn, all suites.
+  Judged only when `LIVEWALL_MACHINE_ID=reference-laptop` (the owner's laptop); elsewhere SKIP_MACHINE.
+- **G2G.per_event_p95_abs_err_ms**: simulated 240 fps phone recording, 60 events; event LED rises in
+  1 ms, the projected response rises in 8 ms at 60% brightness after a 60 Hz refresh. Per-event
+  |measured − true| latency, P95 (errors cannot cancel). True onset = start of the rise.
+- **G2G.barcode_decode_rate**: frame-counter barcode found *and* decoded in a warped, blurred, noisy
+  frame — the decoder must locate the strip itself. **blend_wrong_rate**: every 3rd frame blends two
+  consecutive counters (projector refreshed mid-exposure); returning anything other than one of the
+  two, or None, is wrong.
+- **STAIR.median_rel_abs_err / abs_median_bias / median_trials**: 200 simulated 2AFC Weibull observers
+  (2% lapse, random slope/threshold), start 2–4× above threshold; error vs. the true 79.4% point.
+
+## 3b. Feasibility (D-009)
+`python -m livewall feasibility` runs simple reference implementations (not shipped to the agent)
+against every software gate and writes `reports/FEASIBILITY.md`. A gate is kept only if a reference
+reaches it; values are ≥ 1.1× the reference where the reference is simple.
 
 ## 4. Sketch → simulation (M4)
 Synthetic set defined in SPEC §5.3. **template_acc** = correct template on supported drawings;
