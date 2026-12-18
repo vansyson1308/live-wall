@@ -6,8 +6,10 @@ when one template explains EVERY primitive, and refused when none or more than o
               to the ground; nothing else
   ramp_ball   incline + one circle resting on the upper side of the slope
   pendulum    string line hanging below a base (ceiling) line + one circle (bob) at its lower end
-  projectile  launcher line standing on the ground + >= 2 short dashes (any short mark that is not a
-              circle) above the ground, beyond the launcher tip
+  projectile  launcher line standing on the ground + >= 2 short straight dashes that form one flight
+              path from the launcher tip: their midpoints lie on a parabola through the tip that
+              curves down the page (gravity), leaves the tip along the launcher, and every dash runs
+              along that parabola (`flight_path`)
   wall        steep wall line standing on the ground + one circle resting on the ground
 A base line (ground or ceiling) is near the page horizontal (gravity points down the page); "up" is
 the side of the base line away from the bottom of the page. Contacts are tested with tolerances that
@@ -37,6 +39,11 @@ REST_ABS_PX = 4.0           #   + JUNC_REL * line length
 DASH_REL = 0.5              # a dash is shorter than DASH_REL * launcher length ...
 DASH_REL_GROUND = 0.15      # ... and than DASH_REL_GROUND * ground length
 MIN_DASHES = 2
+PATH_LAUNCH_DEG = 20.0      # the dashed path leaves the tip within this of the launcher direction
+PATH_RES_REL = 0.08         # dash midpoints within PATH_RES_REL * path span + PATH_RES_PX of the parabola
+PATH_RES_PX = 3.0
+PATH_DIR_DEG = 20.0         # each dash runs along the path within PATH_DIR_DEG + atan(PEN_JITTER_PX / len)
+PEN_JITTER_PX = 2.0
 
 
 class Fit:
@@ -223,13 +230,54 @@ def match_pendulum(prims):
             continue
         # the string ends where the bob begins (the drawn end over- or undershoots the circle)
         length = float((bob.center - top) @ down) - bob.radius
+        if not length > 0:
+            continue
         out.append({"angle_deg": 90.0 - ang, "length": length, "fit": fit.worst})
     return out
 
 
+def _deg_between(a: float, b: float) -> float:
+    """Difference of two undirected line angles (degrees), in [-90, 90)."""
+    return (a - b + 90.0) % 180.0 - 90.0
+
+
+def flight_path(dashes, foot, tip, ground: Prim, fit: Fit) -> bool:
+    """Do the dashes form one flight path from the launcher tip?
+
+    In the ground frame (x along the ground towards where the launcher leans, y up the page), the dash
+    midpoints are fitted by y = b x + c x^2 through the tip. A path needs every dash in front of the
+    tip (x > 0), c < 0 (gravity bends it down), atan(b) within PATH_LAUNCH_DEG of the launcher, small
+    residuals, and each dash pointing along the parabola's tangent at its position."""
+    up = up_normal(ground)
+    u = np.array([up[1], -up[0]])
+    if float((tip - foot) @ u) < 0:
+        u = -u
+    M = np.array([p.mid - tip for p in dashes])
+    X, Y = M @ u, M @ up
+    if np.any(X <= 0):
+        return False
+    A = np.c_[X, X ** 2]
+    (b, c), *_ = np.linalg.lstsq(A, Y, rcond=None)
+    if not c < 0:
+        return False
+    res = Y - A @ np.array([b, c])
+    if not fit.within(np.abs(res).max(), PATH_RES_REL * X.max() + PATH_RES_PX):
+        return False
+    launcher = float(np.degrees(np.arctan2((tip - foot) @ up, (tip - foot) @ u)))
+    if not fit.within(float(np.degrees(np.arctan(b))) - launcher, PATH_LAUNCH_DEG):
+        return False
+    for p, x in zip(dashes, X):
+        tangent = float(np.degrees(np.arctan(b + 2 * c * x)))
+        along = float(np.degrees(np.arctan2(p.d @ up, p.d @ u)))
+        tol = PATH_DIR_DEG + float(np.degrees(np.arctan2(PEN_JITTER_PX, p.length)))
+        if not fit.within(_deg_between(along, tangent), tol):
+            return False
+    return True
+
+
 def match_projectile(prims):
     lines, circles, others = _split(prims)
-    if circles:
+    if circles or others:
         return []
     out = []
     for g, s in itertools.permutations(lines, 2):
@@ -254,6 +302,8 @@ def match_projectile(prims):
             continue
         reach = np.linalg.norm(tip - foot)
         if any(np.linalg.norm(p.mid - foot) < reach for p in dashes):
+            continue
+        if not flight_path(dashes, foot, tip, g, fit):
             continue
         out.append({"angle_deg": ang, "fit": fit.worst})
     return out

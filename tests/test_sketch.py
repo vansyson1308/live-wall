@@ -231,6 +231,79 @@ def test_refuses_partial_or_extra_parts():
     assert extract(wall_no_ball).template is None
 
 
+def _squiggle(c, size=15, seed=0):
+    return St(np.asarray(c, float) + np.cumsum(np.random.default_rng(seed).normal(0, size / 4, (12, 2)), 0))
+
+
+def test_projectile_needs_a_flight_path_from_the_tip():
+    g = seg((100, 500), (850, 500))
+    foot = np.array([250.0, 500])
+    # (a) an incline with two short label-like marks above and beyond its top is not a projectile
+    slope = seg(foot, polar(foot, 300, 30))
+    labels = [seg((620, 250), (630, 240)), seg((650, 250), (660, 240))]
+    r = extract([g, slope] + labels)
+    assert r.template is None and r.reason
+    # (b) a launcher with two scribbles ("birds") above it is not a projectile
+    launcher = seg(foot, polar(foot, 110, 45))
+    r = extract([g, launcher, _squiggle((500, 300), seed=1), _squiggle((600, 320), seed=2)])
+    assert r.template is None and r.reason
+    # marks below the ground or behind the launcher are no flight path either
+    below = [seg((500, 540), (515, 530)), seg((600, 560), (612, 570))]
+    assert extract([g, launcher] + below).template is None
+    behind = [seg((150, 300), (165, 290)), seg((120, 330), (132, 340))]
+    assert extract([g, launcher] + behind).template is None
+
+
+def test_flight_path_checks_parabola_launch_and_dash_direction():
+    g = _line((100, 500), (850, 500))
+    foot, tip = np.array([250.0, 500]), polar((250, 500), 110, 45)
+    v = np.array([np.cos(np.radians(45)), -np.sin(np.radians(45))]) * 350
+
+    def dashes(gravity=300.0, turn=0.0):
+        out = []
+        for t0 in np.linspace(0.15, 1.0, 5):
+            tt = np.linspace(t0, t0 + 0.05, 5)
+            xy = np.c_[tip[0] + v[0] * tt, tip[1] + v[1] * tt + gravity * tt ** 2]
+            if turn:                                  # rotate each dash about its midpoint
+                a = np.radians(turn)
+                R = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+                xy = (xy - xy.mean(0)) @ R.T + xy.mean(0)
+            out.append(P.classify_stroke(xy, 0))
+        return out
+
+    assert S.flight_path(dashes(), foot, tip, g, S.Fit())
+    assert not S.flight_path(dashes(gravity=-300.0), foot, tip, g, S.Fit())   # curves up: no gravity
+    assert not S.flight_path(dashes(turn=60.0), foot, tip, g, S.Fit())        # dashes across the path
+    steep_tip = polar((250, 500), 110, 80)                                    # launcher points elsewhere
+    assert not S.flight_path(dashes(), foot, steep_tip, g, S.Fit())
+    assert S._deg_between(170.0, -5.0) == pytest.approx(-5.0)
+
+
+def test_dashed_line_is_not_merged_but_split_line_is():
+    dashes = [P.classify_stroke(seg((100 + 30 * i, 300), (115 + 30 * i, 300)).xy, i) for i in range(5)]
+    assert len(P.merge_collinear(dashes)) == 5
+    a, b = _line((100, 300), (200, 300)), _line((196, 300), (300, 300))
+    assert P._along_gap(a, b) == pytest.approx(-4, abs=0.5) and len(P.merge_collinear([a, b])) == 1
+
+
+def test_short_stroke_with_end_hook_is_still_a_line():
+    body = seg((300, 300), (300, 330)).xy                      # 8 points, 30 px
+    hook = body[-1] + np.outer(np.arange(1, 5), np.array([-2.4, 0.45]))
+    xy = np.vstack([body, hook])
+    assert len(P.trim_hooks(xy)) == len(body)
+    ln = P.classify_stroke(xy, 0)
+    assert ln.kind == "line" and S.acute_deg(ln.d, np.array([0.0, 1.0])) < 2.0
+
+
+def test_pendulum_with_bob_over_the_ceiling_is_refused():
+    k, s = _line((400, 150), (600, 150)), _line((500, 150), (500, 156))   # 6 px string
+    bob = P.classify_stroke(circ((500, 186), 40).xy, 0)
+    # the bob sits at the string end within tolerance, but swallows the string: length <= 0
+    tol = S.REST_REL * bob.radius + S.REST_ABS_PX + S.JUNC_REL * s.length
+    assert abs((bob.center[1] - 156) - bob.radius) <= tol and bob.center[1] - 150 - bob.radius <= 0
+    assert S.match_pendulum([k, s, bob]) == []
+
+
 def test_invalid_input_is_refused_with_reason():
     for bad in ([], None, [St(np.full((5, 2), np.nan))], [St([[10, 10], [10, 10]])]):
         r = extract(bad)
@@ -243,6 +316,8 @@ def test_clean_strokes_and_readings_agree():
     assert readings_agree({"angle_deg": 30.0, "length": 300.0}, {"angle_deg": 31.0, "length": 310.0})
     assert not readings_agree({"angle_deg": 30.0}, {"angle_deg": 40.0})
     assert not readings_agree({"length": 300.0}, {"length": 400.0})
+    assert not readings_agree({"length": 5.0}, {"length": 0.0})
+    assert readings_agree({"length": 0.0}, {"length": 0.0})
 
 
 def test_generator_smoke_unseen_seed():

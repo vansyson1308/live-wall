@@ -16,7 +16,8 @@ Method (rule-based, deterministic, no learned weights, no code generation):
      (robust TLS line, Kasa circle + sweep); a line split into two strokes is merged back.
   2. `structure`: each template is tested as a scene graph of contacts (slope stands on the ground,
      ball rests on the slope, string hangs from the ceiling with the bob at its end, launcher stands
-     on the ground with dashes beyond its tip, wall stands on the ground with a ball on the ground).
+     on the ground with straight dashes along one falling parabola from its tip, wall stands on the
+     ground with a ball on the ground).
   3. Accept only when exactly one template explains every primitive; refuse otherwise, with a reason
      (an unexplained stroke, no template, two templates, or two inconsistent readings). Parameters
      are measured on the fitted lines of the accepted structure.
@@ -64,8 +65,9 @@ def readings_agree(a: dict, b: dict) -> bool:
     """Two parameter readings agree within PARAM_AGREE (angle in degrees, length relative)."""
     for k, tol in PARAM_AGREE.items():
         if k in a and k in b:
-            err = abs(a[k] / b[k] - 1) if k == "length" else abs(a[k] - b[k])
-            if err > tol:
+            va, vb = float(a[k]), float(b[k])
+            err = abs(va - vb) / max(abs(vb), 1e-9) if k == "length" else abs(va - vb)
+            if not err <= tol:
                 return False
     return True
 
@@ -84,7 +86,7 @@ def extract(strokes) -> SketchResult:
         n_l, n_c = sum(p.kind == "line" for p in prims), sum(p.kind == "circle" for p in prims)
         n_o = len(prims) - n_l - n_c
         if n_o:
-            return SketchResult(None, reason=f"{n_o} stroke(s) are neither a line, a circle nor a dash")
+            return SketchResult(None, reason=f"{n_o} stroke(s) are neither a line nor a closed circle")
         return SketchResult(None, reason=f"no template explains {n_l} line(s) + {n_c} circle(s)")
     if len(found) > 1:
         return SketchResult(None, reason="ambiguous: " + " / ".join(sorted(found)))
@@ -94,4 +96,6 @@ def extract(strokes) -> SketchResult:
         return SketchResult(None, reason=f"{name}: the parts can be read in two inconsistent ways")
     params = {k: float(v) / CANVAS_W if k == "length" else float(v)
               for k, v in readings[0].items() if k in ("angle_deg", "length")}
+    if not all(np.isfinite(v) for v in params.values()) or params.get("length", 1.0) <= 0:
+        return SketchResult(None, reason=f"{name}: parameters cannot be measured")
     return SketchResult(name, params, reason="")

@@ -9,7 +9,8 @@ A stroke is classified by fitting, never by learned weights:
           turn around the centre and the radial residual is small relative to the radius.
   other   everything else (open arcs, scribbles, zig-zags). Anything unexplained makes the sketch refused.
 A line drawn as two strokes (pen lifted half-way) is merged back: collinear pieces whose facing ends
-meet are refitted as one line (`merge_collinear`).
+touch are refitted as one line (`merge_collinear`). Short collinear strokes separated by gaps of about
+their own length are a dashed line and stay separate.
 """
 from __future__ import annotations
 
@@ -22,11 +23,13 @@ LINE_ABS_PX = 2.5        # plus pen jitter in px
 LINE_MIN_INLIERS = 0.8   # fraction of points that must be inliers of the fitted line
 CIRCLE_SWEEP = 0.8       # fraction of a full turn a closed loop must cover
 CIRCLE_REL_RMS = 0.12    # radial RMS residual relative to the radius
-MERGE_ANGLE_DEG = 10.0   # split pieces of one line differ by at most this direction
-MERGE_GAP_PX = 10.0      # facing ends of split pieces meet within max(this, MERGE_GAP_REL * length)
-MERGE_GAP_REL = 0.04
+MERGE_ANGLE_DEG = 10.0   # split pieces differ by at most this (+ jitter over the shorter piece)
+MERGE_GAP_PX = 10.0      # split pieces touch: gap along the line <= min(MERGE_GAP_PX, MERGE_GAP_SHORT *
+MERGE_GAP_SHORT = 0.25   #   shorter piece); a dashed line (gaps ~ dash length) stays a row of dashes
 HOOK_DEG = 45.0          # an end step turning more than this away from the stroke direction is a hook
-HOOK_MAX_FRAC = 0.15     # at most this fraction of a stroke's points is cut at each end
+HOOK_MIN_PTS = 4         # up to max(HOOK_MIN_PTS, HOOK_MAX_FRAC * n) points are cut at each end
+HOOK_MAX_FRAC = 0.15     #   (at least half of the points stay) ...
+HOOK_MAX_ARC = 0.3       #   ... and never more than this fraction of the ink at each end
 
 
 @dataclass
@@ -103,23 +106,32 @@ def fit_circle(xy: np.ndarray):
 def trim_hooks(xy: np.ndarray) -> np.ndarray:
     """Cut end hooks: pen steps at either end that turn sharply away from the stroke's main direction.
 
-    The main direction is the TLS direction of the middle 60% of the points; strokes shorter than 8
-    points are returned unchanged."""
+    The main direction is the TLS direction of the middle 60% of the ink (by arc length, so the short
+    dense steps of a hook do not tilt it). At each end at most max(HOOK_MIN_PTS, HOOK_MAX_FRAC * n)
+    points and at most HOOK_MAX_ARC of the ink are cut, and at least half of the points stay. Strokes
+    shorter than 8 points are returned unchanged."""
     n = len(xy)
     if n < 8:
         return xy
-    mid = xy[int(0.2 * n):int(np.ceil(0.8 * n))]
-    _, _, vt = np.linalg.svd(mid - mid.mean(0), full_matrices=False)
-    d = vt[0]
     step = np.diff(xy, axis=0)
     ln = np.linalg.norm(step, axis=1)
+    s = np.r_[0.0, np.cumsum(ln)]
+    total = s[-1]
+    if total <= 0:
+        return xy
+    mid = xy[(s >= 0.2 * total) & (s <= 0.8 * total)]
+    if len(mid) < 2:
+        mid = xy
+    _, _, vt = np.linalg.svd(mid - mid.mean(0), full_matrices=False)
+    d = vt[0]
     cosang = np.abs(step @ d) / np.maximum(ln, 1e-9)
     turned = (cosang < np.cos(np.radians(HOOK_DEG))) & (ln > 0)
-    kmax = int(HOOK_MAX_FRAC * n)
+    kmax = max(HOOK_MIN_PTS, int(HOOK_MAX_FRAC * n))
+    keep = n - n // 2
     lo, hi = 0, n
-    while lo < kmax and turned[lo]:
+    while lo < kmax and hi - lo > keep and turned[lo] and s[lo + 1] <= HOOK_MAX_ARC * total:
         lo += 1
-    while n - hi < kmax and turned[hi - 2]:
+    while n - hi < kmax and hi - lo > keep and turned[hi - 2] and total - s[hi - 2] <= HOOK_MAX_ARC * total:
         hi -= 1
     return xy[lo:hi]
 
@@ -168,26 +180,27 @@ def classify_stroke(xy: np.ndarray, idx: int) -> Prim:
     return Prim("other", xy, [idx], arc)
 
 
-def _end_gap(a: Prim, b: Prim) -> float:
-    return min(np.linalg.norm(pa - pb) for pa in (a.p0, a.p1) for pb in (b.p0, b.p1))
+def _along_gap(a: Prim, b: Prim) -> float:
+    """Gap between two collinear-ish segments along a's direction (negative when they overlap)."""
+    d = a.d
+    ta = sorted((float((a.p0 - a.c) @ d), float((a.p1 - a.c) @ d)))
+    tb = sorted((float((b.p0 - a.c) @ d), float((b.p1 - a.c) @ d)))
+    return max(tb[0] - ta[1], ta[0] - tb[1])
 
 
 def _mergeable(a: Prim, b: Prim) -> bool:
-    if abs(float(a.d @ b.d)) < np.cos(np.radians(MERGE_ANGLE_DEG)):
+    short = min(a.length, b.length)
+    # a short piece's direction is uncertain by about the pen jitter over its length
+    tol = MERGE_ANGLE_DEG + np.degrees(np.arctan2(2 * LINE_ABS_PX, max(short, 1e-9)))
+    if abs(float(a.d @ b.d)) < np.cos(np.radians(tol)):
         return False
-    tot = a.length + b.length
-    if _end_gap(a, b) > max(MERGE_GAP_PX, MERGE_GAP_REL * tot):
+    gap = _along_gap(a, b)
+    # split pieces touch or overlap a little; two parallel strokes over each other are not a split
+    if gap > min(MERGE_GAP_PX, MERGE_GAP_SHORT * short) or -gap > 0.25 * short:
         return False
-    # the pieces must lie on one line and must not overlap much (two parallel strokes are not a split)
-    d = a.d
-    ta = sorted(((a.p0 - a.c) @ d, (a.p1 - a.c) @ d))
-    tb = sorted(((b.p0 - a.c) @ d, (b.p1 - a.c) @ d))
-    overlap = min(ta[1], tb[1]) - max(ta[0], tb[0])
-    if overlap > 0.25 * min(a.length, b.length):
-        return False
-    n = np.array([-d[1], d[0]])
+    n = np.array([-a.d[1], a.d[0]])
     off = max(abs((b.p0 - a.c) @ n), abs((b.p1 - a.c) @ n))
-    return off <= LINE_REL * tot + 2 * LINE_ABS_PX
+    return off <= LINE_REL * (a.length + b.length) + 2 * LINE_ABS_PX
 
 
 def merge_collinear(prims: list) -> list:
@@ -197,7 +210,7 @@ def merge_collinear(prims: list) -> list:
     while changed:
         changed = False
         lines = [i for i, p in enumerate(prims) if p.kind == "line"]
-        cand = sorted((_end_gap(prims[i], prims[j]), i, j)
+        cand = sorted((_along_gap(prims[i], prims[j]), i, j)
                       for ii, i in enumerate(lines) for j in lines[ii + 1:] if _mergeable(prims[i], prims[j]))
         for _, i, j in cand:                       # closest pair first; the union must still be a line
             a, b = prims[i], prims[j]
