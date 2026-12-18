@@ -7,8 +7,9 @@ A replay is byte-identical (canonical JSON) to the original: that is how a sessi
 config = {"seed": int, "conditions": [{"name": str, "variable": "delay_ms" | "error_cm",
           "start": float, "max_trials": int}, ...]}
 Optional per-condition staircase keys (passed to `staircase.Staircase`): step_factor,
-final_step_factor (> 1), n_down (int >= 1), lo, hi (0 < lo <= start <= hi). Any other key, a
-duplicate name, an unknown variable or a non-positive start is refused (ValueError).
+final_step_factor (> 1), lo, hi (0 < lo <= start <= hi). The rule itself is fixed at 1-up/3-down
+(STUDY_PROTOCOL.md, Study A task 1), so n_down is not configurable. Any other key, a duplicate
+name, an unknown variable or a non-positive start is refused (ValueError).
 
 Procedure
 - One 1-up/3-down `Staircase` per condition, started at `start`. A condition ends when its
@@ -27,19 +28,22 @@ Procedure
   * None: the session stops here (child left); the log so far is returned.
 - Every event: trial (0-based, whole session), block, slot (position in the block), condition,
   variable, condition_trial (0-based), level (requested, the staircase's level), response,
-  shown (measurement dict, or None when the presentation reported none), next_level (staircase
-  level after the answer), reversals (count after the answer), stop (None, "staircase" or
-  "max_trials" on the condition's last trial), session_done (True only on the last event of a
-  session that ran to its end).
+  shown (measurement dict, or None when the presentation reported none), shown_reason (None, or
+  why `shown` is missing: then only the requested level is known), next_level (staircase level
+  after the answer), reversals (count after the answer), stop (None, "staircase" or "max_trials"
+  on the condition's last trial), session_done (True only on the last event of a session that
+  ran to its end), config_sha256 (digest of the normalised config the session ran with).
 - replay(log, config) re-runs the procedure feeding back, in order, each logged response and its
   `shown` measurement (recorded observations, copied verbatim). Everything else is recomputed.
-  A log whose condition order does not match the schedule the config produces, an unknown
-  condition, a missing/non-bool response or events after the session's end are refused
-  (ValueError). A truncated log (session stopped early) replays to the same prefix.
+  A log recorded with another config (config_sha256), a condition order that does not match the
+  schedule the config produces, an unknown condition, a missing/non-bool response or events
+  after the session's end are refused (ValueError). A truncated log (session stopped early)
+  replays to the same prefix.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import numbers
 
@@ -49,9 +53,10 @@ from livewall.study.staircase import Staircase
 
 VARIABLES = {"delay_ms": "ms", "error_cm": "cm"}
 _REQUIRED = ("name", "variable", "start", "max_trials")
-_OPTIONAL = ("step_factor", "final_step_factor", "n_down", "lo", "hi")
+_OPTIONAL = ("step_factor", "final_step_factor", "lo", "hi")
 _TOP_KEYS = ("seed", "conditions")
 _ANSWER_KEYS = ("response", "shown")
+_NO_SHOWN = "not reported by the presentation: only the requested level is known"
 
 
 # ---------- config ----------
@@ -114,10 +119,6 @@ def validate_config(config) -> dict:
                 stair[key] = _number(c[key], f"condition {name!r}: {key}")
                 if stair[key] <= 1:
                     raise ValueError(f"condition {name!r}: {key} must be > 1")
-        if "n_down" in c:
-            stair["n_down"] = _integer(c["n_down"], f"condition {name!r}: n_down")
-            if stair["n_down"] < 1:
-                raise ValueError(f"condition {name!r}: n_down must be >= 1")
         for key in ("lo", "hi"):
             if key in c:
                 stair[key] = _number(c[key], f"condition {name!r}: {key}")
@@ -129,6 +130,15 @@ def validate_config(config) -> dict:
         out.append({"name": name, "variable": c["variable"], "start": start,
                     "max_trials": max_trials, "stair": stair})
     return {"seed": seed, "conditions": out}
+
+
+def _digest(cfg: dict) -> str:
+    return hashlib.sha256(json.dumps(cfg, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def config_digest(config) -> str:
+    """SHA-256 of the normalised config (canonical JSON): which session a log belongs to."""
+    return _digest(validate_config(config))
 
 
 # ---------- deterministic interleaving ----------
@@ -193,6 +203,7 @@ def _parse_answer(ans, where: str):
 def _run(cfg: dict, answer) -> list[dict]:
     """Run the session on a normalised config; answer(trial_info) -> (response, shown) or None."""
     seed = cfg["seed"]
+    digest = _digest(cfg)
     conds = {c["name"]: c for c in cfg["conditions"]}
     stairs = {n: Staircase(start=c["start"], **c["stair"]) for n, c in conds.items()}
     count = {n: 0 for n in conds}
@@ -212,8 +223,10 @@ def _run(cfg: dict, answer) -> list[dict]:
             count[name] += 1
             stop = ("max_trials" if count[name] >= c["max_trials"] else
                     "staircase" if st.done else None)
-            log.append(info | {"response": response, "shown": shown, "next_level": float(st.level),
-                               "reversals": len(st.reversals), "stop": stop, "session_done": False})
+            log.append(info | {"response": response, "shown": shown,
+                               "shown_reason": None if shown is not None else _NO_SHOWN,
+                               "next_level": float(st.level), "reversals": len(st.reversals),
+                               "stop": stop, "session_done": False, "config_sha256": digest})
         running = [n for n in running if count[n] < conds[n]["max_trials"] and not stairs[n].done]
         block += 1
     if log:
@@ -233,10 +246,14 @@ def replay(log: list[dict], config: dict) -> list[dict]:
     if not isinstance(log, (list, tuple)):
         raise ValueError("log must be a list of events")
     names = {c["name"] for c in cfg["conditions"]}
+    digest = _digest(cfg)
     for k, e in enumerate(log):
         if not isinstance(e, dict):
             raise ValueError(f"event {k} is not a dict")
-        if e.get("condition") not in names:
+        if e.get("config_sha256") != digest:
+            raise ValueError(f"event {k} was recorded with another config "
+                             f"(config_sha256 {e.get('config_sha256')!r}, this config {digest})")
+        if not isinstance(e.get("condition"), str) or e["condition"] not in names:
             raise ValueError(f"event {k}: unknown condition {e.get('condition')!r}")
         if not isinstance(e.get("response"), (bool, np.bool_)):
             raise ValueError(f"event {k}: response must be a bool")

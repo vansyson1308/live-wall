@@ -7,7 +7,7 @@ import pytest
 
 from livewall.inject import DelayLine
 from livewall.study import runner
-from livewall.study.runner import block_order, replay, run_session, validate_config
+from livewall.study.runner import block_order, config_digest, replay, run_session, validate_config
 from livewall.study.staircase import SimulatedObserver, Staircase
 
 NEED = {"trial", "condition", "level", "response"}
@@ -53,7 +53,7 @@ def test_many_seeds_and_condition_sets_replay():
         [{"name": "d_slow", "variable": "delay_ms", "start": 300.0, "max_trials": 25},
          {"name": "d_fast", "variable": "delay_ms", "start": 120.0, "max_trials": 60},
          {"name": "e", "variable": "error_cm", "start": 8.0, "max_trials": 33,
-          "step_factor": 2.0, "final_step_factor": 1.25, "n_down": 2, "lo": 0.5, "hi": 16.0}],
+          "step_factor": 2.0, "final_step_factor": 1.25, "lo": 0.5, "hi": 16.0}],
         [{"name": "only", "variable": "error_cm", "start": 4.0, "max_trials": 1}],
     ]
     for conds in sets:
@@ -195,7 +195,7 @@ def test_numpy_types_in_config_and_answers():
     {"seed": 0, "conditions": [{"name": "x", "variable": "delay_ms", "start": 9.0, "max_trials": 5,
                                 "step_factor": 1.0}]},
     {"seed": 0, "conditions": [{"name": "x", "variable": "delay_ms", "start": 9.0, "max_trials": 5,
-                                "n_down": 0}]},
+                                "n_down": 2}]},                    # 1-up/3-down is fixed by the protocol
     {"seed": 0, "conditions": [{"name": "x", "variable": "delay_ms", "start": 9.0, "max_trials": 5,
                                 "lo": 10.0}]},
     {"seed": 0, "conditions": [{"name": "x", "variable": "delay_ms", "start": 9.0, "max_trials": 5,
@@ -245,6 +245,38 @@ def test_replay_refusals():
         replay(a, other)
     with pytest.raises(ValueError):
         replay([1, 2], cfg)
+
+
+def test_log_carries_the_config_digest_and_replay_refuses_another_config():
+    cfg = {"seed": 0, "conditions": [{"name": "a", "variable": "delay_ms", "start": 100.0, "max_trials": 3}]}
+    log = roundtrip(run_session(cfg, lambda t: True))
+    assert all(e["config_sha256"] == config_digest(cfg) for e in log)
+    # same normalised config written differently -> same digest
+    assert config_digest({"seed": 0, "conditions": [{"max_trials": 3, "start": 100, "variable": "delay_ms",
+                                                     "name": "a"}]}) == config_digest(cfg)
+    for other in ({**cfg, "seed": 5},                       # one condition: same schedule, other seed
+                  {"seed": 0, "conditions": [{**cfg["conditions"][0], "start": 120.0}]}):
+        assert config_digest(other) != config_digest(cfg)
+        with pytest.raises(ValueError, match="another config"):
+            replay(log, other)
+    with pytest.raises(ValueError):
+        replay([{k: v for k, v in log[0].items() if k != "config_sha256"}], cfg)
+
+
+def test_unhashable_condition_in_log_is_a_value_error():
+    cfg = bench_cfg(0, max_trials=3)
+    log = roundtrip(run_session(cfg, lambda t: True))
+    for bad in (["delay"], {"x": 1}, None, 3):
+        with pytest.raises(ValueError, match="unknown condition"):
+            replay([{**log[0], "condition": bad}] + log[1:], cfg)
+
+
+def test_missing_actual_stimulus_is_logged_with_a_reason():
+    cfg = bench_cfg(0, max_trials=3)
+    log = run_session(cfg, lambda t: True)
+    assert all(e["shown"] is None and "requested level" in e["shown_reason"] for e in log)
+    log = run_session(cfg, lambda t: {"response": True, "shown": {"mean_ms": 1.0}})
+    assert all(e["shown"] == {"mean_ms": 1.0} and e["shown_reason"] is None for e in log)
 
 
 def test_module_never_uses_wall_clock_or_unseeded_rng():
