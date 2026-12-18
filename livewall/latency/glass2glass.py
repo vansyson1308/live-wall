@@ -127,11 +127,20 @@ def decode_barcode(img: np.ndarray, locate: bool = True) -> int | None:
 # property of the emitter, so it is pooled over all edges of one signal (empirical Bayes: a
 # non-parametric prior on the rise time, learnt by EM from the edges' likelihoods). This resolves
 # fast edges whose rise hides inside one exposure, without knowing which signal is fast or slow.
+# Only rising (dark -> bright) edges are timed. Non-finite samples (dropped frames) are skipped by
+# the detector; an edge whose fitted samples include one is refused.
 
-MIN_SNR = 10.0        # edge height / noise SD below which rises cannot be told from noise: refuse
+MIN_SNR = 10.0        # edge height / noise SD below which edges are refused: at 10 SD the 0.5
+                      # detection level is 5 noise SD from both levels (~1 false edge per 3e6 frames)
 LEVEL_SAMPLES = 8     # samples (median) for the local baseline and plateau of each edge
-_O_STEPS_PER_FRAME = 64   # onset grid resolution (per frame interval)
-_RISE_STEPS = 121         # rise-time grid size (0 .. longest edge window)
+MAX_RISE_SAMPLES = 32  # rises whose tau..1-tau part spans more frames are refused ("rise_too_slow"):
+                       # such fades are not linear rises and the fit cost grows with the window
+_TAU_MIN = 0.1        # baseline / plateau band of an edge (normalised), widened to 3 noise SD
+_O_STEPS_PER_FRAME = 64   # finest onset-grid step (per frame interval) ...
+_O_MAX = 768              # ... with at most this many onset-grid points per edge
+_R_STEPS_PER_FRAME = 16   # rise-grid step (per frame interval) ...
+_R_MIN, _R_MAX = 121, 401  # ... with this many rise-grid points (0 .. longest possible rise)
+_CHUNK_ELEMENTS = 1 << 20  # model values evaluated at once (bounds memory per edge)
 _EM_ITER = 200
 
 
@@ -160,11 +169,14 @@ def onsets(t: np.ndarray, signal: np.ndarray, hi: float, lo: float) -> np.ndarra
 
 
 def two_levels(signal: np.ndarray) -> tuple[float, float]:
-    """(low, high) level of a two-state signal: medians of the two classes of a 1-D Otsu split."""
-    v = np.sort(np.asarray(signal, float))
+    """(low, high) level of a two-state signal: medians of the two classes of a 1-D Otsu split.
+    Non-finite samples are ignored; (nan, nan) if no finite sample."""
+    v = np.asarray(signal, float)
+    v = np.sort(v[np.isfinite(v)])
     n = len(v)
     if n < 2:
-        return float(v.mean()), float(v.mean())
+        m = float(v[0]) if n else float("nan")
+        return m, m
     c = np.cumsum(v)
     k = np.arange(1, n)
     m1, m2 = c[:-1] / k, (c[-1] - c[:-1]) / (n - k)
@@ -173,10 +185,12 @@ def two_levels(signal: np.ndarray) -> tuple[float, float]:
 
 
 def noise_sd(signal: np.ndarray) -> float:
-    """Robust white-noise SD from first differences (edges are rare outliers of the differences)."""
-    d = np.diff(np.asarray(signal, float))
+    """Robust white-noise SD from first differences (edges are rare outliers of the differences).
+    Non-finite samples are skipped; nan if fewer than two finite samples."""
+    v = np.asarray(signal, float)
+    d = np.diff(v[np.isfinite(v)])
     if len(d) == 0:
-        return 0.0
+        return float("nan")
     return float(1.4826 * np.median(np.abs(d - np.median(d))) / np.sqrt(2))
 
 
@@ -195,109 +209,149 @@ def exposed_ramp(t, onset, rise, exposure) -> np.ndarray:
     return (integral(t + exposure / 2) - integral(t - exposure / 2)) / exposure
 
 
-def _edge_samples(t, s, i, prev_end, pulse_end, sd):
-    """Normalised samples around the rise that crosses `hi` at index i, or (None, reason).
+def _finite_median(x: np.ndarray) -> tuple[float, int]:
+    x = x[np.isfinite(x)]
+    return (float(np.median(x)) if len(x) else float("nan")), len(x)
+
+
+def _edge_samples(t, s, i, i_prev, prev_end, pulse_end, sd):
+    """Normalised samples around the rise that crosses the detection level between the finite
+    samples i_prev and i: ((t_k, y_k, noise_sd_normalised, tau), None) or (None, reason).
     prev_end: first index after the previous pulse; pulse_end: first index after this pulse."""
-    gap = s[prev_end:i]
-    pulse = s[i:pulse_end]
-    if len(gap) < 2:
+    lo_lvl, n_gap = _finite_median(s[prev_end:i])
+    hi_lvl, n_pulse = _finite_median(s[i:pulse_end])
+    if n_gap < 2:
         return None, "no_baseline"
-    if len(pulse) < 2:
+    if n_pulse < 2:
         return None, "no_plateau"
-    lo_lvl, hi_lvl = float(np.median(gap)), float(np.median(pulse))
     a = b = i
+    tau = _TAU_MIN
     for _ in range(2):  # refine the local levels from the samples nearest the rise
-        if hi_lvl - lo_lvl <= 0:
-            return None, "no_rise"
+        if not hi_lvl - lo_lvl >= MIN_SNR * sd:
+            return None, "low_snr"
         z = (s - lo_lvl) / (hi_lvl - lo_lvl)
-        tau = max(0.1, 3 * sd / (hi_lvl - lo_lvl))
-        a = i - 1
-        while a > prev_end and z[a] > tau:
+        tau = max(_TAU_MIN, 3 * sd / (hi_lvl - lo_lvl))
+        a = i_prev
+        while a > prev_end and z[a] > tau:  # NaN stops the walk; the window check refuses it
             a -= 1
         b = i
         while b < pulse_end - 1 and z[b] < 1 - tau:
             b += 1
-        base = s[max(prev_end, a - LEVEL_SAMPLES + 1): a + 1]
-        plat = s[b: min(pulse_end, b + LEVEL_SAMPLES)]
-        if len(base) < 2 or z[a] > tau:
+        if b - a + 1 > MAX_RISE_SAMPLES:
+            return None, "rise_too_slow"
+        if z[a] > tau:
             return None, "no_baseline"
-        if len(plat) < 2 or z[b] < 1 - tau:
+        if z[b] < 1 - tau:
             return None, "no_plateau"
-        lo_lvl, hi_lvl = float(np.median(base)), float(np.median(plat))
-    if hi_lvl - lo_lvl <= 0:
-        return None, "no_rise"
-    w0, w1 = max(a - 1, prev_end), min(b + 2, pulse_end)
+        # a linear rise spends tau/(1-2tau) of its tau..1-tau span in each of its toe (0..tau) and
+        # shoulder (1-tau..1): keep those (and one exposure) out of the levels, but in the fit
+        skip = int(np.ceil((b - a) * tau / (1 - 2 * tau))) + 1
+        b0, b1 = max(prev_end, a - skip - LEVEL_SAMPLES + 1), max(prev_end, a - skip + 1)
+        p0, p1 = min(pulse_end, b + skip), min(pulse_end, b + skip + LEVEL_SAMPLES)
+        lo_lvl, n_base = _finite_median(s[b0:b1])
+        hi_lvl, n_plat = _finite_median(s[p0:p1])
+        if n_base < 2:
+            return None, "no_baseline"
+        if n_plat < 2:
+            return None, "no_plateau"
+    if not hi_lvl - lo_lvl >= MIN_SNR * sd:
+        return None, "low_snr"
+    w0, w1 = max(a - skip, prev_end), min(b + skip + 1, pulse_end)
+    tk, sk = t[w0:w1], s[w0:w1]
+    if not (np.all(np.isfinite(tk)) and np.all(np.isfinite(sk))):
+        return None, "non_finite"
     scale = hi_lvl - lo_lvl
-    return (t[w0:w1], (s[w0:w1] - lo_lvl) / scale, sd / scale), None
+    return (tk, (sk - lo_lvl) / scale, sd / scale, tau), None
+
+
+def _edge_likelihood(tk, yk, sz, tau, r_grid, expo, dt):
+    """Likelihood of (onset, rise) on a grid, reduced over the onset: per rise value, the
+    marginal likelihood and its onset-weighted sum (posterior mean onset = ratio after the prior)."""
+    o_lo, o_hi = tk[0] - expo - dt - tau * r_grid[-1], tk[-1]
+    n_o = int(min(_O_MAX, np.ceil((o_hi - o_lo) * _O_STEPS_PER_FRAME / dt))) + 1
+    o_grid = np.linspace(o_lo, o_hi, n_o)
+    sse = np.empty((n_o, len(r_grid)))
+    chunk = max(1, _CHUNK_ELEMENTS // (n_o * len(tk)))
+    for c in range(0, len(r_grid), chunk):
+        rr = r_grid[c:c + chunk]
+        m = exposed_ramp(tk[None, None, :], o_grid[:, None, None], rr[None, :, None], expo)
+        sse[:, c:c + len(rr)] = ((m - yk) ** 2).sum(-1)
+    like = np.exp(-(sse - sse.min()) / (2 * sz * sz))
+    return like.sum(0), o_grid @ like
 
 
 def analyse_rises(t, signal, exposure_s: float | None = None, thresholds=(0.5, 0.3)) -> dict:
     """Start-of-rise times of every rising edge of `signal` (one emitter filmed by one camera).
 
     Edges are found with hysteresis at `thresholds` = (hi, lo) as FRACTIONS of the signal's own
-    low->high range (so dim and bright emitters are treated alike). Each edge is then fitted with
-    `exposed_ramp` (exposure = `exposure_s`, default one frame interval) on its own normalised
-    samples; the onset is the posterior mean of the ramp start, with the rise time's prior pooled
-    over the signal's edges (see the section comment).
+    low->high range (so dim and bright emitters are treated alike); non-finite samples (t or
+    signal) are skipped. Each edge is then fitted with `exposed_ramp` (exposure = `exposure_s`,
+    default one frame interval) on its own normalised samples; the onset is the posterior mean of
+    the ramp start, with the rise time's prior pooled over the signal's edges (see the section
+    comment). Memory and time per edge are bounded (MAX_RISE_SAMPLES, _O_MAX, _R_MAX).
 
     Returns {"onsets": array (NaN where the start of a detected rise cannot be estimated),
-    "crossings": threshold-crossing times of the same edges, "reasons": per-edge None or why it was
-    refused, "rise_s": pooled mean rise time or None, "reason": None or why the signal was refused}.
+    "crossings": detection-level crossing times of the same edges, "reasons": per-edge None or why
+    it was refused (no_baseline, no_plateau, low_snr, rise_too_slow, non_finite), "rise_s": pooled
+    mean rise time or None, "reason": None or why the whole signal was refused}.
     """
-    t, s = np.asarray(t, float), np.asarray(signal, float)
+    t, s = np.asarray(t, float), np.asarray(signal, float).copy()
     empty = {"onsets": np.array([]), "crossings": np.array([]), "reasons": [], "rise_s": None}
-    if len(t) < 3 or len(t) != len(s):
-        return {**empty, "reason": "too_short"}
-    dt = float(np.median(np.diff(t)))
+    if t.shape != s.shape or t.ndim != 1:
+        return {**empty, "reason": "shape_mismatch"}
+    ok = np.isfinite(t) & np.isfinite(s)
+    s[~ok] = np.nan
+    fin = np.flatnonzero(ok)
+    if len(fin) < 3:
+        return {**empty, "reason": "non_finite" if len(t) >= 3 else "too_short"}
+    dt = float(np.median(np.diff(t[fin])))
+    if not dt > 0:
+        return {**empty, "reason": "bad_time"}
     expo = dt if exposure_s is None else float(exposure_s)
     hi, lo = thresholds
-    low, high = two_levels(s)
-    sd = noise_sd(s)
-    if high - low <= 0 or (high - low) < MIN_SNR * sd:
+    low, high = two_levels(s[fin])
+    sd = noise_sd(s[fin])
+    if not high - low >= MIN_SNR * sd or not high > low:
         return {**empty, "reason": "low_snr"}
     sd = max(sd, 1e-3 * (high - low))  # numerical floor for noiseless (synthetic) signals
-    z = (s - low) / (high - low)
-    idx = _crossing_indices(z, hi, lo)
-    cross = np.array([t[i - 1] + (hi - z[i - 1]) / (z[i] - z[i - 1]) * (t[i] - t[i - 1]) for i in idx])
+    z = (s - low) / (high - low)  # NaN where not finite: never above, below or crossing
+    jj = np.array(_crossing_indices(z[fin], hi, lo), int)
+    idx, idx_prev = fin[jj], fin[jj - 1]
+    cross = t[idx_prev] + (hi - z[idx_prev]) / (z[idx] - z[idx_prev]) * (t[idx] - t[idx_prev])
     below = np.flatnonzero(z < lo)
     above = np.flatnonzero(z >= hi)
     edges, reasons = [], []
-    for i in idx:
+    for i, i_prev in zip(idx, idx_prev):
         k = np.searchsorted(above, i)  # previous pulse: last sample >= hi before i
         prev_end = int(above[k - 1]) + 1 if k > 0 else 0
         k = np.searchsorted(below, i)
         pulse_end = int(below[k]) if k < len(below) else len(s)
-        e, why = _edge_samples(t, s, i, prev_end, pulse_end, sd)
+        e, why = _edge_samples(t, s, int(i), int(i_prev), prev_end, pulse_end, sd)
         edges.append(e)
         reasons.append(why)
     out = np.full(len(idx), np.nan)
     valid = [k for k, e in enumerate(edges) if e is not None]
     if not valid:
         return {"onsets": out, "crossings": cross, "reasons": reasons, "rise_s": None, "reason": None}
-    r_max = max(edges[k][0][-1] - edges[k][0][0] for k in valid)
-    r_grid = np.linspace(0.0, max(r_max, dt), _RISE_STEPS)
-    likes, o_grids = [], []
-    for k in valid:
-        tk, yk, sz = edges[k]
-        o_grid = np.arange(tk[0] - expo - dt, tk[-1] + dt / _O_STEPS_PER_FRAME, dt / _O_STEPS_PER_FRAME)
-        m = exposed_ramp(tk[None, None, :], o_grid[:, None, None], r_grid[None, :, None], expo)
-        sse = ((m - yk) ** 2).sum(-1)
-        like = np.exp(-(sse - sse.min()) / (2 * sz * sz))
-        likes.append(like / like.sum())
-        o_grids.append(o_grid)
-    l_rise = np.array([lk.sum(0) for lk in likes])  # edges x rise grid
-    prior = np.full(len(r_grid), 1.0 / len(r_grid))
+    # longest rise any edge can have: its tau..1-tau window stretched to 0..1, plus one exposure
+    r_max = max((e[0][-1] - e[0][0]) / (1 - 2 * e[3]) for e in (edges[k] for k in valid)) + expo
+    n_r = int(np.clip(np.ceil(r_max * _R_STEPS_PER_FRAME / dt) + 1, _R_MIN, _R_MAX))
+    r_grid = np.linspace(0.0, r_max, n_r)
+    marg = np.empty((len(valid), n_r))
+    wsum = np.empty((len(valid), n_r))
+    for row, k in enumerate(valid):
+        tk, yk, sz, tau = edges[k]
+        marg[row], wsum[row] = _edge_likelihood(tk, yk, sz, tau, r_grid, expo, dt)
+    prior = np.full(n_r, 1.0 / n_r)
     for _ in range(_EM_ITER):  # NPMLE of the rise-time distribution of this emitter
-        post = l_rise * prior
+        post = marg * prior
         post /= post.sum(1, keepdims=True)
         new = post.mean(0)
         if np.abs(new - prior).max() < 1e-9:
             prior = new
             break
         prior = new
-    for k, lk, o_grid in zip(valid, likes, o_grids):
-        w = (lk * prior[None, :]).sum(1)
-        out[k] = float((w * o_grid).sum() / w.sum())
+    out[valid] = (wsum @ prior) / (marg @ prior)
     return {"onsets": out, "crossings": cross, "reasons": reasons,
             "rise_s": float((prior * r_grid).sum()), "reason": None}
 
@@ -307,21 +361,39 @@ def rise_onsets(t, signal, exposure_s: float | None = None, thresholds=(0.5, 0.3
     return analyse_rises(t, signal, exposure_s, thresholds)["onsets"]
 
 
-def paired_latencies(t, event_sig, response_sig, max_latency_s=1.0, thresholds=(0.5, 0.3),
-                     exposure_s: float | None = None) -> np.ndarray:
-    """For each event onset, latency to the first response onset that follows it (start of rise to
-    start of rise, see `analyse_rises`; `thresholds` are fractions of each signal's own range). An
-    event whose own start, or whose next response's start, cannot be estimated gives no latency:
-    it is never paired with a later response instead."""
+def pair_events(t, event_sig, response_sig, max_latency_s=1.0, thresholds=(0.5, 0.3),
+                exposure_s: float | None = None) -> dict:
+    """Pair each event rise with the first response rise that follows it (start of rise to start
+    of rise, see `analyse_rises`). Returns {"pairs": [{"event", "response", "latency", "reason"}
+    per detected event; None where not estimated, with the reason], "event_reason",
+    "response_reason": why a whole signal was refused, else None}. An event whose next response
+    cannot be timed gets no latency: it is never paired with a later response instead."""
     ev = analyse_rises(t, event_sig, exposure_s, thresholds)
     rs = analyse_rises(t, response_sig, exposure_s, thresholds)
     r_on = rs["onsets"]
     r_pos = np.where(np.isfinite(r_on), r_on, rs["crossings"]) if len(r_on) else r_on
-    lat = []
-    for e in ev["onsets"]:
+    pairs = []
+    for k, e in enumerate(ev["onsets"]):
+        p = {"event": None, "response": None, "latency": None, "reason": None}
         if not np.isfinite(e):
-            continue
-        k = np.flatnonzero((r_pos > e) & (r_pos <= e + max_latency_s))
-        if len(k) and np.isfinite(r_on[k[0]]):
-            lat.append(r_on[k[0]] - e)
-    return np.array(lat)
+            p["reason"] = "event_" + ev["reasons"][k]
+        else:
+            p["event"] = float(e)
+            j = np.flatnonzero((r_pos > e) & (r_pos <= e + max_latency_s))
+            if not len(j):
+                p["reason"] = "response_" + rs["reason"] if rs["reason"] else "no_response"
+            elif not np.isfinite(r_on[j[0]]):
+                p["reason"] = "response_" + rs["reasons"][j[0]]
+            else:
+                p["response"] = float(r_on[j[0]])
+                p["latency"] = float(r_on[j[0]] - e)
+        pairs.append(p)
+    return {"pairs": pairs, "event_reason": ev["reason"], "response_reason": rs["reason"]}
+
+
+def paired_latencies(t, event_sig, response_sig, max_latency_s=1.0, thresholds=(0.5, 0.3),
+                     exposure_s: float | None = None) -> np.ndarray:
+    """Latencies of the events that could be paired and timed (see `pair_events` for the
+    per-event reasons of the others); `thresholds` are fractions of each signal's own range."""
+    res = pair_events(t, event_sig, response_sig, max_latency_s, thresholds, exposure_s)
+    return np.array([p["latency"] for p in res["pairs"] if p["latency"] is not None])
