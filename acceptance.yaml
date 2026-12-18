@@ -95,6 +95,7 @@ gates:
      why: "a child can do ~80 trials per condition in one lesson block"}
 
   # ---------- M4: sketch -> constrained simulation (no free-form code generation) ----------
+  # M4 input = pen strokes on a tablet/phone, as in RealitySketch (D-016)
   - {id: AC-4.1, milestone: M4, metric: SKETCH.template_acc, op: ">=", value: 0.95,
      why: "synthetic hand-drawn set: 5 templates x 100 sketches (SPEC §5.3)"}
   - {id: AC-4.2, milestone: M4, metric: SKETCH.angle_mae_deg, op: "<=", value: 3.0}
@@ -112,8 +113,12 @@ gates:
      why: "attached overlays slip by speed x latency; prediction must cut slip (Kni15b reports ~37%)"}
   - {id: AC-5.4, milestone: M5, metric: STUDY.replay_identical, op: ">=", value: 1,
      why: "a logged session replays bit-for-bit (seeded injectors, recorded inputs)"}
-  - {id: AC-5.5, milestone: M5, metric: STUDY.injected_delay_abs_err_ms_p95, op: "<=", value: 2.0,
-     why: "the delay a child saw is the delay we report"}
+  - {id: AC-5.5, milestone: M5, metric: STUDY.injected_delay_abs_err_ms_p95, op: "<=", value: 9.0,
+     why: "60 fps camera and 59.94 Hz projector are not synchronised: best possible ~half a frame (D-017); log the actual delay per trial"}
+  - {id: AC-5.6, milestone: M5, metric: APP.frames_ok, op: ">=", value: 1,
+     why: "the demo app runs headless on a synthetic clip and draws the overlay on >= 90% of frames"}
+  - {id: AC-5.7, milestone: M5, metric: APP.p95_frame_ms, op: "<=", value: 33.0, reference_machine_only: true,
+     why: "the demo keeps up with a 30 fps webcam on the owner's laptop"}
 
   # ---------- M6: hardware bring-up (projector + camera). Not checked until then. ----------
   - {id: AC-6.1, milestone: M6, status: pending_hardware, metric: HW.proj_cam_reproj_mean_px, op: "<=", value: 3.0}

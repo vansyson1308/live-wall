@@ -130,7 +130,7 @@ def _imports(path):
 
 
 SYSTEM = ["livewall/track", "livewall/kinematics.py", "livewall/floor.py", "livewall/overlay.py",
-          "livewall/scale.py", "livewall/depth.py",
+          "livewall/scale.py", "livewall/depth.py", "livewall/sketch", "livewall/projector.py",
           "livewall/inject.py", "livewall/latency", "livewall/study", "livewall/geometry.py"]
 
 
@@ -208,3 +208,41 @@ def test_plane_only_estimator_fails_offplane():
     from livewall.bench import bench_offplane
     r = bench_offplane(seeds=(0,))
     assert r["O12"]["g_rel_err"] > 0.15 and r["O3"]["g_rel_err"] < 0.02
+
+
+# ---------- M4 / M5 referees ----------
+def test_sketches_deterministic_and_balanced():
+    from livewall.synth.sketches import iter_sketches, make_sketch
+    a, b = make_sketch(3, 7), make_sketch(3, 7)
+    assert all(np.array_equal(x.xy, y.xy) for x, y in zip(a.strokes, b.strokes))
+    sk = list(iter_sketches((0,), 120))
+    assert sum(s.template is None for s in sk) == 30
+    assert {s.template for s in sk if s.template} == {"incline", "ramp_ball", "pendulum", "projectile", "wall"}
+
+
+def test_sketch_metric_penalises_missing_params():
+    from livewall.metrics.sketch import sketch_metrics
+    from livewall.sketch import SketchResult
+    from livewall.synth.sketches import make_sketch
+    sk = make_sketch(0, 0)                                   # incline
+    m = sketch_metrics([(sk, SketchResult(sk.template, {}), 0.0)])
+    assert m["template_acc"] == 1.0 and m["angle_mae_deg"] == 90.0 and m["length_rel_mae"] == 1.0
+
+
+def test_projector_sim_capture_budget_and_truth():
+    from livewall.synth.projcam import MAX_CAPTURES, PROJ_H, PROJ_W, ProjectorCameraSim
+    sim = ProjectorCameraSim(0)
+    img = sim.capture(np.full((PROJ_H, PROJ_W), 255, np.uint8))
+    assert img.shape == (540, 960) and img.dtype == np.uint8
+    p = np.array([[640.0, 360.0]])
+    assert np.allclose(sim.cam.to_img(sim.world_from_proj(p)), sim.cam_from_proj(p), atol=1e-6)
+    for _ in range(MAX_CAPTURES - 1):
+        sim.capture(np.zeros((PROJ_H, PROJ_W), np.uint8))
+    with pytest.raises(RuntimeError):
+        sim.capture(np.zeros((PROJ_H, PROJ_W), np.uint8))
+
+
+def test_baseline_predictor_shows_the_full_lag():
+    from livewall.bench import bench_projector
+    r = bench_projector(seeds=(0,))
+    assert r["sim_dynamic_lag_cm_at_3mps_pred"] > 15     # 3 m/s x 60 ms = 18 cm without prediction

@@ -67,12 +67,14 @@ from Halpe26 foot keypoints (rtmlib, Apache-2.0) through a floor homography from
 sit 6–11 cm above the floor and must not be mapped as floor points. The camera looks along the walking
 axis, so pixel noise is largest in depth. Implementation: `floor.WalkEstimator` (agent-owned).
 Tested now on synthetic keypoints (exact geometry + noise, swaps, low confidence, smooth speed changes).
-5.3 **Draw the world (sketch → simulation).** A drawing (paper/whiteboard photo) becomes one of a
+5.3 **Draw the world (sketch → simulation).** A drawing (pen strokes on a phone/tablet, as in RealitySketch;
+photo input later, D-016) becomes one of a
 **closed library** of templates (incline, ramp+ball, pendulum, projectile launcher, wall/obstacle);
 the model only extracts template + parameters into a JSON the teacher can inspect and edit; physics
-is ours (deterministic). Out-of-library drawings are refused. Synthetic sketch generator: 5 templates
-× 100, procedural hand-drawn jitter (stroke wobble, overshoot, gaps, rotation, scale), plus 100
-unsupported drawings for the refusal metric. Gates AC-4.x.
+is ours (deterministic). Out-of-library drawings are refused. Synthetic stroke generator
+(`synth/sketches.py`): 360 template sketches + 120 unsupported, with wobble, pen jitter, overshoot,
+end hooks, split strokes, random stroke order, rotation ±8°, scale 0.7–1.2. API: `sketch.extract`.
+Gates AC-4.x.
 5.4 **Study mode.** Runs Study A/B trials (STUDY_PROTOCOL.md): applies injected delay/error per
 trial, presents 2AFC or rating prompts, logs everything needed to replay the session.
 

@@ -278,6 +278,326 @@ def offplane_reference(seeds=(0, 1, 2, 3)):
             "flag_acc": pool_offplane(sum(rows.values(), []))["flag_acc"]}
 
 
+# ======================= M4 / M5 references (not shipped to the agent) =======================
+import sys as _sys
+import types as _types
+from livewall.sketch import SketchResult
+from livewall.study.staircase import Staircase
+
+# ---- sketch: stroke primitives + template rules ----
+
+
+def _prims(strokes):
+    lines, circles, dashes, other = [], [], [], []
+    for st in strokes:
+        p = np.asarray(st.xy, float)
+        ext = np.linalg.norm(p.max(0) - p.min(0))
+        path = np.sum(np.linalg.norm(np.diff(p, axis=0), axis=1))
+        closed = np.linalg.norm(p[0] - p[-1]) < 0.35 * ext + 6
+        if closed and path > 40:
+            A = np.c_[2 * p, np.ones(len(p))]
+            b = (p ** 2).sum(1)
+            cx, cy, c = np.linalg.lstsq(A, b, rcond=None)[0]
+            r = np.sqrt(c + cx ** 2 + cy ** 2)
+            res = np.abs(np.linalg.norm(p - [cx, cy], axis=1) - r)
+            if res.mean() < 0.15 * r + 1.5:
+                circles.append((np.array([cx, cy]), r))
+                continue
+        m = p.mean(0)
+        u, s, vt = np.linalg.svd(p - m, full_matrices=False)
+        d = vt[0]
+        proj = (p - m) @ d
+        perp = (p - m) @ vt[1]
+        L = proj.max() - proj.min()
+        if L < 45:
+            dashes.append(p)
+            continue
+        # robust line: drop up to 6 points at each end (hooks), refit on the core
+        core = p[3:-3] if len(p) > 16 else p
+        mc = core.mean(0)
+        _, _, vt2 = np.linalg.svd(core - mc, full_matrices=False)
+        d2 = vt2[0]
+        rms = np.sqrt(np.mean(((core - mc) @ vt2[1]) ** 2))
+        if rms / L < 0.035:
+            dev = np.abs((p - mc) @ vt2[1])
+            t = ((p - mc) @ d2)[dev < 3 * rms + 2.5]      # all points on the line, hooks excluded
+            lines.append([mc + t.min() * d2, mc + t.max() * d2])
+        else:
+            other.append(p)
+    return lines, circles, dashes, other
+
+
+def _dirang(a, b):
+    v = b - a
+    return np.degrees(np.arctan2(v[1], v[0]))
+
+
+def _acute(l1, l2):
+    a = abs(_dirang(*l1) - _dirang(*l2)) % 180
+    return min(a, 180 - a)
+
+
+def _merge(lines):
+    lines = [np.array(l, float) for l in lines]
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(lines)):
+            for j in range(i + 1, len(lines)):
+                a, b = lines[i], lines[j]
+                if _acute(a, b) > 5:
+                    continue
+                gap = min(np.linalg.norm(x - y) for x in a for y in b)
+                d = (a[1] - a[0]) / np.linalg.norm(a[1] - a[0])
+                n = np.array([-d[1], d[0]])
+                off = max(abs((b[0] - a[0]) @ n), abs((b[1] - a[0]) @ n))
+                if gap < 35 and off < 10:
+                    pts = np.vstack([a, b])
+                    t = (pts - a[0]) @ d
+                    lines[i] = np.array([a[0] + t.min() * d, a[0] + t.max() * d])
+                    lines.pop(j)
+                    changed = True
+                    break
+            if changed:
+                break
+    return lines
+
+
+def _len(l):
+    return float(np.linalg.norm(l[1] - l[0]))
+
+
+def _dist_to_seg(p, l):
+    a, b = l
+    t = np.clip((p - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
+    return float(np.linalg.norm(p - (a + t * (b - a)))), float(t)
+
+
+def _stands_on(l, g, tol=18):
+    """Returns the endpoint of l lying on the interior of g (or None)."""
+    for e in (0, 1):
+        d, t = _dist_to_seg(l[e], g)
+        if d < tol and 0.02 < t < 0.98:
+            return e
+    return None
+
+
+def sketch_reference(strokes):
+    lines, circles, dashes, other = _prims(strokes)
+    lines = _merge(lines)
+    if other:
+        return SketchResult(None, reason="unrecognised stroke")
+    nL, nC, nD = len(lines), len(circles), len(dashes)
+    # find a ground: a line that the others stand on
+    def ground_for(cands):
+        best, bk = None, None
+        for g in cands:
+            k = sum(_stands_on(l, g) is not None for l in cands if l is not g)
+            key = (k, _len(g))
+            if k and (bk is None or key > bk):
+                best, bk = g, key
+        if best is None:
+            return None, None
+        return best, [l for l in cands if l is not best]
+
+    if nD >= 3 and nC == 0 and nL == 2:
+        g, rest = ground_for(lines)
+        if g is not None:
+            la = rest[0]
+            a = _acute(la, g)
+            if 10 < a < 85:
+                return SketchResult("projectile", {"angle_deg": a})
+        return SketchResult(None, reason="projectile pattern incomplete")
+    if nD:
+        return SketchResult(None, reason="stray dashes")
+    if nC == 1 and nL == 2:
+        c, r = circles[0]
+        # pendulum: string touches a short ceiling line at one end and the bob at the other, bob below
+        for ceil, st in ((lines[0], lines[1]), (lines[1], lines[0])):
+            e = _stands_on(st, ceil, tol=20)
+            if e is None:
+                continue
+            far = st[1 - e]
+            if abs(np.linalg.norm(far - c) - r) < 0.6 * r + 15:
+                n = ceil[1] - ceil[0]
+                n = np.array([-n[1], n[0]]) / np.linalg.norm(n)
+                side = np.sign((c - ceil[0]) @ n)
+                if side * n[1] > 0:     # bob below the ceiling (y down)
+                    a = 90 - _acute(st, ceil)
+                    return SketchResult("pendulum", {"angle_deg": a, "length": _len(st) / 1000})
+                break
+        # wall: vertical line standing on the ground, ball resting on the ground on the same side
+        g, rest = ground_for(lines)
+        if g is not None:
+            w = rest[0]
+            if 70 < _acute(w, g) <= 90:
+                d, t = _dist_to_seg(c, g)
+                e = _stands_on(w, g)
+                top = w[1 - e]
+                n = g[1] - g[0]
+                n = np.array([-n[1], n[0]]) / np.linalg.norm(n)
+                if abs(d - r) < 0.5 * r + 8 and np.sign((c - g[0]) @ n) == np.sign((top - g[0]) @ n):
+                    return SketchResult("wall", {"length": _len(w) / 1000})
+    if nC <= 1 and nL in (2, 3):
+        g, rest = ground_for(lines)
+        if g is None:
+            return SketchResult(None, reason="no ground")
+        slope = rest[0]
+        if nL == 3:
+            # the other two: slope + vertical side; slope is the one not ~perpendicular to ground
+            cand = sorted(rest, key=lambda l: abs(90 - _acute(l, g)), reverse=True)
+            slope, side = cand[0], cand[1]
+            if _acute(side, g) < 70:
+                return SketchResult(None, reason="third line not a vertical side")
+        if _stands_on(slope, g) is None:
+            return SketchResult(None, reason="slope not on ground")
+        a = _acute(slope, g)
+        if not 8 < a < 70:
+            return SketchResult(None, reason="angle out of range")
+        if nC == 0:
+            return SketchResult("incline", {"angle_deg": a, "length": _len(slope) / 1000})
+        c, r = circles[0]
+        d, t = _dist_to_seg(c, slope)
+        if abs(d - r) < 0.6 * r + 10 and t > 0.4:
+            return SketchResult("ramp_ball", {"angle_deg": a, "length": _len(slope) / 1000})
+    return SketchResult(None, reason="no template matches")
+
+# ---- projector: checkerboard calibration + quadratic predictor ----
+PW, PH = 1280, 720
+
+def ref_calibrate(capture, cols=16, rows=9, margin=80):
+    black = capture(np.zeros((PH, PW), np.uint8)).astype(np.float32)
+    white = capture(np.full((PH, PW), 255, np.uint8)).astype(np.float32)
+    sq = min((PW - 2 * margin) / cols, (PH - 2 * margin) / rows)
+    x0, y0 = (PW - sq * cols) / 2, (PH - sq * rows) / 2
+    pat = np.zeros((PH, PW), np.uint8)
+    pat[:] = 0
+    for i in range(rows):
+        for j in range(cols):
+            if (i + j) % 2 == 0:
+                cv2.rectangle(pat, (int(x0 + j * sq), int(y0 + i * sq)), (int(x0 + (j + 1) * sq) - 1, int(y0 + (i + 1) * sq) - 1), 255, -1)
+    pat[:int(y0), :] = 255; pat[int(y0 + rows * sq):, :] = 255; pat[:, :int(x0)] = 255; pat[:, int(x0 + cols * sq):] = 255
+    cb = capture(pat).astype(np.float32)
+    norm = np.clip((cb - black) / np.maximum(white - black, 5) * 255, 0, 255).astype(np.uint8)
+    ok, corners = cv2.findChessboardCornersSB(norm, (cols - 1, rows - 1), cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY)
+    if not ok:
+        return None
+    corners = corners.reshape(-1, 2)
+    gx, gy = np.meshgrid(x0 + sq * np.arange(1, cols), y0 + sq * np.arange(1, rows))
+    proj = np.c_[gx.ravel(), gy.ravel()].astype(np.float32)
+    # disambiguate ordering with one dot
+    dot = np.zeros((PH, PW), np.uint8); cv2.circle(dot, (200, 150), 18, 255, -1)
+    d = capture(dot).astype(np.float32) - black
+    yx = np.unravel_index(np.argmax(cv2.GaussianBlur(d, (0, 0), 3)), d.shape)
+    seen = np.array([yx[1], yx[0]], float)
+    best = None
+    for c in (corners, corners[::-1]):
+        H, _ = cv2.findHomography(proj, c, 0)
+        p = H @ [200, 150, 1]; p = p[:2] / p[2]
+        e = np.linalg.norm(p - seen)
+        if best is None or e < best[0]:
+            best = (e, H)
+    return best[1]
+
+class RefPredictor:
+    def __init__(self, n=8):
+        self.h = deque(maxlen=n)
+    def push(self, t, xy):
+        self.h.append((t, *xy))
+    def predict(self, tt):
+        if not self.h: return None
+        a = np.array(self.h)
+        if len(a) < 4: return a[-1, 1:]
+        return np.array([np.polyval(np.polyfit(a[:, 0] - tt, a[:, k], 2), 0) for k in (1, 2)])
+
+# ---- study runner: interleaved staircases, replay from logged responses ----
+
+def _session(config, answer):
+    rng = np.random.default_rng(int(config["seed"]))
+    st = {c["name"]: Staircase(start=float(c["start"])) for c in config["conditions"]}
+    left = {c["name"]: int(c["max_trials"]) for c in config["conditions"]}
+    var = {c["name"]: c["variable"] for c in config["conditions"]}
+    log, k = [], 0
+    while any(left[n] > 0 and not st[n].done for n in st):
+        names = [n for n in st if left[n] > 0 and not st[n].done]
+        n = names[int(rng.integers(len(names)))]
+        trial = {"trial": k, "condition": n, "variable": var[n], "level": round(float(st[n].level), 6)}
+        r = bool(answer(trial, k))
+        st[n].update(r)
+        left[n] -= 1
+        log.append(trial | {"response": r})
+        k += 1
+    return log
+
+def ref_run_session(config, responder):
+    return _session(config, lambda trial, k: responder(trial))
+
+def ref_replay(log, config):
+    return _session(config, lambda trial, k: log[k]["response"])
+
+# ---- injected delay: nearest captured frame ----
+
+class NearestDelayLine:
+    """Shows the frame whose capture time is nearest to (now - delay), among frames already captured."""
+    def __init__(self, delay_s):
+        self.delay_s, self.buf, self.current = delay_s, deque(), None
+    def push(self, t, v):
+        self.buf.append((t, v))
+    def read_with_t(self, t_now):
+        target = t_now - self.delay_s
+        while len(self.buf) >= 2 and abs(self.buf[1][0] - target) <= abs(self.buf[0][0] - target) and self.buf[1][0] <= t_now:
+            self.buf.popleft()
+        if self.buf and self.buf[0][0] <= t_now:
+            self.current = self.buf[0]
+        return self.current
+    def read(self, t_now):
+        r = self.read_with_t(t_now)
+        return None if r is None else r[1]
+
+
+def _ref_app_run(source, headless=True, max_frames=None):
+    import time as _t
+    from livewall.geometry import make_wall_camera as _mk
+    from livewall.overlay import Overlay
+    from livewall.track.base import BaselineColorTracker
+    cam = _mk()
+    trk, ov, outs, ms = BaselineColorTracker(), Overlay(cam.to_img), [], []
+    for t, img in source:
+        t0 = _t.perf_counter()
+        det = trk.update(img, t)
+        if det is not None:
+            ov.push(t, cam.to_world(det.px[None])[0], None)
+        out = img.copy()
+        ov.draw(out)
+        outs.append(out)
+        ms.append((_t.perf_counter() - t0) * 1000)
+    return {"frames": len(outs), "out_frames": outs, "frame_ms": ms}
+
+
+def m45_reference():
+    """Swap the agent-owned M4/M5 modules for the references, run the protected bench sections."""
+    from livewall import bench, inject
+    import livewall.projector as P
+    import livewall.sketch as S
+    import livewall.study.runner as R
+    saved = (S.extract, P.calibrate, P.Predictor, R.run_session, R.replay, inject.DelayLine,
+             _sys.modules.get("livewall.app"))
+    try:
+        S.extract, P.calibrate, P.Predictor = sketch_reference, ref_calibrate, RefPredictor
+        R.run_session, R.replay, inject.DelayLine = ref_run_session, ref_replay, NearestDelayLine
+        app = _types.ModuleType("livewall.app")
+        app.run = _ref_app_run
+        _sys.modules["livewall.app"] = app
+        return {"SKETCH": bench.bench_sketch(), "PROJ": bench.bench_projector(),
+                "STUDY": bench.bench_study(), "APP": bench.bench_app()}
+    finally:
+        (S.extract, P.calibrate, P.Predictor, R.run_session, R.replay, inject.DelayLine, app0) = saved
+        if app0 is None:
+            _sys.modules.pop("livewall.app", None)
+        else:
+            _sys.modules["livewall.app"] = app0
+
+
 def main():
     rows = [
         ("AC-2.5", "S1 speed rel RMSE", 0.05, speed_reference("S1_clean", 0.001, window=9), "quad w9, 1 mm noise (baseline tracker: 0.035)"),
@@ -310,6 +630,19 @@ def main():
              ("AC-2.19", "OFFPLANE flag accuracy", 0.95, orf["flag_acc"], "depth trend over the clip < 15 cm"),
              ("AC-2.20", "OFFPLANE O3 g rel err", 0.02, orf["O3"]["g_rel_err"], "same"),
              ("AC-2.23", "OFFPLANE O3 speed scale err", 0.03, orf["O3"]["speed_scale_err"], "same")]
+    m = m45_reference()
+    rows += [("AC-4.1", "SKETCH template accuracy", 0.95, m["SKETCH"]["template_acc"], "stroke primitives + template rules"),
+             ("AC-4.2", "SKETCH angle MAE deg", 3.0, m["SKETCH"]["angle_mae_deg"], "same"),
+             ("AC-4.3", "SKETCH length rel MAE", 0.05, m["SKETCH"]["length_rel_mae"], "same"),
+             ("AC-4.4", "SKETCH unsupported reject", 0.95, m["SKETCH"]["unsupported_reject_rate"], "same"),
+             ("AC-4.5", "SKETCH p95 latency s", 3.0, m["SKETCH"]["p95_latency_s"], "same"),
+             ("AC-5.1", "PROJ reprojection px", 1.0, m["PROJ"]["sim_reproj_mean_px"], "white/black-normalised checkerboard, 4 captures"),
+             ("AC-5.2", "PROJ static registration cm", 1.0, m["PROJ"]["sim_static_registration_cm"], "same"),
+             ("AC-5.3", "PROJ lag p95 cm at 3 m/s", 5.0, m["PROJ"]["sim_dynamic_lag_cm_at_3mps_pred"], "quadratic fit of last 8 frames"),
+             ("AC-5.4", "STUDY replay identical", 1, m["STUDY"]["replay_identical"], "seeded interleaving, replay from logged answers"),
+             ("AC-5.5", "STUDY injected delay p95 ms", 9.0, m["STUDY"]["injected_delay_abs_err_ms_p95"], "nearest captured frame"),
+             ("AC-5.6", "APP headless frames ok", 1, m["APP"]["frames_ok"], "baseline tracker + overlay loop"),
+             ("AC-5.7", "APP p95 frame ms (ref machine)", 33.0, m["APP"]["p95_frame_ms"], "same (this machine)")]
     lines = ["# Gate feasibility (reference implementations, not shipped to the agent)", "",
              "| Gate | Metric | Gate value | Reference reaches | Reference |", "|---|---|---|---|---|"]
     for gid, name, gv, ref, how in rows:

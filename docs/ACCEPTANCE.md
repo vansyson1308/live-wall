@@ -80,18 +80,27 @@ front of the wall; O2 throws toward the camera; O3 on the wall.
 against every software gate and writes `reports/FEASIBILITY.md`. A gate is kept only if a reference
 reaches it; values are ≥ 1.1× the reference where the reference is simple.
 
-## 4. Sketch → simulation (M4)
-Synthetic set defined in SPEC §5.3. **template_acc** = correct template on supported drawings;
-**angle_mae_deg**, **length_rel_mae** on correctly classified ones; **unsupported_reject_rate** =
-out-of-library drawings refused; **p95_latency_s** = photo in → simulation JSON out, CPU.
+## 4. Sketch → simulation (M4) — `livewall/metrics/sketch.py`
+480 synthetic stroke sketches (seeds 0–3 × 120; 3 supported : 1 unsupported), D-016.
+- **template_acc** = correct template / supported sketches (a refusal is wrong).
+- **angle_mae_deg**, **length_rel_mae** over correctly classified sketches; a missing parameter scores
+  90° / 100%. **unsupported_reject_rate** = refused / unsupported. **p95_latency_s** of `extract()`.
 
-## 5. Projector bridge and study runner (M5, simulation)
-- **PROJ.sim_reproj_mean_px**: calibration from a projected pattern seen by the synthetic camera.
-- **PROJ.sim_static_registration_cm**: overlay drawn at a static ball lands within this on the wall.
-- **PROJ.sim_dynamic_lag_cm_at_3mps_pred**: attached overlay slip for a ball at 3 m/s with the
-  simulated base latency, with motion prediction on.
-- **STUDY.replay_identical**: 1 if a logged session replays to an identical event log hash.
-- **STUDY.injected_delay_abs_err_ms_p95**: |delay actually shown − delay requested|, P95.
+## 5. Projector bridge, study runner, demo app (M5, simulation)
+- **PROJ.sim_reproj_mean_px**: mean camera-px distance between the estimated and true
+  projector→camera homography over a 20×12 projector grid; worst of 3 simulated rooms.
+- **PROJ.sim_static_registration_cm**: 50 wall points; the system chooses projector pixels; mean
+  distance between where the light lands and where it was meant to; worst room.
+- **PROJ.sim_dynamic_lag_cm_at_3mps_pred**: flights/rolls at 3 m/s seen at 60 fps with 3 mm noise; the
+  overlay appears 60 ms after its camera frame; p95 distance between the predicted and true position
+  at display time (no prediction = 18 cm).
+- **STUDY.replay_identical** = 1 if, for 3 seeded sessions, run twice and replayed from the log give
+  byte-identical canonical JSON, every event has trial/condition/level/response, and each condition
+  ran ≥ 20 trials.
+- **STUDY.injected_delay_abs_err_ms_p95**: |displayed delay − requested| over 6 delays × 3 seeds, camera
+  60 fps (0.4 ms jitter) vs display 59.94 Hz with a random phase (D-017).
+- **APP.frames_ok** = 1 if `livewall.app.run()` returns one output frame per input frame and draws on
+  ≥ 90% of them; **APP.p95_frame_ms** per-frame processing time (reference machine only).
 
 ## 6. Changing a gate
 Never to make a run pass. Open a DECISIONS entry with: the evidence (bench numbers before/after,

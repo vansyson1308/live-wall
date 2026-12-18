@@ -64,3 +64,21 @@
 - **D-015 Science claim this enables.** Study A's spatial-error budget can now be stated end to end
   (scale from rulers + tracking + off-plane depth), and the instrument refuses instead of showing a
   wrong number. Measured on synthetic data now; on real classrooms in M6 (AC-6.6..6.8).
+- **D-016 (2026-12-19) M4 input = pen strokes, not photos.** RealitySketch (Suzuki et al., UIST 2020)
+  takes strokes drawn on a tablet; a teacher's phone or tablet gives the same. Strokes make the
+  template and parameters measurable (angle MAE 0.84°, length 2.0% by a reference) instead of an OCR
+  problem; photo input is future work and must meet the same gates. Projectile length dropped: launch
+  speed is set in the UI. Generator: `synth/sketches.py`, 480 sketches (25% unsupported: house, tree,
+  sun, smiley, stick figure, car, star, scribble).
+- **D-017 AC-5.5 2.0 → 9.0 ms.** A 60 fps camera and a 59.94 Hz projector are not synchronised, so the
+  frame shown is at best the captured frame nearest the target: half a frame (8.3 ms). The reference
+  reaches 7.7 ms p95. The study logs the actual delay of every trial and analyses that, not the
+  requested one; a 120 fps camera halves the error.
+- **D-018 M5 referees in place.** Projector-camera simulator (keystoned 1280×720 projector, wall
+  albedo, ambient, gamma, blur, 60-capture budget), attached-overlay lag at 3 m/s with 60 ms
+  motion-to-photon, session replay check, delay check, headless app smoke (AC-5.6/5.7). Every gate is
+  reached by a reference in reports/FEASIBILITY.md. The agent never grades its own M4/M5 work.
+- **D-019 Operating model.** One prompt; a lead session runs M1→M5 in rounds of one hypothesis = one
+  PR, with builder / reviewer / qc roles (AGENTS.md › Run protocol), merges on green CI with no
+  regression, and keeps docs/PROGRESS.md as the memory between sessions. MILESTONE and RATCHET are
+  moved only by the owner's QC after hidden-seed re-runs.

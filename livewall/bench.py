@@ -155,6 +155,144 @@ def bench_offplane(seeds=(0, 1, 2, 3)):
             "flag_acc": pool_offplane(sum(rows.values(), []))["flag_acc"]}
 
 
+def _system(modname):
+    """Import an agent-owned module; missing module -> None (its gates are MISSING)."""
+    import importlib
+    try:
+        return importlib.import_module(modname)
+    except ModuleNotFoundError as e:
+        if e.name == modname:
+            return None
+        raise
+
+
+def bench_sketch(seeds=(0, 1, 2, 3)):
+    """M4: pen strokes -> template + params (RealitySketch input)."""
+    from livewall.metrics.sketch import sketch_metrics
+    from livewall.synth.sketches import iter_sketches
+    sk_sys = _system("livewall.sketch")
+    if sk_sys is None:
+        return None
+    rows = []
+    for sk in iter_sketches(seeds):
+        strokes = [type(st)(st.xy.copy(), st.t.copy()) for st in sk.strokes]   # system cannot touch truth
+        t0 = time.perf_counter()
+        try:
+            r = sk_sys.extract(strokes)
+        except NotImplementedError:
+            return None
+        rows.append((sk, r, time.perf_counter() - t0))
+    return sketch_metrics(rows)
+
+
+def bench_projector(seeds=(0, 1, 2), n_pts=50):
+    """M5: projector-camera calibration, static registration, attached-overlay lag with prediction."""
+    from livewall.metrics.projector import lag_p95_cm, reproj_mean_px, static_registration_cm
+    from livewall.synth.projcam import MOTION_TO_PHOTON_S, ProjectorCameraSim, flight_paths
+    proj = _system("livewall.projector")
+    if proj is None:
+        return None
+    reproj, static = [], []
+    for s in seeds:
+        sim = ProjectorCameraSim(s)
+        try:
+            H = proj.calibrate(sim.capture)
+        except (NotImplementedError, RuntimeError):
+            H = None
+        reproj.append(reproj_mean_px(sim, H))
+        rng = np.random.default_rng(1000 + s)
+        w = sim.world_from_proj(np.c_[rng.uniform(100, 1180, n_pts), rng.uniform(80, 640, n_pts)])
+        uv = proj.proj_from_world(H, sim.cam, w) if H is not None else np.full((n_pts, 2), np.nan)
+        static.append(static_registration_cm(sim, w, uv))
+    errs = []
+    for s in seeds:
+        rng = np.random.default_rng(2000 + s)
+        for t, xy, fn in flight_paths(s):
+            pr = proj.Predictor()
+            for k in range(len(t)):
+                pr.push(float(t[k]), xy[k] + rng.normal(0, 0.003, 2))
+                if t[k] < 0.1:
+                    continue
+                tt = float(t[k]) + MOTION_TO_PHOTON_S
+                p = pr.predict(tt)
+                errs.append(float("inf") if p is None else float(np.linalg.norm(np.asarray(p, float) - fn(tt)[0])))
+    worst = lambda v: float("nan") if any(np.isnan(v)) else float(max(v))
+    return {"sim_reproj_mean_px": worst(reproj), "sim_static_registration_cm": worst(static),
+            "sim_dynamic_lag_cm_at_3mps_pred": lag_p95_cm(errs)}
+
+
+def bench_study(seeds=(0, 1, 2)):
+    """M5: session replay is byte-identical; the injected delay a child saw is the one requested."""
+    import hashlib
+    from livewall.inject import DelayLine
+    runner = _system("livewall.study.runner")
+    out = {}
+    canon = lambda log: hashlib.sha256(json.dumps(log, sort_keys=True, default=float).encode()).hexdigest()
+    try:
+        ok = True
+        for s in seeds:
+            cfg = {"seed": s, "conditions": [
+                {"name": "delay", "variable": "delay_ms", "start": 250.0, "max_trials": 40},
+                {"name": "error", "variable": "error_cm", "start": 10.0, "max_trials": 40}]}
+
+            def make_responder(seed=s):
+                obs = {"delay": SimulatedObserver(alpha=90.0, beta=2.5, seed=seed),
+                       "error": SimulatedObserver(alpha=3.0, beta=2.5, seed=seed + 7)}
+                return lambda trial: obs[trial["condition"]].respond(trial["level"])
+
+            a = runner.run_session(cfg, make_responder())
+            b = runner.run_session(cfg, make_responder())
+            c = runner.replay(json.loads(json.dumps(a, default=float)), cfg)
+            need = {"trial", "condition", "level", "response"}
+            counts = {cd["name"]: sum(1 for e in a if e.get("condition") == cd["name"]) for cd in cfg["conditions"]}
+            ok &= (bool(a) and all(need <= set(e) for e in a) and min(counts.values()) >= 20
+                   and canon(a) == canon(b) == canon(c))
+        out["replay_identical"] = 1.0 if ok else 0.0
+    except (NotImplementedError, AttributeError):
+        out["replay_identical"] = None
+    # injected delay: camera 60 fps (0.4 ms timestamp jitter), display 59.94 Hz with a random phase
+    errs = []
+    for s in seeds:
+        rng = np.random.default_rng(3000 + s)
+        cam_t = np.arange(0, 10, 1 / 60) + rng.normal(0, 0.0004, 600)
+        disp_t = rng.uniform(0, 1 / 60) + np.arange(0, 9.5, 1 / 59.94)
+        for d_ms in (33.3, 66.7, 100.0, 133.3, 200.0, 300.0):
+            dl = DelayLine(d_ms / 1000)
+            ev = sorted([(t, 0, i) for i, t in enumerate(cam_t)] + [(t, 1, i) for i, t in enumerate(disp_t)])
+            for t, kind, i in ev:
+                if kind == 0:
+                    dl.push(float(t), i)
+                else:
+                    r = dl.read_with_t(float(t))
+                    if r is not None and t > 0.5:
+                        errs.append(abs((t - cam_t[r[1]]) * 1000 - d_ms))
+    out["injected_delay_abs_err_ms_p95"] = float(np.percentile(errs, 95)) if errs else None
+    return out
+
+
+def bench_app(n_frames=90):
+    """M5: the demo app runs headless on a synthetic clip, draws an overlay on (almost) every frame."""
+    app = _system("livewall.app")
+    if app is None:
+        return None
+    cam = make_wall_camera()
+    from livewall.synth.scenes import default_scenes
+    from livewall.synth.suites import CLEAN
+    fr = list(render_clip(default_scenes(0)["projectile"], cam, 60.0, CLEAN, 0))[:n_frames]
+    src = [(f.t, f.image.copy()) for f in fr]
+    n_frames = len(src)
+    try:
+        st = app.run(iter(src), headless=True, max_frames=n_frames)
+    except NotImplementedError:
+        return None
+    outs = st.get("out_frames") or []
+    drawn = [o is not None and o.shape == i.shape and np.mean(np.any(o != i, axis=2)) > 0.002
+             for (_, i), o in zip(src, outs)]
+    ms = st.get("frame_ms") or []
+    return {"frames_ok": 1.0 if len(outs) == n_frames and np.mean(drawn) >= 0.9 else 0.0,
+            "p95_frame_ms": float(np.percentile(ms, 95)) if ms else None}
+
+
 def bench_g2g(seed=0):
     """Simulated 240 fps phone recording. Event LED: fast rise (~1 ms), full brightness. Response
     (projector patch): slower rise (~8 ms), 60% brightness, appears at the next 60 Hz refresh after
@@ -291,6 +429,10 @@ def main(tracker="baseline", quiet=False, seeds=(0, 1), write=True):
     report["WALK"] = bench_walk()
     report["SCALE"] = bench_scale(seed_start=seeds[0])
     report["OFFPLANE"] = bench_offplane(seeds=tuple(seeds[0] * 1000 + k for k in range(4)) if seeds[0] else (0, 1, 2, 3))
+    report["SKETCH"] = bench_sketch(seeds=tuple(seeds[0] * 1000 + k for k in range(4)) if seeds[0] else (0, 1, 2, 3))
+    report["PROJ"] = bench_projector(seeds=tuple(seeds[0] * 1000 + k for k in range(3)) if seeds[0] else (0, 1, 2))
+    report["STUDY"] = bench_study(seeds=tuple(seeds[0] * 1000 + k for k in range(3)) if seeds[0] else (0, 1, 2))
+    report["APP"] = bench_app()
     report["G2G"] = bench_g2g()
     report["STAIR"] = bench_staircase()
     report["meta"]["seconds"] = round(time.time() - t0, 1)

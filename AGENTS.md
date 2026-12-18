@@ -13,31 +13,77 @@ without breaking a passing one.
 2. **Yours:** `livewall/track/**` (register trackers in `track/__init__.py: REGISTRY`), `kinematics.py`,
    `scale.py` (auto-scale), `depth.py` (off-plane),
    `floor.py` (`WalkEstimator`), `overlay.py`, `inject.py`, `latency/**`, `study/**`, `demo.py`, new
-   modules (`sketch/`, `app.py`, `projector/`, `pose/`). System code must never import
+   modules (`sketch/`, `projector.py`, `app.py`, `pose/`), `docs/PROGRESS.md`, `docs/QUESTIONS.md`. System code must never import
    `livewall.synth`, `livewall.metrics`, `livewall.bench` (test-enforced): a tracker sees only images,
    timestamps and the mask of what the system itself drew.
 3. **One hypothesis per round.** State it, change one thing, run the bench before and after.
-4. **Numbers only from the bench** (`reports/bench.json`, machine line included). QC re-runs on hidden
-   seeds (`--seed-start 1000`): a gain that holds only on seeds 0–1 is overfitting and is rejected.
+4. **Numbers only from the bench** (`reports/bench.json`, machine line included). Check every gain
+   also on `--seed-start 2000` before merging; the owner's QC re-runs other hidden seeds, and a gain
+   that holds only on seeds 0–1 is overfitting and is rejected.
 5. `pytest -q -m "not acceptance"` must stay green. Add unit tests for every new module.
 6. No forbidden dependencies (Ultralytics/YOLO AGPL, OpenPose, unlicensed weights). Weights are never
    committed; download on first use into `~/.cache/livewall/`. WildTrack3D: offline labels only (D-004).
 7. Invalid → `None` + reason. Never forward-fill across gaps, never show a number you cannot defend.
    Everything shown is scored (D-010): coasting is allowed but a wrong coast is a false lock.
-8. Small commits as vansyson1308 only (no AI attribution lines). When all gates of the current
-   milestone pass, write the evidence in the commit and stop for QC; QC bumps `MILESTONE`.
+8. Commits as vansyson1308 <sonnv.hd34@gmail.com> only: no `Co-Authored-By`, no "Generated with"
+   line, no AI attribution anywhere (owner's rule). `MILESTONE` and `reports/RATCHET.json` are bumped
+   by the owner's QC after it re-runs hidden seeds; you never edit them.
+9. **Never regress main.** A gate that is PASS in `reports/bench.json` on main must still PASS after your
+   merge (SKIP_MACHINE(PASS) counts as PASS). If a fix for one gate breaks another, it is not a fix.
 
 ## Commands
 ```bash
 pip install -e ".[dev]"            # add [pose] for rtmlib
 pytest -q -m "not acceptance"      # unit tests (~10 s)
 python -m livewall bench           # all suites + gate table -> reports/BENCH.md (~2 min)
-python -m livewall bench --seeds 2 --seed-start 1000   # hidden-style check, prints only
+python -m livewall bench --seeds 2 --seed-start 2000   # hidden-style check, prints only
+python -m livewall feasibility     # (owner/QC) reference implementations vs gates
 pytest -q -m acceptance            # enforces gates up to the current MILESTONE
 python -m livewall demo --scene projectile --delay-ms 0   # MP4 of what the wall shows
 ```
 
-## Backlog (bench 2026-12-19, baseline system: 18 pass / 25 fail / 10 missing)
+## Run protocol (autonomous, M1 → M5)
+The owner pastes one prompt and is not watching. Work until every software gate of M1–M5 is PASS (or
+SKIP_MACHINE(PASS)), or every remaining FAIL is blocked with a `docs/QUESTIONS.md` entry. The same
+prompt resumes the work in a fresh session: `docs/PROGRESS.md` is the memory between sessions.
+
+**Roles** (Claude Code: `.claude/agents/`; other tools: separate agents/sessions with these briefs):
+- **lead** (you, the main session): reads PROGRESS.md, picks the next hypotheses, assigns workstreams,
+  merges, keeps PROGRESS.md true. Never grades its own work.
+- **builder** (one per workstream, own git worktree + branch): one hypothesis, code + unit tests,
+  bench before/after on seeds 0 and 2000, opens a PR with the numbers.
+- **reviewer** (fresh context, read-only): diff vs Hard rules, protected paths, import boundary,
+  invalid→None, tests added, PR numbers match `reports/bench.json`. Verdict: APPROVE / CHANGES.
+- **qc** (fresh context, read-only): re-runs the full bench and `--seed-start 2000` on the PR branch,
+  compares every gate with main, lists regressions. A regression blocks the merge.
+
+**Workstreams** (disjoint files, so builders can run in parallel):
+| WS | Files | Gates |
+|---|---|---|
+| A tracking | `livewall/track/**` | AC-1.x, 2.2, 2.6 |
+| B kinematics & geometry | `kinematics.py`, `floor.py`, `scale.py`, `depth.py` | AC-2.5–2.23 (not 2.2/2.6) |
+| C instrument & study | `latency/**`, `study/**`, `inject.py` | AC-3.x, 5.4, 5.5 |
+| D sketch | `livewall/sketch/**` | AC-4.x |
+| E projector & app | `projector.py`, `app.py`, `overlay.py`, `__main__.py` | AC-5.1–5.3, 5.6, 5.7 |
+Start A (hardest, longest) first and keep one builder on it; run B–E alongside. The bench runs about
+2 min; on a 2–4 core machine run at most two benches at once.
+
+**Round** (one hypothesis, one PR):
+1. Builder: branch `ws<X>/<short-name>` from main; write the hypothesis in the PR body (cause seen in
+   the bench, change, expected gate movement).
+2. Implement + unit tests; `pytest -q -m "not acceptance"` green.
+3. `python -m livewall bench` and `--seeds 2 --seed-start 2000`; paste before/after for every gate
+   touched and the totals line into the PR body. Commit `reports/BENCH.md` and `reports/bench.json`.
+4. reviewer + qc on the PR. Fix and repeat until APPROVE and no regression.
+5. Wait for CI green on GitHub, squash-merge, delete the branch, update PROGRESS.md (gates, what was
+   tried, what is next) in the same or a follow-up commit on main.
+
+**Stop rules**: three hypotheses in a row that do not move a gate → write the evidence in
+QUESTIONS.md (what was tried, numbers, why the gate may be wrong) and switch workstream. Never edit a
+protected file to get unstuck. When done: write `docs/HANDOFF.md` (gate table, how to run the demo
+on a webcam and on a projector, known limits) and stop.
+
+## Backlog (bench 2026-12-19, baseline system: 20 pass / 30 fail / 5 missing / 2 skip-machine / 8 pending hw)
 Root causes were observed, not guessed; fixes are hypotheses to test. Every gate is reachable by a
 reference implementation (`reports/FEASIBILITY.md`).
 
@@ -71,10 +117,23 @@ reference implementation (`reports/FEASIBILITY.md`).
   loss is in `locate_barcode` (corner precision). Try sub-pixel corners, refine on the frame edges.
 - AC-3.5 (0.107): 12 reversals is short; more reversals within 80 trials or ML/QUEST+ estimation.
 
-**M4** sketch generator + constrained template extractor (SPEC §5.3) — new module `livewall/sketch/`,
-bench section `SKETCH` (QC adds it to bench.py when the module exists).
-**M5** projector bridge in simulation, webcam screen demo app (`livewall/app.py`), study runner with
-session log + replay.
+**M4 sketch** (`livewall/sketch/extract`, baseline refuses everything: accuracy 0). Input is pen
+strokes (D-016). Classify strokes into lines / circles / short dashes / other (fit and residuals,
+merge split lines), then match the closed library by structure (what stands on what, which side the
+ball is), measure angle and length on the fitted lines, refuse when any stroke is unexplained.
+
+**M5 projector & app** (`projector.py`): calibration baseline assumes the projector fills the camera
+(72 px error): project white/black frames to normalise the wall, then a checkerboard or Gray code,
+fit the homography, resolve the corner order (budget 60 captures). Predictor baseline shows the last
+position (18.4 cm lag at 3 m/s): extrapolate over the 60 ms motion-to-photon. `livewall/app.py` does
+not exist: `run(source, headless, max_frames) -> {"frames", "out_frames", "frame_ms"}`, plus a
+`python -m livewall app --webcam 0` command for the real demo (screen mode, keyboard to switch modes,
+latency HUD).
+
+**M5 study** (`study/runner.py` not implemented; `inject.DelayLine` picks the latest frame before the
+target: p95 16.0 ms): implement `run_session`/`replay` (seeded interleaving, replay from logged
+answers, byte-identical canonical JSON) and pick the captured frame nearest to the target time;
+log the actual delay of every trial.
 
 ## Done means
 Gate table in `reports/BENCH.md` shows PASS for every gate of the milestone, the unit tests are green,

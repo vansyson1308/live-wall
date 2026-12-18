@@ -26,3 +26,15 @@
 | AC-2.19 | OFFPLANE flag accuracy | 0.95 | 1 | depth trend over the clip < 15 cm |
 | AC-2.20 | OFFPLANE O3 g rel err | 0.02 | 0.00538 | same |
 | AC-2.23 | OFFPLANE O3 speed scale err | 0.03 | 0.01041 | same |
+| AC-4.1 | SKETCH template accuracy | 0.95 | 0.9611 | stroke primitives + template rules |
+| AC-4.2 | SKETCH angle MAE deg | 3.0 | 0.8356 | same |
+| AC-4.3 | SKETCH length rel MAE | 0.05 | 0.01968 | same |
+| AC-4.4 | SKETCH unsupported reject | 0.95 | 1 | same |
+| AC-4.5 | SKETCH p95 latency s | 3.0 | 0.0005723 | same |
+| AC-5.1 | PROJ reprojection px | 1.0 | 0.8622 | white/black-normalised checkerboard, 4 captures |
+| AC-5.2 | PROJ static registration cm | 1.0 | 0.3928 | same |
+| AC-5.3 | PROJ lag p95 cm at 3 m/s | 5.0 | 2.709 | quadratic fit of last 8 frames |
+| AC-5.4 | STUDY replay identical | 1 | 1 | seeded interleaving, replay from logged answers |
+| AC-5.5 | STUDY injected delay p95 ms | 9.0 | 7.714 | nearest captured frame |
+| AC-5.6 | APP headless frames ok | 1 | 1 | baseline tracker + overlay loop |
+| AC-5.7 | APP p95 frame ms (ref machine) | 33.0 | 3.789 | same (this machine) |
