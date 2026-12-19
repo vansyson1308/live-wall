@@ -70,7 +70,15 @@ you think the gate or the referee is wrong. Never change a protected file instea
   CI recorded in docs/PROGRESS.md › Rounds. Each PR was built and benched against the original main.
 - Merging them one after another conflicts only in reports/BENCH.md and reports/bench.json (every PR
   regenerates them). Resolve by taking either side, then run `python -m livewall bench` on the merged
-  tree and commit the two reports. The code files of the PRs do not overlap (one module per workstream).
+  tree and commit the two reports. Code overlaps:
+  - #6 and #11 both change `livewall/glass2glass.py`; the builder checked that they merge cleanly.
+  - #10's `demo.py` uses `Overlay`, which #7 changes.
+  - #12 and A2 are stacked (merge #12 first).
+- Lead check (2026-12-19), on a scratch tree, not pushed:
+  - Setup: main plus the code of the 9 ready PRs (#1–#4, #6–#10, reports excluded). All diffs apply
+    cleanly; the unit suite is green and PROTECTED.sha256 checks.
+  - Result: 40 pass / 14 fail / 0 missing / 3 skip-machine on seed 0 and on seed 2000. Every
+    per-PR gate value is reproduced, and no gate that passes on main fails.
 
 ## Q-8 (2026-12-18) AC-5.6 passes without any tracking
 - Gate: AC-5.6 `APP.frames_ok` ≥ 1 ("draws the overlay on ≥ 90% of frames"). The referee counts a frame
@@ -92,7 +100,7 @@ you think the gate or the referee is wrong. Never change a protected file instea
   400-scene block of failing AC-2.10. Ask: either accept that, or align the two numbers (e.g. AC-2.10
   ≤ 0.025, or a tighter D-013 width with a looser AC-2.11).
 
-## Q-10 (2026-12-19) AC-2.6 counts the frame that straddles a landing (~10% of hidden S2 seed pairs fail whatever the system does)
+## Q-10 (2026-12-19) AC-2.5/2.6 count the frame that straddles a landing (~21% of hidden S2 seed pairs fail AC-2.6 whatever the system does)
 - Gate: AC-2.6 `S2_hard.speed_rel_rmse` ≤ 0.12 (`livewall/metrics/kinematics.py::displayed_speed_rel_rmse`).
 - What happens: the settle test samples the true speed with a ±1 ms central difference. When a frame
   time falls within 1 ms after a landing (free_fall, projectile), that difference straddles the impact,
@@ -109,6 +117,14 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Ask: add one settle sample just after the frame (also require |pos(t+3h) − pos(t+h)| / 2h > min_speed).
   Over the same 400 seeds the perfect causal display then scores 0.000 on every free_fall and projectile
   clip; seeds 0, 1, 2000, 2001 are unchanged.
+- Independent check (PR #12 qc, 2026-12-19): the referee's own AC-2.6 reference (`feasibility._Quad(13)`
+  + 4 mm noise) scores > 0.12 on 19/400 free_fall (4.8%) and 28/400 projectile (7.0%) scenes. Every one
+  has a frame within 1 ms after landing; without such a frame the worst scenes are 0.038 / 0.112.
+  Removing that frame brings all 8 artefact clips of PR #12's hidden S2 runs to 0.011–0.031. Pooled
+  as the bench pairs seeds, about 21% of hidden seed pairs fail AC-2.6 for any causal estimator.
+- The same settle test is used for AC-2.5 (S1_clean, PASS on main for seeds 0 and 2000). On hidden
+  pair 12345, main fails AC-2.5 for the same reason. A hidden-seed run can therefore show AC-2.5 or
+  AC-2.6 failing on a correct system; the proposed extra settle sample fixes both.
 
 ## Q-11 (2026-12-19) What should "planar" (AC-2.19) promise near the 3 cm bound?
 - PR #9 calls a clip planar when the depth shows no significant linear trend above 3 cm, the clip can
