@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from livewall.track import REGISTRY
-from livewall.track.ball import BallTracker, KalmanCA, _LocalBackground, measure_component
+from livewall.track.ball import BallTracker, Candidate, KalmanCA, _LocalBackground, measure_component
 from livewall.track.base import BaselineColorTracker
 
 ORANGE = (30, 110, 245)       # BGR, saturated orange (a ball)
@@ -452,3 +452,94 @@ def test_a_still_ball_hidden_by_our_own_projection_is_still_coasted():
     mask[100:140, 80:120] = 255                                  # we drew over the ball
     d = tr.update(_wall(), 6 / 60, mask)
     assert d is not None and d.predicted and d.px[0] == pytest.approx(100, abs=1.5)
+
+
+def _rest(tr, i0=0, n=10, c=(100, 120), extra=None):
+    """A ball resting at c for frames i0..i0+n-1 (plus an optional drawing `extra(img)`), measured
+    there each frame. Returns the next frame index."""
+    for i in range(i0, i0 + n):
+        img = _wall()
+        _ball(img, c)
+        if extra is not None:
+            extra(img)
+        det = tr.update(img, i / 60)
+        assert det is not None and np.linalg.norm(det.px - c) < 1.5
+    return i0 + n
+
+
+def test_a_resting_ball_unseen_for_a_frame_is_not_swapped_for_another_ball():
+    """Review R1: a spare ball elsewhere must not take over the track of a ball at rest that is hidden
+    for a frame or two (a hand passes over it); the track stays on the ball and follows the throw."""
+    spare = lambda img: _ball(img, (260, 40))
+    tr = BallTracker()
+    i = _rest(tr, 0, 5)                                          # found first
+    i = _rest(tr, i, 5, extra=spare)                             # then a spare ball is put down
+    for k in range(2):                                           # hidden
+        img = _wall()
+        spare(img)
+        det = tr.update(img, (i + k) / 60)
+        assert det is None or np.linalg.norm(det.px - (260, 40)) > 50
+    for k in range(2, 8):                                        # back, then thrown to the right
+        img = _wall()
+        spare(img)
+        x = 100 + max(0, k - 4) * 6
+        _ball(img, (x, 120))
+        det = tr.update(img, (i + k) / 60)
+        assert det is not None and np.linalg.norm(det.px - (x, 120)) < 2.0
+
+
+def test_static_orange_shapes_are_not_taken_for_the_lost_ball_cut_by_an_edge():
+    """Review R2: after the ball was tracked and left, a sticker, a half-disc or the corner of a
+    poster that were there all along are never measured as the ball half hidden."""
+    def shapes(img):
+        cv2.rectangle(img, (200, 180), (212, 187), ORANGE, -1)  # 13 x 8 px sticker
+        cv2.ellipse(img, (260, 200), (7, 7), 0, 0, 180, ORANGE, -1)   # half-disc sticker
+    tr = BallTracker()
+    for i in range(60):
+        img = _wall()
+        shapes(img)
+        x = 40 + 8 * i
+        if x < 330:
+            _ball(img, (x, 60))
+        det = tr.update(img, i / 60)
+        if x >= 340:
+            assert det is None or det.predicted, (i, det.px)
+
+
+def test_the_lost_ball_model_expires():
+    """A cut disc re-acquires the dropped track only for `cut_keep_s` after the ball was last seen."""
+    tr = BallTracker(cut_keep_s=0.5)
+    i, _ = _lock(tr)
+    t = i / 60 + 1.0                                             # a second later: the model has expired
+    for k in range(tr.max_keep + 2):
+        tr.update(_wall(), t + k / 60)
+    img = _wall()
+    _ball(img, (150, 120))
+    img[:, 150:] = WALL                                          # half hidden by an arm
+    for k in range(5):
+        assert tr.update(img, t + (tr.max_keep + 2 + k) / 60) is None
+
+
+def test_a_blurred_first_view_does_not_lower_the_acquisition_threshold():
+    """Review: the first view sets the colour model even when blurred, but only a whole, still view
+    may lower the saturation needed to acquire (else a pale streak lets skin in)."""
+    tr = BallTracker(ball_radius_px=R)
+    streak = Candidate(centre=np.array([100.0, 100.0]), area=150.0, width=12.0, length=24.0,
+                       axis=np.array([1.0, 0.0]), sat=150.0, disc_fill=0.5, bbox=(88, 94, 24, 12))
+    tr._accept(0.0, streak, speed_px=20.0)
+    assert tr.sat_ball == pytest.approx(150.0) and tr._sat_acquire() == tr.sat_prior
+    img = _wall()
+    _ball(img, (100, 100))
+    tr.update(img, 1 / 60)                                       # a clean view replaces the guess
+    assert tr.sat_clean and tr.sat_ball > 180
+
+
+def test_a_pale_blurred_ball_thrown_from_rest_is_measured():
+    """Thrown from rest, the ball is a pale blur over the wall; the resting track takes it in its gate."""
+    tr = BallTracker()
+    i = _rest(tr)
+    img = _blurred_ball(_wall(), (104, 120), (122, 120))
+    hsv, _, cands, _ = tr._candidates(img, None, 1.0)
+    assert len(cands) == 1 and cands[0].sat < 0.8 * tr.sat_ball   # paler than the learnt ball
+    det = tr.update(img, i / 60)
+    assert det is not None and not det.predicted and abs(det.px[0] - 112) < 3
