@@ -137,3 +137,16 @@ you think the gate or the referee is wrong. Never change a protected file instea
   the depth SD is below 3 cm); at the bench's radius noise that would turn most planar clips into None
   and fail AC-2.19. Ask: is "no evidence of > 3 cm" (current) the intended meaning? If so, any wall/UI
   that shows "2D graphs valid" should also show the stated detectable SD (`detectable_sd_m`).
+
+## Q-12 (2026-12-19) The glass-to-glass barcode strip has no orientation mark
+- Not a gate failure: AC-3.4/3.7 pass with PR #11 on every seed tried.
+- The strip design (`livewall/latency/glass2glass.py`, encode side) has symmetric start and stop
+  guards. A strip seen turned 180° or mirrored, with parity bit 1, reads as another valid code
+  (PR #11 reviewer probe: 47–50% wrong, 50–53% None, the same on main and on the PR).
+- On the bench the camera always sees the strip upright. On hardware (AC-6.2/6.3) a mirrored camera
+  preview or a phone camera's front lens would mirror it.
+- The decoder assumes an unmirrored view and refuses tilt above 60° (documented in the module limits).
+- Proposed separate round once the owner agrees, since it changes what the display shows: make the
+  start/stop guards asymmetric, or add an orientation cell, so a reversed read always fails the
+  guards.
+
