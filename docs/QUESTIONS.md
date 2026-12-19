@@ -100,7 +100,7 @@ you think the gate or the referee is wrong. Never change a protected file instea
   400-scene block of failing AC-2.10. Ask: either accept that, or align the two numbers (e.g. AC-2.10
   ≤ 0.025, or a tighter D-013 width with a looser AC-2.11).
 
-## Q-10 (2026-12-19) AC-2.5/2.6 count the frame that straddles a landing (~21% of hidden S2 seed pairs fail AC-2.6 whatever the system does)
+## Q-10 (2026-12-19) AC-2.5/2.6 count the frame that straddles a landing (~21% of hidden S2 seed pairs fail AC-2.6 and about half of hidden S1 pairs fail AC-2.5, whatever the system does)
 - Gate: AC-2.6 `S2_hard.speed_rel_rmse` ≤ 0.12 (`livewall/metrics/kinematics.py::displayed_speed_rel_rmse`).
 - What happens: the settle test samples the true speed with a ±1 ms central difference. When a frame
   time falls within 1 ms after a landing (free_fall, projectile), that difference straddles the impact,
@@ -125,6 +125,19 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - The same settle test is used for AC-2.5 (S1_clean, PASS on main for seeds 0 and 2000). On hidden
   pair 12345, main fails AC-2.5 for the same reason. A hidden-seed run can therefore show AC-2.5 or
   AC-2.6 failing on a correct system; the proposed extra settle sample fixes both.
+- AC-2.5 size of the effect (WS-B round B4, PR #14, S1 hold-out seeds 8000–8079, 40 fresh pairs,
+  pair value = max over its 8 clips as the bench computes it): main fails AC-2.5 (> 0.05) on 21/40
+  pairs; without the frames within 1 ms after a landing, 12/40. PR #14 fails 15/40 with them and
+  2/40 without them. AC-2.5's 0.05 bound is tighter than AC-2.6's, so one such frame fails the pair.
+  Clips with at least one such frame: free_fall 10/80, projectile 8/80 (seeds 8000–8079).
+- Same family, not covered by the ±1 ms rule (also from B4): in 3 of 160 hold-out incline clips
+  (seeds 7035, 8041, 8052) the ball reaches the floor line 20–50 ms before the clip ends. The scene
+  then keeps the along-slope x motion with vy = 0, so the speed stays above 0.3 m/s and the 1–3
+  frames after the contact are scored. A causal display cannot know the new velocity one sample after
+  the kink (error 1–2 m/s on main and on PR #14), which puts the clip at about 0.1. Without these two
+  effects PR #14's worst S1 hold-out pair is 0.0467 (main 0.0605, 11/40 pairs > 0.05).
+- Ask (extended): either end incline clips before the floor contact, or apply the same extra settle
+  sample to any velocity discontinuity in the ground truth (landing or floor contact).
 
 ## Q-11 (2026-12-19) What should "planar" (AC-2.19) promise near the 3 cm bound?
 - PR #9 calls a clip planar when the depth shows no significant linear trend above 3 cm, the clip can
