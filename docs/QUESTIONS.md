@@ -179,3 +179,15 @@ you think the gate or the referee is wrong. Never change a protected file instea
   noise at the very last sample.
 - Ask: ignore a crossing in the last interval (or compare the mean over the crossings both tracks
   share), so a 1–2 mm difference on one frame cannot turn the half-period error into inf.
+
+## Q-14 (2026-12-19) S4: a ball resting from frame 0 under our own projected trail, on wall never seen without it
+- Gate: AC-1.10 `S4.availability` ≥ 0.95 (PASS with PR #13 on seeds 0 and 2000: 1.0 / 0.9833).
+- What happens: PR #13 learns from the stream how our own projected light changes the wall and
+  claims as ball only what that light cannot explain. When the ball rests from the first frame under
+  our trail, on a part of the wall the camera has never seen without the ball, nothing in the stream
+  says what that wall looks like, so the system shows nothing (no false lock) for up to about 13
+  frames, until the ball or the trail moves.
+- Size (PR #13 builder, fresh S4 seeds 5000–5029 and 8000–8019, 150 clips): 2–3 clips in 150; mean
+  availability 0.9974, 2 clips below 0.95 (0.850, 0.910); main has all 150 below 0.95.
+- Ask: should frames where the ball cannot be told apart from our own light on never-seen wall count
+  against availability, or be treated like frames where the ball is not visible?
