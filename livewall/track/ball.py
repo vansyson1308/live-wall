@@ -16,16 +16,18 @@ legitimately has, and initialises / re-acquires only on candidates that pass the
   must fill their enclosing circle (rejects square/rectangular patches).
 - **colour**: a per-clip colour model learned from the locked ball (its median saturation). Before
   the lock a prior asks for a clearly saturated orange (skin, even under a warm cast, is less
-  saturated than a ball); after the lock the acquisition threshold follows the learned ball. Paler
-  candidates are taken only by a live track and only where motion blur or the prediction explains it.
+  saturated than a ball); after the lock the acquisition threshold follows the learned ball (once
+  it was seen whole and still). Paler candidates are taken only by a live track and only where motion
+  blur or the prediction explains it.
 - **motion / background**: ball-coloured structures that fail the priors (posters, merged blobs)
   get a local, gain-normalised background model. When the ball crosses one, it is measured from
   the pixels that differ from that background (it is never inferred from the motion model); a ghost
   left where the ball rested before it was tracked is told apart (the frame looks like the structure
   again there).
 - **partial views**: the learned ball half hidden by an occluder edge (a convex piece of a disc of
-  the learned size and colour) can re-acquire the track; a blob narrower than the ball updates the
-  filter with a noise of half the missing width.
+  the learned size and colour that came into view after the ball was last seen, within `cut_keep_s`
+  of it) can re-acquire the track; a blob narrower than the ball updates the filter with a noise of
+  half the missing width.
 - **our own projection** (`proj_mask`, docs/SPEC.md §4.3): the trail we draw lands on the positions
   shown a few frames earlier, i.e. on the ball whenever it is slow. `unproject.ProjectionModel` learns
   from the stream how our light changes the wall; inside the gate around the prediction, mask pixels
@@ -35,11 +37,12 @@ legitimately has, and initialises / re-acquires only on candidates that pass the
   colour. Elsewhere, and until the model and the ball's colour are known, the mask is blanked.
 
 Acquisition, one rule: a track searches its gate with relaxed shape priors (paler candidates only
-while it is live, i.e. fewer than `max_coast` misses); whenever no track is shown -- none yet, or
-its prediction is not shown (see below) -- the strict priors may (re-)acquire anywhere. When the
-track is dropped (`max_keep` misses) an auto-learnt size and colour are forgotten, so a wrong first
-lock (another orange object, or the same ball first seen much nearer the camera) cannot lock the
-ball out.
+while it is live, i.e. fewer than `max_coast` misses); whenever its prediction is not shown (see
+below) the strict priors may also (re-)acquire -- inside the gate while the track is live, so a
+ball unseen for a frame is not swapped for another ball-like object, and anywhere once it is not
+(or with no track). When the track is dropped (`max_keep` misses) an auto-learnt size and colour
+are forgotten, so a wrong first lock (another orange object, or the same ball first seen much
+nearer the camera) cannot lock the ball out.
 
 A constant-acceleration Kalman filter (image pixels) gates the association; after a gap its velocity
 is re-learnt over the time since the last measurement. A wrong coast is scored as a false lock
@@ -80,6 +83,7 @@ class Candidate:
     mec_r: float = 0.0            # radius of the minimum enclosing circle (pixel extent)
     solidity: float = 1.0         # contour area / convex hull area (a disc, or a disc cut by a line, ~1)
     cut: bool = False             # acquired as a partly hidden ball (cut disc), not as a whole one
+    born: float | None = None     # time since which the same blob (place and size) has been in view
     colour: np.ndarray | None = None   # distractors only: median gain-normalised BGR of their pixels
     spread: float = 0.0                # distractors only: median sum|BGR - colour| over their pixels
     lit: float = 0.0                   # share of its pixels recovered from under our own projection
@@ -312,7 +316,7 @@ class BallTracker:
     def __init__(self, ball_radius_px: float | None = None, hsv_lo=(0, 120, 60), hsv_hi=(25, 255, 255),
                  sat_prior=145.0, sat_learned_frac=0.8, min_area=10, max_coast=6, coast_sigma_r=0.8,
                  coast_sigma_masked_r=0.8, max_keep=24, use_proj_mask=True, radius_range=(2.5, 40.0),
-                 max_speed_d=150.0, auto_clamp=(0.7, 1.4)):
+                 max_speed_d=150.0, auto_clamp=(0.7, 1.4), cut_keep_s=2.0):
         self.prior_r = None if ball_radius_px is None else float(ball_radius_px)
         self.lo, self.hi = np.array(hsv_lo, np.uint8), np.array(hsv_hi, np.uint8)
         self.sat_prior, self.sat_learned_frac = float(sat_prior), float(sat_learned_frac)
@@ -322,6 +326,7 @@ class BallTracker:
         self.radius_range = radius_range
         self.max_speed_d = max_speed_d     # ball diameters per second (150 D/s ~ 10 m/s for a 6.6 cm ball)
         self.auto_clamp = auto_clamp
+        self.cut_keep_s = cut_keep_s       # how long a lost ball's model may recognise it partly hidden
         self.reset()
 
     # ------------------------------------------------------------------ state
@@ -332,8 +337,11 @@ class BallTracker:
         self.r = self.prior_r          # current radius estimate (px), None until known
         self.r0 = self.prior_r         # radius at the first lock of the current model (anchor of the clamp)
         self.sat_ball = None           # learned median saturation of the (round) ball
-        self.model_last = None         # (r, sat_ball) of the last dropped track: only for a cut-disc re-acquisition
+        self.sat_clean = False         # learnt from a whole, still view (only then may it lower `sat_prior`)
+        self.model_last = None         # (r, sat_ball, sat_clean, t) of the last dropped track: cut discs only
         self.prev_cands: list[Candidate] = []
+        self.prev_all: list[Candidate] = []   # every colour blob of the previous frame, structures too
+        self.now = None
         self.last = None               # last accepted measurement (Candidate)
         self.t_meas = None             # its time
         self.origin = None             # where the current track was first measured
@@ -348,7 +356,9 @@ class BallTracker:
         return 2.0 * self.r if self.r is not None else None
 
     def _sat_acquire(self):
-        if self.sat_ball is None:
+        """Saturation a candidate needs to be acquired: the prior, lowered by a learnt colour only if
+        that came from a whole, still view (a pale blurred first view must not admit skin)."""
+        if self.sat_ball is None or not self.sat_clean:
             return self.sat_prior
         return min(self.sat_prior, self.sat_learned_frac * self.sat_ball)
 
@@ -390,15 +400,32 @@ class BallTracker:
 
     def is_cut_disc(self, c: Candidate) -> bool:
         """The learnt ball partly hidden by an occluder edge: a convex piece of a disc of the learnt
-        size, at least ~a third of it, as saturated as the learnt ball. Needs a learnt model (the
-        current one, or the one of the last dropped track); never where our own projection cuts it."""
-        r, sat = (self.r, self.sat_ball) if self.sat_ball is not None else (self.model_last or (None, None))
+        size, at least ~a third of it, as saturated as the learnt ball, that came into view after the
+        ball was last measured (a sticker or the visible corner of a poster was already there, the same
+        shape at the same place, while the ball was seen elsewhere). Needs a learnt model: the current
+        track's, or the last dropped track's for `cut_keep_s` after it was last seen. Never where our
+        own projection cuts it."""
+        if self.sat_ball is not None:
+            r, sat, seen = self.r, self.sat_ball, self.t_meas
+        elif self.model_last is not None and self.now is not None and self.now - self.model_last[3] <= self.cut_keep_s:
+            r, sat, seen = self.model_last[0], self.model_last[1], self.model_last[3]
+        else:
+            return False
         if r is None or sat is None or c.sub or self._touches_proj(c):
+            return False
+        if c.born is not None and seen is not None and c.born <= seen:
             return False
         D = 2.0 * r
         return (c.sat >= self.sat_learned_frac * sat and 0.8 * D <= c.length <= 1.25 * D
                 and 0.35 * D <= c.width <= 0.85 * D and 0.3 <= c.area / (np.pi * r * r) <= 0.8
                 and c.mec_r <= 0.6 * D and c.solidity >= 0.9)
+
+    def _date_blobs(self, blobs, t):
+        """Carry each blob's `born` time over from the same blob (place and size) of the last frame."""
+        for c in blobs:
+            same = max(2.0, 0.25 * c.width)
+            c.born = next((p.born for p in self.prev_all if np.linalg.norm(p.centre - c.centre) < same
+                           and abs(p.area - c.area) <= 0.25 * c.area), t)
 
     def _plausible_when_tracking(self, c: Candidate, max_streak: float) -> bool:
         """Relaxed priors for a gated candidate (partial occlusion, blur, vignette). A streak cannot be
@@ -554,6 +581,7 @@ class BallTracker:
 
     # ------------------------------------------------------------------ main loop
     def update(self, image, t, proj_mask=None):
+        self.now = t
         self._proj = proj_mask if self.use_proj_mask else None
         raw = image
         g = self.bg.gain(raw)
@@ -570,20 +598,24 @@ class BallTracker:
                 image = raw.copy()
                 image[y0:y0 + bgr.shape[0], x0:x0 + bgr.shape[1]] = bgr
         hsv, cmask, cands, big = self._candidates(image, proj_mask, g, patch)
+        self._date_blobs(cands + big, t)
 
-        # One rule for acquiring and re-acquiring. A live track looks in its gate with relaxed shape
-        # priors (partial views, blur, structures), always with the learnt colour. Whenever no track is
-        # shown (none yet, or its prediction is no longer defensible), the strict priors may also
-        # (re-)acquire anywhere; a fresh lock elsewhere restarts the filter.
+        # One rule for acquiring and re-acquiring. A track looks in its gate with relaxed shape priors
+        # (partial views, blur, structures), always with the learnt colour. Whenever no prediction is
+        # shown, the strict priors may also (re-)acquire: inside the gate while the track is live (the
+        # same ball, unseen for a frame or two, must not be swapped for another ball-like object), and
+        # anywhere once it is not (`max_coast` misses); a lock elsewhere restarts the filter.
         chosen, speed_px = None, 0.0
         if pred is not None:
             dt = t - self.kf.t
             speed_px = float(np.linalg.norm(pred[0][2:4])) * dt
             chosen = self._associate(image, hsv, cmask, g, pred, dt, cands, big, D, t)
         if chosen is None and (pred is None or not self._coast_shown(pred, proj_mask)):
-            chosen = self._acquire(image, hsv, cmask, g, cands, big)
-            if chosen is not None and pred is not None:
-                self.locked = False          # a fresh lock: the old track is gone
+            live = pred is not None and self.misses < self.max_coast
+            near = (pred[0][:2], self._gate(pred, t - self.kf.t, D, t)) if live else None
+            chosen = self._acquire(image, hsv, cmask, g, cands, big, near)
+            if chosen is not None and pred is not None and not live:
+                self.locked = False          # a fresh lock elsewhere: the old track is gone
                 speed_px = 0.0
 
         # learn the background of static ball-coloured structures, never where the ball is or may be
@@ -598,6 +630,7 @@ class BallTracker:
             self.pm.observe(raw, g, self._proj, exclude)
 
         self.prev_cands = [c for c in cands if self._size_ok(c, 0.5, 1.6)]
+        self.prev_all = cands + big
         if chosen is not None:
             if chosen.lit == 0 and not chosen.sub and not chosen.cut and chosen.elong <= 1.25 \
                     and chosen.disc_fill >= 0.68:
@@ -676,9 +709,9 @@ class BallTracker:
         return min(seen or near, key=lambda c: np.linalg.norm(c.centre - p))
 
     def _gate(self, pred, dt, D, t=None) -> float:
-        """Association radius (px) around the prediction: a ball at rest can be thrown (up to
+        """Search radius around the prediction: its uncertainty; a ball at rest can be thrown (up to
         `max_speed_d` diameters per second since it was last seen), and a moving one can stop dead or
-        bounce (up to twice its per-frame travel)."""
+        bounce (up to twice its per-frame travel). At most 12 diameters."""
         x, P = pred
         speed_px = float(np.linalg.norm(x[2:4])) * dt
         sig = self.kf.pos_sigma(P)
@@ -723,22 +756,32 @@ class BallTracker:
                 best, bd = r, d
         return best
 
-    def _acquire(self, image, hsv, cmask, g, cands, big):
+    def _acquire(self, image, hsv, cmask, g, cands, big, near=None):
         """Best candidate that passes the strict priors (no track needed); else the learnt ball partly
-        hidden by an occluder (cut disc). A candidate recovered from under our own light needs a track
-        to be believed."""
-        ok = [c for c in cands if self.is_ball_like(c, cands) and c.lit < 0.5]
+        hidden by an occluder (cut disc). `near` = (centre, radius) limits the search to a live track's
+        gate, where the nearest candidate wins. A candidate recovered from under our own light needs a
+        track to be believed."""
+        def inside(c):
+            return near is None or np.linalg.norm(c.centre - near[0]) <= near[1]
+
+        def close(c):
+            return 0.0 if near is None else -float(np.linalg.norm(c.centre - near[0]))
+
+        ok = [c for c in cands if inside(c) and self.is_ball_like(c, cands) and c.lit < 0.5]
         if not ok:
             for b in big:
                 roi = self._box(b, 2, image.shape)
-                ok += [c for c in self._sub_candidates(image, hsv, cmask, g, roi, b) if self.is_ball_like(c, cands)]
+                ok += [c for c in self._sub_candidates(image, hsv, cmask, g, roi, b)
+                       if inside(c) and self.is_ball_like(c, cands)]
         if not ok:
-            cut = [c for c in cands + big if self.is_cut_disc(c)]
+            cut = [c for c in cands + big if inside(c) and self.is_cut_disc(c)]
             if not cut:
                 return None
-            best = max(cut, key=lambda c: c.area)
+            best = max(cut, key=lambda c: (close(c), c.area))
             best.cut = True
             return best
+        if near is not None:
+            return max(ok, key=close)
         D = self._diam()
 
         def score(c):
@@ -757,7 +800,7 @@ class BallTracker:
             # the partly hidden ball of the last track: same ball, same model
             self.r = self.r if self.r is not None else self.model_last[0]
             self.r0 = self.r0 if self.r0 is not None else self.r
-            self.sat_ball = self.model_last[1]
+            self.sat_ball, self.sat_clean = self.model_last[1], self.model_last[2]
         if self.r is None:              # first lock in auto mode: the acquired blob sets the scale
             self.r = self.r0 = float(np.clip(c.width / 2, *self.radius_range))
         first_colour = self.sat_ball is None
@@ -781,6 +824,8 @@ class BallTracker:
         self.last = c
         if not self.moved and np.linalg.norm(c.centre - self.origin) >= 2 * self.r:
             self.moved = True       # a diameter from where it was found: its motion is measured
+        if clean and not self.sat_clean:   # the first whole, still view replaces a blurred first guess
+            self.sat_ball, self.sat_clean, first_colour = c.sat, True, True
         if clean:
             r_new = 0.9 * self.r + 0.1 * c.width / 2
             if self.prior_r is not None:
@@ -797,9 +842,9 @@ class BallTracker:
         or the same ball first seen much nearer, must not lock the ball out). The model is kept aside
         only to recognise the same ball partly hidden (cut disc)."""
         if self.sat_ball is not None and self.r is not None:
-            self.model_last = (self.r, self.sat_ball)
+            self.model_last = (self.r, self.sat_ball, self.sat_clean, self.t_meas)
         self.r = self.r0 = self.prior_r
-        self.sat_ball = None
+        self.sat_ball, self.sat_clean = None, False
         self.ball_bgr = None            # the colour looked for under our own light goes with it
 
     def _coast(self, t, proj_mask=None):
