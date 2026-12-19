@@ -108,7 +108,7 @@ releases with a = 1.5, 3.3 and 9.8 m/s^2 and after a throw).
 Curvature (point 2). The error is not below the 9-sample quadratic's everywhere. For periods under
 about 1.5 s the gain is small or nil: m* cannot go below window + 4 = 13 samples, about the optimum
 for a 1 s period, and the growth then stops early on many frames (0.25 m and 0.5 m pendulums at 35
-deg: 1.01 and 0.98 x its error; 1 Hz, 0.2 m oscillation: 0.96 x; unit test: at most 1.1 x on a 60
+deg: 1.02 and 0.99 x its error; 1 Hz, 0.2 m oscillation: 0.96 x; unit test: at most 1.1 x on a 60
 deg swing and on that oscillation). The spans only shorten: for gentler motion than the family
 the best span is longer (24 for a 1.5 m, 20 deg swing), a gain not taken, a judgement call (a longer
 window reaches further back across a kink before the tests can see it). The adaptation starts after
