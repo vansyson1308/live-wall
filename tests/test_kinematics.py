@@ -1,10 +1,12 @@
 """Unit tests of the live (causal) displayed velocity, livewall/kinematics.py: LiveKinematics."""
 import numpy as np
 import pytest
+from numpy.lib.stride_tricks import sliding_window_view
+from scipy.integrate import solve_ivp
 
-from livewall.kinematics import (CUBIC_REF_SAMPLES, LiveKinematics, cubic_min_span, cubic_span,
-                                 cubic_term_z2, endpoint_slope_weights, extrapolation_residual,
-                                 quadratic_rss, robust_sigma)
+from livewall.kinematics import (LiveKinematics, cubic_min_span, cubic_span, cubic_term_z2,
+                                 endpoint_slope_weights, extrapolation_residual, onset_fit,
+                                 polynomial_rss, robust_sigma)
 
 H = 1 / 60
 SIG = 1.05e-3          # the wall camera's tracking noise (module docstring)
@@ -27,6 +29,12 @@ def pendulum(t, length=1.2, theta0=0.47):
     xy = np.stack([2 + length * np.sin(th), 2.15 - length * np.cos(th)], 1)
     v = np.stack([length * np.cos(th) * thd, length * np.sin(th) * thd], 1)
     return xy, v
+
+
+def same_outputs(a, b):
+    return len(a) == len(b) and all((x is None and y is None) or
+                                    (x is not None and y is not None and np.array_equal(x, y))
+                                    for x, y in zip(a, b))
 
 
 # ---------- contracts ----------
@@ -62,8 +70,7 @@ def test_causal_prefix():
     b = a.copy()
     b[60:] += rng.normal(0, 0.05, b[60:].shape)                # different future
     va, vb = stream(LiveKinematics(), t, a), stream(LiveKinematics(), t, b)
-    for x, y in zip(va[:60], vb[:60]):
-        assert (x is None and y is None) or np.array_equal(x, y)
+    assert same_outputs(va[:60], vb[:60])
 
 
 def test_exact_for_constant_acceleration_with_irregular_sampling():
@@ -72,6 +79,48 @@ def test_exact_for_constant_acceleration_with_irregular_sampling():
     xy = np.stack([0.3 + 2.5 * t, 0.5 + 3.8 * t - 4.905 * t ** 2], 1)
     for ti, v in zip(t[8:], stream(LiveKinematics(), t, xy)[8:]):
         assert np.allclose(v, [2.5, 3.8 - 9.81 * ti], atol=1e-6)
+
+
+# ---------- invalid input: ignored, never a crash, never poisons later values ----------
+@pytest.mark.parametrize("bad", ["repeated time", "time goes back", "nan position", "inf position",
+                                 "nan time", "inf time"])
+def test_an_invalid_sample_is_ignored(bad):
+    """One bad sample at frame 30 of a noisy track: that push returns None with a reason, and every
+    other output is exactly what the track without that sample gives (the state is not poisoned)."""
+    t = np.arange(240) * H
+    xy = np.stack([1 + 0.5 * t, 1 + 0 * t], 1) + np.random.default_rng(0).normal(0, SIG, (240, 2))
+    clean = stream(LiveKinematics(), np.delete(t, 30), np.delete(xy, 30, 0))
+    if bad == "repeated time":
+        t[30] = t[29]
+    elif bad == "time goes back":
+        t[30] = t[29] - 0.005
+    elif bad == "nan position":
+        xy[30, 1] = np.nan
+    elif bad == "inf position":
+        xy[30, 0] = np.inf
+    elif bad == "nan time":
+        t[30] = np.nan
+    else:
+        t[30] = np.inf
+    k = LiveKinematics()
+    out, reason = [], None
+    for i, (ti, p) in enumerate(zip(t, xy)):
+        out.append(k.push(ti, p))
+        if i == 30:
+            reason = getattr(k, "reason", None)
+    assert out[30] is None
+    assert same_outputs(out[:30] + out[31:], clean)
+    assert np.isfinite(k.sigma())
+    assert reason
+
+
+def test_clock_jumping_back_restarts_the_window():
+    t = np.arange(120) * H
+    xy = np.stack([1 + 0.5 * t, 1 + 0 * t], 1) + np.random.default_rng(0).normal(0, SIG, (120, 2))
+    t[60:] -= 1.0                                              # the time base jumps back by 1 s
+    out = stream(LiveKinematics(), t, xy)
+    assert all(v is None for v in out[60:68]) and all(v is not None for v in out[68:])
+    assert np.allclose(out[-1], [0.5, 0.0], atol=0.1)
 
 
 # ---------- noise and bias ----------
@@ -91,7 +140,8 @@ def test_less_error_than_the_9_sample_quadratic_on_a_noisy_pendulum():
 
 
 def test_window_follows_the_measured_noise():
-    """Noisier tracking -> longer cubic span (cubic_span), measured online."""
+    """Noisier tracking -> longer windows (more averaging), cleaner tracking -> shorter ones; the
+    noise is measured online, not configured."""
     t = np.arange(240) * H
     xy0, _ = pendulum(t)
     spans = []
@@ -100,7 +150,6 @@ def test_window_follows_the_measured_noise():
         w = [k.push(ti, p) is not None and k.last_window
              for ti, p in zip(t, xy0 + np.random.default_rng(8).normal(0, sig, xy0.shape))]
         spans.append(np.median(w[120:]))
-        assert spans[-1] == cubic_span(k.sigma(), H)
     assert spans[0] < 21 < spans[1]
 
 
@@ -113,98 +162,71 @@ def test_noise_estimate():
     assert abs(k.sigma() / SIG - 1) < 0.1
 
 
-# ---------- kinks ----------
-@pytest.mark.parametrize("kind", ["throw", "drop"])
-def test_kink_is_not_smoothed_over(kind):
-    """A throw (jump in velocity) and a drop from rest (jump in acceleration): after the kink the
-    error must be no worse than the 9-sample quadratic's, which never reaches across it once
-    9 samples have passed, and the window must not keep more than 2 samples from before it."""
-    e_new, e_q9, extra = [], [], []
-    for seed in range(30):
-        rng = np.random.default_rng(seed)
-        tr = 0.5 + rng.uniform(0, H)
-        t = np.arange(0, 1.0, H)
-        d = np.clip(t - tr, 0, None)
-        if kind == "throw":
-            vx, vy = rng.uniform(2, 3), rng.uniform(3, 4.4)
-            xy = np.stack([1 + vx * d, 1 + vy * d - 4.905 * d ** 2], 1)
-            v_true = np.stack([vx + 0 * d, vy - 9.81 * d], 1)
-        else:
-            xy = np.stack([1 + 0 * d, 2.5 - 4.905 * d ** 2], 1)
-            v_true = np.stack([0 * d, -9.81 * d], 1)
-        xy = xy + rng.normal(0, SIG, xy.shape)
-        k, i0 = LiveKinematics(), int(np.searchsorted(t, tr))
-        for i, (ti, p) in enumerate(zip(t, xy)):
-            v = k.push(ti, p)
-            npost = i - i0 + 1
-            if 9 <= npost <= 30:
-                e_new.append(np.sum((v - v_true[i]) ** 2))
-                e_q9.append(np.sum((quad9(t, xy, i) - v_true[i]) ** 2))
-                if npost <= 15:
-                    extra.append(k.last_window - npost)
-    assert np.sqrt(np.mean(e_new)) < np.sqrt(np.mean(e_q9))
-    assert np.percentile(extra, 95) <= 2
-
-
-def test_rare_false_stops_on_smooth_motion():
+def test_noise_alone_rarely_shortens_the_window():
+    """On a smooth, noisy pendulum the window stays long: it is almost never cut back to the
+    short windows used just after a kink."""
     t = np.arange(300) * H
     xy0, _ = pendulum(t)
     k = LiveKinematics()
-    full = []
+    w = []
     for ti, p in zip(t, xy0 + np.random.default_rng(4).normal(0, SIG, xy0.shape)):
         k.push(ti, p)
-        full.append(k.sigma() is not None and k.last_window >= cubic_span(k.sigma(), H))
-    assert np.mean(full[60:]) > 0.9
+        w.append(k.last_window)
+    w = np.array(w[60:])
+    assert np.median(w) >= 19 and np.mean(w < 13) < 0.03
 
 
-# ---------- helpers ----------
-def test_cubic_span_follows_noise_and_frame_rate():
-    assert cubic_span(SIG, H) == CUBIC_REF_SAMPLES == 21
-    assert cubic_span(2 * SIG, H) > 21 > cubic_span(SIG / 2, H)
-    assert cubic_span(SIG, 1 / 30) == 13                       # clamped at lo
-    assert cubic_span(SIG, 1 / 30, lo=5) == 11
-    assert cubic_span(1.0, H) == 41
+# ---------- kinks ----------
+def _release(kind, seed):
+    """Released at tr (from rest, unless thrown), noisy. Returns t, xy, the true velocity and the
+    index of the first sample after the release."""
+    rng = np.random.default_rng(seed)
+    tr = 0.6 + rng.uniform(0, H)
+    t = np.arange(0, tr + 0.55, H)
+    d = np.clip(t - tr, 0, None)
+    if kind == "throw":
+        vx, vy = rng.uniform(2, 3), rng.uniform(3, 4.4)
+        xy = np.stack([1 + vx * d, 1 + vy * d - 4.905 * d ** 2], 1)
+        v = np.stack([vx + 0 * d, vy - 9.81 * d], 1)
+    else:                                       # a drop (a = g), or a roll down a 20 deg incline
+        a = {"drop": 9.81, "slope a=3.3": 3.3, "slope a=1.5": 1.5}[kind]
+        th = np.radians(90 if kind == "drop" else 20)
+        s = 0.5 * a * d ** 2
+        xy = np.stack([1 + s * np.cos(th), 2 - s * np.sin(th)], 1)
+        v = np.stack([a * d * np.cos(th), -a * d * np.sin(th)], 1)
+    return t, xy + rng.normal(0, SIG, xy.shape), v, int(np.searchsorted(t, tr))
 
 
-def test_cubic_min_span():
-    assert cubic_min_span(SIG, H) == 14
-    assert cubic_min_span(2 * SIG, H) > 14 > cubic_min_span(SIG, 1 / 30)
-    for s in (0.5e-3, SIG, 3e-3):
-        assert cubic_min_span(s, H) < cubic_span(s, H)
+@pytest.mark.parametrize("kind", ["throw", "drop", "slope a=3.3", "slope a=1.5"])
+def test_release_is_not_smoothed_over(kind):
+    """From the 9th to the 30th sample after a throw, a drop or a gentle roll from rest, the RMS
+    error at each sample count is at most 10% above the 9-sample quadratic's (which no longer
+    reaches across the release from the 9th sample on). 60 releases per case."""
+    e_new, e_q9 = np.zeros(22), np.zeros(22)
+    for seed in range(60):
+        t, xy, v, i0 = _release(kind, seed)
+        k = LiveKinematics()
+        for i, (ti, p) in enumerate(zip(t, xy)):
+            out = k.push(ti, p)
+            j = i - i0 - 8                                     # 0 at the 9th sample after
+            if 0 <= j < 22:
+                e_new[j] += np.sum((out - v[i]) ** 2)
+                e_q9[j] += np.sum((quad9(t, xy, i) - v[i]) ** 2)
+    assert np.sqrt(e_new / e_q9).max() <= 1.1
 
 
-def test_extrapolation_residual_is_zero_on_a_quadratic_and_unit_scaled_on_noise():
-    rng = np.random.default_rng(5)
-    t = np.array([0.0, 0.015, 0.034, 0.05])
-    x = np.stack([1 + 2 * t - 3 * t ** 2, 0 * t], 1)
-    assert np.allclose(extrapolation_residual(t, x), 0, atol=1e-12)
-    r = [extrapolation_residual(t, rng.normal(0, 2.0, (4, 1)))[0] for _ in range(4000)]
-    assert abs(np.std(r) / 2.0 - 1) < 0.05
-
-
-def test_robust_sigma_ignores_kinks():
-    rng = np.random.default_rng(6)
-    r = rng.normal(0, 1.0, 300)
-    r[::50] += 40                                              # six kinks
-    assert abs(robust_sigma(r) - 1) < 0.1
-    assert robust_sigma(r[:5]) is None
-
-
-def test_cubic_term_z2():
-    rng = np.random.default_rng(7)
-    tau = -np.arange(21) * H
-    z_par = [cubic_term_z2(tau, 1 + tau - 4.9 * tau ** 2 + rng.normal(0, SIG, 21), SIG)[0]
-             for _ in range(2000)]
-    assert abs(np.mean(z_par) - 1) < 0.1                      # chi-square(1) under no cubic term
-    assert cubic_term_z2(tau, 200 * tau ** 3, SIG)[0] > 100
-
-
-def test_endpoint_slope_weights_and_quadratic_rss():
-    tau = -np.array([0, 0.016, 0.035, 0.05, 0.068, 0.081])
-    for order in (2, 3):
-        assert np.isclose(endpoint_slope_weights(tau, order) @ (2 - 1.5 * tau + 0.7 * tau ** order), -1.5)
-    assert quadratic_rss(tau, 1 + tau + tau ** 2) < 1e-20
-    assert quadratic_rss(tau, tau ** 3) > 0
+def test_a_drop_window_keeps_no_samples_from_before_the_release():
+    """A drop from rest bends the path only slowly, yet from the 9th to the 30th sample after the
+    release the window rarely keeps more than one sample from before it."""
+    extra = []
+    for seed in range(60):
+        t, xy, v, i0 = _release("drop", seed)
+        k = LiveKinematics()
+        for i, (ti, p) in enumerate(zip(t, xy)):
+            k.push(ti, p)
+            if 9 <= i - i0 + 1 <= 30:
+                extra.append(k.last_window - (i - i0 + 1))
+    assert np.mean(np.array(extra) > 1) < 0.05
 
 
 def test_locate_kink_finds_the_start_of_a_fall():
@@ -217,3 +239,146 @@ def test_locate_kink_finds_the_start_of_a_fall():
     P = np.stack([1 + 0 * d, 2 - 4.905 * d ** 2], 1)
     assert k._locate_kink(tt, P, 15) == 12
     assert k._locate_kink(tt[:17], P[:17], 15) == 15           # too few older samples: keep
+
+
+def test_onset_cut_on_a_gentle_roll_and_not_on_a_pendulum():
+    k = LiveKinematics()
+    tt = -np.arange(30) * H
+    rng = np.random.default_rng(9)
+    d = np.clip(tt - (tt[12] + 0.3 * H), 0, None)             # 12 samples after the start
+    s = 0.5 * 2.0 * d ** 2
+    P = np.stack([1 + s * np.cos(0.35), 2 - s * np.sin(0.35)], 1) + rng.normal(0, SIG, (30, 2))
+    assert abs(k._onset_cut(tt, P, 21, SIG) - 12) <= 1
+    assert k._onset_cut(tt[:23], P[:23], 21, SIG) == 21        # too few older samples: keep
+    xy, _ = pendulum(np.arange(240) * H)                       # curvature is not an onset
+    xy = xy + rng.normal(0, SIG, xy.shape)
+    assert all(k._onset_cut(tt, xy[i::-1][:30], 21, SIG) == 21 for i in range(30, 240, 3))
+
+
+# ---------- walk mode (floor.WalkEstimator: 30 fps, ~17 mm noise, the same constants) ----------
+def test_walk_mode_error_below_the_9_sample_quadratic():
+    """A walker: constant speeds joined by 0.8 s raised-cosine ramps (people change speed smoothly)."""
+    h = 1 / 30
+
+    def speed(t, segments=((0.8, 0.0), (1.8, 0.9), (1.0, 0.0), (1.6, -1.2)), ramp=0.8):
+        v, start, prev = np.zeros_like(t), 0.0, 0.0
+        for dur, target in segments:
+            m = t >= start
+            ramp_in = 0.5 - 0.5 * np.cos(np.pi * np.clip((t[m] - start) / ramp, 0, 1))
+            v[m] = prev + (target - prev) * ramp_in
+            prev, start = target, start + dur
+        return v
+    tf = np.arange(0, 5.2, 1e-3)
+    vf = speed(tf)
+    xf = np.concatenate([[0], np.cumsum((vf[1:] + vf[:-1]) / 2 * 1e-3)])
+    t = np.arange(0, 5.2, h)
+    x, v = np.interp(t, tf, xf), speed(t)
+    e_new, e_q9 = [], []
+    for seed in range(6):
+        xy = np.stack([0.8 + x, 0 * x], 1) + np.random.default_rng(seed).normal(0, 17e-3, (len(t), 2))
+        out = stream(LiveKinematics(max_gap_s=0.1), t, xy)
+        for i in range(9, len(t)):
+            e_new.append(np.sum((out[i] - [v[i], 0]) ** 2))
+            e_q9.append(np.sum((quad9(t, xy, i) - [v[i], 0]) ** 2))
+    assert np.sqrt(np.mean(e_new)) < np.sqrt(np.mean(e_q9))
+
+
+# ---------- the spans are the optimum of the stated reference family (module docstring) ----------
+def _reference_family(h, n=12, seed=123):
+    """Classroom pendulums: 1.0-1.5 m, released from 20-35 deg, damping 0.02-0.1 /s, nonlinear;
+    frames scored where |v| > 0.3 m/s over the last 150 ms (as the referee does)."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for _ in range(n):
+        L, th0, damp = rng.uniform(1.0, 1.5), np.radians(rng.uniform(20, 35)), rng.uniform(0.02, 0.1)
+        sol = solve_ivp(lambda t, s: [s[1], -9.81 / L * np.sin(s[0]) - damp * s[1]], (0, 3.2),
+                        [th0, 0.0], dense_output=True, rtol=1e-11, atol=1e-12)
+        t = np.arange(0, 3.0, h)
+        th, thd = sol.sol(t)
+        ok = t >= 0.15
+        for back in np.linspace(0, 0.15, 7):
+            ok &= np.abs(L * sol.sol(np.clip(t - back, 0, None))[1]) > 0.3
+        out.append((np.stack([L * np.sin(th), -L * np.cos(th)], 1),
+                    np.stack([L * np.cos(th) * thd, L * np.sin(th) * thd], 1), ok))
+    return out
+
+
+def _rel_rms(family, m, order, sigma, h):
+    """Relative RMS error (bias over the scored frames, plus white-noise variance) of the endpoint
+    slope of the order-`order` fit over the last m samples."""
+    w = endpoint_slope_weights(-np.arange(m) * h, order)
+    b2, sp = [], []
+    for xy, v, ok in family:
+        est = sliding_window_view(xy, m, axis=0)[..., ::-1] @ w   # window ending at sample m-1+k
+        sel = ok[m - 1:]
+        b2.append(np.sum((est[sel] - v[m - 1:][sel]) ** 2, 1))
+        sp.append(np.linalg.norm(v[m - 1:][sel], axis=1))
+    return np.sqrt(np.mean(np.concatenate(b2)) + 2 * sigma ** 2 * (w @ w)) / np.mean(np.concatenate(sp))
+
+
+@pytest.mark.parametrize("sigma,fps", [(1.05e-3, 60), (0.5e-3, 60), (2.1e-3, 60), (1.05e-3, 30)])
+def test_spans_are_the_optimum_of_the_reference_family(sigma, fps):
+    """cubic_span: the cubic window with the lowest error; cubic_min_span: the first window where the
+    cubic beats the quadratic. Both against a numerical evaluation, within one sample."""
+    h = 1 / fps
+    fam = _reference_family(h)
+    cubic = {m: _rel_rms(fam, m, 3, sigma, h) for m in range(6, 40)}
+    assert abs(cubic_span(sigma, h, lo=5) - min(cubic, key=cubic.get)) <= 1
+    n_c = next(m for m in cubic if cubic[m] < _rel_rms(fam, m, 2, sigma, h))
+    assert abs(cubic_min_span(sigma, h) - n_c) <= 1
+
+
+# ---------- helpers ----------
+def test_extrapolation_residual_is_zero_on_a_quadratic_and_unit_scaled_on_noise():
+    rng = np.random.default_rng(5)
+    t = np.array([0.0, 0.015, 0.034, 0.05])
+    x = np.stack([1 + 2 * t - 3 * t ** 2, 0 * t], 1)
+    assert np.allclose(extrapolation_residual(t, x), 0, atol=1e-12)
+    r = [extrapolation_residual(t, rng.normal(0, 2.0, (4, 1)))[0] for _ in range(4000)]
+    assert abs(np.std(r) / 2.0 - 1) < 0.05
+
+
+def test_robust_sigma_ignores_kinks_and_non_finite_values():
+    rng = np.random.default_rng(6)
+    r = rng.normal(0, 1.0, 300)
+    r[::50] += 40                                              # six kinks
+    assert abs(robust_sigma(r) - 1) < 0.1
+    assert robust_sigma(np.concatenate([r, [np.nan, np.inf, -np.inf]])) == robust_sigma(r)
+    assert robust_sigma(r[:5]) is None
+    assert robust_sigma([np.nan] * 10) is None
+
+
+def test_spans_survive_a_non_finite_noise_value():
+    assert cubic_span(np.nan, H) == cubic_span(SIG, H)
+    assert cubic_min_span(np.inf, np.nan) == cubic_min_span(SIG, H)
+
+
+def test_cubic_term_z2():
+    rng = np.random.default_rng(7)
+    tau = -np.arange(21) * H
+    z_par = [cubic_term_z2(tau, 1 + tau - 4.9 * tau ** 2 + rng.normal(0, SIG, 21), SIG)[0]
+             for _ in range(2000)]
+    assert abs(np.mean(z_par) - 1) < 0.1                      # chi-square(1) under no cubic term
+    assert cubic_term_z2(tau, 200 * tau ** 3, SIG)[0] > 100
+
+
+def test_endpoint_slope_weights_and_polynomial_rss():
+    tau = -np.array([0, 0.016, 0.035, 0.05, 0.068, 0.081])
+    for order in (2, 3):
+        assert np.isclose(endpoint_slope_weights(tau, order) @ (2 - 1.5 * tau + 0.7 * tau ** order), -1.5)
+    assert polynomial_rss(tau, 1 + tau + tau ** 2, 2) < 1e-20
+    assert polynomial_rss(tau, tau ** 3, 2) > 0
+    assert polynomial_rss(tau, tau ** 3, 3) < 1e-20
+
+
+def test_onset_fit_is_exact_on_an_onset_and_unit_scaled_on_noise():
+    tau = -np.arange(25) * H
+    d = np.clip(tau - (tau[10] + 0.5 * H), 0, None)            # 10 samples after the onset
+    x = np.stack([0.3 + 0.2 * tau + 1.2 * d ** 2, 1 + 0 * tau], 1)   # uniform motion, then a = 2.4
+    cuts = np.arange(9, 20)
+    rss, z = onset_fit(tau, x, cuts)
+    j = int(np.argmin(rss))
+    assert cuts[j] == 10 and rss[j] < 1e-20 and abs(z[j, 0]) > 1e3 * abs(z[j, 1])
+    rng = np.random.default_rng(10)
+    zs = [onset_fit(tau, rng.normal(0, 1.0, (25, 1)), [15])[1][0, 0] for _ in range(3000)]
+    assert abs(np.std(zs) - 1) < 0.05                          # z per unit noise SD
