@@ -95,9 +95,10 @@ sample (the hardest point: largest noise and bias), with four data-driven choice
    with the measured curvature (point 2). So for the first n_c samples after a release the quadratic
    is used, exact for free flight.
 
-Inputs. A sample with a non-finite time or position, or a time not after the previous sample, is
-ignored (None for that push, nothing stored); a gap, or the clock jumping back, by more than
-`max_gap_s` restarts the window. The noise estimate only ever holds finite residuals.
+Inputs. A sample with a non-finite time or position, or a time not after the previous sample (by
+at least MIN_STEP_S = 1 us), is ignored (None for that push, nothing stored); a gap, or the clock
+jumping back, by more than `max_gap_s` restarts the window. The noise estimate only ever holds
+finite residuals.
 
 Limits. For the first `window` samples after a kink the anchor itself spans it, as with the previous
 estimator. The onset test needs at least 3 samples before the window (none right after a gap). A
@@ -116,10 +117,15 @@ window reaches further back across a kink before the tests can see it). The adap
 the bench only the 3 s pendulum clips run that long); until then the unadapted spans and the guard
 of point 3(b) apply. It follows motion that becomes gentler within a span, motion that becomes more
 curved with the lag of the median over 150 pushes. A restart on smooth motion (a kink placed on a
-strongly curved swing, or heavy-tailed noise) only delays the adaptation: 3 in 15,120 pushes with
-Gaussian noise and 18 with Student-t (3 dof) noise, over 14 pendulums (0.25-1.5 m, 20-90 deg) and
-1-2 Hz oscillations at the wall camera's noise. Near rest the speed V is floored at 0.3 m/s (the
-referee's threshold, a judgement call), which can only lengthen the span towards the unadapted one.
+strongly curved swing, or heavy-tailed noise) delays the adaptation by 60 pushes: 3 in 15,120 pushes
+with Gaussian noise and 18 with Student-t (3 dof) noise, over 14 pendulums (0.25-1.5 m, 20-90 deg)
+and 1-2 Hz oscillations at the wall camera's noise. Heavier tails give more, a known limit (the
+reviewer's sets, PR #14 round 4): with Student-t noise 3.0-37 per 1000 pushes (60 and 120 fps, 1.05
+and 3 mm); with 3% outliers 8.3 per 1000 at 60 fps and 48 at 120 fps, the curvature then unavailable
+11% and 24% of the time after 2 s. Against no jump restarts the mean error is 0-3% higher at 60 fps
+(worst clip 1.16 x) and 3-7% higher at 120 fps (worst 1.57 x). Near rest the speed V is floored at
+0.3 m/s (the referee's threshold, a judgement call), which can only lengthen the span towards the
+unadapted one.
 Frame rate. The span laws are unit-tested at 30 and 60 fps, the rates the spec targets, and the
 curvature scaling at 60 fps. At 120 fps the unadapted span is 39 samples, too long for fast swings
 until the adaptation starts (push 96, 0.8 s): before that, 2.1-2.3 x the 9-sample quadratic's error
@@ -156,6 +162,9 @@ CUBIC_MIN_REF_SAMPLES = 14
 CURVATURE_REF_F3, CURVATURE_REF_F4 = 11.0, 32.7
 # Below this RMS speed the motion is near rest and has no time scale (docstring, point 2).
 CURVATURE_SPEED_FLOOR_MPS = 0.3
+# Shortest accepted step between sample times; a shorter one counts as a repeated time (docstring,
+# Inputs). Far below any frame period, far above the 1 ps to which design keys round the times.
+MIN_STEP_S = 1e-6
 
 
 def velocity(t: np.ndarray, xy: np.ndarray, window: int = 9, poly: int = 2, max_gap: float = 1.6) -> np.ndarray:
@@ -205,16 +214,19 @@ def _median(a) -> float:
 @lru_cache(maxsize=256)
 def _lagrange_weights(key: bytes) -> np.ndarray:
     t0, t1, t2, tq = _times(key).tolist()
-    l0 = (tq - t1) * (tq - t2) / ((t0 - t1) * (t0 - t2))
-    l1 = (tq - t0) * (tq - t2) / ((t1 - t0) * (t1 - t2))
-    l2 = (tq - t0) * (tq - t1) / ((t2 - t0) * (t2 - t1))
+    try:
+        l0 = (tq - t1) * (tq - t2) / ((t0 - t1) * (t0 - t2))
+        l1 = (tq - t0) * (tq - t2) / ((t1 - t0) * (t1 - t2))
+        l2 = (tq - t0) * (tq - t1) / ((t2 - t0) * (t2 - t1))
+    except ZeroDivisionError:                                 # a repeated node: no residual
+        return _frozen(np.full(4, np.nan))
     return _frozen(np.array([-l0, -l1, -l2, 1.0]) / math.sqrt(1.0 + l0 * l0 + l1 * l1 + l2 * l2))
 
 
 def extrapolation_residual(t, x) -> np.ndarray:
     """Residual of x[3] against the quadratic through the three samples before it, divided by its
     SD in units of the noise SD (white noise of SD s gives residuals of SD s, for any spacing).
-    t: (4,), x: (4, d) -> (d,)."""
+    NaN if two of the first three times coincide (to 1 ps). t: (4,), x: (4, d) -> (d,)."""
     t = np.asarray(t, float)
     return _lagrange_weights(_key(t - t[3])) @ np.asarray(x, float)
 
@@ -389,10 +401,10 @@ class LiveKinematics:
     Returns None until `window` samples have arrived since the last gap (a gap = more than
     `max_gap_s` between samples, or the clock jumping back by more than that). After a gap nothing
     from before it is used for the velocity; only the noise estimate, a property of the camera, is
-    kept. A sample with a non-finite time or position, or a time not after the previous sample, is
-    invalid: that push returns None and the sample is not stored. `reason` says why the last push
-    returned None (None after a value). `reset()` forgets everything. `last_window` / `last_order`
-    tell which fit produced the last value (diagnostics, tests)."""
+    kept. A sample with a non-finite time or position, or a time not after the previous sample (by
+    at least MIN_STEP_S), is invalid: that push returns None and the sample is not stored. `reason`
+    says why the last push returned None (None after a value). `reset()` forgets everything.
+    `last_window` / `last_order` tell which fit produced the last value (diagnostics, tests)."""
 
     def __init__(self, window: int = 9, max_gap_s: float = 0.05, max_window: int = 41,
                  gamma: float = 4.0, gamma_sample: float = 5.0, noise_history: int = 150):
@@ -455,7 +467,7 @@ class LiveKinematics:
                 self.t.clear()
                 self.xy.clear()
                 self._restart_curvature()
-            elif step <= 0:
+            elif step < MIN_STEP_S:
                 self.reason = "time not after the previous sample: sample ignored"
                 return None
         self.t.append(t)

@@ -83,7 +83,7 @@ def test_exact_for_constant_acceleration_with_irregular_sampling():
 
 # ---------- invalid input: ignored, never a crash, never poisons later values ----------
 @pytest.mark.parametrize("bad", ["repeated time", "time goes back", "nan position", "inf position",
-                                 "nan time", "inf time"])
+                                 "nan time", "inf time", "sub-picosecond step"])
 def test_an_invalid_sample_is_ignored(bad):
     """One bad sample at frame 30 of a noisy track: that push returns None with a reason, and every
     other output is exactly what the track without that sample gives (the state is not poisoned)."""
@@ -100,6 +100,8 @@ def test_an_invalid_sample_is_ignored(bad):
         xy[30, 0] = np.inf
     elif bad == "nan time":
         t[30] = np.nan
+    elif bad == "sub-picosecond step":
+        t[30] = t[29] + 4e-13                  # equal to it once rounded to 1 ps (PR #14 review)
     else:
         t[30] = np.inf
     k = LiveKinematics()
@@ -503,6 +505,12 @@ def test_extrapolation_residual_is_zero_on_a_quadratic_and_unit_scaled_on_noise(
     assert np.allclose(extrapolation_residual(t, x), 0, atol=1e-12)
     r = [extrapolation_residual(t, rng.normal(0, 2.0, (4, 1)))[0] for _ in range(4000)]
     assert abs(np.std(r) / 2.0 - 1) < 0.05
+
+
+def test_extrapolation_residual_with_a_repeated_node_is_nan_not_an_error():
+    x = np.stack([np.array([1.0, 1.2, 1.3, 1.5]), np.zeros(4)], 1)
+    for t in ([0.0, 0.015, 0.015, 0.05], [0.0, 0.015, 0.015 + 1e-13, 0.05], [0.02, 0.02, 0.04, 0.05]):
+        assert not np.isfinite(extrapolation_residual(np.array(t), x)).any()
 
 
 def test_robust_sigma_ignores_kinks_and_non_finite_values():
