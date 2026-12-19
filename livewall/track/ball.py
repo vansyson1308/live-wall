@@ -6,26 +6,42 @@ our own projection. This tracker scores every ball-coloured candidate with prior
 legitimately has, and initialises / re-acquires only on candidates that pass them:
 
 - **size**: the ball's apparent radius `ball_radius_px` (from the wall calibration and the kit
-  ball's diameter, if known) or, when None, learned at the first lock from a round candidate.
-  The estimate keeps adapting (clamped) from clean, round measurements.
+  ball's diameter, if known) or, when None, learned at the first lock. The estimate adapts only from
+  whole, round, saturated, nearly still views (a blurred ball is narrower in the colour mask), within
+  `auto_clamp` of the first estimate (or 0.6-1.6x the given radius).
 - **shape**: a ball is a disc when it is slow, and a motion-blur capsule (width ~ the ball diameter)
   when it is fast. A static blob cannot be elongated (blur needs motion): an elongated candidate
-  must have moved consistently with its streak since the previous frame. Round candidates must
-  fill their enclosing circle (rejects square/rectangular patches).
+  must have moved along its streak since the previous frame -- something was behind it then and is
+  gone now, and nothing was where it is (static dashes in a row are not a streak). Round candidates
+  must fill their enclosing circle (rejects square/rectangular patches).
 - **colour**: a per-clip colour model learned from the locked ball (its median saturation). Before
   the lock a prior asks for a clearly saturated orange (skin, even under a warm cast, is less
-  saturated than a ball); after the lock the acquisition threshold follows the learned ball.
+  saturated than a ball); after the lock the acquisition threshold follows the learned ball. Paler
+  candidates are taken only by a live track and only where motion blur or the prediction explains it.
 - **motion / background**: ball-coloured structures that fail the priors (posters, merged blobs)
   get a local, gain-normalised background model. When the ball crosses one, it is measured from
-  the pixels that differ from that background (it is never inferred from the motion model).
+  the pixels that differ from that background (it is never inferred from the motion model); a ghost
+  left where the ball rested before it was tracked is told apart (the frame looks like the structure
+  again there).
+- **partial views**: the learned ball half hidden by an occluder edge (a convex piece of a disc of
+  the learned size and colour) can re-acquire the track; a blob narrower than the ball updates the
+  filter with a noise of half the missing width.
 
-A constant-acceleration Kalman filter (image pixels) gates the association. A blob narrower than
-the ball (cut by an occluder) updates it with a noise of half the missing width, so a partial view
-does not drag the velocity. It coasts only while the predicted position is still precise (its
-standard deviation below `coast_sigma_r` ball radii, `coast_sigma_masked_r` while the prediction
-lies under our own projection, for at most `max_coast` frames): a wrong coast is scored as a false
-lock (D-010). Coasted detections are flagged `predicted=True` so the wall does not derive a
-velocity from them.
+Acquisition, one rule: a track searches its gate with relaxed shape priors (paler candidates only
+while it is live, i.e. fewer than `max_coast` misses); whenever no track is shown -- none yet, or
+its prediction is not shown (see below) -- the strict priors may (re-)acquire anywhere. When the
+track is dropped (`max_keep` misses) an auto-learnt size and colour are forgotten, so a wrong first
+lock (another orange object, or the same ball first seen much nearer the camera) cannot lock the
+ball out.
+
+A constant-acceleration Kalman filter (image pixels) gates the association; after a gap its velocity
+is re-learnt over the time since the last measurement. A wrong coast is scored as a false lock
+(D-010), so the prediction is shown only while it is precise (its standard deviation below
+`coast_sigma_r` ball radii, also under our own projection by default), for at most `max_coast`
+frames, and only once the track has been seen moving (a diameter from where it was found): a ball
+still since it was found is held or resting, and when it vanishes it was covered or thrown, so its
+place is not known -- unless our own projection hides it, which hides a resting ball as well.
+Coasted detections are flagged `predicted=True` so the wall does not derive a velocity from them.
 
 System code: sees only camera images, timestamps and the projector mask (never the referee).
 """
@@ -53,6 +69,9 @@ class Candidate:
     disc_fill: float              # area / area of the minimum enclosing circle (disc ~0.85, square ~0.64)
     bbox: tuple                   # x, y, w, h
     sub: bool = False             # measured inside a static ball-coloured structure (background difference)
+    mec_r: float = 0.0            # radius of the minimum enclosing circle (pixel extent)
+    solidity: float = 1.0         # contour area / convex hull area (a disc, or a disc cut by a line, ~1)
+    cut: bool = False             # acquired as a partly hidden ball (cut disc), not as a whole one
     colour: np.ndarray | None = None   # distractors only: median gain-normalised BGR of their pixels
     spread: float = 0.0                # distractors only: median sum|BGR - colour| over their pixels
 
@@ -79,17 +98,21 @@ def measure_component(comp: np.ndarray, x0: int, y0: int, sat_roi: np.ndarray, s
     ax = ax / max(np.linalg.norm(ax), 1e-9)
     cnts, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     pts = np.vstack(cnts) if cnts else None
+    rad, solidity = np.sqrt(a / np.pi), 1.0
     if pts is not None and len(pts) >= 3:
         _, rad = cv2.minEnclosingCircle(pts)
         rad += 0.5   # pixel centres -> pixel extent
         fill = float(a / (np.pi * rad * rad))
+        big = max(cnts, key=cv2.contourArea)
+        hull = cv2.contourArea(cv2.convexHull(big))
+        solidity = float(cv2.contourArea(big) / hull) if hull > 0 else 1.0
     else:
         fill = 1.0
     s = sat_roi[comp > 0]
     sat = float(np.median(s)) if s.size else 0.0
     h, w = comp.shape
     return Candidate(np.array([cx + x0, cy + y0]), float(a), 4 * np.sqrt(lmin), 4 * np.sqrt(lmax), ax,
-                     sat, fill, (x0, y0, w, h), sub)
+                     sat, fill, (x0, y0, w, h), sub, mec_r=float(rad), solidity=solidity)
 
 
 class KalmanCA:
@@ -107,6 +130,8 @@ class KalmanCA:
         self.x = None
         self.P = None
         self.t = None
+        self.z_last = None      # last measurement and its time (the state also advances when coasting)
+        self.t_last = None
         self.H = np.zeros((2, 6))
         self.H[0, 0] = self.H[1, 1] = 1.0
 
@@ -132,7 +157,8 @@ class KalmanCA:
         if self.x is None:
             self.x = np.array([z[0], z[1], 0, 0, 0, 0], float)
             self.P = np.diag([rr, rr, self.v0 ** 2, self.v0 ** 2, self.a0 ** 2, self.a0 ** 2]).astype(float)
-            self.t = t
+            self.t = self.t_last = t
+            self.z_last = z
             return 0.0
         x, P = self.predict(t)
         R = np.eye(2) * rr
@@ -141,11 +167,13 @@ class KalmanCA:
         nis = float(nu @ np.linalg.solve(S, nu))
         if nis > self.nis_manoeuvre:
             # manoeuvre (impact, release, a hand): the motion model no longer holds, so the velocity
-            # and acceleration are re-learnt from the new measurements instead of being trusted
-            dt = max(t - self.t, 1e-4)
+            # and acceleration are re-learnt from the new measurements instead of being trusted. The
+            # finite difference spans the time since the last measurement: after a gap (occlusion,
+            # misses) the jump happened over all of it, not over the last frame
+            dt = max(t - self.t_last, 1e-4)
             sv = float(np.linalg.norm(nu)) / dt
             x = x.copy()
-            x[2:4] = (z - self.x[:2]) / dt     # finite difference from the last estimate
+            x[2:4] = (z - self.z_last) / dt
             x[4:6] = 0.0
             P = P.copy()
             P[2:, :] = 0.0
@@ -159,7 +187,8 @@ class KalmanCA:
         self.x = x + K @ nu
         self.P = (np.eye(6) - K @ self.H) @ P
         self.P = (self.P + self.P.T) / 2
-        self.t = t
+        self.t = self.t_last = t
+        self.z_last = z
         return nis
 
     def coast(self, t):
@@ -186,7 +215,7 @@ class _LocalBackground:
 
     def gain(self, image: np.ndarray) -> float:
         grid = image[4::16, 4::16].astype(np.float32).mean(2)
-        if self.ref is None:
+        if self.ref is None or self.ref.shape != grid.shape:     # first frame, or the camera changed
             self.ref = grid
             return 1.0
         ok = self.ref > 20
@@ -264,14 +293,17 @@ class _LocalBackground:
 class BallTracker:
     """Colour candidates + size/shape/colour/motion priors + background difference + Kalman gating.
 
-    ball_radius_px: expected apparent radius of the ball (None = learn it at the first lock).
+    ball_radius_px: expected apparent radius of the ball (None = learn it at the first lock; it is
+    then kept within `auto_clamp` of that first estimate and within `radius_range`, and forgotten when
+    the track is dropped, so a wrong first lock cannot lock the real ball out).
     """
 
     name = "ball"
 
     def __init__(self, ball_radius_px: float | None = None, hsv_lo=(0, 120, 60), hsv_hi=(25, 255, 255),
                  sat_prior=145.0, sat_learned_frac=0.8, min_area=10, max_coast=6, coast_sigma_r=0.8,
-                 coast_sigma_masked_r=2.0, max_keep=24, use_proj_mask=True, radius_range=(2.5, 40.0), max_speed_d=150.0):
+                 coast_sigma_masked_r=0.8, max_keep=24, use_proj_mask=True, radius_range=(2.5, 40.0),
+                 max_speed_d=150.0, auto_clamp=(0.7, 1.4)):
         self.prior_r = None if ball_radius_px is None else float(ball_radius_px)
         self.lo, self.hi = np.array(hsv_lo, np.uint8), np.array(hsv_hi, np.uint8)
         self.sat_prior, self.sat_learned_frac = float(sat_prior), float(sat_learned_frac)
@@ -280,6 +312,7 @@ class BallTracker:
         self.max_keep, self.use_proj_mask = max_keep, use_proj_mask
         self.radius_range = radius_range
         self.max_speed_d = max_speed_d     # ball diameters per second (150 D/s ~ 10 m/s for a 6.6 cm ball)
+        self.auto_clamp = auto_clamp
         self.reset()
 
     # ------------------------------------------------------------------ state
@@ -288,9 +321,14 @@ class BallTracker:
         self.misses = 0
         self.locked = False
         self.r = self.prior_r          # current radius estimate (px), None until known
+        self.r0 = self.prior_r         # radius at the first lock of the current model (anchor of the clamp)
         self.sat_ball = None           # learned median saturation of the (round) ball
+        self.model_last = None         # (r, sat_ball) of the last dropped track: only for a cut-disc re-acquisition
         self.prev_cands: list[Candidate] = []
         self.last = None               # last accepted measurement (Candidate)
+        self.t_meas = None             # its time
+        self.origin = None             # where the current track was first measured
+        self.moved = False             # has it been seen moving (away from `origin`)?
         self.bg = _LocalBackground()
         self._proj = None
 
@@ -310,18 +348,24 @@ class BallTracker:
             return 2 * r0 <= c.width <= 2 * r1
         return lo * D <= c.width <= hi * D
 
-    def _moved_like_streak(self, c: Candidate) -> bool:
-        """An elongated blob is a ball only if it moved along its streak since the last frame."""
+    def _moved_like_streak(self, c: Candidate, cands=()) -> bool:
+        """An elongated blob is a ball only if it moved along its streak since the last frame: a blob of
+        the previous frame lies behind it along its axis, that blob is gone now, and nothing was where
+        `c` is (static marks in a row, e.g. dashed tape, are all still in place)."""
         streak = c.length - c.width
+        same = max(2.0, 0.25 * c.width)
+        if any(np.linalg.norm(p.centre - c.centre) < same for p in self.prev_cands):
+            return False                                   # it was already there
         for p in self.prev_cands:
             d = c.centre - p.centre
             n = float(np.linalg.norm(d))
             if 0.3 * streak <= n <= 3.0 * streak + c.width and abs(d @ c.axis) >= 0.8 * n \
-                    and 0.6 * c.width <= p.width <= 1.6 * c.width:
+                    and 0.6 * c.width <= p.width <= 1.6 * c.width \
+                    and not any(np.linalg.norm(q.centre - p.centre) < same for q in cands):
                 return True
         return False
 
-    def is_ball_like(self, c: Candidate) -> bool:
+    def is_ball_like(self, c: Candidate, cands=()) -> bool:
         """Strict priors, used to (re-)acquire without a track."""
         if c.sat < self._sat_acquire() or c.sub and c.area < 0.3 * np.pi * (c.width / 2) ** 2:
             return False
@@ -331,7 +375,19 @@ class BallTracker:
             return c.disc_fill >= 0.68 and c.area >= 0.45 * np.pi * (c.width / 2) ** 2
         if c.elong > 8:
             return False
-        return self._moved_like_streak(c)
+        return self._moved_like_streak(c, cands)
+
+    def is_cut_disc(self, c: Candidate) -> bool:
+        """The learnt ball partly hidden by an occluder edge: a convex piece of a disc of the learnt
+        size, at least ~a third of it, as saturated as the learnt ball. Needs a learnt model (the
+        current one, or the one of the last dropped track); never where our own projection cuts it."""
+        r, sat = (self.r, self.sat_ball) if self.sat_ball is not None else (self.model_last or (None, None))
+        if r is None or sat is None or c.sub or self._touches_proj(c):
+            return False
+        D = 2.0 * r
+        return (c.sat >= self.sat_learned_frac * sat and 0.8 * D <= c.length <= 1.25 * D
+                and 0.35 * D <= c.width <= 0.85 * D and 0.3 <= c.area / (np.pi * r * r) <= 0.8
+                and c.mec_r <= 0.6 * D and c.solidity >= 0.9)
 
     def _plausible_when_tracking(self, c: Candidate, max_streak: float) -> bool:
         """Relaxed priors for a gated candidate (partial occlusion, blur, vignette). A streak cannot be
@@ -439,13 +495,20 @@ class BallTracker:
         pred = self.kf.predict(t) if self.locked else None
         D = self._diam() or 2 * self.radius_range[0]
 
-        chosen = None
+        # One rule for acquiring and re-acquiring. A live track looks in its gate with relaxed shape
+        # priors (partial views, blur, structures), always with the learnt colour. Whenever no track is
+        # shown (none yet, or its prediction is no longer defensible), the strict priors may also
+        # (re-)acquire anywhere; a fresh lock elsewhere restarts the filter.
+        chosen, speed_px = None, 0.0
         if pred is not None:
-            chosen = self._associate(image, hsv, cmask, g, pred, t - self.kf.t, cands, big, D)
-        if chosen is None and (pred is None or self.misses >= self.max_coast):
+            dt = t - self.kf.t
+            speed_px = float(np.linalg.norm(pred[0][2:4])) * dt
+            chosen = self._associate(image, hsv, cmask, g, pred, dt, cands, big, D, t)
+        if chosen is None and (pred is None or not self._coast_shown(pred, proj_mask)):
             chosen = self._acquire(image, hsv, cmask, g, cands, big)
             if chosen is not None and pred is not None:
-                self.locked = False          # a fresh lock elsewhere: the old track is gone
+                self.locked = False          # a fresh lock: the old track is gone
+                speed_px = 0.0
 
         # learn the background of static ball-coloured structures, never where the ball is or may be
         exclude = []
@@ -458,39 +521,48 @@ class BallTracker:
 
         self.prev_cands = [c for c in cands if self._size_ok(c, 0.5, 1.6)]
         if chosen is not None:
-            self._accept(t, chosen)
+            self._accept(t, chosen, speed_px)
             return Detection(chosen.centre.copy(), conf=1.0)
         return self._coast(t, proj_mask)
 
-    def _associate(self, image, hsv, cmask, g, pred, dt, cands, big, D):
+    def _associate(self, image, hsv, cmask, g, pred, dt, cands, big, D, t=None):
         """Best plausible candidate inside the gate around the prediction.
 
         Sources: the colour components, the saturated core of a merged blob, and the background
         difference inside static ball-coloured structures. A candidate less saturated than the learnt
-        ball (skin, or the ball blurred over the wall) is admitted only where the ball is predicted
-        or when it is a streak along the motion; among the admitted ones the nearest wins."""
+        ball (skin, or the ball blurred over the wall) is admitted only while the track is live (fewer
+        than `max_coast` misses), and only as a throw from rest, a streak along the motion, or within
+        one diameter of the prediction; among the admitted ones the nearest wins."""
         x, P = pred
         p = x[:2]
         v = x[2:4]
         speed_px = float(np.linalg.norm(v)) * dt
         sv = float(np.sqrt(max(np.linalg.eigvalsh(P[2:4, 2:4]).max(), 0.0))) * dt
         sig = self.kf.pos_sigma(P)
-        # a ball can be thrown from rest (up to `max_speed_d` diameters per second), stop dead or bounce
-        # (up to twice its per-frame travel) within one frame
-        gate = float(min(max(4.0 * sig, D * (1.0 + self.max_speed_d * dt), 2.0 * speed_px + D), 12 * D))
-        near_pred = max(4.0 * sig, 0.5 * D)
+        # a ball at rest can be thrown (up to `max_speed_d` diameters per second since it was last
+        # seen), and a moving one can stop dead or bounce (up to twice its per-frame travel)
+        since = dt if t is None or self.t_meas is None else max(t - self.t_meas, dt)
+        throw = D * (1.0 + self.max_speed_d * (since if speed_px < 0.3 * D else dt))
+        gate = float(min(max(4.0 * sig, throw, 2.0 * speed_px + D), 12 * D))
+        near_pred = min(max(4.0 * sig, 0.5 * D), D)
         max_streak = 1.2 * (speed_px + 2 * sv)
+        live = self.misses < self.max_coast
 
         def ok(c):
             d = float(np.linalg.norm(c.centre - p))
             if d > gate or not self._plausible_when_tracking(c, max_streak) or not self._aligned(c, v, speed_px, D):
                 return False
-            if self.sat_ball is not None and c.sat < 0.8 * self.sat_ball and d > near_pred \
-                    and speed_px >= 0.3 * D:
-                # a moving ball that shows up desaturated away from its prediction: only blur along the
-                # motion explains that (a ball at rest may be thrown: then any direction is possible)
-                return c.length - c.width >= 0.3 * D \
-                    and abs(float(c.axis @ (v / max(np.linalg.norm(v), 1e-9)))) >= 0.85
+            if self.sat_ball is not None and c.sat < self.sat_learned_frac * self.sat_ball:
+                # desaturated (skin, or the ball blurred over the wall): only for a live track, and only
+                # where blur explains it -- thrown from rest (any direction), a streak along the motion,
+                # or right where the ball is predicted
+                if not live:
+                    return False
+                if speed_px < 0.3 * D:
+                    return True
+                if c.length - c.width >= 0.3 * D and abs(float(c.axis @ (v / max(np.linalg.norm(v), 1e-9)))) >= 0.85:
+                    return True
+                return d <= near_pred
             return True
 
         near = []
@@ -555,14 +627,20 @@ class BallTracker:
         return best
 
     def _acquire(self, image, hsv, cmask, g, cands, big):
-        """Best candidate that passes the strict priors (no track needed)."""
-        ok = [c for c in cands if self.is_ball_like(c)]
+        """Best candidate that passes the strict priors (no track needed); else the learnt ball partly
+        hidden by an occluder (cut disc)."""
+        ok = [c for c in cands if self.is_ball_like(c, cands)]
         if not ok:
             for b in big:
                 roi = self._box(b, 2, image.shape)
-                ok += [c for c in self._sub_candidates(image, hsv, cmask, g, roi, b) if self.is_ball_like(c)]
+                ok += [c for c in self._sub_candidates(image, hsv, cmask, g, roi, b) if self.is_ball_like(c, cands)]
         if not ok:
-            return None
+            cut = [c for c in cands + big if self.is_cut_disc(c)]
+            if not cut:
+                return None
+            best = max(cut, key=lambda c: c.area)
+            best.cut = True
+            return best
         D = self._diam()
 
         def score(c):
@@ -572,32 +650,64 @@ class BallTracker:
             return s
         return max(ok, key=score)
 
-    def _accept(self, t, c: Candidate):
+    def _accept(self, t, c: Candidate, speed_px: float = 0.0):
         if not self.locked:
             self.kf = KalmanCA()
             self.locked = True
-        clean = c.elong <= 1.25 and not c.sub and c.disc_fill >= 0.68
-        if self.r is None:              # first lock in auto mode: the acquired disc sets the scale
-            self.r = c.width / 2
+            self.origin, self.moved = c.centre.copy(), False
+        if c.cut and self.sat_ball is None and self.model_last is not None:
+            # the partly hidden ball of the last track: same ball, same model
+            self.r = self.r if self.r is not None else self.model_last[0]
+            self.r0 = self.r0 if self.r0 is not None else self.r
+            self.sat_ball = self.model_last[1]
+        if self.r is None:              # first lock in auto mode: the acquired blob sets the scale
+            self.r = self.r0 = float(np.clip(c.width / 2, *self.radius_range))
+        first_colour = self.sat_ball is None
+        if first_colour:                # the first view sets the colour model; clean views refine it
+            self.sat_ball = c.sat
+        # the model (size, colour) learns only from whole, round, saturated, nearly still views: a
+        # motion-blurred ball is narrower and paler in the colour mask than the ball itself
+        D = 2.0 * self.r
+        clean = (c.elong <= 1.25 and not c.sub and not c.cut and c.disc_fill >= 0.68 and speed_px < 0.25 * D
+                 and 0.75 <= c.width / D <= 1.33
+                 and (self.sat_ball is None or c.sat >= self.sat_learned_frac * self.sat_ball))
         # a partial or background-difference blob has a less certain centre; a blob narrower than the
         # ball (cut by an occluder or our projection) may be off by up to half the missing width
         r_meas = 1.0 if clean or c.elong > 1.25 and not c.sub else 4.0
         if c.width < 0.75 * 2 * self.r:
             r_meas = max(r_meas, ((2 * self.r - c.width) / 2) ** 2)
         self.kf.update(t, c.centre, r=r_meas)
+        self.t_meas = t
         self.misses = 0
         self.last = c
+        if not self.moved and np.linalg.norm(c.centre - self.origin) >= 2 * self.r:
+            self.moved = True       # a diameter from where it was found: its motion is measured
         if clean:
             r_new = 0.9 * self.r + 0.1 * c.width / 2
             if self.prior_r is not None:
                 r_new = float(np.clip(r_new, 0.6 * self.prior_r, 1.6 * self.prior_r))
+            else:
+                r_new = float(np.clip(r_new, self.auto_clamp[0] * self.r0, self.auto_clamp[1] * self.r0))
+                r_new = float(np.clip(r_new, *self.radius_range))
             self.r = r_new
-            self.sat_ball = c.sat if self.sat_ball is None else 0.9 * self.sat_ball + 0.1 * c.sat
+            if not first_colour:
+                self.sat_ball = 0.9 * self.sat_ball + 0.1 * c.sat
+
+    def _forget(self):
+        """The track is dropped: its size and colour model stop gating acquisition (a wrong first lock,
+        or the same ball first seen much nearer, must not lock the ball out). The model is kept aside
+        only to recognise the same ball partly hidden (cut disc)."""
+        if self.sat_ball is not None and self.r is not None:
+            self.model_last = (self.r, self.sat_ball)
+        self.r = self.r0 = self.prior_r
+        self.sat_ball = None
 
     def _coast(self, t, proj_mask=None):
-        """No measurement: show the prediction only while it is still precise (D-010). When the
-        predicted ball lies under what we projected ourselves, the ball is hidden by our own light,
-        not gone, and the prediction is allowed a looser (still bounded) uncertainty."""
+        """No measurement: show the prediction only while it is still precise (D-010): its SD must stay
+        below `coast_sigma_r` radii (`coast_sigma_masked_r` under our own projection; by default the
+        same, since everything shown is scored), for at most `max_coast` frames, and only for a track
+        seen moving: a ball still since it was found that then vanishes was covered or thrown, unless
+        our own projection hides it."""
         if not self.locked:
             return None
         self.misses += 1
@@ -605,14 +715,32 @@ class BallTracker:
         if self.misses > self.max_keep:
             self.locked = False
             self.last = None
+            self._forget()
             return None
-        r = self.r or self.radius_range[0]
-        limit = self.coast_sigma_r * r
-        if self.use_proj_mask and proj_mask is not None and self._under_mask(proj_mask, self.kf.x[:2], r) >= 0.5:
-            limit = self.coast_sigma_masked_r * r
-        if self.misses <= self.max_coast and self.kf.pos_sigma() <= limit:
+        if self._shown(self.kf.x, self.kf.P, self.misses, proj_mask):
             return Detection(self.kf.x[:2].copy(), conf=0.0, predicted=True)
         return None
+
+    def _masked(self, xy, proj_mask) -> bool:
+        """Is the predicted ball under our own projection (we know why it is not seen)?"""
+        r = self.r or self.radius_range[0]
+        return bool(self.use_proj_mask and proj_mask is not None and self._under_mask(proj_mask, xy, r) >= 0.5)
+
+    def _coast_limit(self, xy, proj_mask) -> float:
+        """Largest position SD (px) at which a prediction is still shown."""
+        r = self.r or self.radius_range[0]
+        return (self.coast_sigma_masked_r if self._masked(xy, proj_mask) else self.coast_sigma_r) * r
+
+    def _shown(self, x, P, misses, proj_mask) -> bool:
+        """Is a coast of `misses` frames with state (x, P) shown? For at most `max_coast` frames, while
+        the prediction is precise, and -- unless it is hidden by our own projection -- only for a track
+        seen moving."""
+        return ((self.moved or self._masked(x[:2], proj_mask)) and misses <= self.max_coast
+                and self.kf.pos_sigma(P) <= self._coast_limit(x[:2], proj_mask))
+
+    def _coast_shown(self, pred, proj_mask) -> bool:
+        """Would this frame show the coasted prediction (if nothing is measured)?"""
+        return self._shown(pred[0], pred[1], self.misses + 1, proj_mask)
 
     @staticmethod
     def _under_mask(mask, c, r) -> float:

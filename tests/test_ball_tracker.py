@@ -79,6 +79,16 @@ def test_kalman_reconverges_after_impact():
     assert abs(x[0] - 200.0) < 3.0
 
 
+def test_kalman_velocity_after_a_gap_spans_the_time_since_the_last_measurement():
+    kf = KalmanCA()
+    for i in range(4):
+        kf.update(i / 60, [100.0, 200.0])             # at rest
+    for i in range(4, 7):
+        kf.coast(i / 60)                              # three frames unseen (thrown, blurred away)
+    kf.update(7 / 60, [184.0, 200.0])                 # found 84 px on, 4 frames after the last view
+    assert kf.x[2] == pytest.approx(84.0 * 60 / 4, rel=0.15)    # ~21 px/frame, not 84
+
+
 # ---------- background model ----------
 def test_gain_estimate_follows_flicker():
     bg = _LocalBackground()
@@ -217,3 +227,228 @@ def test_ball_cut_by_an_occluder_does_not_drag_the_track():
         if det is not None and det.predicted:
             errs.append(abs(det.px[0] - x))
     assert errs and max(errs) < 3.0               # a lagging sliver centroid gave 8 px
+
+
+# ---------- paths and regressions from review (PR #12) ----------
+WARM_SKIN = (100, 140, 210)   # skin under a warm cast: inside the colour box (S ~ 133) but paler than the ball
+
+
+def _blurred_ball(img, c0, c1, r=R, n=6):
+    """Motion blur: the average of n shaded discs along the segment c0 -> c1."""
+    acc = np.zeros(img.shape, np.float32)
+    for k in range(n):
+        f = (k + 0.5) / n
+        acc += _ball(img.copy(), (c0[0] + f * (c1[0] - c0[0]), c0[1] + f * (c1[1] - c0[1])), r).astype(np.float32)
+    return (acc / n).astype(np.uint8)
+
+
+def _lock(tr, n=6, x0=40, y=120, step=4):
+    """Track a ball moving right for n frames; returns the next frame index and x."""
+    for i in range(n):
+        img = _wall()
+        _ball(img, (x0 + step * i, y))
+        assert tr.update(img, i / 60) is not None
+    return n, x0 + step * n
+
+
+def test_under_mask_and_the_masked_coast_bound():
+    mask = np.zeros((60, 60), np.uint8)
+    mask[:, 30:] = 255
+    assert BallTracker._under_mask(mask, (45, 30), 5) == 1.0
+    assert BallTracker._under_mask(mask, (10, 30), 5) == 0.0
+    assert BallTracker._under_mask(mask, (30, 30), 5) == pytest.approx(0.5, abs=0.15)
+    tr = BallTracker(ball_radius_px=R, coast_sigma_masked_r=2.0)
+    assert tr._coast_limit((45, 30), mask) == pytest.approx(2.0 * R)
+    assert tr._coast_limit((10, 30), mask) == pytest.approx(0.8 * R)
+    assert BallTracker(ball_radius_px=R)._coast_limit((45, 30), mask) == pytest.approx(0.8 * R)   # default: same bound
+
+
+def test_touches_projection():
+    tr = BallTracker(ball_radius_px=R)
+    img = _wall()
+    _ball(img, (100, 100))
+    mask = np.zeros(img.shape[:2], np.uint8)
+    tr.update(img, 0.0, mask)
+    c = tr.last
+    tr._proj = mask
+    x, y, w, h = c.bbox
+    mask[100, x + w + 3] = 255               # beyond the 2 px margin around the ball's box
+    assert not tr._touches_proj(c)
+    mask[100, x + w + 1] = 255               # within it
+    assert tr._touches_proj(c)
+
+
+def test_refine_splits_the_ball_from_a_merged_pale_blob():
+    tr = BallTracker(ball_radius_px=R)
+    i, x = _lock(tr)
+    for k in range(6):
+        img = _wall()
+        bx = x + 4 * k
+        cv2.circle(img, (int(bx + 11), 120), 9, WARM_SKIN, -1)    # a hand touching the ball
+        _ball(img, (bx, 120))
+        det = tr.update(img, (i + k) / 60)
+        assert det is not None and not det.predicted and np.linalg.norm(det.px - (bx, 120)) < 2.0
+
+
+def test_acquires_the_ball_inside_a_same_coloured_poster_from_the_background_difference():
+    tr = BallTracker(ball_radius_px=R)
+    poster = (40, 95, 215)
+    for i in range(10):                      # the poster alone: its background is learnt
+        img = _wall()
+        cv2.rectangle(img, (60, 60), (220, 180), poster, -1)
+        assert tr.update(img, i / 60) is None
+    shown = []
+    for i in range(10, 16):
+        img = _wall()
+        cv2.rectangle(img, (60, 60), (220, 180), poster, -1)
+        c = (100 + 3 * (i - 10), 120)
+        _ball(img, c)
+        det = tr.update(img, i / 60)
+        if det is not None:
+            shown.append(np.linalg.norm(det.px - c))
+    assert len(shown) >= 4 and max(shown) < 3.0 and tr.last.sub
+
+
+def test_drops_the_track_and_forgets_the_auto_model_after_max_keep():
+    tr = BallTracker()
+    i, _ = _lock(tr)
+    assert tr.r is not None and tr.sat_ball is not None
+    for k in range(tr.max_keep + 2):
+        tr.update(_wall(), (i + k) / 60)
+    assert not tr.locked and tr.r is None and tr.sat_ball is None and tr.model_last is not None
+
+
+def test_fresh_lock_elsewhere_once_the_coast_is_not_shown():
+    tr = BallTracker(ball_radius_px=R)
+    i, x = _lock(tr)
+    for k in range(3):                       # hidden for a few frames
+        tr.update(_wall(), (i + k) / 60)
+    img = _wall()
+    _ball(img, (260, 40))                    # the ball shows up far from the prediction
+    det = None
+    for k in range(3, 8):
+        det = tr.update(img, (i + k) / 60)
+        if det is not None and not det.predicted:
+            break
+    assert det is not None and not det.predicted and np.linalg.norm(det.px - (260, 40)) < 1.0
+
+
+def test_static_dashes_in_a_row_are_not_a_moving_streak():
+    """Review B2: a neighbouring static dash must not count as where the streak was."""
+    for prior in (None, R):
+        tr = BallTracker(ball_radius_px=prior)
+        for i in range(20):
+            img = _wall()
+            for k in range(4):
+                cv2.line(img, (40 + 55 * k, 120), (70 + 55 * k, 120), ORANGE, int(2 * R))
+            assert tr.update(img, i / 60) is None
+
+
+def test_a_wrong_first_lock_does_not_lock_the_ball_out():
+    """Review B3: a much bigger orange disc seen first (auto size) goes away; the ball comes later."""
+    tr = BallTracker()
+    for i in range(20):
+        img = _wall()
+        _ball(img, (160, 120), r=3 * R)
+        tr.update(img, i / 60)
+    for i in range(20, 20 + tr.max_keep + 2):
+        tr.update(_wall(), i / 60)
+    shown = 0
+    for i in range(60, 75):
+        img = _wall()
+        c = (40 + 8 * (i - 60), 150)
+        _ball(img, c)
+        det = tr.update(img, i / 60)
+        shown += det is not None and np.linalg.norm(det.px - c) < 2.0
+    assert shown >= 13
+
+
+def test_a_pale_blob_is_not_taken_after_a_long_miss():
+    """Review B4: after the coast has stopped, a skin-coloured disc where the ball was is not measured."""
+    tr = BallTracker()
+    i, x = _lock(tr)
+    for k in range(tr.max_coast + 2):
+        tr.update(_wall(), (i + k) / 60)
+    for k in range(tr.max_coast + 2, tr.max_coast + 12):
+        img = _wall()
+        cv2.circle(img, (int(x), 120), int(R * 1.2), WARM_SKIN, -1)
+        det = tr.update(img, (i + k) / 60)
+        assert det is None or det.predicted
+    assert tr.sat_ball > 180
+
+
+def test_reacquires_the_ball_half_hidden_by_an_occluder_edge():
+    """QC F1: after a long occlusion (track dropped) the ball re-appears only half, at the edge of
+    a wall-coloured arm, and stays there (turning point of a swing)."""
+    tr = BallTracker()
+    i, _ = _lock(tr)
+    for k in range(tr.max_keep + 6):
+        tr.update(_wall(), (i + k) / 60)
+    assert not tr.locked
+    shown = []
+    for k in range(10):
+        img = _wall()
+        _ball(img, (150, 120))
+        img[:, 150:] = WALL                  # the arm hides the right half
+        det = tr.update(img, (i + tr.max_keep + 6 + k) / 60)
+        if det is not None:
+            shown.append(np.linalg.norm(det.px - (150, 120)))
+    assert len(shown) >= 8 and max(shown) < 0.6 * R * 2
+
+
+def test_motion_blur_does_not_shrink_the_learnt_radius():
+    """QC F3: blurred views are narrower in the colour mask than the ball; they must not teach the size,
+    so the ball still passes the size prior when it comes to rest."""
+    tr = BallTracker()
+    for i in range(4):                       # first seen slowly: the size is learnt
+        img = _wall()
+        _ball(img, (40 + i, 120))
+        tr.update(img, i / 60)
+    r0 = tr.r
+    for i in range(4, 24):                   # fast and blurred
+        img = _wall()
+        x = 44 + 12 * (i - 4)
+        img = _blurred_ball(img, (x - 6, 120), (x + 6, 120))
+        tr.update(img, i / 60)
+    assert tr.r == pytest.approx(r0, rel=0.1)
+    for i in range(24, 40):                  # at rest
+        img = _wall()
+        _ball(img, (290, 120))
+        det = tr.update(img, i / 60)
+    assert det is not None and not det.predicted and np.linalg.norm(det.px - (290, 120)) < 1.0
+
+
+def test_gain_reference_follows_a_frame_size_change():
+    bg = _LocalBackground()
+    bg.gain(_wall())
+    assert bg.gain(_wall(480, 640)) == 1.0
+
+
+def test_a_ball_still_since_it_was_found_is_not_coasted_when_it_vanishes():
+    """Held or resting, then gone: covered or thrown, so where it is cannot be predicted."""
+    tr = BallTracker(ball_radius_px=R)
+    for i in range(6):
+        img = _wall()
+        _ball(img, (100, 120))
+        assert tr.update(img, i / 60) is not None
+    assert tr.update(_wall(), 6 / 60) is None                    # nothing shown ...
+    assert tr.locked                                             # ... but the track is kept
+    img = _wall()
+    _ball(img, (130, 112))                                       # thrown: found again in its gate
+    d = tr.update(img, 7 / 60)
+    assert d is not None and not d.predicted and d.px[0] == pytest.approx(130, abs=1.5)
+    assert tr.moved
+
+
+def test_a_still_ball_hidden_by_our_own_projection_is_still_coasted():
+    """Under our projection we know why the ball is not seen, whether it rests or moves."""
+    tr = BallTracker(ball_radius_px=R)
+    empty = np.zeros((240, 320), np.uint8)
+    for i in range(6):
+        img = _wall()
+        _ball(img, (100, 120))
+        assert tr.update(img, i / 60, empty) is not None
+    mask = empty.copy()
+    mask[100:140, 80:120] = 255                                  # we drew over the ball
+    d = tr.update(_wall(), 6 / 60, mask)
+    assert d is not None and d.predicted and d.px[0] == pytest.approx(100, abs=1.5)
