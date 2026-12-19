@@ -4,9 +4,9 @@ import pytest
 from numpy.lib.stride_tricks import sliding_window_view
 from scipy.integrate import solve_ivp
 
-from livewall.kinematics import (LiveKinematics, cubic_min_span, cubic_span, cubic_term_z2,
-                                 endpoint_slope_weights, extrapolation_residual, onset_fit,
-                                 polynomial_rss, robust_sigma)
+from livewall.kinematics import (CURVATURE_REF_F3, LiveKinematics, cubic_min_span, cubic_span,
+                                 cubic_term_z2, endpoint_slope_weights, extrapolation_residual,
+                                 onset_fit, polynomial_rss, robust_sigma)
 
 H = 1 / 60
 SIG = 1.05e-3          # the wall camera's tracking noise (module docstring)
@@ -237,8 +237,8 @@ def test_locate_kink_finds_the_start_of_a_fall():
     tr = tt[12] + 0.4 * H                                      # released 0.4 h after sample 12
     d = np.clip(tt - tr, 0, None)
     P = np.stack([1 + 0 * d, 2 - 4.905 * d ** 2], 1)
-    assert k._locate_kink(tt, P, 15) == 12
-    assert k._locate_kink(tt[:17], P[:17], 15) == 15           # too few older samples: keep
+    assert k._locate_kink(tt, P, 15, SIG) == 12
+    assert k._locate_kink(tt[:17], P[:17], 15, SIG) is None    # too few older samples
 
 
 def test_onset_cut_on_a_gentle_roll_and_not_on_a_pendulum():
@@ -327,6 +327,124 @@ def test_spans_are_the_optimum_of_the_reference_family(sigma, fps):
     n_c = next(m for m in cubic if cubic[m] < _rel_rms(fam, m, 2, sigma, h))
     assert abs(cubic_min_span(sigma, h) - n_c) <= 1
 
+
+# ---------- curvature: spans follow the motion (module docstring, points 2 and 3(b)) ----------
+def _swing(length, deg, h=H, T=3.0, damp=0.05):
+    """Nonlinear damped pendulum released from rest at `deg`: t, path, velocity."""
+    sol = solve_ivp(lambda t, s: [s[1], -9.81 / length * np.sin(s[0]) - damp * s[1]], (0, T + 0.2),
+                    [np.radians(deg), 0.0], dense_output=True, rtol=1e-11, atol=1e-12)
+    t = np.arange(0, T, h)
+    th, thd = sol.sol(t)
+    return (t, np.stack([2 + length * np.sin(th), 2.5 - length * np.cos(th)], 1),
+            np.stack([length * np.cos(th) * thd, length * np.sin(th) * thd], 1))
+
+
+def _oscillation(f, amp, h=H, T=3.0):
+    """Sinusoid of `amp` m at f Hz along x while drifting at 0.4 m/s along y."""
+    t = np.arange(0, T, h)
+    w = 2 * np.pi * f
+    return (t, np.stack([2 + amp * np.sin(w * t), 1 + 0.4 * t], 1),
+            np.stack([amp * w * np.cos(w * t), 0.4 + 0 * t], 1))
+
+
+def _scored(t, v):
+    """Frames the referee scores: |v| > 0.3 m/s over the last 150 ms."""
+    ok = t >= 0.15
+    for back in np.linspace(0, 0.15, 7):
+        ok &= np.linalg.norm(v[np.clip(np.searchsorted(t, t - back), 0, len(t) - 1)], axis=1) > 0.3
+    return ok
+
+
+@pytest.mark.parametrize("motion", ["60 deg swing", "1 Hz oscillation"])
+def test_fast_curved_motion_no_worse_than_the_9_sample_quadratic(motion):
+    """Outside the reference family (a 1 m pendulum from 60 deg; a 0.2 m, 1 Hz oscillation), over 3 s
+    clips at the wall camera's noise, the RMS error on the referee's frames is at most 10% above the
+    9-sample quadratic's. A fixed 21-sample span, with every early stop taken for a kink, was 27-28%
+    above it there."""
+    t, xy0, v = _swing(1.0, 60) if motion == "60 deg swing" else _oscillation(1.0, 0.2)
+    ok = _scored(t, v)
+    ok[:8] = False
+    e_new, e_q9 = [], []
+    for seed in range(6):
+        xy = xy0 + np.random.default_rng(seed).normal(0, SIG, xy0.shape)
+        out = stream(LiveKinematics(), t, xy)
+        for i in np.flatnonzero(ok):
+            e_new.append(np.sum((out[i] - v[i]) ** 2))
+            e_q9.append(np.sum((quad9(t, xy, i) - v[i]) ** 2))
+    assert np.sqrt(np.mean(e_new)) <= 1.1 * np.sqrt(np.mean(e_q9))
+
+
+@pytest.mark.parametrize("length,deg", [(1.0, 60), (0.25, 35), (0.5, 35), (1.2, 27)])
+def test_spans_follow_the_measured_curvature(length, deg):
+    """The span the code uses once its curvature measurement has settled (from 2 s on), and the n_c
+    that follows from that measurement, against this pendulum's own numerical optimum (scored as
+    _reference_family): within one sample. Three are outside the family (optimum 13-15), one
+    inside (21)."""
+    t, xy0, v = _swing(length, deg, T=4.0)
+    member = [(xy0, v, _scored(t, v))]
+    cubic = {m: _rel_rms(member, m, 3, SIG, H) for m in range(6, 40)}
+    m_opt = min(cubic, key=cubic.get)
+    n_c = next(m for m in cubic if cubic[m] < _rel_rms(member, m, 2, SIG, H))
+    for seed in range(3):
+        k = LiveKinematics()
+        spans = []
+        noisy = xy0 + np.random.default_rng(seed).normal(0, SIG, xy0.shape)
+        for i, (ti, p) in enumerate(zip(t, noisy)):
+            k.push(ti, p)
+            if i >= 120:
+                spans.append(k.last_span)
+        assert abs(np.median(spans) - m_opt) <= 1
+        f3, _ = k.curvature()
+        assert abs(cubic_min_span(k.sigma(), H, curvature=max(1.0, f3 / CURVATURE_REF_F3)) - n_c) <= 1
+
+
+@pytest.mark.parametrize("radius,f", [(0.5, 0.4), (0.3, 0.6), (0.2, 1.0)])
+def test_curvature_measurement_on_circular_motion(radius, f):
+    """Uniform circular motion: the third derivative has norm R w^3 and the fourth R w^4, exactly;
+    both measured within 15%."""
+    t = np.arange(0, 4.0, H)
+    w = 2 * np.pi * f
+    xy = np.stack([2 + radius * np.cos(w * t), 1.5 + radius * np.sin(w * t)], 1)
+    k = LiveKinematics()
+    stream(k, t, xy + np.random.default_rng(11).normal(0, SIG, xy.shape))
+    f3, f4 = k.curvature()
+    assert abs(f3 / (radius * w ** 3) - 1) < 0.15 and abs(f4 / (radius * w ** 4) - 1) < 0.15
+
+
+@pytest.mark.parametrize("motion", ["rest", "uniform", "constant acceleration"])
+def test_no_curvature_leaves_the_spans_unchanged(motion):
+    t = np.arange(0, 4.0, H)
+    xy = {"rest": np.stack([1 + 0 * t, 1 + 0 * t], 1),
+          "uniform": np.stack([1 + 0.8 * t, 1 + 0.3 * t], 1),
+          "constant acceleration": np.stack([0.3 + 2.5 * t, 0.5 + 3.8 * t - 4.905 * t ** 2], 1)}[motion]
+    k = LiveKinematics()
+    assert k.curvature() is None
+    spans = []
+    for ti, p in zip(t, xy + np.random.default_rng(12).normal(0, SIG, xy.shape)):
+        k.push(ti, p)
+        spans.append(k.last_span)
+    f3, _ = k.curvature()
+    assert f3 < 0.2 * CURVATURE_REF_F3
+    assert set(spans[100:]) == {cubic_span(k.sigma(), H, lo=k.window + 4, hi=k.max_window)}
+
+
+def test_an_early_stop_on_a_curved_swing_is_not_taken_for_a_kink():
+    """On a 1 m, 60 deg swing the growth often stops before m* from curvature alone. Placing a kink
+    there (10-20 samples back, then a quadratic) caused most of the excess error over the 9-sample
+    quadratic, so _locate_kink must reject almost all of those stops (it still finds a real fall,
+    test_locate_kink_finds_the_start_of_a_fall)."""
+    t, xy0, _ = _swing(1.0, 60)
+    k = LiveKinematics()
+    stops = kept = 0
+    for seed in range(4):
+        xy = xy0 + np.random.default_rng(seed).normal(0, SIG, xy0.shape)
+        for i in range(40, len(t)):
+            tt, P = t[i::-1][:30] - t[i], xy[i::-1][:30]
+            n = k._valid_window(tt[:21], P[:21], SIG)
+            if n < 21:
+                stops += 1
+                kept += k._locate_kink(tt, P, n, SIG) is not None
+    assert stops > 100 and kept < 0.1 * stops
 
 # ---------- helpers ----------
 def test_extrapolation_residual_is_zero_on_a_quadratic_and_unit_scaled_on_noise():

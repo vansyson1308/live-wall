@@ -23,6 +23,20 @@ sample (the hardest point: largest noise and bias), with four data-driven choice
    general m* = 21 (sigma / 1.05 mm)^(2/9) (h / (1/60 s))^(-8/9) (noise ~ sigma^2 / (h^2 m^3),
    bias^2 ~ (m h)^6); checked against the numerical optimum of the family for 0.5-4.2 mm (within one
    sample). It follows the measured noise and frame rate.
+   Curvature. 21 samples suit the family's curvature only. Faster or more curved motion (a 60-90 deg
+   swing, a pendulum shorter than 1 m, a 1 Hz oscillation) has more bias at the same span; with a
+   fixed 21 it was 12-35% worse than the 9-sample quadratic (PR #14 review). The cubic's endpoint
+   bias scales with the fourth derivative, so m* ~ F4^(-2/9) for a fourth-derivative scale F4, and
+   the quadratic's with the third (point 4: n_c ~ F3^(-2/7)). Both are measured online. Every push, the
+   third derivative of the least-squares cubic over the unadapted span, with the measured noise's
+   share of its square removed; F3 = root of the median of that over the last 150 pushes. F4 =
+   F3^1.5 / V^0.5, with V the root of the median squared displayed speed, exact for a sinusoid
+   (x''' ~ A w^3, x'''' ~ A w^4, v ~ A w); a fourth derivative measured directly is too noisy. m*
+   and n_c are multiplied by (F4 / 32 m/s^4)^(-2/9) and (F3 / 11 m/s^3)^(-2/7) when that shortens them
+   (see Limits); 32 and 11 are the medians over the family's members measured this way. For eight
+   pendulums in and out of the family (0.25-1.5 m, 20-60 deg) the numerically best m* and n_c are
+   within about one sample of these laws (unit-tested on four), shortening m* to 13-15 for a 1 m, 60
+   deg swing or a 0.25-0.5 m pendulum. Until 60 pushes have been measured the spans are unadapted.
 3. Kinks. The window must not reach across a release, bounce or landing.
    (a) Growth. Starting from the newest `window` samples (the anchor: a quadratic, the previous
    estimator) the window grows one older sample at a time, up to m*, while the added sample agrees
@@ -30,13 +44,21 @@ sample (the hardest point: largest noise and bias), with four data-driven choice
    velocity of the grown window agrees with the anchor velocity (4 SD of their difference). Both use
    the measured noise. The levels are judgement calls, not derived: well beyond Gaussian noise (about
    2 x m* tests per frame) while allowing for the heavier-than-Gaussian tails of tracker errors. On
-   the bench (S1) they stop the growth early in 2.6% of the scored pendulum frames and 0.7% of the
+   the bench (S1) they stop the growth early in 2.5% of the scored pendulum frames and 0.7% of the
    incline frames. A jump in velocity (a throw, a bounce) fails at the first sample before it.
    (b) Placing a stop. A jump in acceleration bends the path only by a/2 (k h)^2 at the k-th sample
    before it, so the tests fire some samples late. When the growth stops early, the kink is placed
    by two-phase least squares: for each cut c from the stop point down to the anchor, a quadratic on
    the newest c samples plus a quadratic on the older ones up to `window` samples past the stop
-   point; the cut with the smallest total residual is kept (the change-point estimate).
+   point; the cut with the smallest total residual is kept (the change-point estimate). It is kept
+   only if this broken model explains those samples at least as well as a smooth one with as many
+   coefficients, a quintic (Mallows' Cp: 2 x 3 coefficients per axis plus the cut, against 6 per
+   axis). Otherwise the stop came from curvature or noise, not a kink: the window grown so far is
+   used if it holds at least n_c samples, else the anchor. Without this guard, on strongly curved
+   motion a "kink" was placed 10-20 samples back and fitted with a quadratic, worse than the anchor
+   (most of the excess above). A cubic as the smooth model still let many of those through (1 m, 60
+   deg swing, before the curvature scaling: 1.18 x the 9-sample quadratic's error, 1.02 with the
+   quintic).
    (c) Onsets. A gentle start (a ball let go from rest on an incline, a = 1.5-3.3 m/s^2) does not stop
    the growth at all: over 21 samples a cubic absorbs the bend to about 2 SD, yet it shifts the
    endpoint velocity by a similar 2 SD. A generic test cannot separate this from a pendulum's
@@ -56,8 +78,9 @@ sample (the hardest point: largest noise and bias), with four data-driven choice
    true cubic term is far below the noise there, so choosing it on noise only adds variance) and the
    quadratic is used: n_c = 14 at 1.05 mm and 60 fps (the first window where the cubic's RMS beats
    the quadratic's for the family), n_c = 14 (sigma / 1.05 mm)^(2/7) (h / (1/60 s))^(-6/7) (bias^2
-   of the quadratic ~ (n h)^4 against the extra variance of the cubic ~ sigma^2 / (h^2 n^3)). So for
-   the first n_c samples after a release the quadratic is used, exact for free flight.
+   of the quadratic ~ (n h)^4 against the extra variance of the cubic ~ sigma^2 / (h^2 n^3)), scaled
+   with the measured curvature (point 2). So for the first n_c samples after a release the quadratic
+   is used, exact for free flight.
 
 Inputs. A sample with a non-finite time or position, or a time not after the previous sample, is
 ignored (None for that push, nothing stored); a gap, or the clock jumping back, by more than
@@ -69,6 +92,18 @@ very gentle onset is placed less precisely: at a = 1.5 m/s^2, 12-16 samples afte
 worst 5% of the windows still hold 5-8 samples from before it. Their bend is below the noise: the
 error stays below the 9-sample quadratic's (unit-tested from the 9th to the 30th sample after
 releases with a = 1.5, 3.3 and 9.8 m/s^2 and after a throw).
+Curvature (point 2). The error is not below the 9-sample quadratic's everywhere. For periods under
+about 1.5 s the gain is small or nil: m* cannot go below window + 4 = 13 samples, about the optimum
+for a 1 s period, and the growth then stops early on many frames (0.25 m and 0.5 m pendulums at 35
+deg: 1.01 and 0.98 x its error; 1 Hz, 0.2 m oscillation: 0.96 x; unit test: at most 1.1 x on a 60
+deg swing and on that oscillation). The spans only shorten: for gentler motion than the family
+the best span is longer (24 for a 1.5 m, 20 deg swing), a gain not taken, a judgement call (a longer
+window reaches further back across a kink before the tests can see it). The adaptation starts after
+60 measured pushes (about 1.3 s at 60 fps after a start or a gap; on the bench only the 3 s pendulum
+clips run that long) and follows a change of motion with the lag of a median over 150 pushes;
+until then the unadapted spans and the guard of point 3(b) apply. Near rest the speed V is floored
+at 0.3 m/s (the referee's threshold, a judgement call), which can only lengthen the span towards
+the unadapted one.
 Walk mode (floor.WalkEstimator, 30 fps, ~17 mm noise) uses the same constants: m* is then about 21
 samples (0.7 s; the reference family's own optimum at that noise and rate is 21 too), the
 walker's speed changes are 0.8 s raised-cosine ramps, smooth on that scale, and a unit test checks
@@ -77,6 +112,7 @@ that the error stays below the 9-sample quadratic's there. The constants were no
 from __future__ import annotations
 
 from collections import deque
+from functools import lru_cache
 
 import numpy as np
 from scipy.signal import savgol_filter
@@ -86,6 +122,11 @@ from scipy.signal import savgol_filter
 CUBIC_REF_SAMPLES, CUBIC_REF_SIGMA_M, CUBIC_REF_DT_S = 21, 1.05e-3, 1 / 60
 # Shortest window on which the cubic beats the quadratic for that family (docstring, point 4).
 CUBIC_MIN_REF_SAMPLES = 14
+# The family's curvature scales, as measured online by LiveKinematics.curvature() (docstring,
+# point 2): median over the family's members of F3 (m/s^3) and F4 (m/s^4).
+CURVATURE_REF_F3, CURVATURE_REF_F4 = 11.0, 32.0
+# Below this RMS speed the motion is near rest and has no time scale (docstring, point 2).
+CURVATURE_SPEED_FLOOR_MPS = 0.3
 
 
 def velocity(t: np.ndarray, xy: np.ndarray, window: int = 9, poly: int = 2, max_gap: float = 1.6) -> np.ndarray:
@@ -105,16 +146,48 @@ def velocity(t: np.ndarray, xy: np.ndarray, window: int = 9, poly: int = 2, max_
     return out
 
 
+def _key(tau) -> bytes:
+    """Cache key of a set of sample times: rounded to 1 ps, far below any frame-time precision.
+    Every design quantity below (it depends on the times, not on the positions) is computed from
+    these rounded times, so a result never depends on what is in the cache."""
+    return np.round(np.asarray(tau, float), 12).ravel().tobytes()
+
+
+def _times(key: bytes) -> np.ndarray:
+    return np.frombuffer(key, float)
+
+
+def _frozen(*arrays):
+    for a in arrays:
+        a.flags.writeable = False
+    return arrays if len(arrays) > 1 else arrays[0]
+
+
+def _median(a) -> float:
+    """np.median of a 1-D array, via a partial sort (same value, less overhead)."""
+    a = np.asarray(a, float).ravel()
+    k = a.size // 2
+    if a.size % 2:
+        return float(np.partition(a, k)[k])
+    p = np.partition(a, [k - 1, k])
+    return float((p[k - 1] + p[k]) / 2)
+
+
+@lru_cache(maxsize=256)
+def _lagrange_weights(key: bytes) -> np.ndarray:
+    t = _times(key)
+    nodes, tq = t[:3], t[3]
+    lag = np.array([np.prod([(tq - nodes[j]) / (nodes[i] - nodes[j]) for j in range(3) if j != i])
+                    for i in range(3)])
+    return _frozen(np.append(-lag, 1.0) / np.sqrt(1.0 + lag @ lag))
+
+
 def extrapolation_residual(t, x) -> np.ndarray:
     """Residual of x[3] against the quadratic through the three samples before it, divided by its
     SD in units of the noise SD (white noise of SD s gives residuals of SD s, for any spacing).
     t: (4,), x: (4, d) -> (d,)."""
     t = np.asarray(t, float)
-    x = np.asarray(x, float)
-    nodes, tq = t[:3], t[3]
-    lag = np.array([np.prod([(tq - nodes[j]) / (nodes[i] - nodes[j]) for j in range(3) if j != i])
-                    for i in range(3)])
-    return (x[3] - lag @ x[:3]) / np.sqrt(1.0 + lag @ lag)
+    return _lagrange_weights(_key(t - t[3])) @ np.asarray(x, float)
 
 
 def robust_sigma(residuals) -> float | None:
@@ -124,7 +197,7 @@ def robust_sigma(residuals) -> float | None:
     r = r[np.isfinite(r)]
     if r.size < 6:
         return None
-    s_mad = 1.4826 * float(np.median(np.abs(r)))
+    s_mad = 1.4826 * _median(np.abs(r))
     keep = np.abs(r) <= 4.0 * s_mad
     if not keep.any():
         return s_mad
@@ -136,32 +209,42 @@ def _finite_or(x, default: float) -> float:
     return x if np.isfinite(x) else default
 
 
-def cubic_span(sigma: float, dt: float, lo: int = 13, hi: int = 41) -> int:
+def cubic_span(sigma: float, dt: float, lo: int = 13, hi: int = 41, curvature: float = 1.0) -> int:
     """Noise-aware cubic window in samples (module docstring, point 2), clamped to [lo, hi].
-    A non-finite sigma or dt falls back to the reference value."""
+    `curvature` = F4 / CURVATURE_REF_F4 (above 1 it shortens the span). A non-finite input falls
+    back to the reference value."""
     sigma, dt = _finite_or(sigma, CUBIC_REF_SIGMA_M), _finite_or(dt, CUBIC_REF_DT_S)
+    curvature = max(_finite_or(curvature, 1.0), 1e-9)
     m = CUBIC_REF_SAMPLES * (max(sigma, 1e-9) / CUBIC_REF_SIGMA_M) ** (2 / 9) \
-        * (max(dt, 1e-6) / CUBIC_REF_DT_S) ** (-8 / 9)
+        * (max(dt, 1e-6) / CUBIC_REF_DT_S) ** (-8 / 9) * curvature ** (-2 / 9)
     return int(np.clip(round(m), lo, hi))
 
 
-def cubic_min_span(sigma: float, dt: float) -> int:
+def cubic_min_span(sigma: float, dt: float, curvature: float = 1.0) -> int:
     """Shortest window (samples) on which the cubic may be chosen over the quadratic (point 4).
-    A non-finite sigma or dt falls back to the reference value."""
+    `curvature` = F3 / CURVATURE_REF_F3 (above 1 it shortens it). A non-finite input falls back to
+    the reference value."""
     sigma, dt = _finite_or(sigma, CUBIC_REF_SIGMA_M), _finite_or(dt, CUBIC_REF_DT_S)
+    curvature = max(_finite_or(curvature, 1.0), 1e-9)
     m = CUBIC_MIN_REF_SAMPLES * (max(sigma, 1e-9) / CUBIC_REF_SIGMA_M) ** (2 / 7) \
-        * (max(dt, 1e-6) / CUBIC_REF_DT_S) ** (-6 / 7)
+        * (max(dt, 1e-6) / CUBIC_REF_DT_S) ** (-6 / 7) * curvature ** (-2 / 7)
     return int(round(m))
+
+
+@lru_cache(maxsize=1024)
+def _poly_basis(key: bytes, order: int) -> np.ndarray:
+    tau = _times(key)
+    s = max(float(np.ptp(tau)), 1e-12)
+    q, _ = np.linalg.qr(np.vander((tau - tau[0]) / s, order + 1, increasing=True))
+    return _frozen(q)
 
 
 def polynomial_rss(tau: np.ndarray, x: np.ndarray, order: int) -> float:
     """Residual sum of squares of the least-squares polynomial of `order` through (tau, x), all axes."""
-    tau = np.asarray(tau, float)
-    s = max(float(np.ptp(tau)), 1e-12)
-    A = np.vander((tau - tau[0]) / s, order + 1, increasing=True)
-    x = np.asarray(x, float).reshape(len(tau), -1)
-    coef, *_ = np.linalg.lstsq(A, x, rcond=None)
-    return float(((x - A @ coef) ** 2).sum())
+    q = _poly_basis(_key(tau), order)
+    x = np.asarray(x, float).reshape(len(q), -1)
+    r = x - q @ (q.T @ x)
+    return float((r * r).sum())
 
 
 def onset_fit(tau: np.ndarray, x: np.ndarray, cuts) -> tuple[np.ndarray, np.ndarray]:
@@ -170,35 +253,61 @@ def onset_fit(tau: np.ndarray, x: np.ndarray, cuts) -> tuple[np.ndarray, np.ndar
     switched on. tau newest first (tau <= 0); the onset for cut c lies midway between samples c-1
     and c, so the newest c samples are after it. Returns, per cut, the residual sum of squares (all
     axes) and the z of the onset term per axis for unit noise SD (divide by sigma)."""
-    tau = np.asarray(tau, float)
-    u = tau / max(float(-tau.min()), 1e-12)
-    X = np.asarray(x, float).reshape(len(u), -1)
-    cuts = np.asarray(cuts, int)
+    D, Dt, Gi, z_scale = _onset_design(_key(tau), np.asarray(cuts, int).tobytes())
+    X = np.asarray(x, float).reshape(D.shape[1], -1)
+    B = Gi @ (Dt @ X)                                                    # (K, 3, d) coefficients
+    R = X[None] - D @ B
+    return (R * R).sum((1, 2)), B[:, 2, :] * z_scale
+
+
+@lru_cache(maxsize=256)
+def _onset_design(key: bytes, cuts_key: bytes):
+    u = _times(key)
+    u = u / max(float(-u.min()), 1e-12)
+    cuts = np.frombuffer(cuts_key, int)
     uk = 0.5 * (u[cuts - 1] + u[cuts])
     hinge = np.clip(u[None, :] - uk[:, None], 0, None) ** 2               # (K, n): after the onset
     D = np.stack([np.ones_like(hinge), np.broadcast_to(u, hinge.shape), hinge], 2)   # (K, n, 3)
-    Dt = D.transpose(0, 2, 1)
+    Dt = np.ascontiguousarray(D.transpose(0, 2, 1))
     Gi = np.linalg.inv(Dt @ D)
-    B = Gi @ (Dt @ X)                                                    # (K, 3, d) coefficients
-    rss = ((X[None] - D @ B) ** 2).sum((1, 2))
-    return rss, B[:, 2, :] / np.sqrt(Gi[:, 2, 2])[:, None]
+    return _frozen(D, Dt, Gi, (1 / np.sqrt(Gi[:, 2, 2]))[:, None])
 
 
 def cubic_term_z2(tau: np.ndarray, x: np.ndarray, sigma: float) -> np.ndarray:
     """Squared z of the cubic term of a cubic fit (its orthonormal coefficient / noise SD), per axis.
     On the same samples, v_cubic = v_quad + that coefficient x a known constant, so the cubic has the
     lower risk exactly when the cubic term's squared size exceeds its noise variance: z^2 - 1 > 1."""
+    q3 = _cubic_term_basis(_key(tau))
+    return (q3 @ np.asarray(x, float).reshape(len(q3), -1)) ** 2 / max(sigma, 1e-12) ** 2
+
+
+@lru_cache(maxsize=256)
+def _cubic_term_basis(key: bytes) -> np.ndarray:
+    tau = _times(key)
     s = max(float(-np.min(tau)), 1e-12)
-    q, _ = np.linalg.qr(np.vander(np.asarray(tau, float) / s, 4, increasing=True))
-    return (q[:, 3] @ np.asarray(x, float).reshape(len(tau), -1)) ** 2 / max(sigma, 1e-12) ** 2
+    q, _ = np.linalg.qr(np.vander(tau / s, 4, increasing=True))
+    return _frozen(np.ascontiguousarray(q[:, 3]))
 
 
 def endpoint_slope_weights(tau: np.ndarray, order: int) -> np.ndarray:
     """Weights w with w @ x = derivative at tau = 0 of the least-squares polynomial of `order`
     through (tau, x). tau <= 0, any spacing."""
+    return _fit_weights(_key(tau), order, 1)
+
+
+@lru_cache(maxsize=512)
+def _fit_weights(key: bytes, order: int, deriv: int) -> np.ndarray:
+    """Weights of the deriv-th derivative at tau = 0 of the least-squares polynomial of `order`."""
+    tau = _times(key)
     s = max(float(-np.min(tau)), 1e-12)
-    A = np.vander(np.asarray(tau, float) / s, order + 1, increasing=True)
-    return np.linalg.solve(A.T @ A, A.T)[1] / s                # normal equations: tau/s in [-1, 0]
+    A = np.vander(tau / s, order + 1, increasing=True)
+    w = np.linalg.solve(A.T @ A, A.T)[deriv]                   # normal equations: tau/s in [-1, 0]
+    return _frozen(w * np.prod(np.arange(1, deriv + 1)) / s ** deriv)
+
+
+def third_derivative_weights(tau: np.ndarray) -> np.ndarray:
+    """Weights w with w @ x = third derivative of the least-squares cubic through (tau, x)."""
+    return _fit_weights(_key(tau), 3, 3)
 
 
 class LiveKinematics:
@@ -221,19 +330,34 @@ class LiveKinematics:
         self.t: deque = deque(maxlen=self.max_window)
         self.xy: deque = deque(maxlen=self.max_window)
         self._res: deque = deque(maxlen=2 * noise_history)   # noise-scaled residuals (both axes)
-        self.last_window, self.last_order = 0, 0
+        self._d3: deque = deque(maxlen=noise_history)         # squared 3rd derivative, noise removed
+        self._v2: deque = deque(maxlen=noise_history)         # squared speed shown
+        self.last_window, self.last_order, self.last_span = 0, 0, 0
         self.reason: str | None = "no samples yet"
 
     def reset(self):
         self.t.clear()
         self.xy.clear()
         self._res.clear()
-        self.last_window, self.last_order = 0, 0
+        self._d3.clear()
+        self._v2.clear()
+        self.last_window, self.last_order, self.last_span = 0, 0, 0
         self.reason = "no samples yet"
 
     def sigma(self) -> float | None:
         """Current estimate of the position noise SD (units of xy)."""
         return robust_sigma(self._res)
+
+    def curvature(self) -> tuple[float, float] | None:
+        """Online curvature scales of the motion (module docstring, point 2): F3 = root of the median
+        squared third-derivative estimate (noise removed) and F4 = F3^1.5 / V^0.5, V = root of the
+        median squared speed shown (at least CURVATURE_SPEED_FLOOR_MPS), over the last pushes.
+        None until 60 pushes have been measured."""
+        if len(self._d3) < 60:
+            return None
+        f3 = float(np.sqrt(max(_median(self._d3), 0.0)))
+        v = max(float(np.sqrt(_median(self._v2))), CURVATURE_SPEED_FLOOR_MPS)
+        return f3, f3 ** 1.5 / v ** 0.5
 
     def push(self, t: float, xy_m) -> np.ndarray | None:
         self.last_window, self.last_order = 0, 0
@@ -262,38 +386,56 @@ class LiveKinematics:
         sig = max(s if s is not None and np.isfinite(s) else 0.0, 1e-12)
         tt = np.array(self.t)[::-1] - self.t[-1]           # newest first, tau <= 0
         P = np.array(self.xy)[::-1]
-        dt = float(np.median(-np.diff(tt)))
-        m_star = min(cubic_span(sig, dt, lo=self.window + 4, hi=self.max_window), self.max_window)
+        dt = _median(-np.diff(tt))
+        lo, hi = self.window + 4, self.max_window
+        m_ref = cubic_span(sig, dt, lo=lo, hi=hi)              # span the curvature is measured on
+        c = self.curvature()
+        k3, k4 = (1.0, 1.0) if c is None else (max(1.0, c[0] / CURVATURE_REF_F3),
+                                               max(1.0, c[1] / CURVATURE_REF_F4))
+        m_star = cubic_span(sig, dt, lo=lo, hi=hi, curvature=k4)
+        n_c = cubic_min_span(sig, dt, curvature=k3)
         n = self._valid_window(tt[:m_star], P[:m_star], sig)
-        if n < m_star:
-            n = self._locate_kink(tt, P, n)
+        if n < m_star:                                          # early stop (point 3b)
+            cut = self._locate_kink(tt, P, n, sig)
+            n = cut if cut is not None else (n if n >= n_c else self.window)
         n = self._onset_cut(tt, P, n, sig)
-        tt, P = tt[:n], P[:n]
+        T, Q = tt[:n], P[:n]
         if n >= m_star:
-            order = np.full(P.shape[1], 3)
-        elif n >= cubic_min_span(sig, dt):
-            order = np.where(cubic_term_z2(tt, P, sig) > 2.0, 3, 2)
+            order = np.full(Q.shape[1], 3)
+        elif n >= n_c:
+            order = np.where(cubic_term_z2(T, Q, sig) > 2.0, 3, 2)
         else:
-            order = np.full(P.shape[1], 2)
-        self.last_window, self.last_order = n, int(order.max())
+            order = np.full(Q.shape[1], 2)
+        self.last_window, self.last_order, self.last_span = n, int(order.max()), m_star
         self.reason = None
-        v = np.empty(P.shape[1])
+        v = np.empty(Q.shape[1])
         for k in (2, 3):
             if (order == k).any():
-                v[order == k] = (endpoint_slope_weights(tt, k) @ P)[order == k]
+                v[order == k] = (endpoint_slope_weights(T, k) @ Q)[order == k]
+        if len(tt) >= m_ref:                                    # curvature measurement (point 2)
+            w3 = third_derivative_weights(tt[:m_ref])
+            d3 = w3 @ P[:m_ref]
+            self._d3.append(float(d3 @ d3 - len(d3) * sig ** 2 * (w3 @ w3)))
+            self._v2.append(float(v @ v))
         return v
 
-    def _locate_kink(self, tt: np.ndarray, P: np.ndarray, n: int) -> int:
-        """Growth stopped at n (sample n, 0 = newest, failed a test). Change-point estimate of the kink
-        (module docstring, point 3): the cut c in [window, n] minimising the residual of a quadratic
-        on the newest c samples plus a quadratic on samples c..n+window-1. Keeps n when there are
-        too few samples past the stop point to fit the older side."""
+    def _locate_kink(self, tt: np.ndarray, P: np.ndarray, n: int, sig: float) -> int | None:
+        """Growth stopped at n (sample n, 0 = newest, failed a test). Module docstring, point 3(b):
+        change-point estimate of a kink, the cut c in [window, n] minimising the residual of a
+        quadratic on the newest c samples plus a quadratic on samples c..n+window-1. The cut is
+        returned only if that broken model beats a smooth one with as many coefficients (a quintic
+        over the same samples) by Mallows' Cp; None when it does not (the stop came from curvature
+        or noise, not a kink) or when there are too few samples past the stop point."""
         r = min(len(tt), n + self.window)
         if r - n < 4:
-            return n
+            return None
         rss = [polynomial_rss(tt[:c], P[:c], 2) + polynomial_rss(tt[c:r], P[c:r], 2)
                for c in range(self.window, n + 1)]
-        return self.window + int(np.argmin(rss))
+        j = int(np.argmin(rss))
+        d = P.shape[1]
+        cp_kink = rss[j] / sig ** 2 + 2 * (6 * d + 1)            # 2 x 3 coefficients per axis + cut
+        cp_smooth = polynomial_rss(tt[:r], P[:r], 5) / sig ** 2 + 2 * 6 * d
+        return self.window + j if cp_kink <= cp_smooth else None
 
     def _onset_cut(self, tt: np.ndarray, P: np.ndarray, n: int, sig: float) -> int:
         """Module docstring, point 3(c): if the window plus `window` older samples are explained by an
@@ -318,22 +460,33 @@ class LiveKinematics:
         nb, a = len(tt), self.window
         if nb <= a:
             return nb
-        s = max(-tt[-1], 1e-12)                                           # time scale (conditioning)
-        A = np.vander(tt / s, 4, increasing=True)                         # cubic design, newest first
-        C = np.cumsum(A[:, :, None] * A[:, None, :], axis=0)              # A^T A over the newest m rows
-        ms = np.arange(a, nb + 1)
-        G = np.linalg.inv(C[ms - 1])                                      # (k, 4, 4)
-        mask = (np.arange(nb)[None, :] < ms[:, None]).astype(float)       # (k, nb)
-        W = np.einsum("kij,nj,kn->kin", G, A, mask)                       # cubic coefficients = W @ P
-        w1 = W[:, 1, :] / s                                               # endpoint velocity weights
-        Aq = A[:a, :3]
-        wa = np.zeros(nb)
-        wa[:a] = np.linalg.solve(Aq.T @ Aq, Aq.T)[1] / s                  # anchor: quadratic, newest a
-        # (b) cubic velocity on m = a+1..nb vs the anchor, in SDs of the difference
-        zb = np.abs((w1[1:] - wa) @ P).max(1) / (sig * np.sqrt(((w1[1:] - wa) ** 2).sum(1)))
-        # (a) the (m+1)-th newest sample vs the cubic fitted to the newest m, m = a..nb-1,
-        # extrapolated one sample back, in SDs of the prediction error
-        g = np.einsum("kj,kjn->kn", A[ms[:-1]], W[:-1])                   # prediction weights
-        za = np.abs(P[ms[:-1]] - g @ P).max(1) / (sig * np.sqrt(1.0 + (g ** 2).sum(1)))
+        db, nrm_b, g, nrm_a = _growth_design(_key(tt), a)
+        zb = np.abs(db @ P).max(1) / (sig * nrm_b)
+        za = np.abs(P[a:nb] - g @ P).max(1) / (sig * nrm_a)
         bad = np.flatnonzero((za > self.gamma_sample) | (zb > self.gamma))
         return int(nb if bad.size == 0 else a + bad[0])
+
+
+
+@lru_cache(maxsize=256)
+def _growth_design(key: bytes, a: int):
+    """Design part of the growth tests (LiveKinematics._valid_window) for sample times tt (newest
+    first) and anchor a: weights of test (b) (cubic velocity on m = a+1..nb minus the anchor's) and
+    of test (a) (sample m+1 predicted by the cubic on the newest m, m = a..nb-1), with the norms
+    that turn them into SDs."""
+    tt = _times(key)
+    nb = len(tt)
+    s = max(-tt[-1], 1e-12)                                           # time scale (conditioning)
+    A = np.vander(tt / s, 4, increasing=True)                         # cubic design, newest first
+    C = np.cumsum(A[:, :, None] * A[:, None, :], axis=0)              # A^T A over the newest m rows
+    ms = np.arange(a, nb + 1)
+    G = np.linalg.inv(C[ms - 1])                                      # (k, 4, 4)
+    mask = (np.arange(nb)[None, :] < ms[:, None]).astype(float)       # (k, nb)
+    W = np.einsum("kij,nj,kn->kin", G, A, mask)                       # cubic coefficients = W @ P
+    w1 = W[:, 1, :] / s                                               # endpoint velocity weights
+    Aq = A[:a, :3]
+    wa = np.zeros(nb)
+    wa[:a] = np.linalg.solve(Aq.T @ Aq, Aq.T)[1] / s                  # anchor: quadratic, newest a
+    db = w1[1:] - wa                                                  # (b): cubic on m minus anchor
+    g = np.einsum("kj,kjn->kn", A[ms[:-1]], W[:-1])                   # (a): prediction weights
+    return _frozen(db, np.sqrt((db ** 2).sum(1)), g, np.sqrt(1.0 + (g ** 2).sum(1)))
