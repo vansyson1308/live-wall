@@ -109,3 +109,15 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Ask: add one settle sample just after the frame (also require |pos(t+3h) − pos(t+h)| / 2h > min_speed).
   Over the same 400 seeds the perfect causal display then scores 0.000 on every free_fall and projectile
   clip; seeds 0, 1, 2000, 2001 are unchanged.
+
+## Q-11 (2026-12-19) What should "planar" (AC-2.19) promise near the 3 cm bound?
+- PR #9 calls a clip planar when the depth shows no significant linear trend above 3 cm, the clip can
+  resolve 3 cm, and a lack-of-fit check passes; otherwise not planar or None with a reason. The reason
+  states the depth SD the clip would catch 80% of the time.
+- Near the bound this is a power limit, not a bug: 15 cm out-and-back in 0.55 s is still called planar
+  47% of the time (9% at 1 s, 0% at 2 s); a pendulum swinging 15° off the wall 8% (3 s); linear depth
+  trends with SD 4 / 5 / 6 cm at 0.2 px radius noise, n = 33: 81 / 56 / 28%.
+- The only way to remove it is an equivalence-style rule (planar only if the upper confidence bound of
+  the depth SD is below 3 cm); at the bench's radius noise that would turn most planar clips into None
+  and fail AC-2.19. Ask: is "no evidence of > 3 cm" (current) the intended meaning? If so, any wall/UI
+  that shows "2D graphs valid" should also show the stated detectable SD (`detectable_sd_m`).
