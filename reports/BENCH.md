@@ -1,6 +1,6 @@
 # LiveWall bench
 
-- generated: 2026-12-19 04:23:24  |  seeds: [0, 1]  |  tracker: baseline
+- generated: 2026-12-19 04:18:38  |  seeds: [0, 1]  |  tracker: baseline
 - machine: Linux x86_64 x86_64  |  machine_id: unknown
 
 | Gate | Metric | Target | Measured | Result |
@@ -23,10 +23,10 @@
 | AC-2.2 | `S2_hard.phys_rel_err.g` | <= 0.04 | 1.002 | FAIL |
 | AC-2.3 | `S1_clean.phys_rel_err.half_period` | <= 0.01 | 0.000138 | PASS |
 | AC-2.4 | `S1_clean.phys_rel_err.a_along` | <= 0.03 | 0.001175 | PASS |
-| AC-2.5 | `S1_clean.speed_rel_rmse` | <= 0.05 | 0.03508 | PASS |
+| AC-2.5 | `S1_clean.speed_rel_rmse` | <= 0.05 | 0.03048 | PASS |
 | AC-2.6 | `S2_hard.speed_rel_rmse` | <= 0.12 | 1.074 | FAIL |
 | AC-2.7 | `WALK.pos_rmse_cm` | <= 5.0 | 33.21 | FAIL |
-| AC-2.8 | `WALK.vel_rmse_mps` | <= 0.15 | 0.4027 | FAIL |
+| AC-2.8 | `WALK.vel_rmse_mps` | <= 0.15 | 0.3285 | FAIL |
 | AC-2.9 | `SCALE.R1.median_rel_err` | <= 0.01 | 0.0129 | FAIL |
 | AC-2.10 | `SCALE.R1.p95_rel_err_accepted` | <= 0.02 | 0.06014 | FAIL |
 | AC-2.11 | `SCALE.R1.refuse_rate` | <= 0.02 | 0 | PASS |
@@ -42,8 +42,8 @@
 | AC-2.19 | `OFFPLANE.flag_acc` | >= 0.95 | 0.6667 | FAIL |
 | AC-2.20 | `OFFPLANE.O3.g_rel_err` | <= 0.02 | 0.00538 | PASS |
 | AC-2.23 | `OFFPLANE.O3.speed_scale_err` | <= 0.03 | 0.01041 | PASS |
-| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 3.814 | SKIP_MACHINE(PASS) |
-| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 0.3989 | SKIP_MACHINE(PASS) |
+| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 7.568 | SKIP_MACHINE(PASS) |
+| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 1.228 | SKIP_MACHINE(PASS) |
 | AC-3.3 | `G2G.per_event_p95_abs_err_ms` | <= 4.2 | 7.337 | FAIL |
 | AC-3.4 | `G2G.barcode_decode_rate` | >= 0.995 | 0.825 | FAIL |
 | AC-3.7 | `G2G.blend_wrong_rate` | <= 0.0 | 0.05 | FAIL |
@@ -54,7 +54,7 @@
 | AC-4.2 | `SKETCH.angle_mae_deg` | <= 3.0 | nan | MISSING |
 | AC-4.3 | `SKETCH.length_rel_mae` | <= 0.05 | nan | MISSING |
 | AC-4.4 | `SKETCH.unsupported_reject_rate` | >= 0.95 | 1 | PASS |
-| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 1.269e-06 | PASS |
+| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 3.195e-06 | PASS |
 | AC-5.1 | `PROJ.sim_reproj_mean_px` | <= 1.0 | 72.5 | FAIL |
 | AC-5.2 | `PROJ.sim_static_registration_cm` | <= 1.0 | 20.88 | FAIL |
 | AC-5.3 | `PROJ.sim_dynamic_lag_cm_at_3mps_pred` | <= 5.0 | 18.4 | FAIL |
