@@ -91,3 +91,21 @@ you think the gate or the referee is wrong. Never change a protected file instea
   AC-2.11. So an honest estimator that accepts every ±5% scene has roughly a 2% chance per hidden
   400-scene block of failing AC-2.10. Ask: either accept that, or align the two numbers (e.g. AC-2.10
   ≤ 0.025, or a tighter D-013 width with a looser AC-2.11).
+
+## Q-10 (2026-12-19) AC-2.6 counts the frame that straddles a landing (~10% of hidden S2 seed pairs fail whatever the system does)
+- Gate: AC-2.6 `S2_hard.speed_rel_rmse` ≤ 0.12 (`livewall/metrics/kinematics.py::displayed_speed_rel_rmse`).
+- What happens: the settle test samples the true speed with a ±1 ms central difference. When a frame
+  time falls within 1 ms after a landing (free_fall, projectile), that difference straddles the impact,
+  so |v_gt| reads a fraction of the impact speed (> 0.3 m/s) and the frame is scored although the ball
+  has stopped. A causal display cannot know of the impact yet and shows the pre-impact velocity; that one
+  frame adds ~0.15–0.3 to the clip's relative RMSE.
+- Evidence (WS-A round A1, PR #12): free_fall seed 5, frame 59, t = 0.98333 s, landing 0.98302 s. Even a
+  display of the exact instantaneous (non-causal) velocity scores 0.108 (seed 5) and 0.154 (seed 34). A
+  perfect causal display (true velocity, except the pre-impact one when the impact is < 4 ms before the
+  frame) scores > 0.12 on 4.75% of free_fall and 5.25% of projectile clips over 400 seeds (seed 5 0.208,
+  34 0.156, 2013 0.307). PR #12's tracker scores 0.203 / 0.152 / 0.303 on those seeds — the same as the
+  perfect causal display — and ≤ 0.12 on the other S2 clips tried. Seeds 0, 1, 2000, 2001 have no such
+  frame. Script: the builder's ac26_scan.py (re-implements the metric on scenes only, no rendering).
+- Ask: add one settle sample just after the frame (also require |pos(t+3h) − pos(t+h)| / 2h > min_speed).
+  Over the same 400 seeds the perfect causal display then scores 0.000 on every free_fall and projectile
+  clip; seeds 0, 1, 2000, 2001 are unchanged.
