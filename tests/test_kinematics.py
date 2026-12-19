@@ -377,7 +377,8 @@ def test_fast_curved_motion_no_worse_than_the_9_sample_quadratic(motion):
 @pytest.mark.parametrize("length,deg", [(1.0, 60), (0.25, 35), (0.5, 35), (1.2, 27)])
 def test_spans_follow_the_measured_curvature(length, deg):
     """The span the code uses once its curvature measurement has settled (from 2 s on), and the n_c
-    that follows from that measurement, against this pendulum's own numerical optimum (scored as
+    that follows from that measurement (median over the same pushes: the measurement follows the
+    phase of the swing), against this pendulum's own numerical optimum (scored as
     _reference_family): within one sample. Three are outside the family (optimum 13-15), one
     inside (21)."""
     t, xy0, v = _swing(length, deg, T=4.0)
@@ -387,15 +388,16 @@ def test_spans_follow_the_measured_curvature(length, deg):
     n_c = next(m for m in cubic if cubic[m] < _rel_rms(member, m, 2, SIG, H))
     for seed in range(3):
         k = LiveKinematics()
-        spans = []
+        spans, n_cs = [], []
         noisy = xy0 + np.random.default_rng(seed).normal(0, SIG, xy0.shape)
         for i, (ti, p) in enumerate(zip(t, noisy)):
             k.push(ti, p)
             if i >= 120:
                 spans.append(k.last_span)
+                k3 = max(1.0, k.curvature()[0] / CURVATURE_REF_F3)
+                n_cs.append(cubic_min_span(k.sigma(), H, curvature=k3))
         assert abs(np.median(spans) - m_opt) <= 1
-        f3, _ = k.curvature()
-        assert abs(cubic_min_span(k.sigma(), H, curvature=max(1.0, f3 / CURVATURE_REF_F3)) - n_c) <= 1
+        assert abs(np.median(n_cs) - n_c) <= 1
 
 
 @pytest.mark.parametrize("radius,f", [(0.5, 0.4), (0.3, 0.6), (0.2, 1.0)])
@@ -423,9 +425,56 @@ def test_no_curvature_leaves_the_spans_unchanged(motion):
     for ti, p in zip(t, xy + np.random.default_rng(12).normal(0, SIG, xy.shape)):
         k.push(ti, p)
         spans.append(k.last_span)
-    f3, _ = k.curvature()
-    assert f3 < 0.2 * CURVATURE_REF_F3
+    c = k.curvature()
+    if motion == "rest":
+        assert c is None                    # restarted after a span's worth of rest (docstring, point 2)
+    else:
+        assert c[0] < 0.2 * CURVATURE_REF_F3
     assert set(spans[100:]) == {cubic_span(k.sigma(), H, lo=k.window + 4, hi=k.max_window)}
+
+
+def test_a_gap_restarts_the_curvature_measurement():
+    """Module docstring, point 2: nothing measured before a gap shapes the spans after it."""
+    t, xy, _ = _swing(0.5, 60)
+    k = LiveKinematics()
+    stream(k, t, xy + np.random.default_rng(0).normal(0, SIG, xy.shape))
+    assert k.curvature() is not None
+    k.push(t[-1] + 0.5, xy[-1])
+    assert k.curvature() is None
+
+
+def _throw_after_swing(kind):
+    """A 0.5 m pendulum swung from 60 deg for 3 s (its curvature is 2-3x the reference family's),
+    then a gap, a hold or a release, then free flight: t, path, velocity, index the flight starts."""
+    t, xy, v = _swing(0.5, 60)
+    p, g = xy[-1], np.array([0.0, -9.81])
+    if kind == "released mid-swing":
+        p, v0, t0, hold = xy[-1], v[-1], t[-1], 0.0
+        tf = np.arange(1, 55) * H
+    else:
+        v0, hold = np.array([2.5, 4.0]), {"0.5 s gap": 0.0, "held 0.3 s": 0.3, "held 1 s": 1.0}[kind]
+        t0, tf = t[-1] + (0.5 if kind == "0.5 s gap" else hold + H), np.arange(0, 54) * H
+    th = np.arange(1, round(hold / H) + 1) * H
+    segs = [(t, xy, v), (t[-1] + th, np.tile(p, (len(th), 1)), np.zeros((len(th), 2))),
+            (t0 + tf, p + np.outer(tf, v0) + 0.5 * np.outer(tf ** 2, g), v0 + np.outer(tf, g))]
+    return (*(np.concatenate([s[i] for s in segs]) for i in range(3)), len(t) + len(th))
+
+
+@pytest.mark.parametrize("kind", ["0.5 s gap", "held 1 s", "held 0.3 s", "released mid-swing"])
+def test_a_throw_after_fast_swinging_no_worse_than_the_9_sample_quadratic(kind):
+    """PR #14 review, round 3: curvature measured on a fast swing must not shorten the spans of the
+    throw that follows a gap, a hold or a release (it did: 1.33-1.37x the 9-sample quadratic). From
+    the flight's 9th sample, over 0.9 s, 6 seeds: at most 10% above the 9-sample quadratic."""
+    t, xy0, v, start = _throw_after_swing(kind)
+    e_new, e_q9 = [], []
+    for seed in range(6):
+        xy = xy0 + np.random.default_rng(seed).normal(0, SIG, xy0.shape)
+        out = stream(LiveKinematics(), t, xy)
+        for i in range(start + 8, len(t)):
+            if np.linalg.norm(v[i]) > 0.3:
+                e_new.append(np.sum((out[i] - v[i]) ** 2))
+                e_q9.append(np.sum((quad9(t, xy, i) - v[i]) ** 2))
+    assert np.sqrt(np.mean(e_new)) <= 1.1 * np.sqrt(np.mean(e_q9))
 
 
 def test_an_early_stop_on_a_curved_swing_is_not_taken_for_a_kink():
