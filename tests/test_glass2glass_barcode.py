@@ -81,6 +81,32 @@ def test_blend_of_consecutive_codes_reads_one_of_the_two(code):
     assert g2g.read_barcode(a, locate=False).code == code
 
 
+def test_greyed_payload_cell_and_parity_read_only_as_consecutive_counters():
+    code = 12345                          # Gray bits that flip towards code-1 / code+1: the only cells that may blend
+    g = g2g._gray(code)
+    flips = {int(np.log2(g ^ g2g._gray(code + d))) for d in (-1, 1)}
+    for k in range(g2g.N_BITS):
+        cell = PAYLOAD0 + (g2g.N_BITS - 1 - k)
+        r = g2g.read_barcode(render_scene(strip_with(code, {cell: 127.5, PARITY: 127.5}), strip_to_px()))
+        if k in flips:
+            assert r.code in (code - 1, code, code + 1) and r.reason == "blend"
+        else:
+            assert r.code is None and "not a blend of consecutive counters" in r.reason, k
+
+
+def test_blend_of_codes_one_gray_bit_apart_but_not_consecutive_is_refused():
+    assert bin(g2g._gray(0) ^ g2g._gray(3)).count("1") == 1          # 0 and 3 differ in one Gray bit
+    a = 0.5 * g2g.render_barcode(0).astype(np.float32) + 0.5 * g2g.render_barcode(3).astype(np.float32)
+    r = g2g.read_barcode(render_scene(a, strip_to_px()))
+    assert r.code is None and "not a blend of consecutive counters" in r.reason
+    assert g2g.read_barcode(a, locate=False).code is None
+
+
+def test_blend_across_the_counter_wrap_reads_one_of_the_two():
+    a = 0.5 * g2g.render_barcode(65535).astype(np.float32) + 0.5 * g2g.render_barcode(65536).astype(np.float32)
+    assert g2g.read_barcode(a, locate=False).code in (65535, 0)
+
+
 def test_blend_of_non_consecutive_codes_is_refused():
     code = 1000   # Gray(n) and Gray(n + 2) differ in two payload bits and share the parity
     a = 0.5 * g2g.render_barcode(code).astype(np.float32) + 0.5 * g2g.render_barcode(code + 2).astype(np.float32)
@@ -217,7 +243,7 @@ def test_candidate_quads_and_outline_fit_find_the_inner_frame():
     Hm = strip_to_px(rot_deg=10)
     img = render_scene(g2g.render_barcode(31337), Hm).astype(np.float32)
     true_inner = cv2.perspectiveTransform(g2g._MODEL_INNER.reshape(-1, 1, 2), Hm).reshape(4, 2)
-    quads = list(g2g._candidate_quads(img))
+    quads = [q for qs in g2g._candidate_passes(img) for q in qs]
     assert quads and min(np.abs(q - true_inner).max() for q in quads) < 1.5
     # outline fit straightens a coarse polygon to the region's sides
     mask = np.zeros((360, 640), np.uint8)
@@ -225,11 +251,15 @@ def test_candidate_quads_and_outline_fit_find_the_inner_frame():
     cnt = max(cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea)
     coarse = true_inner + [[3, -2], [-3, 2], [2, 3], [-2, -3]]
     assert np.abs(g2g._outline_quad(cnt, coarse) - true_inner).max() < 1.5
-    assert list(g2g._candidate_quads(np.full((100, 100), 50, np.float32))) == []
+    assert list(g2g._candidate_passes(np.full((100, 100), 50, np.float32))) == []
+    # a strip-shaped dark bar without holes (no white guard cells inside) is not a candidate
+    bar = np.full((360, 640), 200, np.float32)
+    cv2.fillConvexPoly(bar, np.round(true_inner).astype(np.int32), 20.0)
+    assert list(g2g._candidate_passes(bar)) == []
 
 
 def test_model_samples_lie_inside_their_cells_and_rings():
-    cells, frame, margin = g2g._model_samples()
+    cells, frame, margin, ends, beside = g2g._model_samples()
     assert cells.shape[0] == g2g.N_CELLS
     for i in range(g2g.N_CELLS):
         u = cells[i, :, 0]
@@ -238,6 +268,8 @@ def test_model_samples_lie_inside_their_cells_and_rings():
     H = np.array([[1.0, 0, -0.5], [0, 1.0, -0.5], [0, 0, 1]])
     assert g2g._sample(strip, g2g._map(H, frame)).min() == 255
     assert g2g._sample(strip, g2g._map(H, margin)).max() == 0
+    assert g2g._sample(strip, g2g._map(H, ends)).min() == 255
+    assert g2g._sample(strip, g2g._map(H, beside)).max() == 0
 
 
 def test_read_cells_reports_levels():
@@ -262,3 +294,57 @@ def test_straight_allows_noise_but_not_a_bend_or_an_imprecise_line():
     few = noisy[::30]                                            # 10 points, 1 px scatter: offset SE 0.3 px
     assert g2g._straight(few, g2g.fit_line(few)[0], t[::30], fpx=6.0)
     assert not g2g._straight(few, g2g.fit_line(few)[0], t[::30], fpx=2.0)
+
+
+def test_cell_edge_mistaken_for_the_frame_is_refused():
+    # what a white cell's right edge taken for the frame's inner edge looks like: a "frame" column
+    # that is white beside the cells but dark level with the margin rows
+    a = g2g.render_barcode(20480).astype(np.float32)
+    F, M = g2g.FRAME, g2g.MARGIN
+    a[F:F + M, :F] = a[-F - M:-F, :F] = 0
+    H = np.array([[1.0, 0, -0.5], [0, 1.0, -0.5], [0, 0, 1]])
+    r = g2g._read_cells(a, H)
+    assert r.code is None and r.reason == "frame/margin levels do not match the guards"
+    # a grey artefact's edge taken for it: a sharp grey "frame" end (no blur light beside it)
+    a = g2g.render_barcode(20480).astype(np.float32)
+    a[:, :F] = 128
+    assert g2g._read_cells(a, H).reason == "frame/margin levels do not match the guards"
+    # end to end: a grey occluder over the start of the strip never yields a wrong code
+    rng = np.random.default_rng(3)
+    for i in range(30):
+        code = int(rng.integers(0, 65535))
+        b = g2g.render_barcode(code).astype(np.float32)
+        x0 = int(rng.integers(8, 40))
+        b[:, x0:x0 + 18] = 128
+        assert g2g.decode_barcode(render_scene(b, strip_to_px(rot_deg=float(rng.uniform(-5, 5))), seed=i)) in (None, code)
+
+
+def test_horizontal_motion_blur_does_not_cost_clean_reads():
+    # a 7 px horizontal smear dims the FRAME-wide short sides of the frame well below the long ones;
+    # the per-side check must only refuse a margin-dark end, not a dimmed one
+    rng = np.random.default_rng(5)
+    k = np.full((1, 7), 1 / 7, np.float32)
+    for i in range(12):
+        code = int(rng.integers(0, 65535))
+        Hm = strip_to_px(scale=float(rng.uniform(1.0, 1.3)), rot_deg=float(rng.uniform(-10, 10)),
+                         yaw_deg=float(rng.uniform(-20, 20)))
+        img = render_scene(g2g.render_barcode(code), Hm, blur=0, noise=0).astype(np.float32)
+        img = cv2.GaussianBlur(cv2.filter2D(img, -1, k), (0, 0), 0.8)
+        img = np.clip(img + np.random.default_rng(i).normal(0, 6, img.shape), 0, 255).astype(np.uint8)
+        r = g2g.read_barcode(img)
+        assert r.code == code, (i, r.reason)
+
+
+def test_two_strips_with_different_codes_are_refused():
+    canvas = np.full((480, 640), 35.0, np.float32)
+    one = render_scene(g2g.render_barcode(111), strip_to_px(scale=1.0, yaw_deg=0, rot_deg=0, centre=(320, 120)),
+                       shape=(480, 640), noise=0)
+    two = render_scene(g2g.render_barcode(222), strip_to_px(scale=1.0, yaw_deg=0, rot_deg=0, centre=(320, 340)),
+                       shape=(480, 640), noise=0)
+    both = np.maximum(one, two)
+    r = g2g.read_barcode(both)
+    assert r.code is None and r.reason == "strips with different codes in one frame"
+    same = np.maximum(one, render_scene(g2g.render_barcode(111), strip_to_px(scale=1.0, yaw_deg=0, rot_deg=0,
+                                                                              centre=(320, 340)), shape=(480, 640), noise=0))
+    assert g2g.decode_barcode(same) == 111
+    assert canvas.shape == both.shape

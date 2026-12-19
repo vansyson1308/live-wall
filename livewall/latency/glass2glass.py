@@ -32,8 +32,9 @@ N_BITS = 16
 # 1. Locate. The geometric reference is the INNER edge of the white frame (frame -> dark margin):
 #    white-to-black by design whatever surrounds the screen, unlike the outer edge. Candidates are
 #    dark connected regions (a few global thresholds; then the same on a lightly smoothed copy
-#    if nothing read) whose outline is a convex quadrilateral of a plausible aspect, i.e. the
-#    margin plus the dark cells, bounded by that inner edge.
+#    if nothing read) with at least two holes (the always-white guard cells) whose outline is a
+#    convex quadrilateral of a plausible aspect, i.e. the margin plus the dark cells, bounded by
+#    that inner edge. Two strips reading different codes in one pass are refused.
 # 2. Refine. Lines are fitted to the region's outline, then to sub-pixel edge points measured on
 #    the grey levels (centroid of the bright-to-dark gradient along each side's normal, profiles
 #    averaged over 3 neighbouring sample lines, robust total-least-squares line, two passes). The
@@ -42,15 +43,29 @@ N_BITS = 16
 # 3. Sample. Each cell is averaged over its central CELL_SAMPLE region. Levels are normalised by
 #    the strip's own references: white = the guard cells that are always white, dark = the guard
 #    cells that are always dark (cell-sized, so blur and optics act on them as on the data cells).
-#    The white frame and the dark margin must agree with these levels (structure check).
+#    The white frame and the dark margin must agree with these levels (structure check), and so
+#    must each short side of the frame, level with the margin rows where the frame column runs on
+#    past the cells: a cell edge or a grey artefact's edge mistaken for the frame's inner edge puts
+#    a dark or grey "frame" there. That column is only FRAME wide, so a horizontal blur dims it; the
+#    light it loses lands in the margin beside it and is credited back (a sharp grey end gets none).
 # 4. Classify each cell 0 / 1 / ambiguous (normalised level within LEVEL_MARGIN of neither end, or
 #    a window that is not uniform). Guards must be unambiguous and right. Payload + parity: no
 #    ambiguous cell -> parity must hold; one ambiguous payload cell -> erasure recovered by the
-#    parity; one ambiguous payload cell AND the parity cell -> the signature of a blend of two
-#    consecutive counters: the payload cell is rounded (either answer is one of the two
-#    counters); anything else -> None with the reason.
-# The strip has no orientation mark (turned by 180 deg, a strip with parity 1 is a valid other
-# code), so it is read left to right and refused if its long axis is tilted beyond MAX_TILT_DEG.
+#    parity; one ambiguous payload cell AND the parity cell -> a blend only if the two readings
+#    of that cell are consecutive counters (n, n+1: the Gray bit that flips), then the cell is
+#    rounded (either answer is one of the two); anything else -> None with the reason.
+# Limits. The strip has no orientation mark: turned by 180 deg or mirrored left-right, a strip whose
+# parity is 1 reads as a valid OTHER code (its bits reversed); this needs a strip-design change. The
+# decoder therefore reads left to right, assumes an unmirrored view and refuses a long axis tilted
+# beyond MAX_TILT_DEG. An artefact that greys the parity cell together with the payload cell of
+# a Gray bit that flips between n and n+-1 is indistinguishable from a blend and reads n+-1; the
+# least significant Gray bit (payload cell N_BITS+2) is such a bit for every n and sits next to
+# the parity cell, so a smudge across those two adjacent cells can read +-1. The short-side frame
+# check credits back blur light only beside the frame: a grey artefact with a soft edge can still
+# pass it, and a horizontal smear much longer than the frame is wide in px (about 2x) dims those
+# sides beyond the credit and refuses (7 px at 1 px per strip unit reads, 9 px often does not).
+# Cost: every pass is a global threshold over the whole image; a frame with no strip makes all
+# 2 x 4 passes (about 0.03-0.2 s at 1080p). For long recordings, crop to the previous strip.
 CELL_W, CELL_H = 12, 24   # render_barcode's default cell; the decoder assumes these proportions
 FRAME = 4    # white quiet-frame thickness (px at native scale) so the strip can be located
 MARGIN = 4   # dark gap between frame and cells
@@ -224,9 +239,12 @@ def _outline_quad(contour: np.ndarray, quad: np.ndarray) -> np.ndarray:
     return quad if any(c is None for c in out) else np.array(out)
 
 
-def _candidate_quads(g: np.ndarray) -> Iterator[np.ndarray]:
-    """Coarse inner-frame quads (TL, TR, BR, BL): outlines of dark regions at a few thresholds,
-    generated lazily (the next threshold is only tried if the earlier candidates did not read)."""
+def _candidate_passes(g: np.ndarray) -> Iterator[list[np.ndarray]]:
+    """Coarse inner-frame quads (TL, TR, BR, BL), one list per pass: outlines of dark regions at a
+    few thresholds, then the same on a lightly smoothed copy. Lazy: the next pass is only made if
+    nothing in the earlier ones read. Cheap tests come first: size, not touching the border, at
+    least two holes (the always-white guard cells 0 and N_CELLS-1 are islands in the dark region),
+    elongated bounding box; then convexity, a 4-vertex outline and the oriented aspect."""
     lo, hi = np.percentile(g, (1, 99.9))
     if hi - lo < MIN_CONTRAST:
         return
@@ -243,15 +261,22 @@ def _candidate_quads(g: np.ndarray) -> Iterator[np.ndarray]:
             g = cv2.GaussianBlur(g, (0, 0), 1.0)
         t = levels[k % len(levels)]
         cnts, hier = cv2.findContours((g < t).astype(np.uint8), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
-        for i, c in enumerate(cnts):
-            if hier[0][i][3] != -1:   # holes (white cells) are not candidates
-                continue
+        if not cnts:
+            continue
+        parent = hier[0][:, 3]
+        holes = np.bincount(parent[parent >= 0], minlength=len(cnts))
+        found = []
+        for i in np.flatnonzero((parent == -1) & (holes >= 2)):
+            c = cnts[i]
             area = cv2.contourArea(c)
             if area < 0.5 * min_long * min_long / 30:   # below a quad of min_long at aspect 30, with slack
                 continue
-            xy = c.reshape(-1, 2)
-            if xy[:, 0].min() <= 0 or xy[:, 1].min() <= 0 or xy[:, 0].max() >= w - 1 or xy[:, 1].max() >= h - 1:
+            x, y, bw, bh = cv2.boundingRect(c)
+            if x <= 0 or y <= 0 or x + bw >= w or y + bh >= h:
                 continue                # touches the image border: no complete frame around it
+            (_, _), (rw, rh), _ = cv2.minAreaRect(c)
+            if min(rw, rh) <= 0 or max(rw, rh) / min(rw, rh) < 2.0:
+                continue
             hull = cv2.convexHull(c)
             if area < 0.85 * cv2.contourArea(hull):
                 continue
@@ -269,7 +294,9 @@ def _candidate_quads(g: np.ndarray) -> Iterator[np.ndarray]:
             if any(np.abs(q - u).max() < 2.0 for u in quads):
                 continue
             quads.append(q)
-            yield q
+            found.append(q)
+        if found:
+            yield found
 
 
 def _straight(e: np.ndarray, line: np.ndarray, t: np.ndarray, fpx: float) -> bool:
@@ -352,10 +379,18 @@ def _model_samples():
         u, v = np.linspace(d, STRIP_W - d, 60), np.linspace(d, STRIP_H - d, 8)
         return np.concatenate([np.stack([u, np.full_like(u, d)], 1), np.stack([u, np.full_like(u, STRIP_H - d)], 1),
                                np.stack([np.full_like(v, d), v], 1), np.stack([np.full_like(v, STRIP_W - d), v], 1)])
-    return cells, ring(FRAME / 2), ring(FRAME + MARGIN / 2)
+    # short sides of the frame, level with the margin rows: the frame column runs on past the
+    # cells there; a cell edge or a grey artefact's edge mistaken for the frame's inner edge does not
+    v = np.r_[FRAME + np.linspace(0.75, MARGIN - 0.75, 3), STRIP_H - FRAME - np.linspace(0.75, MARGIN - 0.75, 3)]
+
+    def column(u):
+        return np.stack([np.full_like(v, u), v], 1)
+    ends = np.stack([column(FRAME / 2), column(STRIP_W - FRAME / 2)])
+    beside = np.stack([column(FRAME + MARGIN / 2), column(STRIP_W - FRAME - MARGIN / 2)])   # margin next to them
+    return cells, ring(FRAME / 2), ring(FRAME + MARGIN / 2), ends, beside
 
 
-_CELLS, _FRAME_RING, _MARGIN_RING = _model_samples()
+_CELLS, _FRAME_RING, _MARGIN_RING, _FRAME_ENDS, _BESIDE_ENDS = _model_samples()
 
 
 def _read_cells(g: np.ndarray, H: np.ndarray) -> BarcodeRead:
@@ -370,7 +405,10 @@ def _read_cells(g: np.ndarray, H: np.ndarray) -> BarcodeRead:
     lv = (m - dark) / contrast
     frame = (float(np.median(_sample(g, _map(H, _FRAME_RING)))) - dark) / contrast
     margin = (float(np.median(_sample(g, _map(H, _MARGIN_RING)))) - dark) / contrast
-    if frame < FRAME_MIN_LEVEL or margin > MARGIN_MAX_LEVEL:
+    ends = (np.median(_sample(g, _map(H, _FRAME_ENDS)), axis=1) - dark) / contrast   # left, right
+    beside = (np.median(_sample(g, _map(H, _BESIDE_ENDS)), axis=1) - dark) / contrast
+    ends = ends + np.maximum(beside - margin, 0)     # light a horizontal blur moved into the margin
+    if frame < FRAME_MIN_LEVEL or margin > MARGIN_MAX_LEVEL or ends.min() < FRAME_MIN_LEVEL:
         return BarcodeRead(None, "frame/margin levels do not match the guards", levels=lv)
     spread = np.sqrt(np.maximum(s ** 2 - noise ** 2, 0)) / contrast
     state = np.where(lv >= 1 - LEVEL_MARGIN, 1, np.where(lv <= LEVEL_MARGIN, 0, -1))
@@ -388,33 +426,55 @@ def _read_cells(g: np.ndarray, H: np.ndarray) -> BarcodeRead:
         payload[amb_p[0]] = (par - int(payload[payload >= 0].sum())) % 2
         reason = "erasure"
     elif len(amb_p) == 1 and par < 0:
-        payload[amb_p[0]] = int(lv[3 + amb_p[0]] >= 0.5)
-        reason = "blend"
+        # a blend of counters n and n+1 greys exactly one payload cell (the Gray bit that flips) and
+        # the parity; any other payload cell greyed together with the parity is not such a blend
+        k = amb_p[0]
+        cand = []
+        for b in (0, 1):
+            payload[k] = b
+            cand.append(_counter(payload))
+        if (cand[1] - cand[0]) % (1 << N_BITS) not in (1, (1 << N_BITS) - 1):
+            return BarcodeRead(None, "ambiguous payload and parity cells are not a blend of consecutive counters",
+                               corners, lv, amb)
+        return BarcodeRead(cand[int(lv[3 + k] >= 0.5)], "blend", corners, lv, amb)
     else:
         return BarcodeRead(None, f"{len(amb_p)} ambiguous payload cells, parity {'ambiguous' if par < 0 else 'clear'}",
                            corners, lv, amb)
+    return BarcodeRead(_counter(payload), reason, corners, lv, amb)
+
+
+def _counter(payload) -> int:
+    """Counter of a sequence of N_BITS Gray-coded payload bits (MSB first)."""
     gcode = 0
     for b in payload:
         gcode = (gcode << 1) | int(b)
-    return BarcodeRead(_ungray(gcode), reason, corners, lv, amb)
+    return _ungray(gcode)
 
 
 def read_barcode(img: np.ndarray, locate: bool = True) -> BarcodeRead:
     """Find and read the strip in `img` (grey or BGR); locate=False: img is exactly the rendered
-    strip (any size, same proportions). Never returns a code the cells do not support: see the
-    reading notes above for the refusals."""
+    strip (any size, same proportions). Returns a code only when the frame, margin, guards and
+    the cell rules above all agree; otherwise None with the reason. Two strips that read different
+    codes in the same pass are refused (a second strip only visible at another threshold is not
+    looked for)."""
     g = (img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)).astype(np.float32)
     if not locate:
         h, w = g.shape
         return _read_cells(g, np.array([[w / STRIP_W, 0, -0.5], [0, h / STRIP_H, -0.5], [0, 0, 1]]))
     best = None
-    for q in _candidate_quads(g):
-        H, why = _refine(g, q)
-        r = _read_cells(g, H) if H is not None else BarcodeRead(None, why)
-        if r.code is not None:
-            return r
-        if best is None or (best.corners is None and r.corners is not None):
-            best = r
+    for quads in _candidate_passes(g):
+        reads = []
+        for q in quads:
+            H, why = _refine(g, q)
+            r = _read_cells(g, H) if H is not None else BarcodeRead(None, why)
+            if r.code is not None:
+                reads.append(r)
+            elif best is None or (best.corners is None and r.corners is not None):
+                best = r
+        if reads:
+            if len({r.code for r in reads}) > 1:
+                return BarcodeRead(None, "strips with different codes in one frame")
+            return reads[0]
     return best if best is not None else BarcodeRead(None, "no strip found")
 
 
