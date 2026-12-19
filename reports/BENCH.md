@@ -1,6 +1,6 @@
 # LiveWall bench
 
-- generated: 2026-12-19 02:16:27  |  seeds: [0, 1]  |  tracker: baseline
+- generated: 2026-12-19 02:44:19  |  seeds: [0, 1]  |  tracker: baseline
 - machine: Linux x86_64 x86_64  |  machine_id: unknown
 
 | Gate | Metric | Target | Measured | Result |
@@ -14,7 +14,7 @@
 | AC-1.7 | `S3_occlusion.availability` | >= 0.85 | 1 | PASS |
 | AC-1.8 | `S3_occlusion.max_loss_run` | <= 6 | 0 | PASS |
 | AC-1.9 | `S4_projector_feedback.false_lock_rate` | <= 0.01 | 0 | PASS |
-| AC-1.10 | `S4_projector_feedback.availability` | >= 0.95 | 0.7167 | FAIL |
+| AC-1.10 | `S4_projector_feedback.availability` | >= 0.95 | 1 | PASS |
 | AC-1.11 | `S5_fast.availability` | >= 0.9 | 1 | PASS |
 | AC-1.12 | `S5_fast.median_err_cm` | <= 1.5 | 0.2076 | PASS |
 | AC-1.13 | `ALL.false_lock_rate` | <= 0.01 | 0 | PASS |
@@ -42,8 +42,8 @@
 | AC-2.19 | `OFFPLANE.flag_acc` | >= 0.95 | 0.6667 | FAIL |
 | AC-2.20 | `OFFPLANE.O3.g_rel_err` | <= 0.02 | 0.00538 | PASS |
 | AC-2.23 | `OFFPLANE.O3.speed_scale_err` | <= 0.03 | 0.01041 | PASS |
-| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 5.248 | SKIP_MACHINE(PASS) |
-| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 0.802 | SKIP_MACHINE(PASS) |
+| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 11.26 | SKIP_MACHINE(PASS) |
+| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 2.557 | SKIP_MACHINE(PASS) |
 | AC-3.3 | `G2G.per_event_p95_abs_err_ms` | <= 4.2 | 7.337 | FAIL |
 | AC-3.4 | `G2G.barcode_decode_rate` | >= 0.995 | 0.825 | FAIL |
 | AC-3.7 | `G2G.blend_wrong_rate` | <= 0.0 | 0.05 | FAIL |
@@ -54,7 +54,7 @@
 | AC-4.2 | `SKETCH.angle_mae_deg` | <= 3.0 | nan | MISSING |
 | AC-4.3 | `SKETCH.length_rel_mae` | <= 0.05 | nan | MISSING |
 | AC-4.4 | `SKETCH.unsupported_reject_rate` | >= 0.95 | 1 | PASS |
-| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 1.52e-06 | PASS |
+| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 1.672e-06 | PASS |
 | AC-5.1 | `PROJ.sim_reproj_mean_px` | <= 1.0 | 72.5 | FAIL |
 | AC-5.2 | `PROJ.sim_static_registration_cm` | <= 1.0 | 20.88 | FAIL |
 | AC-5.3 | `PROJ.sim_dynamic_lag_cm_at_3mps_pred` | <= 5.0 | 18.4 | FAIL |
@@ -71,4 +71,4 @@
 | AC-6.7 | `HW.wildtrack3d_vs_manual_median_cm` | <= 5.0 | — | PENDING_HW |
 | AC-6.8 | `HW.offplane_pendulum_period_rel_err` | <= 0.01 | — | PENDING_HW |
 
-**27 pass, 23 fail, 5 missing, 2 skipped (not reference machine), 8 pending hardware.**
+**28 pass, 22 fail, 5 missing, 2 skipped (not reference machine), 8 pending hardware.**

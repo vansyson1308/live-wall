@@ -26,6 +26,13 @@ legitimately has, and initialises / re-acquires only on candidates that pass the
 - **partial views**: the learned ball half hidden by an occluder edge (a convex piece of a disc of
   the learned size and colour) can re-acquire the track; a blob narrower than the ball updates the
   filter with a noise of half the missing width.
+- **our own projection** (`proj_mask`, docs/SPEC.md §4.3): the trail we draw lands on the positions
+  shown a few frames earlier, i.e. on the ball whenever it is slow. `unproject.ProjectionModel` learns
+  from the stream how our light changes the wall; inside the gate around the prediction, mask pixels
+  that light explains are read as neutral, pixels it cannot explain and that deviate towards the
+  ball's learnt colour are read as ball. A candidate recovered from under our light is believed only
+  as the continuation of the track (never acquired), and is not used to learn the ball's size or
+  colour. Elsewhere, and until the model and the ball's colour are known, the mask is blanked.
 
 Acquisition, one rule: a track searches its gate with relaxed shape priors (paler candidates only
 while it is live, i.e. fewer than `max_coast` misses); whenever no track is shown -- none yet, or
@@ -53,6 +60,7 @@ import cv2
 import numpy as np
 
 from livewall.track.base import Detection
+from livewall.track.unproject import ProjectionModel
 
 _K3 = np.ones((3, 3), np.uint8)
 
@@ -74,6 +82,7 @@ class Candidate:
     cut: bool = False             # acquired as a partly hidden ball (cut disc), not as a whole one
     colour: np.ndarray | None = None   # distractors only: median gain-normalised BGR of their pixels
     spread: float = 0.0                # distractors only: median sum|BGR - colour| over their pixels
+    lit: float = 0.0                   # share of its pixels recovered from under our own projection
 
     @property
     def elong(self) -> float:
@@ -330,6 +339,8 @@ class BallTracker:
         self.origin = None             # where the current track was first measured
         self.moved = False             # has it been seen moving (away from `origin`)?
         self.bg = _LocalBackground()
+        self.pm = ProjectionModel()
+        self.ball_bgr = None           # learned gain-normalised colour of the ball seen in clean views
         self._proj = None
 
     # ------------------------------------------------------------------ priors
@@ -425,11 +436,19 @@ class BallTracker:
         return c.width > 1.6 * D or c.area > np.pi * (D / 2) ** 2 * 3 + D * max(c.length - c.width, 0)
 
     # ------------------------------------------------------------------ detection
-    def _candidates(self, image, proj_mask, g):
+    def _candidates(self, image, proj_mask, g, patch=None):
+        """Colour components of the camera image. What we projected is blanked, except inside `patch`
+        (x0, y0, BGR: the gate around the prediction, with our own light explained away)."""
         hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
         m = cv2.inRange(hsv, self.lo, self.hi)
         if self.use_proj_mask and proj_mask is not None:
             m[proj_mask > 0] = 0
+        if patch is not None:
+            x0, y0, bgr = patch
+            h, w = bgr.shape[:2]
+            hp = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+            hsv[y0:y0 + h, x0:x0 + w] = hp
+            m[y0:y0 + h, x0:x0 + w] = cv2.inRange(hp, self.lo, self.hi)
         m = cv2.morphologyEx(m, cv2.MORPH_OPEN, _K3)
         n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
         sat = hsv[..., 1]
@@ -442,6 +461,8 @@ class BallTracker:
             c = measure_component(comp, x, y, sat[y:y + h, x:x + w])
             if c is None:
                 continue
+            if patch is not None and proj_mask is not None:
+                c.lit = float((proj_mask[y:y + h, x:x + w][comp > 0] > 0).mean())
             if self._is_distractor(c):
                 px = image[y:y + h, x:x + w][comp > 0][::4].astype(np.float32) / g
                 c.colour = np.median(px, 0)
@@ -486,14 +507,69 @@ class BallTracker:
         return (max(0, int(x - half)), max(0, int(y - half)), min(shape[1], int(x + half + 1)),
                 min(shape[0], int(y + half + 1)))
 
+    def _explain_projection(self, raw, g, box):
+        """How the colour detector should read our own projection inside `box` (the gate around the
+        prediction): mask pixels our light over the wall explains become neutral grey, pixels it
+        cannot explain and that deviate towards the ball's colour take the ball's learnt colour, an
+        outer band measured to receive no light stays as captured. Returns (x0, y0, patch BGR), or
+        None (the mask stays blanked) until the projection model and the ball's colour are known."""
+        pm = self._proj
+        if pm is None or not self._sees_under_projection():
+            return None
+        res = self.pm.ball_residual(raw, g, pm, self.ball_bgr, box, fill_sigma=max(self._diam() or 8.0, 4.0) / 2,
+                                    looks_like_ball=self._looks_like_ball)
+        if res is None:
+            return None
+        ball, plain = res
+        x0, y0, x1, y1 = box
+        patch = raw[y0:y1, x0:x1].copy()
+        patch[(pm[y0:y1, x0:x1] > 0) & (plain == 0)] = 128
+        patch[ball > 0] = np.clip(self.ball_bgr * g, 0, 255).astype(np.uint8)
+        return x0, y0, patch
+
+    def _looks_like_ball(self, bgr: np.ndarray) -> np.ndarray:
+        """Colour test of the detector itself, for a list of BGR pixels: inside the ball's colour box
+        and about as saturated as the learnt ball."""
+        hsv = cv2.cvtColor(bgr.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
+        box = np.all((hsv >= self.lo) & (hsv <= self.hi), axis=1)
+        return box & (hsv[:, 1] >= 0.8 * (self.sat_ball if self.sat_ball is not None else self.sat_prior))
+
+    def _sees_under_projection(self) -> bool:
+        return self.pm.ready and self.ball_bgr is not None
+
+    def _learn_colour(self, raw, g, c: Candidate):
+        """Median colour of a clean, round, unprojected view of the ball (its central disc)."""
+        r = 0.6 * (self.r or c.width / 2)
+        x, y = c.centre
+        x0, y0 = int(max(x - r, 0)), int(max(y - r, 0))
+        x1, y1 = int(min(x + r + 1, raw.shape[1])), int(min(y + r + 1, raw.shape[0]))
+        if x1 <= x0 or y1 <= y0:
+            return
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        disc = (xx - x) ** 2 + (yy - y) ** 2 <= r * r
+        if disc.sum() < 3:
+            return
+        col = np.median(raw[y0:y1, x0:x1][disc].astype(np.float32), 0) / g
+        self.ball_bgr = col if self.ball_bgr is None else 0.9 * self.ball_bgr + 0.1 * col
+
     # ------------------------------------------------------------------ main loop
     def update(self, image, t, proj_mask=None):
         self._proj = proj_mask if self.use_proj_mask else None
-        g = self.bg.gain(image)
-        hsv, cmask, cands, big = self._candidates(image, proj_mask, g)
+        raw = image
+        g = self.bg.gain(raw)
         shape = image.shape
         pred = self.kf.predict(t) if self.locked else None
         D = self._diam() or 2 * self.radius_range[0]
+        patch = None
+        if pred is not None and self._proj is not None:
+            # under our own light the ball is looked for only where the track says it may be
+            box = self._ball_zone(pred[0][:2], self._gate(pred, t - self.kf.t, D, t) + D, shape)
+            patch = self._explain_projection(raw, g, box)
+            if patch is not None:
+                x0, y0, bgr = patch
+                image = raw.copy()
+                image[y0:y0 + bgr.shape[0], x0:x0 + bgr.shape[1]] = bgr
+        hsv, cmask, cands, big = self._candidates(image, proj_mask, g, patch)
 
         # One rule for acquiring and re-acquiring. A live track looks in its gate with relaxed shape
         # priors (partial views, blur, structures), always with the learnt colour. Whenever no track is
@@ -518,9 +594,14 @@ class BallTracker:
             exclude.append(self._ball_zone(pred[0][:2], D + 4, shape))
         for b in big:
             self.bg.update(image, g, self._box(b, D + 4, shape), exclude)
+        if self._proj is not None:
+            self.pm.observe(raw, g, self._proj, exclude)
 
         self.prev_cands = [c for c in cands if self._size_ok(c, 0.5, 1.6)]
         if chosen is not None:
+            if chosen.lit == 0 and not chosen.sub and not chosen.cut and chosen.elong <= 1.25 \
+                    and chosen.disc_fill >= 0.68:
+                self._learn_colour(raw, g, chosen)
             self._accept(t, chosen, speed_px)
             return Detection(chosen.centre.copy(), conf=1.0)
         return self._coast(t, proj_mask)
@@ -532,18 +613,15 @@ class BallTracker:
         difference inside static ball-coloured structures. A candidate less saturated than the learnt
         ball (skin, or the ball blurred over the wall) is admitted only while the track is live (fewer
         than `max_coast` misses), and only as a throw from rest, a streak along the motion, or within
-        one diameter of the prediction; among the admitted ones the nearest wins."""
+        one diameter of the prediction; among the admitted ones the nearest wins, one seen in the open
+        before one recovered from under our own light."""
         x, P = pred
         p = x[:2]
         v = x[2:4]
         speed_px = float(np.linalg.norm(v)) * dt
         sv = float(np.sqrt(max(np.linalg.eigvalsh(P[2:4, 2:4]).max(), 0.0))) * dt
         sig = self.kf.pos_sigma(P)
-        # a ball at rest can be thrown (up to `max_speed_d` diameters per second since it was last
-        # seen), and a moving one can stop dead or bounce (up to twice its per-frame travel)
-        since = dt if t is None or self.t_meas is None else max(t - self.t_meas, dt)
-        throw = D * (1.0 + self.max_speed_d * (since if speed_px < 0.3 * D else dt))
-        gate = float(min(max(4.0 * sig, throw, 2.0 * speed_px + D), 12 * D))
+        gate = self._gate(pred, dt, D, t)
         near_pred = min(max(4.0 * sig, 0.5 * D), D)
         max_streak = 1.2 * (speed_px + 2 * sv)
         live = self.misses < self.max_coast
@@ -572,6 +650,7 @@ class BallTracker:
             if self._suspicious(c, v, speed_px, D):
                 r = self._refine(c, hsv, cmask, p, D)
                 if r is not None and ok(r):
+                    r.lit = c.lit
                     near.append(r)
                     continue
             if ok(c):
@@ -583,11 +662,29 @@ class BallTracker:
         for b in touching:
             r = self._refine(b, hsv, cmask, p, D)     # the ball merged with a less saturated blob
             if r is not None and ok(r):
+                r.lit = b.lit
                 near.append(r)
-            near += [c for c in self._sub_candidates(image, hsv, cmask, g, roi, b) if ok(c)]
+            for c in self._sub_candidates(image, hsv, cmask, g, roi, b):
+                if ok(c):
+                    c.lit = b.lit
+                    near.append(c)
         if not near:
             return None
-        return min(near, key=lambda c: np.linalg.norm(c.centre - p))
+        # what is recovered from under our own light is weaker evidence than the ball seen in the open
+        # (a ball thrown from rest leaves our trail behind, where a fit error may still be claimed)
+        seen = [c for c in near if c.lit < 0.5]
+        return min(seen or near, key=lambda c: np.linalg.norm(c.centre - p))
+
+    def _gate(self, pred, dt, D, t=None) -> float:
+        """Association radius (px) around the prediction: a ball at rest can be thrown (up to
+        `max_speed_d` diameters per second since it was last seen), and a moving one can stop dead or
+        bounce (up to twice its per-frame travel)."""
+        x, P = pred
+        speed_px = float(np.linalg.norm(x[2:4])) * dt
+        sig = self.kf.pos_sigma(P)
+        since = dt if t is None or self.t_meas is None else max(t - self.t_meas, dt)
+        throw = D * (1.0 + self.max_speed_d * (since if speed_px < 0.3 * D else dt))
+        return float(min(max(4.0 * sig, throw, 2.0 * speed_px + D), 12 * D))
 
     @staticmethod
     def _aligned(c: Candidate, v, speed_px, D) -> bool:
@@ -628,8 +725,9 @@ class BallTracker:
 
     def _acquire(self, image, hsv, cmask, g, cands, big):
         """Best candidate that passes the strict priors (no track needed); else the learnt ball partly
-        hidden by an occluder (cut disc)."""
-        ok = [c for c in cands if self.is_ball_like(c, cands)]
+        hidden by an occluder (cut disc). A candidate recovered from under our own light needs a track
+        to be believed."""
+        ok = [c for c in cands if self.is_ball_like(c, cands) and c.lit < 0.5]
         if not ok:
             for b in big:
                 roi = self._box(b, 2, image.shape)
@@ -665,15 +763,16 @@ class BallTracker:
         first_colour = self.sat_ball is None
         if first_colour:                # the first view sets the colour model; clean views refine it
             self.sat_ball = c.sat
-        # the model (size, colour) learns only from whole, round, saturated, nearly still views: a
-        # motion-blurred ball is narrower and paler in the colour mask than the ball itself
+        # the model (size, colour) learns only from whole, round, saturated, nearly still views seen in
+        # the open: a motion-blurred ball is narrower and paler in the colour mask than the ball itself
         D = 2.0 * self.r
         clean = (c.elong <= 1.25 and not c.sub and not c.cut and c.disc_fill >= 0.68 and speed_px < 0.25 * D
                  and 0.75 <= c.width / D <= 1.33
-                 and (self.sat_ball is None or c.sat >= self.sat_learned_frac * self.sat_ball))
+                 and (self.sat_ball is None or c.sat >= self.sat_learned_frac * self.sat_ball)
+                 and c.lit == 0)
         # a partial or background-difference blob has a less certain centre; a blob narrower than the
         # ball (cut by an occluder or our projection) may be off by up to half the missing width
-        r_meas = 1.0 if clean or c.elong > 1.25 and not c.sub else 4.0
+        r_meas = 1.0 if clean or c.elong > 1.25 and not c.sub and c.lit == 0 else 4.0
         if c.width < 0.75 * 2 * self.r:
             r_meas = max(r_meas, ((2 * self.r - c.width) / 2) ** 2)
         self.kf.update(t, c.centre, r=r_meas)
@@ -701,6 +800,7 @@ class BallTracker:
             self.model_last = (self.r, self.sat_ball)
         self.r = self.r0 = self.prior_r
         self.sat_ball = None
+        self.ball_bgr = None            # the colour looked for under our own light goes with it
 
     def _coast(self, t, proj_mask=None):
         """No measurement: show the prediction only while it is still precise (D-010): its SD must stay
