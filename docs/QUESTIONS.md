@@ -163,3 +163,19 @@ you think the gate or the referee is wrong. Never change a protected file instea
   start/stop guards asymmetric, or add an orientation cell, so a reversed read always fails the
   guards.
 
+
+## Q-13 (2026-12-19) AC-2.3 scores inf when the pendulum's third zero crossing falls on the last frame
+- Gate: AC-2.3 `S1_clean.phys_rel_err.half_period` (`livewall/metrics/kinematics.py::_estimate`,
+  pendulum branch). The estimate needs at least 3 sign changes of the shown x; with fewer, the key
+  is missing and `physics_errors` scores inf.
+- What happens: the reference is computed on the dense ground truth at the same frame times. When a
+  clip has exactly 3 crossings and the third is between the last two frames, the reference has it,
+  but a shown position within ordinary tracking noise of the pivot line on the last frame removes it,
+  and the clip scores inf.
+- Evidence (PR #14 qc, fresh S1 pair 10028, pendulum seed 10029): on the last frame the true x is
+  −0.43 mm and the shown x is +1.18 mm (noise about 1 mm per axis), so the shown track has 2
+  crossings and AC-2.3 fails, on main and on PR #14 alike. Seen once in 40 fresh pairs; seeds 0, 1,
+  2000, 2001 are not affected. No causal or non-causal display can fix a sign flip within its
+  noise at the very last sample.
+- Ask: ignore a crossing in the last interval (or compare the mean over the crossings both tracks
+  share), so a 1–2 mm difference on one frame cannot turn the half-period error into inf.
