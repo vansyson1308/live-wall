@@ -72,6 +72,11 @@ front of the wall; O2 throws toward the camera; O3 on the wall.
   frame — the decoder must locate the strip itself. **blend_wrong_rate**: every 3rd frame blends two
   consecutive counters (projector refreshed mid-exposure); returning anything other than one of the
   two, or None, is wrong.
+- **G2G.reversed_reject_rate**: 120 strips shown mirrored or turned 180°; the decoder must return None.
+- **G2G_VIDEO.\***: a synthetic 240 fps phone video (`synth/g2gvideo.py`, 40 events): LED ROI and wall
+  ROI given; each frame integrates light over its exposure; the response starts on the next 60 Hz
+  refresh and rises in 8 ms. `per_event_p95_abs_err_ms` against the true latency, `detect_rate`
+  (events matched within 20 ms of the LED onset), `spurious_events` (reported events with no match).
 - **STAIR.median_rel_abs_err / abs_median_bias / median_trials**: 200 simulated 2AFC Weibull observers
   (2% lapse, random slope/threshold), start 2–4× above threshold; error vs. the true 79.4% point.
 
@@ -99,8 +104,18 @@ reaches it; values are ≥ 1.1× the reference where the reference is simple.
   ran ≥ 20 trials.
 - **STUDY.injected_delay_abs_err_ms_p95**: |displayed delay − requested| over 6 delays × 3 seeds, camera
   60 fps (0.4 ms jitter) vs display 59.94 Hz with a random phase (D-017).
-- **APP.frames_ok** = 1 if `livewall.app.run()` returns one output frame per input frame and draws on
-  ≥ 90% of them; **APP.p95_frame_ms** per-frame processing time (reference machine only).
+- **APP.frames_ok** = 1 if `livewall.app.run()` returns one output frame per input frame and changes
+  ≥ 15 pixels within 25 px of the true ball on ≥ 90% of the frames where the ball is visible (D-020); **APP.p95_frame_ms** per-frame processing time (reference machine only).
+
+- **APP_PROJ.marker_present_rate / marker_err_cm_p95** (D-021): 2 simulated rooms × (projectile, free
+  fall). `projector.calibrate(sim.capture)` → `app.ProjectorRenderer(H, cam).render(t, frame)` →
+  720×1280 BGR projector frame. The ball marker is the pure-green (0,255,0) blob; it is mapped through
+  the TRUE projector→wall homography and compared with the ball's true position at t + 60 ms. Scored on
+  visible frames after 0.15 s whose motion is smooth from 210 ms before to 8 ms after t + 60 ms; no
+  marker = 100 cm.
+- **APP_G2G.same_frame_rate / false_on_frames** (D-021): `app.G2GResponder(led_roi).render(t, frame)`
+  gets 600 camera frames with an LED toggling; the projector frame must be lit (mean > 20) on every
+  frame where the LED first appears and never while it is off.
 
 ## 6. Changing a gate
 Never to make a run pass. Open a DECISIONS entry with: the evidence (bench numbers before/after,

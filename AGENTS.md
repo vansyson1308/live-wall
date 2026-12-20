@@ -83,57 +83,34 @@ QUESTIONS.md (what was tried, numbers, why the gate may be wrong) and switch wor
 protected file to get unstuck. When done: write `docs/HANDOFF.md` (gate table, how to run the demo
 on a webcam and on a projector, known limits) and stop.
 
-## Backlog (bench 2026-12-19, baseline system: 20 pass / 30 fail / 5 missing / 2 skip-machine / 8 pending hw)
-Root causes were observed, not guessed; fixes are hypotheses to test. Every gate is reachable by a
-reference implementation (`reports/FEASIBILITY.md`).
+## Backlog — round 2 (owner QC 2026-12-20, D-020/D-021)
+Round 1 (PRs #1–#14) is merged. Referee questions Q-1…Q-14 are answered in D-020; the three tests
+that pinned live modules now use frozen controls, so the blocked gates are open. Open gates:
 
-**M1 tracking**
-- AC-1.4–1.6, 1.13, 2.2, 2.6 (S2_hard: availability 0, false lock 1.0): initialises on the largest
-  ball-coloured blob = the orange poster; skin hands and colour cast add more. Try: initialise only on
-  *moving* candidates (frame difference / running background), size and circularity priors from the
-  known ball radius in px, per-clip adaptive colour model.
-- AC-1.9/1.10 (S4: availability 0.75, false lock 0.09, P95 inf): the closed-loop trail and the virtual
-  ball sit on top of the real ball. Try: predict what the camera sees of our own projection and detect
-  the *residual*; motion consistency with the track; or an overlay keep-out gap near the live object
-  (overlay design change → ask the owner via QUESTIONS.md).
+**E projector & app (priority: the owner connects a projector after this round)**
+- AC-5.3 (18.4 cm): `projector.Predictor` = last value. Causal prediction over the 60 ms
+  motion-to-photon (the round-1 lead prepared a quadratic predictor: 2.71 cm).
+- AC-5.8/5.9 (missing): `app.ProjectorRenderer` (SPEC §4.2 contract): tracker → wall metres →
+  predictor → `proj_from_world` → pure-green marker on a black 720×1280 frame; also feed what was drawn
+  back as the tracker's `proj_mask`.
+- AC-5.10/5.11 (missing): `app.G2GResponder` (latency-test mode).
+- CLI, not gated but required by docs/HARDWARE_RUNBOOK.md: `python -m livewall calibrate`,
+  `app --projector room.json --display K`, `app --g2g`, and `python -m livewall g2g --video`. Fullscreen
+  output on a chosen display; calibrate() wired to a real capture (show pattern, wait ≥ 2 camera
+  frames, return frame); refuse a bad fit with a reason. Unit-test them with fakes (no hardware).
 
-**M2 kinematics**
-- AC-2.7/2.8 (WALK 33.2 cm, 0.40 m/s): `WalkEstimator` maps ankles, which are 6–11 cm above the floor,
-  through the floor homography. Use the heel floor contacts (Halpe 24/25), keep a position when one
-  heel drops out, then a causal filter for velocity. Reference reaches 1.3 cm / 0.135 m/s.
+**C instrument**
+- AC-3.9 (0.49): the barcode strip reads mirrored/rotated as another code. Make it orientation-proof
+  (e.g. asymmetric guards or fixed sentinel payload bits) without breaking AC-3.4/3.7.
+- AC-3.10–3.12 (missing): `latency/video.py: analyze_video` for 240 fps phone videos; the LED rises
+  within one frame, so use the partly lit first frame; the wall response rises over ~2 frames.
 
-- AC-2.9..2.15, 2.21, 2.22 (SCALE, baseline median of nominal/measured): no outlier handling, no
-  interval, no refusal (R1 p95 6.0%, coverage 0, R3 honest 0, R4 refuse 0.35). Implement MAGE's MAP
-  (D-013, formulas in the catalogue header): Student-t per ruler in log space, one shared size per
-  category, RANSAC across categories, grid posterior for the interval, refuse when ±5% is not met.
-- AC-2.16..2.19 (OFFPLANE, baseline intersects rays with the wall): pos 48 cm, g 34%, flag 0.67. Depth
-  from the known ball radius (Z = f·R/r), causal smoothing of 1/r, keep O3 exact (AC-2.20/2.23 already
-  pass: do not regress them), planar flag from the depth trend.
+**B kinematics & geometry**
+- AC-2.16–2.18 (O12 pos 48 cm, g 34%, speed 28%): depth from the known ball radius in
+  `depth.OffPlaneEstimator` (feasibility reference: 3.8 cm / 9.1% / 8.7%), keep O3 exact (AC-2.20/2.23).
 
-**M3 study instrument**
-- AC-3.3 (per-event P95 7.3 ms): onsets are taken at a fixed threshold, so the slow, dim response is
-  detected late. Estimate the start of each rise (normalise per edge, extrapolate the rising slope).
-- AC-3.4/3.7 (decode 0.825, blend wrong 0.05): with true corners the decoder reaches 1.0 / 0.0, so the
-  loss is in `locate_barcode` (corner precision). Try sub-pixel corners, refine on the frame edges.
-- AC-3.5 (0.107): 12 reversals is short; more reversals within 80 trials or ML/QUEST+ estimation.
-
-**M4 sketch** (`livewall/sketch/extract`, baseline refuses everything: accuracy 0). Input is pen
-strokes (D-016). Classify strokes into lines / circles / short dashes / other (fit and residuals,
-merge split lines), then match the closed library by structure (what stands on what, which side the
-ball is), measure angle and length on the fitted lines, refuse when any stroke is unexplained.
-
-**M5 projector & app** (`projector.py`): calibration baseline assumes the projector fills the camera
-(72 px error): project white/black frames to normalise the wall, then a checkerboard or Gray code,
-fit the homography, resolve the corner order (budget 60 captures). Predictor baseline shows the last
-position (18.4 cm lag at 3 m/s): extrapolate over the 60 ms motion-to-photon. `livewall/app.py` does
-not exist: `run(source, headless, max_frames) -> {"frames", "out_frames", "frame_ms"}`, plus a
-`python -m livewall app --webcam 0` command for the real demo (screen mode, keyboard to switch modes,
-latency HUD).
-
-**M5 study** (`study/runner.py` not implemented; `inject.DelayLine` picks the latest frame before the
-target: p95 16.0 ms): implement `run_session`/`replay` (seeded interleaving, replay from logged
-answers, byte-identical canonical JSON) and pick the captured frame nearest to the target time;
-log the actual delay of every trial.
+**A tracking (robustness, no gate moves)**: do not learn the ball's size from a partial first view
+(S3 9040); in-gate `born` rule for a second ball-like object; `_refit` cost on S4 frames.
 
 ## Done means
 Gate table in `reports/BENCH.md` shows PASS for every gate of the milestone, the unit tests are green,

@@ -49,8 +49,8 @@ gates:
   # ---------- M2b: metric scale without a tape measure (MAGE, arXiv 2612.17342; D-013) ----------
   - {id: AC-2.9, milestone: M2, metric: SCALE.R1.median_rel_err, op: "<=", value: 0.01,
      why: "MAGE dataset posterior scale SD: median 1.62%; classroom rulers (A4, tiles) are tighter"}
-  - {id: AC-2.10, milestone: M2, metric: SCALE.R1.p95_rel_err_accepted, op: "<=", value: 0.02,
-     why: "g error is proportional to scale error; AC-2.1 allows 2%"}
+  - {id: AC-2.10, milestone: M2, metric: SCALE.R1.p95_rel_err_accepted, op: "<=", value: 0.025,
+     why: "g error follows scale error; 0.02 failed ~2% of honest 400-scene blocks (Q-9, D-020)"}
   - {id: AC-2.11, milestone: M2, metric: SCALE.R1.refuse_rate, op: "<=", value: 0.02}
   - {id: AC-2.12, milestone: M2, metric: SCALE.R1.coverage95, op: ">=", value: 0.90,
      why: "the reported 95% interval must mean 95%"}
@@ -87,6 +87,12 @@ gates:
      why: "decoder must locate the strip itself (no corners given)"}
   - {id: AC-3.7, milestone: M3, metric: G2G.blend_wrong_rate, op: "<=", value: 0.0,
      why: "a frame blending two consecutive codes may decode to either or to None, never to a third"}
+  - {id: AC-3.9, milestone: M3, metric: G2G.reversed_reject_rate, op: ">=", value: 0.99,
+     why: "a mirrored or 180-degree strip must be refused, never read as another frame (Q-12, D-021)"}
+  - {id: AC-3.10, milestone: M3, metric: G2G_VIDEO.per_event_p95_abs_err_ms, op: "<=", value: 2.0,
+     why: "the owner's tool on a 240 fps phone video; reference 0.75-1.1 ms (D-021)"}
+  - {id: AC-3.11, milestone: M3, metric: G2G_VIDEO.detect_rate, op: ">=", value: 0.98}
+  - {id: AC-3.12, milestone: M3, metric: G2G_VIDEO.spurious_events, op: "<=", value: 0}
   - {id: AC-3.5, milestone: M3, metric: STAIR.median_rel_abs_err, op: "<=", value: 0.10,
      why: "1-up/3-down staircase recovers simulated observers' 79.4% point (per observer)"}
   - {id: AC-3.8, milestone: M3, metric: STAIR.abs_median_bias, op: "<=", value: 0.05,
@@ -115,6 +121,13 @@ gates:
      why: "a logged session replays bit-for-bit (seeded injectors, recorded inputs)"}
   - {id: AC-5.5, milestone: M5, metric: STUDY.injected_delay_abs_err_ms_p95, op: "<=", value: 9.0,
      why: "60 fps camera and 59.94 Hz projector are not synchronised: best possible ~half a frame (D-017); log the actual delay per trial"}
+  - {id: AC-5.8, milestone: M5, metric: APP_PROJ.marker_present_rate, op: ">=", value: 0.95,
+     why: "end to end in simulation: calibrate, track, predict, draw in projector pixels (D-021)"}
+  - {id: AC-5.9, milestone: M5, metric: APP_PROJ.marker_err_cm_p95, op: "<=", value: 2.0,
+     why: "light lands on the ball 60 ms later; reference 1.2 cm p95 (D-021)"}
+  - {id: AC-5.10, milestone: M5, metric: APP_G2G.same_frame_rate, op: ">=", value: 1,
+     why: "latency-test mode lights the response on the frame the LED is first seen (D-021)"}
+  - {id: AC-5.11, milestone: M5, metric: APP_G2G.false_on_frames, op: "<=", value: 0}
   - {id: AC-5.6, milestone: M5, metric: APP.frames_ok, op: ">=", value: 1,
      why: "the demo app runs headless on a synthetic clip and draws the overlay on >= 90% of frames"}
   - {id: AC-5.7, milestone: M5, metric: APP.p95_frame_ms, op: "<=", value: 33.0, reference_machine_only: true,

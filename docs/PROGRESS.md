@@ -44,14 +44,10 @@ Update after every merge. A fresh session reads this first and continues from "N
   ad-hoc scripts need PYTHONPATH=<worktree> (the editable install otherwise loads the main checkout).
 - One worktree per round under ../wt/<branch>; reviewer and qc get their own read-only checkouts.
 
-## Next
-- Owner: hidden-seed QC, then `MILESTONE` and
-  `reports/RATCHET.json` (AGENTS.md rule 8); decide Q-1 and Q-2 (they unblock AC-5.3 and AC-2.16–2.18)
-  and the other questions in docs/QUESTIONS.md.
-- A (no bench gate moves; hidden-seed robustness): do not learn the ball's size from a first lock on
-  a partial view (S3 9040); the reviewer's in-gate `born` rule for a second ball-like object; #13's
-  `_refit` cost on S4 frames.
-- B (no bench gate moves): a more robust velocity-jump restart in the live velocity under heavy-tailed
-  noise or outliers (PR #14 reviewer N2), and the 120 fps span laws.
-- E/M6: an app mode that drives the projector through `proj_from_world` (HANDOFF › projector).
-- Blocked by the referee: AC-5.3 (Q-1), AC-2.16–2.18 (Q-2).
+## Next (round 2, see AGENTS.md › Backlog)
+- Owner QC 2026-12-20 (D-020): referee fixes for Q-1, Q-2, Q-3, Q-8, Q-9, Q-10, Q-13; new
+  projector-readiness gates AC-3.9–3.12, AC-5.8–5.11 (D-021). MILESTONE → M1 (all M1 gates pass on every seed set), RATCHET = every gate passing now.
+- E first: AC-5.3, 5.8–5.11 and the hardware CLI (calibrate, app --projector, app --g2g, g2g --video).
+- C: AC-3.9 orientation-proof strip; AC-3.10–3.12 phone-video tool.
+- B: AC-2.16–2.18 depth from ball size.
+- A: robustness items (no gate moves).
