@@ -97,14 +97,30 @@ def test_velocity_handles_gaps_without_inventing_numbers():
 
 # ---------- injectors: the study's independent variables must be exact ----------
 def test_delay_line_exact():
+    # D-017 contract: the frame shown is the captured frame nearest to t - delay (at most half a
+    # frame off), never one captured after t; the old "latest at or before t - delay" rule was
+    # up to a whole frame off.
     d = DelayLine(0.1)
     fps = 60.0
     for i in range(120):
         d.push(i / fps, i)
-        shown = d.read_with_t(i / fps)
-        if i / fps >= 0.1:
+        t = i / fps
+        shown = d.read_with_t(t)
+        if t >= 0.1:
             tc = shown[0]
-            assert i / fps - 0.1 - 1 / fps < tc <= i / fps - 0.1 + 1e-9
+            assert abs(tc - (t - 0.1)) <= 0.5 / fps + 1e-9 and tc <= t
+            assert d.actual_delay_s == pytest.approx(t - tc)
+    # unsynchronised display (59.94 Hz) reading a 60 fps line: still within half a frame
+    d = DelayLine(0.1)
+    cam = iter(np.arange(0, 3, 1 / fps))
+    tc_next = next(cam)
+    for t in 0.004 + np.arange(0, 2.9, 1 / 59.94):
+        while tc_next is not None and tc_next <= t:
+            d.push(tc_next, tc_next)
+            tc_next = next(cam, None)
+        shown = d.read_with_t(t)
+        if t >= 0.1 + 1 / fps:
+            assert abs(shown[0] - (t - 0.1)) <= 0.5 / fps + 1e-9 and shown[0] <= t
 
 
 def test_error_injector_statistics():
