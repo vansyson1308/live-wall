@@ -41,6 +41,7 @@ def render_demo(scene_name="projectile", nuisance="CLEAN", delay_ms=0.0, out="re
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     vw = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*"mp4v"), 30, (cam.width_px, cam.height_px))
     ts, xys = [], []
+    refused = False
     for fr in render_clip(scene, cam, 60.0, nuis, seed):
         t0 = now_ns()
         det = tracker.update(fr.image, fr.t, fr.proj_mask)
@@ -51,13 +52,27 @@ def render_demo(scene_name="projectile", nuisance="CLEAN", delay_ms=0.0, out="re
             v = kinematics.velocity(np.array(ts[-9:]), np.array(xys[-9:]))[-1] if len(ts) >= 9 else None
             delay.push(fr.t, (xy, v))
         shown = delay.read_with_t(fr.t)
-        if shown is not None and (not ov.trail or shown[0] != getattr(ov, "_last_t", None)):
-            ov._last_t = shown[0]
-            ov.push(shown[0], *shown[1])
-        img = ov.draw(fr.image.copy())
+        if shown is None:
+            # refused (startup, capture gap, stall): draw nothing from the delayed stream and say
+            # why, instead of a stale or undelayed frame under a HUD claiming the requested delay
+            img = fr.image.copy()
+            refused = True
+            hud2 = f"nothing shown: {delay.reason}"
+        else:
+            if refused:   # start a fresh trail/graph: no line drawn across the refused stretch
+                ov.trail.clear()
+                ov.series.clear()
+                refused = False
+            if not ov.trail or shown[0] != getattr(ov, "_last_t", None):
+                ov._last_t = shown[0]
+                ov.push(shown[0], *shown[1])
+            img = ov.draw(fr.image.copy())
+            hud2 = f"actual delay of this frame {delay.actual_delay_s * 1000:.0f} ms"
         sw_ms = (now_ns() - t0) / 1e6
-        cv2.putText(img, f"software {sw_ms:5.1f} ms | injected delay {delay_ms:.0f} ms | t={fr.t:4.2f}s",
-                    (20, cam.height_px - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
+        cv2.putText(img, f"software {sw_ms:5.1f} ms | requested delay {delay_ms:.0f} ms | t={fr.t:4.2f}s",
+                    (20, cam.height_px - 45), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
+        cv2.putText(img, hud2[:110], (20, cam.height_px - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+                    (255, 255, 255), 2, cv2.LINE_AA)
         if fr.index % 2 == 0:  # 60 fps capture -> 30 fps video
             vw.write(img)
     vw.release()
