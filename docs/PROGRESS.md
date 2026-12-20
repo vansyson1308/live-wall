@@ -3,15 +3,15 @@
 Update after every merge. A fresh session reads this first and continues from "Next".
 
 ## Status (main)
-- Bench 2026-12-19, baseline system: 20 pass / 30 fail / 5 missing / 2 skip-machine / 8 pending hw.
-  Re-run 2026-12-18 on the run machine (Linux x86_64, 4 cores, 15 GB, Python 3.13, ~95 s/bench): same
-  totals on seed 0 and on --seed-start 2000; unit suite 46 passed.
-- main is unchanged by the autonomous run: the agent may not merge (Q-7). Approved rounds wait as open
-  PRs; the table below says which are ready.
-- Open gates by workstream: A tracking (AC-1.4–1.6, 1.9, 1.10, 1.13, 2.2, 2.6), B kinematics &
-  geometry (AC-2.7–2.10, 2.12, 2.13, 2.15–2.19, 2.21, 2.22), C instrument & study (AC-3.3–3.5, 3.7,
-  5.4, 5.5), D sketch (AC-4.1–4.3), E projector & app (AC-5.1–5.3, 5.6, 5.7).
-
+- main df0d635 (2026-12-20): the owner squash-merged every round of the autonomous run (#1–#14).
+  Checked by the lead on this run machine at load < 1: PROTECTED OK, unit suite 571 passed, bench
+  50 pass / 4 fail / 0 missing / 3 skip-machine(PASS) / 8 pending hw on seed 0 and on --seed-start 2000
+  (AC-3.1 8.0 / 9.2 ms, AC-3.2 1.7 / 2.0 ms); every non-timing value equals the final table in
+  docs/HANDOFF.md. CI on main green. `reports/` on main still held #14's branch run (20 pass); the
+  lead's docs PR after the merges commits a fresh seed-0 run of main (2026-12-20 04:07, load 0.2).
+- Before the run (db58a7f): 20 pass / 30 fail / 5 missing / 2 skip-machine / 8 pending hw.
+- Open software gates: AC-2.16–2.18 (Q-2) and AC-5.3 (Q-1), both blocked by the referee. M6 is
+  hardware.
 ## Rounds
 | Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
 |---|---|---|---|---|---|
@@ -44,18 +44,10 @@ Update after every merge. A fresh session reads this first and continues from "N
   ad-hoc scripts need PYTHONPATH=<worktree> (the editable install otherwise loads the main checkout).
 - One worktree per round under ../wt/<branch>; reviewer and qc get their own read-only checkouts.
 
-## Next
-- Ready, awaiting owner merge: #1, #2, #3, #4, #6, #7, #8, #9, #10, #11, #12, #13, #14 (+ #5 lead docs). Merge order,
-  conflicts and the post-merge bench: docs/HANDOFF.md › Merging. Combined check of the first 9 (scratch
-  tree): 40 pass / 14 fail on seeds 0 and 2000, no regression (Q-7).
-- A: #12 (1802407) and #13 (8e7f56c, stacked on #12) ready. Merge #12 first, then #13. Candidate next A round (hidden-seed robustness, no bench
-  gate moves): do not learn the ball's size from a first lock on a partial view (S3 9040), and the
-  reviewer's in-gate `born` rule for a second ball-like object.
-- B: round B4 = PR #14 (live displayed velocity; AC-2.5 margin on hidden seeds, CI's seed-start 1000
-  0.0526 → 0.0371) ready at 9a9afca. Candidate next B round (no bench gate moves): a more robust
-  velocity-jump restart under heavy-tailed noise or outliers (reviewer N2), and the 120 fps span laws.
-- Lead's combined check (all 13 PRs, #14 at 9a9afca, load 1–3): 50 pass + 3 skip(PASS), 4 FAIL (all
-  blocked by the referee) on seeds 0, 2000 and 1000; AC-3.1 9.9–10.4 ms, AC-3.2 2.1–2.2 ms; PROTECTED
-  OK; unit suite passes. The autonomous run ended here: docs/HANDOFF.md has the final table, the merge
-  order, how to run the app on a webcam and a projector, known limits and open questions.
-- Blocked by the referee: AC-5.3 (Q-1), AC-2.16–2.18 (Q-2).
+## Next (round 2, see AGENTS.md › Backlog)
+- Owner QC 2026-12-20 (D-020): referee fixes for Q-1, Q-2, Q-3, Q-8, Q-9, Q-10, Q-13; new
+  projector-readiness gates AC-3.9–3.12, AC-5.8–5.11 (D-021). MILESTONE → M1 (all M1 gates pass on every seed set), RATCHET = every gate passing now.
+- E first: AC-5.3, 5.8–5.11 and the hardware CLI (calibrate, app --projector, app --g2g, g2g --video).
+- C: AC-3.9 orientation-proof strip; AC-3.10–3.12 phone-video tool.
+- B: AC-2.16–2.18 depth from ball size.
+- A: robustness items (no gate moves).

@@ -48,8 +48,22 @@ capture-arrival. Camera exposure, USB and projector scan-out are measured glass-
 
 ## 4. Surfaces
 4.1 **Screen mode (now):** camera image + overlay on the laptop screen.
-4.2 **Projector mode (M6):** overlay drawn in projector pixels through `H_proj_from_world`, estimated by
-projecting a pattern and detecting it with the camera (M5 builds and tests this in simulation).
+4.2 **Projector mode (built and gated in simulation in M5, measured on hardware in M6):** the overlay is
+drawn in projector pixels through `H_proj_from_world`, estimated by projecting patterns and detecting
+them with the camera. Contracts (D-021):
+- `livewall.app.ProjectorRenderer(H_cam_from_proj, cam)`: `.render(t, camera_frame)` → 720×1280 BGR
+  projector frame, black except what we draw; the ball marker is a filled pure-green (0,255,0) disc
+  at the position predicted for t + motion-to-photon; nothing else on the frame is pure green. The
+  projector feedback path (§4.3) receives what it drew, mapped into camera pixels.
+- `livewall.app.G2GResponder(led_roi)`: `.render(t, camera_frame)` → projector frame, a white response
+  patch (or full white) on every frame where the LED in `led_roi` is on, black otherwise.
+- CLI: `python -m livewall calibrate --webcam N --display K --out room.json` (fullscreen patterns on
+  projector display K, waits until the camera sees each one, saves `H_cam_from_proj` + the wall
+  camera + a reprojection report and refuses a bad fit); `python -m livewall app --projector
+  room.json --display K` (fullscreen projector output); `python -m livewall app --g2g --led-roi
+  x,y,w,h --display K` (latency-test mode with the frame-counter barcode on screen);
+  `python -m livewall g2g --video phone.mp4 --led-roi … --wall-roi …` (report, `latency.video`).
+  Procedure for the owner: docs/HARDWARE_RUNBOOK.md.
 4.3 **Projector feedback:** the camera sees what we project. Overlays may share the ball's colour.
 The tracker receives `proj_mask` (what we drew, mapped into camera pixels) and must neither lock onto
 it (AC-1.9) nor lose the real ball when they overlap (AC-1.10). In simulation (S4) the loop is closed:

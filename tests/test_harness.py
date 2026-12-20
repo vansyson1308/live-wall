@@ -185,11 +185,16 @@ def test_system_and_world_share_the_catalogue():
 
 
 def test_r3_is_actually_biased():
-    """Every scene in R3 must put the categories at the same extreme (MAGE's failure mode)."""
-    from livewall.scale import estimate_scale, load_catalogue
-    from livewall.synth.rulers import iter_scale_suite
-    cat = load_catalogue()
-    errs = [abs(estimate_scale(sc.rulers, cat).scale / sc.s_true - 1) for sc in iter_scale_suite("R3_correlated_bias", range(100))]
+    """Every scene in R3 must put the categories at the same extreme (MAGE's failure mode). Checks the
+    WORLD with a frozen naive estimator, never the live system (Q-3, D-020)."""
+    from livewall.synth.rulers import iter_scale_suite, load_catalogue
+    cat = load_catalogue()["rulers"]
+
+    def nominal(e):
+        return e["L0"] if e["kind"] == "known" else float(np.exp(np.mean(np.log(e["values"]))))
+
+    errs = [abs(np.median([nominal(cat[r.category]) / r.length_px for r in sc.rulers]) / sc.s_true - 1)
+            for sc in iter_scale_suite("R3_correlated_bias", range(100))]
     assert np.median(errs) > 0.05
 
 
@@ -204,9 +209,26 @@ def test_offplane_radius_matches_depth():
     assert np.abs(uv - clip.centre_px).max() < 1e-9
 
 
-def test_plane_only_estimator_fails_offplane():
-    from livewall.bench import bench_offplane
-    r = bench_offplane(seeds=(0,))
+class _PlaneOnly:
+    """Frozen plane-only baseline (intersect the viewing ray with the wall): the referee's own
+    control, independent of the live livewall.depth module (Q-2, D-020)."""
+
+    def __init__(self, cam):
+        self.cam = cam
+
+    def push(self, t, c, r):
+        d = self.cam.pos[2]
+        return (self.cam.pos[0] + (c[0] - self.cam.cx) * d / self.cam.f_px,
+                self.cam.pos[1] - (c[1] - self.cam.cy) * d / self.cam.f_px, 0.0)
+
+    def planar(self):
+        return True
+
+
+def test_plane_only_estimator_fails_offplane(monkeypatch):
+    import livewall.bench as bench
+    monkeypatch.setattr(bench, "OffPlaneEstimator", _PlaneOnly)
+    r = bench.bench_offplane(seeds=(0,))
     assert r["O12"]["g_rel_err"] > 0.15 and r["O3"]["g_rel_err"] < 0.02
 
 
@@ -242,7 +264,61 @@ def test_projector_sim_capture_budget_and_truth():
         sim.capture(np.zeros((PROJ_H, PROJ_W), np.uint8))
 
 
-def test_baseline_predictor_shows_the_full_lag():
+class _LastValue:
+    """Frozen no-prediction control (Q-1, D-020)."""
+
+    def __init__(self):
+        self.last = None
+
+    def push(self, t, xy):
+        self.last = np.asarray(xy, float)
+
+    def predict(self, t_target):
+        return self.last
+
+
+def test_baseline_predictor_shows_the_full_lag(monkeypatch):
+    import livewall.projector as proj
     from livewall.bench import bench_projector
+    monkeypatch.setattr(proj, "Predictor", _LastValue)
     r = bench_projector(seeds=(0,))
     assert r["sim_dynamic_lag_cm_at_3mps_pred"] > 15     # 3 m/s x 60 ms = 18 cm without prediction
+
+
+# ---------- owner QC round (D-020 / D-021) ----------
+def test_speed_metric_skips_frames_next_to_an_impact():
+    from livewall.metrics.kinematics import _smooth_window
+    from livewall.synth.scenes import default_scenes
+    sc = default_scenes()["free_fall"]
+    tl = sc.physics()["land_t"]
+    assert not _smooth_window(sc, tl + 0.0005, 0.15, 0.008, 0.3)   # straddles the landing
+    assert not _smooth_window(sc, tl - 0.004, 0.15, 0.008, 0.3)    # impact within the next 8 ms
+    assert _smooth_window(sc, tl - 0.05, 0.15, 0.008, 0.3)
+
+
+def test_g2g_video_truth_is_consistent(tmp_path):
+    import cv2
+    from livewall.synth.g2gvideo import FPS, LED_ROI, make_video
+    truth = make_video(str(tmp_path / "v.mp4"), seed=0, n_events=5)
+    cap = cv2.VideoCapture(str(tmp_path / "v.mp4"))
+    assert abs(cap.get(cv2.CAP_PROP_FPS) - FPS) < 1
+    x, y, w, h = LED_ROI
+    vals = []
+    while True:
+        ok, fr = cap.read()
+        if not ok:
+            break
+        vals.append(fr[y:y + h, x:x + w].mean())
+    first_lit = int(np.argmax(np.array(vals) > 120))
+    assert abs(first_lit / FPS - truth[0][0]) < 2 / FPS
+    assert all(30 < lat < 120 for _, lat in truth)
+
+
+def test_green_marker_detector():
+    import cv2
+    from livewall.bench import _green_marker
+    img = np.zeros((720, 1280, 3), np.uint8)
+    assert _green_marker(img) is None
+    cv2.circle(img, (300, 200), 10, (0, 255, 0), -1)
+    cv2.circle(img, (900, 500), 10, (0, 200, 255), -1)      # other colours are ignored
+    assert np.allclose(_green_marker(img), [300, 200], atol=0.5)

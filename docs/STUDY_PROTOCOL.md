@@ -68,3 +68,11 @@ from accidental rulers (AC-2.9..2.15; refuses above ±5%), tracking on the wall 
 depth when the ball leaves the plane (AC-2.16..2.19). Injected error levels (from 1 cm) are only
 interpretable once the session log records all three for that classroom; trials in sessions whose
 auto-scale refused, or whose off-plane flag fired, are analysed separately.
+
+## Staircase stop rule and estimator (preregistered, Q-5, D-020)
+1-up/3-down on a multiplicative scale (converges on 79.4% correct). Step ×1.5 until the 2nd reversal,
+then ×1.2. A run ends at its trial budget, 80 trials per condition (one lesson block), never later;
+the reversal count does not end a run. Threshold = geometric mean of an even number of reversals made
+with the final ×1.2 step (the coarse-step reversals are dropped); fewer than 2 such reversals → no
+estimate (reported as missing, not imputed). Simulated accuracy (AC-3.5): median |relative error|
+0.080 over 200 simulated observers.

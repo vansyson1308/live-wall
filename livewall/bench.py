@@ -286,11 +286,137 @@ def bench_app(n_frames=90):
     except NotImplementedError:
         return None
     outs = st.get("out_frames") or []
-    drawn = [o is not None and o.shape == i.shape and np.mean(np.any(o != i, axis=2)) > 0.002
-             for (_, i), o in zip(src, outs)]
+    # a frame counts as drawn only if the overlay changed pixels next to the TRUE ball (Q-8, D-020):
+    # a graph panel or HUD alone does not count
+    yy, xx = np.mgrid[0:cam.height_px, 0:cam.width_px]
+    drawn = []
+    for f, (_, i), o in zip(fr, src, outs):
+        if not f.visible:
+            continue
+        if o is None or o.shape != i.shape:
+            drawn.append(False)
+            continue
+        near = (xx - f.gt_px[0]) ** 2 + (yy - f.gt_px[1]) ** 2 <= 25 ** 2
+        drawn.append(int(np.count_nonzero(np.any(o != i, axis=2) & near)) >= 15)
     ms = st.get("frame_ms") or []
-    return {"frames_ok": 1.0 if len(outs) == n_frames and np.mean(drawn) >= 0.9 else 0.0,
+    return {"frames_ok": 1.0 if len(outs) == n_frames and drawn and np.mean(drawn) >= 0.9 else 0.0,
+            "near_ball_drawn_rate": float(np.mean(drawn)) if drawn else 0.0,
             "p95_frame_ms": float(np.percentile(ms, 95)) if ms else None}
+
+
+def _green_marker(img):
+    """Centroid of the ball marker in a projector frame: pure green BGR (0,255,0), contract in SPEC §4.2."""
+    if img is None or img.ndim != 3:
+        return None
+    m = (img[:, :, 1] >= 250) & (img[:, :, 0] <= 30) & (img[:, :, 2] <= 30)
+    if np.count_nonzero(m) < 20:
+        return None
+    ys, xs = np.nonzero(m)
+    return np.array([xs.mean(), ys.mean()])
+
+
+def bench_app_projector(seeds=(0, 1)):
+    """M5 end to end in simulation: calibrate the simulated projector with the system's own
+    calibrate(), then the app's ProjectorRenderer turns each camera frame into a projector frame. The
+    green ball marker is mapped through the TRUE projector->wall homography and compared with where
+    the ball really is when the light arrives (frame time + 60 ms motion-to-photon)."""
+    from livewall.metrics.kinematics import _smooth_window
+    from livewall.synth.projcam import MOTION_TO_PHOTON_S, ProjectorCameraSim
+    from livewall.synth.scenes import default_scenes
+    from livewall.synth.suites import CLEAN
+    app, proj = _system("livewall.app"), _system("livewall.projector")
+    if app is None or proj is None or not hasattr(app, "ProjectorRenderer"):
+        return None
+    errs, present = [], []
+    for s in seeds:
+        sim = ProjectorCameraSim(s)
+        try:
+            H = proj.calibrate(sim.capture)
+        except (NotImplementedError, RuntimeError):
+            H = None
+        if H is None:
+            return {"marker_present_rate": 0.0, "marker_err_cm_p95": float("inf")}
+        for name in ("projectile", "free_fall"):
+            sc = default_scenes(s)[name]
+            rend = app.ProjectorRenderer(H, sim.cam)
+            for f in render_clip(sc, sim.cam, 60.0, CLEAN, s):
+                out = rend.render(f.t, f.image.copy())
+                ta = f.t + MOTION_TO_PHOTON_S
+                if not (f.visible and f.t >= 0.15 and ta < sc.duration
+                        and _smooth_window(sc, ta, MOTION_TO_PHOTON_S + 0.15, 0.008, 0.3)):
+                    continue
+                c = _green_marker(out)
+                present.append(c is not None)
+                if c is not None:
+                    w = sim.world_from_proj(c[None])[0]
+                    errs.append(float(np.linalg.norm(w - sc.pos(np.array([ta]))[0]) * 100))
+                else:
+                    errs.append(100.0)
+    return {"marker_present_rate": float(np.mean(present)) if present else 0.0,
+            "marker_err_cm_p95": float(np.percentile(errs, 95)) if errs else float("inf"),
+            "marker_err_cm_median": float(np.median(errs)) if errs else float("inf")}
+
+
+def bench_g2g_video(seed=0):
+    """The owner's actual tool: latency from a 240 fps phone video (synthetic, known truth)."""
+    import tempfile
+    from livewall.synth.g2gvideo import LED_ROI, WALL_ROI, make_video
+    vid = _system("livewall.latency.video")
+    if vid is None:
+        return None
+    with tempfile.TemporaryDirectory() as d:
+        path = f"{d}/g2g.mp4"
+        truth = make_video(path, seed)
+        try:
+            res = vid.analyze_video(path, LED_ROI, WALL_ROI)
+        except NotImplementedError:
+            return None
+    ev = (res or {}).get("events") or []
+    errs, found = [], 0
+    for t0, lat in truth:
+        m = [e for e in ev if abs(float(e["t_event_s"]) - t0) < 0.02]
+        if m:
+            found += 1
+            errs.append(abs(float(m[0]["latency_ms"]) - lat))
+        else:
+            errs.append(float("inf"))
+    extra = max(0, len(ev) - found)
+    return {"per_event_p95_abs_err_ms": float(np.percentile(errs, 95, method="higher")),
+            "detect_rate": found / len(truth), "spurious_events": int(extra)}
+
+
+def bench_app_g2g_mode(seed=0, n=600):
+    """The app's latency-test mode: when the LED the camera sees turns on, the projector frame must
+    light the response patch on that same frame (software adds no frame), and only then."""
+    app = _system("livewall.app")
+    if app is None or not hasattr(app, "G2GResponder"):
+        return None
+    rng = np.random.default_rng(4000 + seed)
+    led = (120, 200, 30, 30)
+    resp = app.G2GResponder(led_roi=led)
+    on = np.zeros(n, bool)
+    t0 = 20
+    while t0 < n - 20:
+        d = int(rng.integers(6, 12))
+        on[t0:t0 + d] = True
+        t0 += d + int(rng.integers(15, 40))
+    late, false_on, onsets = [], 0, 0
+    lit_prev = False
+    for i in range(n):
+        fr = np.full((540, 960, 3), 60, np.uint8)
+        fr += rng.integers(0, 6, fr.shape, dtype=np.uint8)
+        if on[i]:
+            x, y, w, h = led
+            fr[y:y + h, x:x + w] = (230, 240, 255)
+        out = resp.render(i / 60.0, fr)
+        lit = out is not None and out.ndim == 3 and float(out.mean()) > 20
+        if on[i] and not on[i - 1]:
+            onsets += 1
+            late.append(0 if lit else 1)
+        if lit and not on[i]:
+            false_on += 1
+        lit_prev = lit
+    return {"same_frame_rate": float(1 - np.mean(late)) if late else 0.0, "false_on_frames": int(false_on)}
 
 
 def bench_g2g(seed=0):
@@ -345,8 +471,23 @@ def bench_g2g(seed=0):
         else:
             ok += got == code
     n_clean = trials - (trials + 2) // 3
+    # a strip seen mirrored (camera preview, front lens) or turned 180 deg must be refused, never read
+    # as another counter value (Q-12, D-020)
+    rev_ok, n_rev = 0, 120
+    for i in range(n_rev):
+        code = int(rng.integers(0, (1 << g2g.N_BITS) - 1))
+        a = g2g.render_barcode(code).astype(np.float32)
+        a = a[:, ::-1] if i % 2 == 0 else a[::-1, ::-1]
+        canvas = np.full((180, 520), 35, np.float32)
+        h, w = a.shape
+        src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+        dst = np.float32([[50, 50], [470, 58], [466, 115], [48, 108]]) + rng.uniform(-8, 8, (4, 2)).astype(np.float32)
+        cv2.warpPerspective(a, cv2.getPerspectiveTransform(src, dst), (520, 180), canvas, borderMode=cv2.BORDER_TRANSPARENT)
+        canvas = cv2.GaussianBlur(canvas, (3, 3), 0.8) + rng.normal(0, 8, canvas.shape)
+        rev_ok += g2g.decode_barcode(np.clip(canvas, 0, 255).astype(np.uint8)) is None
     return {"per_event_p95_abs_err_ms": per_event, "n_paired": int(len(lat)),
-            "barcode_decode_rate": ok / n_clean, "blend_wrong_rate": blend_bad / ((trials + 2) // 3)}
+            "barcode_decode_rate": ok / n_clean, "blend_wrong_rate": blend_bad / ((trials + 2) // 3),
+            "reversed_reject_rate": rev_ok / n_rev}
 
 
 def bench_staircase(n_obs=200, seed=0):
@@ -433,7 +574,10 @@ def main(tracker="baseline", quiet=False, seeds=(0, 1), write=True):
     report["PROJ"] = bench_projector(seeds=tuple(seeds[0] * 1000 + k for k in range(3)) if seeds[0] else (0, 1, 2))
     report["STUDY"] = bench_study(seeds=tuple(seeds[0] * 1000 + k for k in range(3)) if seeds[0] else (0, 1, 2))
     report["APP"] = bench_app()
+    report["APP_PROJ"] = bench_app_projector(seeds=tuple(seeds[0] * 1000 + k for k in range(2)) if seeds[0] else (0, 1))
     report["G2G"] = bench_g2g()
+    report["G2G_VIDEO"] = bench_g2g_video(seed=seeds[0])
+    report["APP_G2G"] = bench_app_g2g_mode(seed=seeds[0])
     report["STAIR"] = bench_staircase()
     report["meta"]["seconds"] = round(time.time() - t0, 1)
     rows = check_gates(report)

@@ -82,3 +82,26 @@
   PR, with builder / reviewer / qc roles (AGENTS.md › Run protocol), merges on green CI with no
   regression, and keeps docs/PROGRESS.md as the memory between sessions. MILESTONE and RATCHET are
   moved only by the owner's QC after hidden-seed re-runs.
+- **D-020 (2026-12-20) Owner QC of the autonomous run; answers to Q-1…Q-14.** Main df0d635 + #15:
+  protected files untouched since db58a7f; unit suite green; bench 50 pass / 4 fail on seed 0 and on
+  unseen seed sets 7000 and 8000 (only the 4 referee-blocked gates fail on 7000; on 8000 AC-2.5/2.6
+  also failed, all from the Q-10 artefact). Referee fixes, each a referee bug the agent found:
+  Q-1/Q-2/Q-3 the three tests now use frozen controls (`_LastValue`, `_PlaneOnly`, a naive median)
+  instead of the live modules; Q-10 a frame is scored only if the true motion is smooth (no velocity
+  jump, sampled every 2 ms) from 150 ms before to 8 ms after it (landing, bounce, floor contact);
+  Q-13 a pendulum crossing in the last frame interval is ignored by both estimate and reference;
+  Q-8 AC-5.6 counts a frame as drawn only if pixels changed within 25 px of the true ball;
+  Q-9 AC-2.10 0.02 → 0.025 (an honest estimator failed ~2% of 400-scene blocks at 0.02).
+  Decisions without code change: Q-4 the shipped tracker passes every tracking gate on seeds 0, 1000,
+  2000, 7000 and 8000, which is the reachability evidence; Q-5 stop rule written into
+  STUDY_PROTOCOL; Q-6 PR-body footers are added by the hosting tool, commits are clean — accepted;
+  Q-11 "planar" means no evidence of a depth SD above 3 cm, and any UI showing it must also show
+  `detectable_sd_m`; Q-12 approved: orientation-proof strip, gated (AC-3.9); Q-14 no change: the
+  case is 2–3 clips in 150 and the 0.95 threshold already absorbs it.
+- **D-021 Projector readiness gates (simulation).** Before the owner connects a projector the
+  software must pass end to end what it will do on the wall: AC-5.8/5.9 calibrate the simulated
+  projector with the system's own calibrate(), track, predict 60 ms ahead and draw the ball marker in
+  projector pixels (reference p95 1.2 cm); AC-5.10/5.11 the latency-test mode lights the response on
+  the frame the LED is first seen and never otherwise; AC-3.10–3.12 the glass-to-glass tool works on
+  a 240 fps phone video with partial-frame exposure (reference 0.75–1.1 ms p95); AC-3.9 a mirrored or
+  rotated barcode strip is refused. Every value is reached by a reference (reports/FEASIBILITY.md).
