@@ -7,8 +7,8 @@ Update after every merge. A fresh session reads this first and continues from "N
   Checked by the lead on this run machine at load < 1: PROTECTED OK, unit suite 571 passed, bench
   50 pass / 4 fail / 0 missing / 3 skip-machine(PASS) / 8 pending hw on seed 0 and on --seed-start 2000
   (AC-3.1 8.0 / 9.2 ms, AC-3.2 1.7 / 2.0 ms); every non-timing value equals the final table in
-  docs/HANDOFF.md. CI on main green. `reports/` on main still holds #14's branch run: re-run
-  `python -m livewall bench` on an idle machine and commit it (HANDOFF › Merging).
+  docs/HANDOFF.md. CI on main green. `reports/` on main still held #14's branch run (20 pass); the
+  lead's docs PR after the merges commits a fresh seed-0 run of main (2026-12-20 04:07, load 0.2).
 - Before the run (db58a7f): 20 pass / 30 fail / 5 missing / 2 skip-machine / 8 pending hw.
 - Open software gates: AC-2.16–2.18 (Q-2) and AC-5.3 (Q-1), both blocked by the referee. M6 is
   hardware.
@@ -45,7 +45,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 - One worktree per round under ../wt/<branch>; reviewer and qc get their own read-only checkouts.
 
 ## Next
-- Owner: bench on an idle machine and commit `reports/`; hidden-seed QC, then `MILESTONE` and
+- Owner: hidden-seed QC, then `MILESTONE` and
   `reports/RATCHET.json` (AGENTS.md rule 8); decide Q-1 and Q-2 (they unblock AC-5.3 and AC-2.16–2.18)
   and the other questions in docs/QUESTIONS.md.
 - A (no bench gate moves; hidden-seed robustness): do not learn the ball's size from a first lock on
