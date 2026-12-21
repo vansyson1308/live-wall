@@ -496,6 +496,7 @@ MASK_MARGIN_PX = 2           # camera px: blur, camera shake, calibration error
 LEARN_DARK_S = 0.20          # learn_light: clean wall seen for this long, then the spots
 LEARN_LIT_S = 0.25
 LEARN_GRID = (6, 4)          # spots across and down: many wall colours, a few percent of the wall
+KEEP_LIGHT_S = 1.5           # history of our own light; motion_to_photon_s is below 1 s
 FPS_FRAMES = 15              # the frame rate is the median interval of this many frames
 
 
@@ -511,7 +512,7 @@ class ProjectorRenderer:
       stage_ms   software time of this call: mask (our light in this frame), track, predict, draw
     learn_light(t, camera_frame) -> projector frame: call it instead of render() until `learning` is False
     (about 0.7 s), with nobody in front of the wall. `light` says what came of it.
-    reset() forgets the ball and the light.
+    reset() forgets the ball and the light: learn again (the room light changed, somebody stood in the way).
 
     H_cam_from_proj: from projector.calibrate; cam: the wall camera it was made with. Unusable ones raise
     ValueError here. A camera frame of another size than `cam` is refused (reason, no marker).
@@ -520,7 +521,7 @@ class ProjectorRenderer:
     def __init__(self, H_cam_from_proj, cam: WallCamera, motion_to_photon_s: float = MOTION_TO_PHOTON_S,
                  ball_radius_m: float = BALL_RADIUS_M, tracker: str = "baseline"):
         for name, v, hi in (("motion_to_photon_s", motion_to_photon_s, 1.0), ("ball_radius_m", ball_radius_m, 0.5)):
-            if not (math.isfinite(v) and 0 < v < hi):
+            if not 0 < _seconds(v) < hi:
                 raise ValueError(f"{name} must be between 0 and {hi:g}, got {v!r}")
         if tracker not in REGISTRY:
             raise ValueError(f"unknown tracker {tracker!r}; known: {', '.join(sorted(REGISTRY))}")
@@ -543,7 +544,10 @@ class ProjectorRenderer:
         self.ball_m = self.marker_m = None
         self.status, self.reason = "no frame", "no camera frame yet"
         self.stage_ms = dict.fromkeys(("mask", "track", "predict", "draw"), 0.0)
-        self.relearn_light()
+        self.learning = True
+        self.light = "not learnt: call learn_light() before the session"
+        self._follows = False                                 # did the tracker report a ball in the last frame?
+        self._learn_t = None                                  # start of the learning phase
 
     # -- one frame
     def render(self, t: float, camera_frame) -> np.ndarray:
@@ -627,20 +631,14 @@ class ProjectorRenderer:
             return None
         uv = np.clip(uv, -4 * PROJ_W, 5 * PROJ_W)             # far enough not to change what is visible
         cv2.fillPoly(out, [np.round(uv * 16).astype(np.int32)], MARKER_BGR, cv2.LINE_8, 4)
-        return max(int(x0), 0), max(int(y0), 0), min(int(x1), PROJ_W), min(int(y1), PROJ_H)
+        x0, y0, x1, y1 = max(int(x0), 0), max(int(y0), 0), min(int(x1), PROJ_W), min(int(y1), PROJ_H)
+        return (x0, y0, x1, y1) if out[y0:y1, x0:x1].any() else None
 
     # -- our own light
     def _sees_through_light(self) -> bool:
         """Can the tracker find the ball under our light? (BallTracker: model learnt, ball's colour known.)"""
         pm = getattr(self.tracker, "pm", None)
         return bool(getattr(pm, "ready", False)) and getattr(self.tracker, "ball_bgr", None) is not None
-
-    def relearn_light(self) -> None:
-        """Start the learning phase again (the room light changed, or somebody stood in the way)."""
-        self.learning = True
-        self.light = "not learnt: call learn_light() before the session"
-        self._follows = False
-        self._learn_t = None
 
     def learn_light(self, t: float, camera_frame) -> np.ndarray:
         """One frame of the learning phase: dark, green spots, dark. The tracker sees every frame of which it
@@ -689,6 +687,8 @@ class _OwnLight:
         while self._on and self._on[-1][0] >= t_on:           # drawn again for the same camera frame
             self._on.pop()
         self._on.append((t_on, patches))
+        while len(self._on) > 1 and self._on[1][0] < t_on - KEEP_LIGHT_S:
+            self._on.popleft()
 
     def _to_camera(self, frame, box):
         x0, y0, x1, y1 = box
@@ -707,8 +707,6 @@ class _OwnLight:
 
     def _around(self, t: float) -> list:
         """The projector frames that may have been on the wall within LIGHT_SLACK_S of t."""
-        while len(self._on) > 1 and self._on[1][0] <= t - 0.5:
-            self._on.popleft()
         out = []
         for i, (on, patches) in enumerate(self._on):
             off = self._on[i + 1][0] if i + 1 < len(self._on) else math.inf      # stays until the next
