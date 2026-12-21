@@ -201,6 +201,8 @@ def test_g2g_weak_led_is_said():
     for i in range(3):
         assert _lit(resp.render(t + i / 60, _frame(100)))
     assert "the LED is only" in resp.reason
+    resp.render(t + 3 / 60, _frame())
+    assert not _lit(resp.render(t + 4 / 60, _frame(82))) and "still bright" in resp.reason      # too little to be it
 
 
 # ---------------------------------------------------------------- a changed scene must not light the wall

@@ -592,14 +592,14 @@ class G2GResponder:
 
     def _elapsed(self, t) -> float:
         """Seconds since the last frame. The frames decide, not the clock: one that stands still, jumps back
-        or is no number counts as 1/60 s per frame, a gap as 0.1 s."""
+        or is no number counts as 1/60 s per frame."""
         try:
             t = float(t)
         except (TypeError, ValueError, OverflowError):
             t = math.nan
         dt = math.nan if self._t is None else t - self._t
         self._t = t if math.isfinite(t) else self._t
-        return min(dt, 0.1) if dt > 0 else 1 / 60
+        return dt if dt > 0 else 1 / 60
 
     # -- decision
     def _judge(self, dt: float, frame) -> bool | None:
