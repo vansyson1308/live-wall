@@ -1,6 +1,6 @@
 # LiveWall bench
 
-- generated: 2026-12-21 21:37:55  |  seeds: [0, 1]  |  tracker: baseline
+- generated: 2026-12-21 22:22:12  |  seeds: [0, 1]  |  tracker: baseline
 - machine: Linux x86_64 x86_64  |  machine_id: unknown
 
 | Gate | Metric | Target | Measured | Result |
@@ -36,14 +36,14 @@
 | AC-2.15 | `SCALE.R2.coverage95` | >= 0.88 | 0.9821 | PASS |
 | AC-2.21 | `SCALE.R3.honest_rate` | >= 0.9 | 1 | PASS |
 | AC-2.22 | `SCALE.R4.refuse_rate` | >= 0.95 | 0.975 | PASS |
-| AC-2.16 | `OFFPLANE.O12.pos3d_rmse_cm` | <= 6.0 | 48.49 | FAIL |
-| AC-2.17 | `OFFPLANE.O12.g_rel_err` | <= 0.1 | 0.3373 | FAIL |
-| AC-2.18 | `OFFPLANE.O12.speed_scale_err` | <= 0.12 | 0.2815 | FAIL |
+| AC-2.16 | `OFFPLANE.O12.pos3d_rmse_cm` | <= 6.0 | 4.175 | PASS |
+| AC-2.17 | `OFFPLANE.O12.g_rel_err` | <= 0.1 | 0.07395 | PASS |
+| AC-2.18 | `OFFPLANE.O12.speed_scale_err` | <= 0.12 | 0.06788 | PASS |
 | AC-2.19 | `OFFPLANE.flag_acc` | >= 0.95 | 1 | PASS |
-| AC-2.20 | `OFFPLANE.O3.g_rel_err` | <= 0.02 | 0.00538 | PASS |
-| AC-2.23 | `OFFPLANE.O3.speed_scale_err` | <= 0.03 | 0.01041 | PASS |
-| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 11.21 | SKIP_MACHINE(PASS) |
-| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 2.668 | SKIP_MACHINE(PASS) |
+| AC-2.20 | `OFFPLANE.O3.g_rel_err` | <= 0.02 | 0.005382 | PASS |
+| AC-2.23 | `OFFPLANE.O3.speed_scale_err` | <= 0.03 | 0.01045 | PASS |
+| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 11.65 | SKIP_MACHINE(PASS) |
+| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 2.67 | SKIP_MACHINE(PASS) |
 | AC-3.3 | `G2G.per_event_p95_abs_err_ms` | <= 4.2 | 0.6628 | PASS |
 | AC-3.4 | `G2G.barcode_decode_rate` | >= 0.995 | 1 | PASS |
 | AC-3.7 | `G2G.blend_wrong_rate` | <= 0.0 | 0 | PASS |
@@ -58,10 +58,10 @@
 | AC-4.2 | `SKETCH.angle_mae_deg` | <= 3.0 | 0.7334 | PASS |
 | AC-4.3 | `SKETCH.length_rel_mae` | <= 0.05 | 0.01332 | PASS |
 | AC-4.4 | `SKETCH.unsupported_reject_rate` | >= 0.95 | 1 | PASS |
-| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 0.002485 | PASS |
+| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 0.002753 | PASS |
 | AC-5.1 | `PROJ.sim_reproj_mean_px` | <= 1.0 | 0.003885 | PASS |
 | AC-5.2 | `PROJ.sim_static_registration_cm` | <= 1.0 | 0.0015 | PASS |
-| AC-5.3 | `PROJ.sim_dynamic_lag_cm_at_3mps_pred` | <= 5.0 | 18.4 | FAIL |
+| AC-5.3 | `PROJ.sim_dynamic_lag_cm_at_3mps_pred` | <= 5.0 | 1.398 | PASS |
 | AC-5.4 | `STUDY.replay_identical` | >= 1 | 1 | PASS |
 | AC-5.5 | `STUDY.injected_delay_abs_err_ms_p95` | <= 9.0 | 7.714 | PASS |
 | AC-5.8 | `APP_PROJ.marker_present_rate` | >= 0.95 | — | MISSING |
@@ -69,7 +69,7 @@
 | AC-5.10 | `APP_G2G.same_frame_rate` | >= 1 | — | MISSING |
 | AC-5.11 | `APP_G2G.false_on_frames` | <= 0 | — | MISSING |
 | AC-5.6 | `APP.frames_ok` | >= 1 | 1 | PASS |
-| AC-5.7 | `APP.p95_frame_ms` | <= 33.0 | 9.298 | SKIP_MACHINE(PASS) |
+| AC-5.7 | `APP.p95_frame_ms` | <= 33.0 | 6.227 | SKIP_MACHINE(PASS) |
 | AC-6.1 | `HW.proj_cam_reproj_mean_px` | <= 3.0 | — | PENDING_HW |
 | AC-6.2 | `HW.g2g_latency_p95_ms` | <= 60.0 | — | PENDING_HW |
 | AC-6.3 | `HW.g2g_latency_sd_ms` | <= 8.0 | — | PENDING_HW |
@@ -79,4 +79,4 @@
 | AC-6.7 | `HW.wildtrack3d_vs_manual_median_cm` | <= 5.0 | — | PENDING_HW |
 | AC-6.8 | `HW.offplane_pendulum_period_rel_err` | <= 0.01 | — | PENDING_HW |
 
-**50 pass, 5 fail, 7 missing, 3 skipped (not reference machine), 8 pending hardware.**
+**54 pass, 1 fail, 7 missing, 3 skipped (not reference machine), 8 pending hardware.**
