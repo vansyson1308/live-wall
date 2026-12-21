@@ -671,8 +671,7 @@ class G2GResponder:
             self.reason = (f"the ROI is {max(s, above):.0f} levels brighter than its surroundings explain, not enough "
                            f"to call the LED on. {BRIGHTER}. If the LED is off, relearn()")
         else:
-            if look.calm and below < DARK_MAX:
-                self._follow(look, 1.0 - math.exp(-dt / REF_TAU_S))
+            self._follow(look, 1.0 - math.exp(-dt / REF_TAU_S))
             return False
         return None
 

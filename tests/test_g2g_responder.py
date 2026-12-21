@@ -310,11 +310,12 @@ def test_g2g_hand_near_the_led(a, b, where):
     assert all(m for _, _, m in log[a + 1:b - 1]) or b < 25 or a == 150          # a covered LED is reported
 
 
-def test_g2g_hand_that_leaves_while_learning_is_not_learnt():
+@pytest.mark.parametrize("where", [np.s_[:, :44], np.s_[:, :54]])
+def test_g2g_hand_that_leaves_while_learning_is_not_learnt(where):
     on = _presses(260, np.random.default_rng(5), first=60)
     resp, log = app.G2GResponder(ROI), []
-    _assert_exact(_simulate(resp, on, hand=lambda i: np.s_[:, :44] if i < 8 else None, log=log), on)
-    assert not any(m for state, _, m in log[30:60])
+    _assert_exact(_simulate(resp, on, hand=lambda i: where if i < 8 else None, log=log), on)
+    assert not any(m for _, _, m in log[30:])
 
 
 def test_g2g_hand_there_while_learning_is_said():
