@@ -424,6 +424,50 @@ def test_gain_reference_follows_a_frame_size_change():
     assert bg.gain(_wall(480, 640)) == 1.0
 
 
+def test_the_box_around_a_point_is_clipped_to_the_picture_and_never_negative():
+    """A negative end would count from the far side of the picture in a slice."""
+    shape = (100, 200, 3)
+    zone = BallTracker()._ball_zone
+    assert zone((50.0, 40.0), 10, shape) == (40, 30, 61, 51)
+    assert zone((3.0, 98.0), 10, shape) == (0, 88, 14, 100)              # partly outside
+    assert zone((-9.5, 50.0), 10, shape) == (0, 40, 1, 61)               # one column is left
+    assert zone((209.0, 50.0), 10, shape) == (199, 40, 200, 61)
+    for c in ((-60.0, 50.0), (260.0, 50.0), (100.0, -60.0), (100.0, 160.0), (-1e9, 1e9), (260.0, 160.0)):
+        x0, y0, x1, y1 = zone(c, 10, shape)
+        assert 0 <= x0 <= x1 <= 200 and 0 <= y0 <= y1 <= 100
+        assert (x1 - x0) * (y1 - y0) == 0                                # nothing of it is in the picture
+
+
+@pytest.mark.parametrize("v", [(9.0, 0.0), (-9.0, 0.0), (0.0, 9.0), (0.0, -9.0)])
+def test_nothing_is_shown_outside_the_picture(v):
+    """A ball that rolls out of the picture is coasted up to its edge, not beyond: it cannot be seen there."""
+    h, w = 240, 320
+    tr, outside = BallTracker(ball_radius_px=R), 0
+    for i in range(45):
+        c = np.array([w / 2, h / 2]) + np.array(v) * i
+        det = tr.update(_ball(_wall(h, w), c), i / 60)
+        inside = -0.5 <= c[0] < w - 0.5 and -0.5 <= c[1] < h - 0.5
+        outside += not inside
+        assert det is None or -0.5 <= det.px[0] < w - 0.5 and -0.5 <= det.px[1] < h - 0.5
+        if inside:
+            assert det is not None and np.linalg.norm(det.px - c) < 0.6 * R
+    assert outside > 8
+
+
+def test_a_frame_without_a_valid_time_is_ignored():
+    """No motion model without a time: nothing is shown and the track is not touched (it used to
+    raise ValueError)."""
+    tr = BallTracker()
+    i, x = _lock(tr)
+    state = tr.kf.x.copy()
+    for t in (float("nan"), float("inf")):
+        with pytest.warns(UserWarning, match="ignored"):
+            assert tr.update(_ball(_wall(), (x, 120)), t) is None
+    assert np.array_equal(tr.kf.x, state) and tr.misses == 0
+    det = tr.update(_ball(_wall(), (x + 4, 120)), i / 60)
+    assert det is not None and np.linalg.norm(det.px - (x + 4, 120)) < 1.5
+
+
 def test_a_ball_still_since_it_was_found_is_not_coasted_when_it_vanishes():
     """Held or resting, then gone: covered or thrown, so where it is cannot be predicted."""
     tr = BallTracker(ball_radius_px=R)

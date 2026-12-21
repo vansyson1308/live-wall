@@ -282,3 +282,81 @@ def test_ball_colour_is_learnt_from_clean_views_only():
     tr._learn_colour(img, 1.2, c)
     assert np.all(np.abs(tr.ball_bgr - ORANGE) < 0.2 * ORANGE + 5)
     assert not tr._sees_under_projection()                 # the light is not known yet
+
+
+# ---------- the ball leaves the picture while we project ----------
+@pytest.mark.parametrize("mode", ["blend", "add"])
+@pytest.mark.parametrize("v", [(14.0, 0.0), (-14.0, 0.0), (0.0, 14.0), (0.0, -14.0), (13.0, -11.0), (2.5, 0.0)])
+def test_a_ball_thrown_out_of_the_picture_under_our_projection(v, mode):
+    """The prediction runs on outside the picture, so the box in which the tracker explains our own light
+    leaves it too (it used to get a negative size: ValueError). Nothing is shown out there, the track is
+    dropped, and a ball that comes back in is found again at once."""
+    v = np.array(v)
+    start = np.array([W / 2, H / 2]) + np.sign(v) * (W / 2 - 80, H / 2 - 50)
+    gone = 20 + int(max((((np.sign(v) > 0) * (W, H) - start) / np.where(v == 0, np.nan, v))[v != 0].min(), 0)) + 2
+    back = gone + 40
+    locked = []                                       # before each frame
+
+    def path(i):
+        locked.append(tr.locked)
+        return tuple(start + v * max(i - 20, 0)) if i < back else (160.0 - 5.0 * (i - back), 60.0 + 3.0 * (i - back))
+
+    tr = BallTracker(ball_radius_px=R)
+    out = _closed_loop(tr, path, mode, n=back + 12)
+    for i, (c, det, _) in enumerate(out):
+        inside = 0 <= c[0] < W and 0 <= c[1] < H
+        if det is not None:
+            assert -0.5 <= det.px[0] < W - 0.5 and -0.5 <= det.px[1] < H - 0.5
+        if i < gone - 3 or i > back + 1:
+            assert inside and det is not None and np.linalg.norm(det.px - c) < 0.6 * R
+        if gone + 3 <= i < back:
+            assert not inside and det is None
+    assert locked[gone] and not locked[back]
+
+
+def test_our_light_is_explained_in_a_box_that_is_one_pixel_wide_or_empty():
+    """The gate can touch the picture with a single column, row or pixel, or not at all."""
+    tr = BallTracker(ball_radius_px=R)
+    _closed_loop(tr, lambda i: (100.0, 100.0), n=20)
+    assert tr._sees_under_projection()
+    img = _camera(_wall(), np.random.default_rng(1))
+    tr._proj = np.full((H, W), 255, np.uint8)
+    for box in ((0, 40, 1, 90), (W - 1, 40, W, 90), (30, 0, 80, 1), (30, H - 1, 80, H), (W - 1, H - 1, W, H)):
+        x0, y0, patch = tr._explain_projection(img, 1.0, box)
+        assert (x0, y0) == box[:2] and patch.shape == (box[3] - box[1], box[2] - box[0], 3)
+        tr._candidates(img, tr._proj, 1.0, (x0, y0, patch))
+    for box in ((0, 40, 0, 90), (W, 40, W, 90), (30, 0, 80, 0), (30, H, 80, H)):
+        assert tr._explain_projection(img, 1.0, box) is None
+
+
+def test_a_change_of_picture_size_starts_afresh():
+    """Positions, sizes and the remembered wall are in the pixels of the old picture (a smaller or larger
+    one used to be indexed with them: IndexError)."""
+    for scale in (0.5, 1.5):
+        tr = BallTracker()
+        _closed_loop(tr, lambda i: (100.0 + 2 * i, 100.0), n=20)
+        assert tr.locked and tr._sees_under_projection()
+        h, w = int(H * scale), int(W * scale)
+        for i in range(4):
+            c = ((150 + 2 * i) * scale, 60 * scale)
+            img = _ball(np.full((h, w, 3), 170, np.float32), c, r=R * scale)
+            det = tr.update(_camera(img, np.random.default_rng(i)), (20 + i) / 60, np.zeros((h, w), np.uint8))
+            assert det is not None and not det.predicted and np.linalg.norm(det.px - c) < 1.0
+        assert tr.r == pytest.approx(R * scale, rel=0.2)
+
+
+def test_a_mask_of_another_size_than_the_picture_hides_everything():
+    """Which pixels are our own is not known then: nothing is measured (a ball seen may be the one we
+    drew), the track coasts as for any missed frame, and goes on when the mask fits again."""
+    tr = BallTracker(ball_radius_px=R)
+    _closed_loop(tr, lambda i: (60.0 + 4 * i, 100.0), n=20)
+    img = _camera(_ball(_wall(), (60.0 + 4 * 20, 100.0)), np.random.default_rng(1))
+    with pytest.warns(UserWarning, match="does not fit"):
+        det = tr.update(img, 20 / 60, np.zeros((H + 8, W), np.uint8))
+    assert det is not None and det.predicted and tr.misses == 1
+    img = _camera(_ball(_wall(), (60.0 + 4 * 21, 100.0)), np.random.default_rng(2))
+    det = tr.update(img, 21 / 60, np.zeros((H, W), np.uint8))
+    assert det is not None and not det.predicted and abs(det.px[0] - 144) < 1.5
+    fresh = BallTracker(ball_radius_px=R)
+    with pytest.warns(UserWarning, match="does not fit"):
+        assert fresh.update(img, 0.0, np.zeros((H, W + 1), np.uint8)) is None and not fresh.locked
