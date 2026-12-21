@@ -605,8 +605,7 @@ def test_size_of_a_ball_entering_from_the_image_border(x0, vy):
 @pytest.mark.parametrize("alone, both", [(1, 1), (1, 5), (2, 5), (10, 5)])
 def test_the_size_does_not_jump_to_a_larger_ball_coloured_shape(alone, both):
     """After `alone` views of the ball a larger orange disc comes in beside it; `both` frames later the ball
-    is covered. Neither while the ball is in view nor after is the disc taken for the ball, also when the
-    size is still provisional (the first case)."""
+    is covered. Neither while the ball is in view nor after is the disc taken for the ball."""
     tr = BallTracker()
     for i in range(alone + both + 10):
         img = _wall()
@@ -617,33 +616,63 @@ def test_the_size_does_not_jump_to_a_larger_ball_coloured_shape(alone, both):
         det = tr.update(img, i / 60)
         assert tr.r == pytest.approx(R, rel=0.15)
         assert det is None or np.linalg.norm(det.px - (100, 120)) < 2.0
-    assert tr._size_final() == (alone + both >= 3)
+        assert tr._size_final()                                   # the first view was whole
 
 
-def test_the_size_is_not_taken_from_a_larger_disc_that_was_there_or_from_our_own_light():
-    """`_uncovered` while the size is provisional: what was in view beside the ball when it was last
-    measured is refused; so are our own projection, a background difference and a paler blob."""
-    def disc(x, r=2 * R, **kw):
+@pytest.mark.parametrize("gap", [1, 25])
+@pytest.mark.parametrize("hidden", [1, 3])
+@pytest.mark.parametrize("held, alone", [(False, 1), (False, 2), (True, 1), (True, 8)])
+def test_a_ball_hidden_while_a_larger_disc_appears_beside_it_is_found_again(held, alone, hidden, gap):
+    """The ball is seen whole once or twice, or held with its lower part under the fingers (never whole, so
+    its size stays provisional). Then it is hidden, and in the same frame a larger orange disc comes into
+    view `gap` px beside it. The disc is never shown, and the ball is measured as soon as it is back."""
+    tr, big = BallTracker(), 20.0
+    for i in range(alone + hidden + 10):
+        img, seen = _wall(), i < alone or i >= alone + hidden
+        if i >= alone:
+            _ball(img, (110 + R + big + gap, 120), r=big)
+        if seen:
+            _ball(img, (110, 120))
+            if held and i < alone:
+                img[int(120 + 0.6 * R):int(120 + 0.6 * R) + 14, 98:123] = ARM
+        det = tr.update(img, i / 60)
+        if i == alone - 1:
+            assert tr.locked and tr._size_final() == (not held)
+        if seen:
+            assert det is not None and np.linalg.norm(det.px - (110, 120)) < 0.6 * R
+        else:
+            assert det is None or np.linalg.norm(det.px - (110, 120)) < 0.6 * R
+    assert tr.r == pytest.approx(R, rel=0.1) and tr._size_final()
+
+
+def test_which_larger_disc_is_the_ball_uncovered():
+    """`_uncovered` while the size is provisional: a new disc that overlaps the piece measured last, or one
+    that spreads over its place. Refused: a disc beside that place, new or not, our own projection, a
+    background difference and a paler blob; and any, once a whole view has agreed with the size."""
+    def disc(x, r=2 * R, fill=0.86, **kw):
         return Candidate(np.array([x, 100.0]), np.pi * r * r, 2 * r, 2 * r, np.array([1.0, 0.0]), kw.pop("sat", 220.0),
-                         0.86, (int(x - r), int(100 - r), int(2 * r), int(2 * r)), **kw)
+                         fill, (int(x - r), int(100 - r), int(2 * r), int(2 * r)), **kw)
 
+    near, beside = 100 + 2.9 * R, 100 + 3.1 * R                   # the two discs touch at 3 R
     tr = BallTracker()
-    tr._accept(1.0, disc(100.0, r=R, born=1.0))
+    tr._accept(1.0, disc(100.0, r=R, fill=0.72, born=1.0))        # not round enough to be the whole ball
     assert tr.r == pytest.approx(R) and not tr._size_final()
-    assert tr._uncovered(disc(130.0, born=1.1))                   # came into view since
-    assert not tr._uncovered(disc(130.0, born=1.0))               # was there beside the ball
-    assert tr._uncovered(disc(108.0, born=1.0))                   # the measured blob itself, grown
-    assert not tr._uncovered(disc(130.0, r=1.1 * R, born=1.1))    # no larger than the ball
-    assert not tr._uncovered(disc(130.0, born=1.1, lit=0.1))
-    assert not tr._uncovered(disc(130.0, born=1.1, sub=True))
-    assert not tr._uncovered(disc(130.0, born=1.1, sat=130.0))
+    assert tr._uncovered(disc(near, born=1.1))                    # came into view since, over the piece
+    assert not tr._uncovered(disc(beside, born=1.1))              # came into view since, beside it
+    assert not tr._uncovered(disc(near, born=1.0))                # was there next to the piece
+    assert tr._uncovered(disc(100 + 1.9 * R, born=1.0))           # the measured blob itself, grown
+    assert not tr._uncovered(disc(105.0, r=1.1 * R, born=1.1))    # no larger than the ball
+    assert not tr._uncovered(disc(near, born=1.1, lit=0.1))
+    assert not tr._uncovered(disc(near, born=1.1, sub=True))
+    assert not tr._uncovered(disc(near, born=1.1, sat=130.0))
     tr._proj = np.zeros((240, 320), np.uint8)
-    tr._proj[90:110, 145:150] = 255                               # our own projection touches it
-    assert not tr._uncovered(disc(130.0, born=1.1))
+    tr._proj[90:110, 130:140] = 255                               # our own projection touches it
+    assert not tr._uncovered(disc(near, born=1.1))
     tr._proj = None
-    for k in range(3):
-        tr._accept(1.2 + k / 60, disc(100.0, r=R, born=1.0))
-    assert tr._size_final() and not tr._uncovered(disc(130.0, born=1.3))
+    tr._accept(1.2, disc(100.0, r=0.8 * R, born=1.0))             # round, but of another size
+    assert not tr._size_final()
+    tr._accept(1.3, disc(100.0, r=tr.r, born=1.0))
+    assert tr._size_final() and not tr._uncovered(disc(near, born=1.4))
     assert BallTracker(ball_radius_px=R)._size_final()            # a given size is never provisional
 
 
@@ -664,7 +693,7 @@ def test_a_partial_view_at_a_known_edge_does_not_confirm_the_size():
 
 def test_a_final_size_survives_the_drop_with_the_model_kept_aside():
     """After a long occlusion the ball re-appears half hidden (cut disc) and takes the kept model: its
-    size is as final as it was; a first lock starts a provisional one."""
+    size is as final as it was. A first lock learns the size anew: from a wedge, it is provisional again."""
     tr = BallTracker()
     i, _ = _lock(tr)
     assert tr._size_final()
@@ -679,5 +708,8 @@ def test_a_final_size_survives_the_drop_with_the_model_kept_aside():
     i, _ = _lock(tr)
     for k in range(tr.max_keep + 6):
         tr.update(_wall(), (i + k) / 60)
-    assert tr.update(_ball(_wall(), (150, 120)), (i + tr.max_keep + 6) / 60) is not None
-    assert not tr._size_final()
+    for v in range(int(60 * tr.cut_keep_s)):
+        tr.update(_wall(), (i + tr.max_keep + 6 + v) / 60)
+    t = (i + tr.max_keep + 6 + v + 1) / 60
+    assert tr.update(_wedge_view(_ball(_wall(), (160.5, 120), r=9.0)), t) is not None
+    assert not tr.last.cut and tr.r < 5 and not tr._size_final()
