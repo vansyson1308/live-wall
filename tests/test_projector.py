@@ -1,6 +1,7 @@
 """Unit tests of the projector bridge (livewall/projector.py): structured-light calibration and the
 motion-to-photon predictor."""
 import math
+import re
 import time
 
 import cv2
@@ -336,6 +337,8 @@ def test_predictor_moves_to_a_track_that_jumped():
         p = pr.predict(k / 60 + MTP)
         if k >= 41:                                                # second sample at the new place
             assert p is None or np.linalg.norm(p - x - [-0.072, 0]) < 0.05
+        if k == 41:                                                # it knows that this has just started
+            assert ", 0 ms after the motion started or changed" in pr.reason
         if k >= 45:
             assert p is not None
 
@@ -351,11 +354,11 @@ def _fed(n=30, t0=0.0, fn=None):
 def test_predictor_refuses_a_target_far_beyond_the_data():
     pr, t = _fed()
     assert pr.predict(t) is not None and pr.predict(t + 0.11) is not None
-    for tt in (t + 0.12, t + 1.0, t + 1e9):
+    for tt in (t + 0.12, t + 1.0, t + 1e9, 1e300):
         assert pr.predict(tt) is None and "no usable position" in pr.reason
     assert pr.predict(t + MTP) is not None and pr.reason is None     # predicting changes nothing
-    for tt in (t - 0.01, float("nan"), float("inf"), -float("inf"), None):
-        assert pr.predict(tt) is None and "target time" in pr.reason
+    for tt in (t - 0.01, float("nan"), float("inf"), -float("inf"), None, "abc", [t, t], 10 ** 400):
+        assert pr.predict(tt) is None and "target time" in pr.reason and pr.sd_m is None
     assert P.Predictor(max_horizon_s=0.03).max_horizon_s == 0.03
 
 
@@ -384,7 +387,7 @@ def test_predictor_restarts_after_a_gap_or_a_clock_jump():
         pr, t = _fed()
         noise = pr.noise_sd()
         pr.push(t + dt, [3.0, 0.5])
-        assert pr.predict(t + dt + MTP) is None and "not known yet" in pr.reason
+        assert pr.predict(t + dt + MTP) is None and ", 0 ms after the motion started" in pr.reason
         assert abs(pr.noise_sd() - noise) < 1e-12                  # the camera is still the same
         for k in range(1, 8):
             pr.push(t + dt + k / 60, [3.0, 0.5])
@@ -393,7 +396,8 @@ def test_predictor_restarts_after_a_gap_or_a_clock_jump():
 
 
 def test_predictor_ignores_invalid_samples():
-    bad = [None, float("nan"), [np.nan, 1.0], [None, None], [1.0, np.inf], [1.0], [1.0, 2.0, 3.0], "x", [1e9, 0.0]]
+    bad = [None, float("nan"), [np.nan, 1.0], [None, None], [1.0, np.inf], [1.0], [1.0, 2.0, 3.0], "x", [1e9, 0.0],
+           [10 ** 400, 0.0]]
     a, b = P.Predictor(), P.Predictor()
     fn, r = _const_acc((0, -9.81), v=(2, 4)), np.random.default_rng(0)
     for x in bad:
@@ -409,8 +413,96 @@ def test_predictor_ignores_invalid_samples():
         b.push(tk - 0.01, x + 0.3)                                 # late
         b.push(float("nan"), x)
         b.push(None, x)
+        b.push(10 ** 400, x)
         pa, pb = a.predict(tk + MTP), b.predict(tk + MTP)
         assert (pa is None) == (pb is None) and (pa is None or np.array_equal(pa, pb))
+
+
+def test_predictor_does_not_keep_the_callers_array():
+    """A caller that reuses one buffer for every frame gets the same answers and the same noise."""
+    fn, r = _const_acc((0, 0), v=(0, 0)), np.random.default_rng(0)
+    a, b, buf = P.Predictor(), P.Predictor(), np.zeros(2)
+    for tk in _times(5.0):
+        x = fn(np.array([tk]))[0] + r.normal(0, 0.003, 2)
+        buf[:] = x
+        a.push(tk, x.copy())
+        b.push(tk, buf)
+        pa, pb = a.predict(tk + MTP), b.predict(tk + MTP)
+        assert (pa is None) == (pb is None) and (pa is None or np.array_equal(pa, pb))
+    assert abs(b.noise_sd() / 0.003 - 1) < 0.3
+    pb[:] = 0                                                      # nor does the caller hold ours
+    assert np.linalg.norm(b.predict(tk + MTP) - [0.5, 1.0]) < 0.01
+
+
+def _batch_gauss(t, x, tt, var, a0, acc_sd, q):
+    """Position at tt given all samples at once, for one motion type: x(t) = first sample (noise var) + v u +
+    a u^2 / 2 + triple-integrated white jerk (density q). Returns (mean (2,), variance per axis)."""
+    def cov(u, w):                                                 # u, w: seconds since the first sample
+        m, d = np.minimum(u, w), np.abs(u - w)                     # q int_0^m (u-s)^2 (w-s)^2 / 4 ds
+        jerk = q / 4 * (m ** 5 / 5 + d * m ** 4 / 2 + d ** 2 * m ** 3 / 3)
+        return var + P.KINK_SPEED_MPS ** 2 * u * w + acc_sd ** 2 * u ** 2 * w ** 2 / 4 + jerk
+
+    def mean(u):
+        return x[0] + np.asarray(a0) * np.asarray(u)[..., None] ** 2 / 2
+
+    u, h = t[1:] - t[0], tt - t[0]
+    K = cov(u[:, None], u[None, :]) + var * np.eye(len(u))
+    k = np.linalg.solve(K, cov(u, h))
+    return mean(h) + k @ (x[1:] - mean(u)), cov(h, h) - k @ cov(u, h)
+
+
+@pytest.mark.parametrize("motion", P.MOTIONS, ids=[m[0] for m in P.MOTIONS])
+def test_predictor_filter_equals_the_batch_gaussian_solution(monkeypatch, motion):
+    """With one motion type, no kinks and no false positions the answer is a plain Gaussian posterior: the
+    recursive filter must give the mean and the SD of the batch solution, at any frame timing."""
+    monkeypatch.setattr(P, "MOTIONS", (motion,))
+    monkeypatch.setattr(P, "KINK_RATE_HZ", 0.0)
+    monkeypatch.setattr(P, "FALSE_RATE", 0.0)
+    monkeypatch.setattr(P.Predictor, "noise_sd", lambda self: 0.002)
+    _, a0, acc_sd, jerk = motion
+    r = np.random.default_rng(0)
+    t = np.cumsum(r.uniform(1 / 70, 1 / 25, 30))
+    x = _const_acc((1.0, -4.0))(t) + r.normal(0, 0.002, (30, 2))
+    pr = P.Predictor(max_sd_m=10.0)
+    for n in range(30):
+        pr.push(t[n], x[n])
+        for h in (0.0, 0.03, 0.06, 0.11):
+            m, v = _batch_gauss(t[:n + 1], x[:n + 1], t[n] + h, 0.002 ** 2, a0, acc_sd, jerk ** 2 * P.JERK_TIME_S)
+            assert np.abs(pr.predict(t[n] + h) - m).max() < 1e-7
+            assert abs(pr.sd_m / math.sqrt(v) - 1) < 1e-5
+
+
+def test_predictor_stale_fits_have_no_say():
+    """A fit that explained no sample for longer than the horizon is left out of the mean, even if it still
+    holds 40% of the belief."""
+    pr, t = _fed()
+    pr._w[:] = 0.0
+    pr._w[0, 1], pr._w[1, 1] = 0.6, 0.4
+    pr._state[1, 1, 0] += 0.02                                     # it says 2 cm to the side ...
+    both = pr.predict(t + MTP)
+    pr._seen[1, 1] -= 0.07                                         # ... on samples 70 ms older
+    alone = pr.predict(t + MTP)
+    pr._w[0, 1], pr._w[1, 1] = 1.0, 0.0
+    assert np.array_equal(alone, pr.predict(t + MTP)) and np.abs(both - alone).min() > 0.005
+
+
+def test_predictor_says_when_precision_is_what_fails():
+    """A 1 m swing from 60 deg with 3 mm noise, 80 ms ahead: refused for as long as it lasts, not because it
+    just started. The reason gives the SD, above the limit, and how long the motion has been followed."""
+    from scipy.integrate import solve_ivp
+    sol = solve_ivp(lambda t, s: [s[1], -9.81 * math.sin(s[0])], (0, 2.2), [math.radians(60), 0], dense_output=True,
+                    rtol=1e-8).sol
+    pr, r = P.Predictor(max_horizon_s=0.13), np.random.default_rng(0)
+    told, why = [], re.compile(r"not precise enough: SD ([\d.]+) cm per axis (\d+) ms ahead, (\d+) ms after "
+                               r".*up to ([\d.]+) cm")
+    for tk in _times(2.0):
+        a = float(sol(tk)[0])
+        pr.push(tk, [2 + math.sin(a), 2.1 - math.cos(a)] + r.normal(0, 0.003, 2))
+        if pr.predict(tk + 0.08) is None and tk > 0.5:
+            sd, h, age, lim = (float(v) for v in why.search(pr.reason).groups())
+            assert lim <= sd < 3.0 and h == 80 and pr.sd_m is None
+            told.append(age)
+    assert len(told) > 60 and max(told) > 1500 and np.median(told) > 500
 
 
 def test_predictor_starts_with_none_then_a_defensible_value():

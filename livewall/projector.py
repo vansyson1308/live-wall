@@ -52,7 +52,9 @@ Predictor (where the ball will be when the light lands):
    - the newest sample a fit explains is more than `max_horizon_s` before t_target (60 ms of
      motion-to-photon plus a tracking gap of 50 ms, the gap after which LiveKinematics restarts too);
    - the fits that are precise enough to show (SD <= `max_sd_m` per axis at t_target) hold less than
-     half of the belief: right after a start or a kink, before the new velocity is known;
+     half of the belief. Either the velocity is not known yet (just after a start or a kink), or the
+     motion changes too fast for this noise and this horizon, however long it has been followed. The
+     reason gives the SD and how long the motion has been followed, which tells the two apart;
    - those fits disagree by more than that SD. MAX_SD_M = 5 cm / 2.45: the p95 radius of a 2-D
      Gaussian with that SD is the 5 cm of AC-5.3.
    A sample with a non-finite or missing position (a frame without a ball), or a time not after the
@@ -61,7 +63,10 @@ Predictor (where the ball will be when the light lands):
 Limits. A kink in the 60 ms between the last camera frame and the light cannot be seen coming: the
 overlay overshoots a landing or a bounce for those frames and until the first sample that shows it,
 then it is missing for 1-3 frames while the new velocity is learnt. `sd_m` covers noise and motion
-types, not a kink still to come, and is about 1.7 times too small for a ball waved by hand (up to 2.5 Hz).
+types, not a kink still to come, and is about 1.5 times too small for a ball waved by hand (up to 2.5
+Hz), 2.2 times at its fastest (2-4 m/s). On vigorous motion (a 1 m swing from 60 deg, a waving hand)
+the noise and the horizon limit what can be shown: with 3 mm noise nearly nothing once t_target is 80 ms
+ahead of the newest sample, with 1.5 mm nearly nothing at 100 ms.
 Wall coordinates are assumed to have Y up (geometry.WallCamera); with another axis free flight is
 simply a swing (no wrong pull, less precise). The acceleration of free flight in wall metres may differ
 from 9.81 m/s^2 (drag on a foam ball, a ball nearer the camera than the wall): 1 m/s^2 SD is allowed.
@@ -364,7 +369,13 @@ class Predictor:
 
     push(t, xy_m): one camera frame's position in wall metres, or None when there is none.
     predict(t_target) -> np.ndarray (2,) or None; `reason` says why it is None (None after a value),
-    `sd_m` is the SD per axis of the last prediction, `beliefs()` the weight of each motion type."""
+    `sd_m` is the SD per axis of the last value (None without one), `beliefs()` the weight of each
+    motion type.
+
+    The defaults are for 60 fps. `max_gap_s` must exceed the frame interval: at 50 ms nothing is ever
+    shown below 20 fps (every sample restarts the fit), and at 30 fps one missed frame restarts it and
+    blanks the next two. For a camera at `fps`, pass max_gap_s = max(0.05, 2.5 / fps), as app.py does for
+    LiveKinematics, and with it max_horizon_s = motion-to-photon + max_gap_s."""
 
     def __init__(self, max_horizon_s: float = MOTION_TO_PHOTON_S + MAX_GAP_S,
                  max_gap_s: float = MAX_GAP_S, max_sd_m: float = MAX_SD_M):
@@ -384,8 +395,8 @@ class Predictor:
         self._xy: deque = deque(maxlen=4)
         # The bank, one row per kink time (oldest first), one column per motion type: weight, state
         # (position, velocity, acceleration; at the newest sample) x (x, y), its covariance (the same
-        # for both axes), and the time of the newest sample the fit explains.
-        self._w = self._state = self._cov = self._seen = None
+        # for both axes), and the time of the newest sample the fit explains. `_kink_t`: the kink times.
+        self._w = self._state = self._cov = self._seen = self._kink_t = None
         self.sd_m = None
         self.reason: str | None = "no position yet"
 
@@ -404,9 +415,12 @@ class Predictor:
         return {m[0]: float(w) for m, w in zip(MOTIONS, self._w.sum(0))}
 
     def push(self, t: float, xy_m) -> None:
+        """One camera frame: its time (s) and the MEASURED wall position (m), or None. Do not push positions
+        the tracker made up while it coasts (`Detection.predicted`): they would count as evidence that the
+        motion went on, and hide a gap. Invalid values are ignored."""
         try:
-            t, p = float(t), np.asarray(xy_m, float).ravel()
-        except (TypeError, ValueError):
+            t, p = float(t), np.array(xy_m, float).ravel()           # a copy: the caller may reuse its array
+        except (TypeError, ValueError, OverflowError):
             return
         if not math.isfinite(t) or p.shape != (2,) or not np.all(np.abs(p) < MAX_COORD_M):  # NaN too
             return
@@ -424,6 +438,7 @@ class Predictor:
         if self._w is None:
             self._w = np.full((1, len(MOTIONS)), 1.0 / len(MOTIONS))
             self._state, self._cov, self._seen = self._new_fits(t, p, self.noise_sd() ** 2)
+            self._kink_t = np.array([t])
         else:
             self._update(t, p, self._xy[-2], step, self.noise_sd() ** 2)
 
@@ -462,38 +477,49 @@ class Predictor:
         nx, nP, seen = self._new_fits(t, p, var)
         x, P = np.concatenate([x, nx]), np.concatenate([P, nP])
         seen = np.concatenate([np.where(ok, t, self._seen), seen])
+        kink_t = np.append(self._kink_t, t)
         if len(w) > MAX_KINK_TIMES:                              # keep the 3 newest: not judged yet
             keep = np.arange(len(w)) != int(np.argmin(w[:-3].sum(1)))
-            w, x, P, seen = w[keep], x[keep], P[keep], seen[keep]
-        self._w, self._state, self._cov, self._seen = w / w.sum(), x, P, seen
+            w, x, P, seen, kink_t = w[keep], x[keep], P[keep], seen[keep], kink_t[keep]
+        self._w, self._state, self._cov, self._seen, self._kink_t = w / w.sum(), x, P, seen, kink_t
 
     def predict(self, t_target: float) -> np.ndarray | None:
         self.sd_m = None
         if self._w is None:
             self.reason = "no position yet"
             return None
-        t_target = math.nan if t_target is None else float(t_target)
+        try:
+            t_target = float(t_target)
+        except (TypeError, ValueError, OverflowError):
+            t_target = math.nan
         h = t_target - self._t[-1]
         if not -MIN_STEP_S <= h < math.inf:                      # NaN too
-            self.reason = "target time is not finite or before the newest position"
+            self.reason = "target time is not a finite time, or is before the newest position"
             return None
         fresh = t_target - self._seen <= self.max_horizon_s + MIN_STEP_S
-        f = np.array([1.0, h, h * h / 2])
-        pos = f @ self._state                                    # (K, M, 2)
-        var = (self._cov @ f) @ f + self._q * abs(h) ** 5 / 20
         if not (self._w * fresh).sum() >= 0.5:
             self.reason = f"no usable position in the {self.max_horizon_s * 1e3:.0f} ms before the target time"
             return None
-        w = self._w * (fresh & (var <= self.max_sd_m ** 2))
+        f = np.array([1.0, h, h * h / 2])
+        pos = f @ self._state                                    # (K, M, 2)
+        var = (self._cov @ f) @ f + self._q * abs(h) ** 5 / 20
+        precise = var <= self.max_sd_m ** 2
+        w = self._w * (fresh & precise)
         shown = float(w.sum())
         if shown < 0.5:
-            self.reason = "motion not known yet (just started, or just after a kink)"
+            k, m = np.unravel_index(np.argmax(self._w * (fresh & ~precise)), var.shape)   # the likeliest other
+            self.reason = (f"not precise enough: SD {math.sqrt(var[k, m]) * 100:.1f} cm per axis "
+                           f"{h * 1e3:.0f} ms ahead, "
+                           f"{(self._t[-1] - self._kink_t[k]) * 1e3:.0f} ms after the motion started or changed "
+                           f"(shown up to {self.max_sd_m * 100:.1f} cm)")
             return None
         w = w / shown
         mean = (w[..., None] * pos).sum((0, 1))
-        self.sd_m = math.sqrt((w * (var + ((pos - mean) ** 2).sum(-1) / 2)).sum())
-        if self.sd_m > self.max_sd_m:
-            self.reason = f"prediction too uncertain (SD {self.sd_m * 100:.1f} cm per axis)"
+        sd = math.sqrt((w * (var + ((pos - mean) ** 2).sum(-1) / 2)).sum())
+        if sd > self.max_sd_m:
+            self.reason = (f"motion types disagree: SD {sd * 100:.1f} cm per axis {h * 1e3:.0f} ms ahead "
+                           f"(shown up to {self.max_sd_m * 100:.1f} cm)")
             return None
+        self.sd_m = sd
         self.reason = None
         return mean
