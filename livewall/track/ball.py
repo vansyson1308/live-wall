@@ -345,6 +345,7 @@ class BallTracker:
         self.prev_all: list[Candidate] = []   # every colour blob of the previous frame, structures too
         self.now = None
         self.frame_size = None         # (height, width) the track's pixel coordinates belong to
+        self.wait = 0                  # frames left without a lock after a change of picture size
         self.last = None               # last accepted measurement (Candidate)
         self.t_meas = None             # its time
         self.origin = None             # where the current track was first measured
@@ -592,8 +593,15 @@ class BallTracker:
             warnings.warn(f"frame time {t}: the frame is ignored", stacklevel=2)
             return None
         if self.frame_size is not None and self.frame_size != image.shape[:2]:
-            self.reset()                 # another picture size: nothing learnt in pixels holds any more
+            # Another picture size: nothing learnt in pixels holds any more. After a live track the next lock
+            # waits as long as after a lost one, so that it is not taken for the same track going on.
+            wait = max(self.max_coast - self.misses, 0) if self.locked else self.wait
+            self.reset()
+            self.wait = wait
         self.frame_size = image.shape[:2]
+        if self.wait > 0:
+            self.wait -= 1
+            return None
         if self.use_proj_mask and proj_mask is not None and proj_mask.shape[:2] != self.frame_size:
             # what we projected is not known: any ball seen may be the one we drew
             warnings.warn(f"projector mask {proj_mask.shape[:2]} does not fit the picture {self.frame_size}: "
@@ -879,7 +887,9 @@ class BallTracker:
             self.last = None
             self._forget()
             return None
-        if self._shown(self.kf.x, self.kf.P, self.misses, proj_mask):
+        # A ball outside the picture cannot be seen there: its coast runs on, so that nothing else is taken for
+        # the same live track any sooner, but it is not shown.
+        if self._shown(self.kf.x, self.kf.P, self.misses, proj_mask) and self._in_picture(self.kf.x[:2]):
             return Detection(self.kf.x[:2].copy(), conf=0.0, predicted=True)
         return None
 
@@ -895,10 +905,9 @@ class BallTracker:
 
     def _shown(self, x, P, misses, proj_mask) -> bool:
         """Is a coast of `misses` frames with state (x, P) shown? For at most `max_coast` frames, while
-        the prediction is precise and in the picture, and -- unless it is hidden by our own projection --
-        only for a track seen moving."""
-        return (self._in_picture(x[:2]) and misses <= self.max_coast
-                and (self.moved or self._masked(x[:2], proj_mask))
+        the prediction is precise, and -- unless it is hidden by our own projection -- only for a track
+        seen moving."""
+        return ((self.moved or self._masked(x[:2], proj_mask)) and misses <= self.max_coast
                 and self.kf.pos_sigma(P) <= self._coast_limit(x[:2], proj_mask))
 
     def _in_picture(self, xy) -> bool:

@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
+from livewall.kinematics import LiveKinematics
 from livewall.track.ball import BallTracker, Candidate
 from livewall.track.unproject import ProjectionModel, depth_levels, robust_line
 
@@ -329,20 +330,36 @@ def test_our_light_is_explained_in_a_box_that_is_one_pixel_wide_or_empty():
         assert tr._explain_projection(img, 1.0, box) is None
 
 
-def test_a_change_of_picture_size_starts_afresh():
-    """Positions, sizes and the remembered wall are in the pixels of the old picture (a smaller or larger
-    one used to be indexed with them: IndexError)."""
-    for scale in (0.5, 1.5):
-        tr = BallTracker()
-        _closed_loop(tr, lambda i: (100.0 + 2 * i, 100.0), n=20)
-        assert tr.locked and tr._sees_under_projection()
-        h, w = int(H * scale), int(W * scale)
-        for i in range(4):
-            c = ((150 + 2 * i) * scale, 60 * scale)
-            img = _ball(np.full((h, w, 3), 170, np.float32), c, r=R * scale)
-            det = tr.update(_camera(img, np.random.default_rng(i)), (20 + i) / 60, np.zeros((h, w), np.uint8))
+@pytest.mark.parametrize("sy, sx", [(0.5, 0.5), (1.5, 1.5), (0.8, 1.0), (1.0, 0.8)])
+def test_a_change_of_picture_size_starts_afresh(sy, sx):
+    """Positions, sizes and the remembered wall are in the pixels of the old picture (another one used to be
+    indexed with them: IndexError). The new lock waits as long as after a lost track, else the wall
+    would take it for the same ball going on and compute a speed from the jump."""
+    tr, live, scale = BallTracker(), LiveKinematics(), min(sy, sx)
+    for i, (_, det, _) in enumerate(_closed_loop(tr, lambda i: (100.0 + 2 * i, 100.0), n=20)):
+        live.push(i / 60, det.px / 100)
+    assert tr.locked and tr._sees_under_projection() and live.push(20 / 60, np.array([1.4, 1.0])) is not None
+    h, w = int(H * sy), int(W * sx)
+    for i in range(tr.max_coast + 4):
+        c = ((150 + 2 * i) * sx, 60 * sy)
+        img = _ball(np.full((h, w, 3), 170, np.float32), c, r=R * scale)
+        det = tr.update(_camera(img, np.random.default_rng(i)), (21 + i) / 60, np.zeros((h, w), np.uint8))
+        if i < tr.max_coast:
+            assert det is None
+        else:
             assert det is not None and not det.predicted and np.linalg.norm(det.px - c) < 1.0
-        assert tr.r == pytest.approx(R * scale, rel=0.2)
+            assert live.push((21 + i) / 60, det.px / 100) is None
+    assert tr.r == pytest.approx(R * scale, rel=0.2)
+
+
+def test_a_change_of_picture_size_long_after_the_ball_was_lost_needs_no_wait():
+    tr = BallTracker()
+    _closed_loop(tr, lambda i: (100.0 + 2 * i, 100.0), n=20)
+    for i in range(tr.max_coast + 2):
+        tr.update(_camera(_wall(), np.random.default_rng(i)), (20 + i) / 60, np.zeros((H, W), np.uint8))
+    assert tr.locked                                  # kept, but no longer live
+    img = _camera(_ball(np.full((H // 2, W, 3), 170, np.float32), (60.0, 50.0)), np.random.default_rng(1))
+    assert tr.update(img, 30 / 60, np.zeros((H // 2, W), np.uint8)) is not None
 
 
 def test_a_mask_of_another_size_than_the_picture_hides_everything():
@@ -360,3 +377,10 @@ def test_a_mask_of_another_size_than_the_picture_hides_everything():
     fresh = BallTracker(ball_radius_px=R)
     with pytest.warns(UserWarning, match="does not fit"):
         assert fresh.update(img, 0.0, np.zeros((H, W + 1), np.uint8)) is None and not fresh.locked
+
+
+def test_a_tracker_told_to_ignore_the_mask_ignores_its_size_too(recwarn):
+    tr = BallTracker(ball_radius_px=R, use_proj_mask=False)
+    img = _camera(_ball(_wall(), (60.0, 100.0)), np.random.default_rng(1))
+    det = tr.update(img, 0.0, np.full((H + 8, W), 255, np.uint8))
+    assert det is not None and np.linalg.norm(det.px - (60, 100)) < 1.0 and not recwarn
