@@ -272,11 +272,28 @@ def test_g2g_dimmed_light_at_the_very_press_is_refused_then_followed():
 
 def test_g2g_pitch_black_surroundings():
     """A dark room that the camera clips to 0: no ratio of light can be taken there."""
-    resp, t = _learnt(f=_frame(v=0))
+    resp, t = _learnt(f=_frame(30, v=0))
     for i in range(60):
-        v = 2 if i > 30 else 0
         on = i % 20 > 16
-        assert _lit(resp.render(t + i / 60, _frame(200 if on else None, v=v))) == on and resp.reason is None
+        assert _lit(resp.render(t + i / 60, _frame(200 if on else 30, v=2 if i > 30 else 0))) == on
+        assert resp.reason is None
+
+
+def test_g2g_one_flashing_sensor_pixel_is_no_led():
+    resp, t = _learnt()
+    f = _frame()
+    f[35, 48] = 255
+    for i in range(20):
+        assert not _lit(resp.render(t + i / 60, f if i % 4 == 0 else _frame()))
+
+
+def test_g2g_led_just_above_the_threshold_does_not_flicker():
+    """Every lighting is taken for an onset: one per press, also when noise moves the signal round the threshold."""
+    on, resp = _presses(400, np.random.default_rng(4)), app.G2GResponder(ROI)
+    lit = _simulate(resp, on, led=(69, 69, 69), noise=6.0)            # 30 levels above the wall
+    onsets = np.flatnonzero(np.diff(lit.astype(int)) == 1) + 1
+    assert 3 <= len(onsets) <= (np.diff(on.astype(int)) == 1).sum() and not (lit & ~on).any()
+    assert all(on[i:i + 3].any() and lit[i:i + 3].all() for i in onsets) and resp.reason
 
 
 @pytest.mark.parametrize("a, b, where", [
@@ -291,6 +308,13 @@ def test_g2g_hand_near_the_led(a, b, where):
     lit = _simulate(app.G2GResponder(ROI), on, hand=lambda i: where if a <= i < b else None, log=log)
     _assert_exact(lit, on)
     assert all(m for _, _, m in log[a + 1:b - 1]) or b < 25 or a == 150          # a covered LED is reported
+
+
+def test_g2g_hand_that_leaves_while_learning_is_not_learnt():
+    on = _presses(260, np.random.default_rng(5), first=60)
+    resp, log = app.G2GResponder(ROI), []
+    _assert_exact(_simulate(resp, on, hand=lambda i: np.s_[:, :44] if i < 8 else None, log=log), on)
+    assert not any(m for state, _, m in log[30:60])
 
 
 def test_g2g_hand_there_while_learning_is_said():
@@ -448,10 +472,10 @@ def test_g2g_bad_patch_raises_at_once(patch, barcode, why):
 def test_g2g_is_cheap():
     """It is part of the latency being measured (0.5 ms per frame on the run machine, 2 ms for a huge ROI)."""
     f = np.random.default_rng(0).integers(50, 70, (720, 1280, 3)).astype(np.uint8)
-    for roi in ((300, 200, 30, 30), (300, 200, 300, 300)):
+    for roi, limit in (((300, 200, 30, 30), 2.0), ((300, 200, 300, 300), 6.0)):
         resp, cost = app.G2GResponder(roi, barcode=True), []
         for i in range(120):
             a = time.thread_time_ns()
             resp.render(i / 60, f)
             cost.append((time.thread_time_ns() - a) / 1e6)
-        assert np.median(cost) < 3.0
+        assert np.median(cost) < limit

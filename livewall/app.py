@@ -511,7 +511,6 @@ RING_SAMPLES = 600           # ring pixels used (cost)
 DARK_OFFSET = 8.0            # grey levels added before taking ratios: noise in near-black pixels
 LEARN_S, LEARN_FRAMES = 0.25, 5      # the dark level is the mean of at least this
 REF_TAU_S = 2.0              # while ready, it follows slow changes this fast
-STALE_S = 0.1                # ready -> stale after this long
 OWN_LIGHT_S = 0.25           # longest time our light takes to disappear from the camera image
 LONG_ON_S = 1.0              # a press this long is reported: a changed scene looks the same
 BRIGHTER = "Use a brighter LED, a closer camera or a darker room"
@@ -576,7 +575,7 @@ class G2GResponder:
         self.reason: str | None = "no camera frame yet"
 
     def _enter(self, state: str) -> None:
-        self.state, self._state_s, self._below_s = state, 0.0, 0.0
+        self.state, self._state_s = state, 0.0
 
     def render(self, t: float, camera_frame) -> np.ndarray:
         self.counter += 1
@@ -629,7 +628,7 @@ class G2GResponder:
             self._enter("wait")
         if self.state == "wait":
             if self._state_s <= OWN_LIGHT_S:
-                if before <= self._off_level() < s:
+                if before <= self._off_level() < s and s > MIN_CONTRAST:
                     return self._light(s, "the last press came less than 0.3 s after the one before: it may be "
                                           "answered late. Leave more time between presses")
             elif before < DARK_MAX:
@@ -662,10 +661,9 @@ class G2GResponder:
                         "relearn()")
             return self._light(s, note)
         above, below = look.above - self._noise, look.below - self._noise
-        self._below_s = self._below_s + dt if below > MIN_CONTRAST and look.calm else 0.0
-        if self._below_s > STALE_S and not self._complete:
-            self._enter("stale")
         if below > MIN_CONTRAST:
+            if look.calm and not self._complete:
+                self._enter("stale")
             self.reason = "the ROI is darker than its dark level: something in front of the LED? If not, relearn()"
         elif np.median(look.roi_dark[::3, ::3].min(2)) > 255.0 - MIN_CONTRAST:
             self.reason = "the ROI is nearly white already: an LED cannot be told there, lower the exposure"
@@ -679,7 +677,8 @@ class G2GResponder:
         return None
 
     def _off_level(self) -> float:
-        return max(MIN_CONTRAST, self._peak - 0.5 * self._contrast)
+        """The LED of this press (or the last) is off below this signal (comment above: own light)."""
+        return self._peak - 0.5 * self._contrast              # never below MIN_CONTRAST / 2
 
     def _light(self, s: float, note: str | None) -> bool:
         self._enter("lit")
