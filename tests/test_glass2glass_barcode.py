@@ -142,7 +142,7 @@ def test_refuses_strip_cut_by_the_image_border():
 
 
 def test_refuses_strip_tilted_beyond_max_tilt():
-    # no orientation mark: a strip near vertical cannot be read left to right with confidence
+    # upright strip, long axis steeper than MAX_TILT_DEG: refused before any cell (or the mark) is read
     Hm = strip_to_px(scale=1.0, rot_deg=g2g.MAX_TILT_DEG + 15, yaw_deg=0)
     img = render_scene(g2g.render_barcode(99), Hm, shape=(480, 640))
     assert g2g.decode_barcode(img) is None
@@ -461,5 +461,7 @@ def test_refusal_reports_the_most_telling_strip():
 
 
 def test_counter_range_covers_a_session_and_wraps():
+    # 15 min is our own margin, not a spec value: docs/LATENCY_MEASUREMENT.md asks for >= 50 events, >= 0.5 s
+    # apart, in each of 3 conditions, i.e. at least 75 s of recording
     assert (1 << g2g.N_BITS) / 60.0 > 15 * 60                           # seconds at 60 fps before it wraps
     assert g2g.encode_bits(1 << g2g.N_BITS) == g2g.encode_bits(0)

@@ -39,7 +39,8 @@ N_BITS = 16   # frame counter 0 .. 65535: wraps after 2^16 / 60 fps = 18.2 min
 #     with the reason REVERSED. It is refused, not read backwards: the regions drawn round the LED
 #     and the response patch would be on the wrong side too, so the recording has to be fixed.
 #   - mirrored AND turned = flipped top to bottom: the same image as an upright strip. It is read,
-#     and the counter is right; nothing in the strip can (or needs to) tell the two apart.
+#     and the counter is right. The flip moves the regions drawn round the LED and the response patch
+#     as well, but the strip cannot detect it: a counter that reads does not prove the view upright.
 #
 # Reading (read_barcode) never takes corners from outside:
 # 1. Locate. The geometric reference is the INNER edge of the white frame (frame -> dark margin):
@@ -56,8 +57,10 @@ N_BITS = 16   # frame counter 0 .. 65535: wraps after 2^16 / 60 fps = 18.2 min
 # 3. Sample. Each cell is averaged over its central CELL_SAMPLE region. Levels are normalised by
 #    the strip's own references: white = the guard cells that are always white, dark = the guard
 #    cells that are always dark (cell-sized, so blur and optics act on them as on the data cells).
-#    The dark cell of the orientation mark is not a reference: the levels are then the same for a
-#    reversed strip, which is recognised as such instead of failing on contrast.
+#    The dark cell of the orientation mark is not a reference. Of the references only cell 2 changes
+#    in a reversed strip (white to dark), and the median of the white ones drops it: in even light
+#    the levels stay the same and the strip is recognised as reversed instead of failing on contrast.
+#    In uneven light the white level then comes from the dimmer end, so the levels shift.
 #    The white frame and the dark margin must agree with these levels (structure check), and so
 #    must each short side of the frame, level with the margin rows where the frame column runs on
 #    past the cells: a cell edge or a grey artefact's edge mistaken for the frame's inner edge puts
@@ -517,8 +520,9 @@ def decode_barcode(img: np.ndarray, locate: bool = True) -> int | None:
     by its white frame (locate=False: img is exactly the rendered strip). None if not found,
     guards/parity fail or too many cells are ambiguous. A frame blending two consecutive codes
     decodes to one of them or None (Gray code: consecutive counters differ in one payload bit
-    and in the parity). None for a strip seen mirrored or turned by 180 deg, never another counter
-    value. read_barcode gives the reason."""
+    and in the parity). None for a strip seen mirrored or turned by 180 deg, unless artefacts turn
+    one cell of its orientation mark dark and the other white: then it can read as another counter
+    (see Orientation above). read_barcode gives the reason."""
     return read_barcode(img, locate).code
 
 
