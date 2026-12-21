@@ -655,7 +655,8 @@ def _edge_likelihood(tk, yk, sz, tau, r_grid, expo, dt):
     return like.sum(0), o_grid @ like
 
 
-def analyse_rises(t, signal, exposure_s: float | None = None, thresholds=(0.5, 0.3)) -> dict:
+def analyse_rises(t, signal, exposure_s: float | None = None, thresholds=(0.5, 0.3),
+                  min_noise: float = 1e-3) -> dict:
     """Start-of-rise times of every rising edge of `signal` (one emitter filmed by one camera).
 
     Edges are found with hysteresis at `thresholds` = (hi, lo) as FRACTIONS of the signal's own
@@ -664,6 +665,9 @@ def analyse_rises(t, signal, exposure_s: float | None = None, thresholds=(0.5, 0
     default one frame interval) on its own normalised samples; the onset is the posterior mean of
     the ramp start, with the rise time's prior pooled over the signal's edges (see the section
     comment). Memory and time per edge are bounded (MAX_RISE_SAMPLES, _O_MAX, _R_MAX).
+    `min_noise` (fraction of the low->high range) is the least noise SD the fit assumes. The measured
+    SD can be far too small: a compressed video repeats a still region exactly, so its noise reads 0
+    while its levels are still off by up to about a grey level.
 
     Returns {"onsets": array (NaN where the start of a detected rise cannot be estimated),
     "crossings": detection-level crossing times of the same edges, "reasons": per-edge None or why
@@ -688,7 +692,7 @@ def analyse_rises(t, signal, exposure_s: float | None = None, thresholds=(0.5, 0
     sd = noise_sd(s[fin])
     if not high - low >= MIN_SNR * sd or not high > low:
         return {**empty, "reason": "low_snr"}
-    sd = max(sd, 1e-3 * (high - low))  # numerical floor for noiseless (synthetic) signals
+    sd = max(sd, min_noise * (high - low))
     z = (s - low) / (high - low)  # NaN where not finite: never above, below or crossing
     jj = np.array(_crossing_indices(z[fin], hi, lo), int)
     idx, idx_prev = fin[jj], fin[jj - 1]
