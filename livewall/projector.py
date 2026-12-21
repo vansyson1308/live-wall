@@ -6,7 +6,8 @@
 - proj_from_world(H_cam_from_proj, cam, xy_m): where to draw in projector pixels so the light lands
   at wall position xy_m; `cam` is the calibrated wall camera (cam.to_img(xy_m) -> camera px).
 - Predictor: the overlay is drawn ~60 ms after the camera frame it comes from (motion-to-photon), so
-  a ball at 3 m/s is 18 cm ahead of its overlay. push(t, xy_m) per camera frame, predict(t_target).
+  a ball at 3 m/s is 18 cm ahead of its overlay. push(t, xy_m) per camera frame, predict(t_target)
+  -> wall position (metres) or None (`reason` says why).
 
 Calibration (structured light, 24 captures):
 1. Full black and full white: per camera pixel the projector's reach (white - black). Pixels the
@@ -26,10 +27,49 @@ Calibration (structured light, 24 captures):
    then robust least squares on the projector-pixel residual) and inverted.
 The fit is refused (None + reason) with too few lines in either direction or a large residual.
 
-Baseline Predictor: returns the last observation (no prediction).
+Predictor (where the ball will be when the light lands):
+1. Motion types. Between two kinks (a throw, a catch, a bounce, a landing) the path of the ball is a
+   local constant-acceleration motion whose acceleration drifts slowly. What is known beforehand is
+   the acceleration, and it depends on what the ball is doing (MOTIONS): at rest, held still or
+   rolling (about 0), in free flight (about g, down), swinging or rolling down a ramp (unknown, up to
+   about 1 g), carried or swinging fast (unknown and changing quickly). Free flight is never assumed:
+   each type is one hypothesis and the samples decide. Knowing the acceleration is what makes a short
+   window enough: 7 samples of 3 mm noise tell free flight from rolling (the parabola's sag over 0.1 s
+   is 12 mm), but a free quadratic through them is wrong by 3.3 cm (p95) 60 ms later.
+2. Kinks. The window must not reach across a kink. Every sample may be the first one after a kink
+   (KINK_RATE_HZ), so there is one fit per (kink time, motion type): a bank of Kalman filters, each
+   started at its own kink, weighted by how well it predicted every sample since then (Bayesian online
+   change-point detection, Adams & MacKay 2007, with the filters as segment models). The
+   window length is therefore a result, not a setting. After a kink the velocity is learnt afresh.
+3. False positions. A sample is wrong with probability FALSE_RATE and then lies anywhere on the wall:
+   a fit that cannot explain a sample skips it instead of bending to it, and pays for that in weight.
+   A track that jumps to another place and stays there is taken over by a new fit at its 2nd sample
+   and shown again from the 3rd.
+4. Noise. The position noise is measured online (kinematics.robust_sigma on 4-sample extrapolation
+   residuals), blended with a prior guess of NOISE_PRIOR_M worth NOISE_PRIOR_N residuals.
+5. Answer. The weighted mean of the fits at t_target, or None (`reason`):
+   - no position yet, or t_target not finite or before the newest sample;
+   - the newest sample a fit explains is more than `max_horizon_s` before t_target (60 ms of
+     motion-to-photon plus a tracking gap of 50 ms, the gap after which LiveKinematics restarts too);
+   - the fits that are precise enough to show (SD <= `max_sd_m` per axis at t_target) hold less than
+     half of the belief: right after a start or a kink, before the new velocity is known;
+   - those fits disagree by more than that SD. MAX_SD_M = 5 cm / 2.45: the p95 radius of a 2-D
+     Gaussian with that SD is the 5 cm of AC-5.3.
+   A sample with a non-finite or missing position (a frame without a ball), or a time not after the
+   previous one, is ignored; a gap of more than `max_gap_s`, or the clock jumping back by as much,
+   starts afresh (only the noise estimate, a property of the camera, is kept).
+Limits. A kink in the 60 ms between the last camera frame and the light cannot be seen coming: the
+overlay overshoots a landing or a bounce for those frames and until the first sample that shows it,
+then it is missing for 1-3 frames while the new velocity is learnt. `sd_m` covers noise and motion
+types, not a kink still to come, and is about 1.7 times too small for a ball waved by hand (up to 2.5 Hz).
+Wall coordinates are assumed to have Y up (geometry.WallCamera); with another axis free flight is
+simply a swing (no wrong pull, less precise). The acceleration of free flight in wall metres may differ
+from 9.81 m/s^2 (drag on a foam ball, a ball nearer the camera than the wall): 1 m/s^2 SD is allowed.
 """
 from __future__ import annotations
 
+import math
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -37,6 +77,7 @@ from scipy.optimize import least_squares
 from scipy.special import ndtr
 
 from livewall.geometry import apply_h
+from livewall.kinematics import MIN_STEP_S, extrapolation_residual, robust_sigma
 
 PROJ_W, PROJ_H = 1280, 720
 
@@ -48,6 +89,30 @@ SIDE_PX = 3               # both sides of an edge must decode cleanly this far (
 MIN_LINE_POINTS = 20      # edge points needed to keep a projector line
 MIN_LINES = 3             # lines needed in each direction
 MAX_RMS_PROJ_PX = 1.0     # robust RMS of the edge points (projector px) above which we refuse
+
+# ---------- Predictor (module docstring, "Predictor") ----------
+MOTION_TO_PHOTON_S = 0.060   # design target, camera frame -> light on the wall (SPEC §4.2, AC-6.2)
+MAX_GAP_S = 0.050            # samples further apart than this do not belong to one motion
+MAX_SD_M = 0.05 / 2.45       # largest SD per axis worth showing: p95 radius 5 cm (AC-5.3)
+# Motion types: mean acceleration (x, y; m/s^2), its SD per axis, and how much it changes in
+# JERK_TIME_S (as a jerk, m/s^3; white-jerk process noise q = jerk^2 x JERK_TIME_S). Magnitudes:
+# rolling resistance and drag are under 1 m/s^2; a 1-1.5 m pendulum from 35 deg reaches 6 m/s^2 and
+# its jerk about 11 m/s^3 (kinematics.CURVATURE_REF_F3); a 90 deg swing reaches 2 g, and a 0.5 m, 60
+# deg pendulum or a waving hand 40-60 m/s^3.
+MOTIONS = (("rest or roll", (0.0, 0.0), 1.0, 3.0),
+           ("free flight", (0.0, -9.81), 1.0, 3.0),
+           ("swing or ramp", (0.0, 0.0), 8.0, 11.0),
+           ("carried or fast swing", (0.0, 0.0), 15.0, 55.0))
+JERK_TIME_S = 0.1
+KINK_RATE_HZ = 1.0           # kinks per second; a throw-and-bounce lesson has about one
+KINK_SPEED_MPS = 3.0         # SD per axis of the velocity after a kink (throws reach about 6 m/s)
+FALSE_RATE = 0.01            # share of false positions from the tracker
+WALL_AREA_M2 = 9.0           # ... which fall anywhere on a 4 m x 2.25 m wall
+MAX_COORD_M = 1e3            # a coordinate beyond this is not a wall position
+NOISE_PRIOR_M = 0.002        # noise SD before it is measured (wall camera 1-2 mm, webcam about 3 mm)
+NOISE_PRIOR_N = 16           # its worth in residuals (overlapping ones: about 7 independent)
+NOISE_HISTORY = 300          # residuals kept for the noise estimate (150 samples x 2 axes)
+MAX_KINK_TIMES = 10          # kink times kept in the bank (the least likely one is dropped)
 
 
 @dataclass
@@ -295,11 +360,140 @@ def proj_from_world(H_cam_from_proj, cam, xy_m) -> np.ndarray | None:
 
 
 class Predictor:
-    def __init__(self):
-        self.last = None
+    """Position of the ball at a near-future time from its past wall positions (module docstring).
 
-    def push(self, t: float, xy_m):
-        self.last = np.asarray(xy_m, float)
+    push(t, xy_m): one camera frame's position in wall metres, or None when there is none.
+    predict(t_target) -> np.ndarray (2,) or None; `reason` says why it is None (None after a value),
+    `sd_m` is the SD per axis of the last prediction, `beliefs()` the weight of each motion type."""
 
-    def predict(self, t_target: float):
-        return self.last
+    def __init__(self, max_horizon_s: float = MOTION_TO_PHOTON_S + MAX_GAP_S,
+                 max_gap_s: float = MAX_GAP_S, max_sd_m: float = MAX_SD_M):
+        self.max_horizon_s, self.max_gap_s, self.max_sd_m = max_horizon_s, max_gap_s, max_sd_m
+        self._acc0 = np.array([m[1] for m in MOTIONS], float)                    # (M, 2)
+        self._acc_var = np.array([m[2] for m in MOTIONS], float) ** 2
+        self._q = np.array([m[3] for m in MOTIONS], float) ** 2 * JERK_TIME_S    # (M,)
+        self.reset()
+
+    def reset(self):
+        """Forget everything, the measured noise included."""
+        self._res: deque = deque(maxlen=NOISE_HISTORY)
+        self._restart()
+
+    def _restart(self):
+        self._t: deque = deque(maxlen=4)
+        self._xy: deque = deque(maxlen=4)
+        # The bank, one row per kink time (oldest first), one column per motion type: weight, state
+        # (position, velocity, acceleration; at the newest sample) x (x, y), its covariance (the same
+        # for both axes), and the time of the newest sample the fit explains.
+        self._w = self._state = self._cov = self._seen = None
+        self.sd_m = None
+        self.reason: str | None = "no position yet"
+
+    def noise_sd(self) -> float:
+        """Position noise SD (m): measured, blended with the prior guess."""
+        s = robust_sigma(self._res)
+        if s is None:
+            return NOISE_PRIOR_M
+        n = len(self._res)
+        return math.sqrt((NOISE_PRIOR_N * NOISE_PRIOR_M ** 2 + n * s * s) / (NOISE_PRIOR_N + n))
+
+    def beliefs(self) -> dict[str, float]:
+        """Weight of each motion type (sums to 1; empty before the first position)."""
+        if self._w is None:
+            return {}
+        return {m[0]: float(w) for m, w in zip(MOTIONS, self._w.sum(0))}
+
+    def push(self, t: float, xy_m) -> None:
+        try:
+            t, p = float(t), np.asarray(xy_m, float).ravel()
+        except (TypeError, ValueError):
+            return
+        if not math.isfinite(t) or p.shape != (2,) or not np.all(np.abs(p) < MAX_COORD_M):  # NaN too
+            return
+        if self._t:
+            step = t - self._t[-1]
+            if abs(step) > self.max_gap_s:                       # a gap, or the clock jumped back
+                self._restart()
+            elif step < MIN_STEP_S:                              # repeated or late: ignored
+                return
+        self._t.append(t)
+        self._xy.append(p)
+        if len(self._t) == 4:
+            r = extrapolation_residual(list(self._t), list(self._xy))
+            self._res.extend(r[np.isfinite(r)])
+        if self._w is None:
+            self._w = np.full((1, len(MOTIONS)), 1.0 / len(MOTIONS))
+            self._state, self._cov, self._seen = self._new_fits(t, p, self.noise_sd() ** 2)
+        else:
+            self._update(t, p, self._xy[-2], step, self.noise_sd() ** 2)
+
+    def _new_fits(self, t, p, var):
+        """One row of fits that start at this sample: position measured, the rest from the priors."""
+        M = len(MOTIONS)
+        state, cov = np.zeros((1, M, 3, 2)), np.zeros((1, M, 3, 3))
+        state[0, :, 0], state[0, :, 2] = p, self._acc0
+        cov[0, :, 0, 0], cov[0, :, 1, 1], cov[0, :, 2, 2] = var, KINK_SPEED_MPS ** 2, self._acc_var
+        return state, cov, np.full((1, M), t)
+
+    def _update(self, t, p, p_prev, dt, var):
+        F = np.array([[1.0, dt, dt * dt / 2], [0.0, 1.0, dt], [0.0, 0.0, 1.0]])
+        Q = np.array([[dt ** 5 / 20, dt ** 4 / 8, dt ** 3 / 6], [dt ** 4 / 8, dt ** 3 / 3, dt * dt / 2],
+                      [dt ** 3 / 6, dt * dt / 2, dt]])
+        x = F @ self._state
+        P = F @ self._cov @ F.T + self._q[:, None, None] * Q
+        # Is the sample explained by the fit (Gaussian, both axes) or false (anywhere on the wall)?
+        S = P[..., 0, 0] + var
+        e = p - x[..., 0, :]
+        d2 = (e * e).sum(-1) / S
+        hit = (1.0 - FALSE_RATE) * np.exp(-0.5 * d2) / (2 * math.pi * S)
+        false = FALSE_RATE / WALL_AREA_M2
+        ok = hit > false
+        gain = np.where(ok[..., None], P[..., :, 0] / S[..., None], 0.0)
+        x = x + gain[..., :, None] * e[..., None, :]
+        P = P - gain[..., :, None] * P[..., 0:1, :]
+        # Bayes: carry on, or a kink since the previous sample (the position is continuous then, up to
+        # KINK_SPEED_MPS x dt, unless the track itself jumped).
+        kink = -math.expm1(-KINK_RATE_HZ * dt)
+        s0 = (KINK_SPEED_MPS * dt) ** 2 + 2 * var
+        jump = p - p_prev
+        near = (1.0 - FALSE_RATE) * math.exp(-0.5 * float(jump @ jump) / s0) / (2 * math.pi * s0)
+        w = np.vstack([self._w * (1.0 - kink) * (hit + false),
+                       np.full((1, len(MOTIONS)), kink * (near + false) / len(MOTIONS))])
+        nx, nP, seen = self._new_fits(t, p, var)
+        x, P = np.concatenate([x, nx]), np.concatenate([P, nP])
+        seen = np.concatenate([np.where(ok, t, self._seen), seen])
+        if len(w) > MAX_KINK_TIMES:                              # keep the 3 newest: not judged yet
+            keep = np.arange(len(w)) != int(np.argmin(w[:-3].sum(1)))
+            w, x, P, seen = w[keep], x[keep], P[keep], seen[keep]
+        self._w, self._state, self._cov, self._seen = w / w.sum(), x, P, seen
+
+    def predict(self, t_target: float) -> np.ndarray | None:
+        self.sd_m = None
+        if self._w is None:
+            self.reason = "no position yet"
+            return None
+        t_target = math.nan if t_target is None else float(t_target)
+        h = t_target - self._t[-1]
+        if not -MIN_STEP_S <= h < math.inf:                      # NaN too
+            self.reason = "target time is not finite or before the newest position"
+            return None
+        fresh = t_target - self._seen <= self.max_horizon_s + MIN_STEP_S
+        f = np.array([1.0, h, h * h / 2])
+        pos = f @ self._state                                    # (K, M, 2)
+        var = (self._cov @ f) @ f + self._q * abs(h) ** 5 / 20
+        if not (self._w * fresh).sum() >= 0.5:
+            self.reason = f"no usable position in the {self.max_horizon_s * 1e3:.0f} ms before the target time"
+            return None
+        w = self._w * (fresh & (var <= self.max_sd_m ** 2))
+        shown = float(w.sum())
+        if shown < 0.5:
+            self.reason = "motion not known yet (just started, or just after a kink)"
+            return None
+        w = w / shown
+        mean = (w[..., None] * pos).sum((0, 1))
+        self.sd_m = math.sqrt((w * (var + ((pos - mean) ** 2).sum(-1) / 2)).sum())
+        if self.sd_m > self.max_sd_m:
+            self.reason = f"prediction too uncertain (SD {self.sd_m * 100:.1f} cm per axis)"
+            return None
+        self.reason = None
+        return mean
