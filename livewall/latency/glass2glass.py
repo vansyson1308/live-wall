@@ -17,16 +17,29 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-N_BITS = 16
+N_BITS = 16   # frame counter 0 .. 65535: wraps after 2^16 / 60 fps = 18.2 min
 
 
 # ---------- frame-counter barcode ----------
 # Strip (render_barcode) in "strip units" = pixels of the native rendering, origin at the strip's
 # outer top-left edge (rendered pixel (r, c) covers [c, c+1) x [r, r+1)):
 #   [FRAME white][MARGIN dark][N_CELLS cells of CELL_W x CELL_H][MARGIN dark][FRAME white]
-# Cells: start guard 1,0,1 | 16 Gray-coded payload bits | even parity | stop guard 0,1. Consecutive
-# counters differ in exactly one payload bit and therefore also in the parity cell: a frame that
-# blends two consecutive codes has exactly two half-level cells, one payload cell and the parity.
+# Cells: start guard 1,0,1 | 16 Gray-coded payload bits | even parity | stop guard 0,0,1. Consecutive
+# counters (mod 2^N_BITS) differ in exactly one payload bit and therefore also in the parity cell: a
+# frame that blends two consecutive codes has exactly two half-level cells, one payload cell and the
+# parity. The guards are the same in every counter, so no blend changes them.
+#
+# Orientation. Cell 2 is always white and the cell that takes its place in a mirrored view, cell
+# N_CELLS-3, is always dark (the stop guard is not the mirror image of the start guard). Seen the
+# other way round, both read the opposite level whatever the counter, and the guards fail. One
+# artefact cannot fake the mark: a reversed strip reads only if one of these cells turns dark and
+# the other, 18 cells away, white, each past the ambiguous band (two patches, one on each, can do
+# it). The strip looks the same top to bottom, so:
+#   - mirrored left-right (camera preview, front lens) = turned 180 deg, the same image: refused
+#     with the reason REVERSED. It is refused, not read backwards: the regions drawn round the LED
+#     and the response patch would be on the wrong side too, so the recording has to be fixed.
+#   - mirrored AND turned = flipped top to bottom: the same image as an upright strip. It is read,
+#     and the counter is right; nothing in the strip can (or needs to) tell the two apart.
 #
 # Reading (read_barcode) never takes corners from outside:
 # 1. Locate. The geometric reference is the INNER edge of the white frame (frame -> dark margin):
@@ -43,6 +56,8 @@ N_BITS = 16
 # 3. Sample. Each cell is averaged over its central CELL_SAMPLE region. Levels are normalised by
 #    the strip's own references: white = the guard cells that are always white, dark = the guard
 #    cells that are always dark (cell-sized, so blur and optics act on them as on the data cells).
+#    The dark cell of the orientation mark is not a reference: the levels are then the same for a
+#    reversed strip, which is recognised as such instead of failing on contrast.
 #    The white frame and the dark margin must agree with these levels (structure check), and so
 #    must each short side of the frame, level with the margin rows where the frame column runs on
 #    past the cells: a cell edge or a grey artefact's edge mistaken for the frame's inner edge puts
@@ -54,23 +69,26 @@ N_BITS = 16
 #    parity; one ambiguous payload cell AND the parity cell -> a blend only if the two readings
 #    of that cell are consecutive counters (n, n+1: the Gray bit that flips), then the cell is
 #    rounded (either answer is one of the two); anything else -> None with the reason.
-# Limits. The strip has no orientation mark: turned by 180 deg or mirrored left-right, a strip whose
-# parity is 1 reads as a valid OTHER code (its bits reversed); this needs a strip-design change. The
-# decoder therefore reads left to right, assumes an unmirrored view and refuses a long axis tilted
-# beyond MAX_TILT_DEG. An artefact that greys the parity cell together with the payload cell of
-# a Gray bit that flips between n and n+-1 is indistinguishable from a blend and reads n+-1; the
-# least significant Gray bit (payload cell N_BITS+2) is such a bit for every n and sits next to
-# the parity cell, so a smudge across those two adjacent cells can read +-1. The short-side frame
-# check credits back blur light only beside the frame: a grey artefact with a soft edge can still
-# pass it, and a horizontal smear much longer than the frame is wide in px (about 2x) dims those
-# sides beyond the credit and refuses (7 px at 1 px per strip unit reads, 9 px often does not).
-# Cost: every pass is a global threshold over the whole image; a frame with no strip makes all
-# 2 x 4 passes (about 0.03-0.2 s at 1080p). For long recordings, crop to the previous strip.
+# Limits. The counter wraps every 2^N_BITS frames (18.2 min at 60 fps): compare counters modulo
+# 2^N_BITS. The decoder reads left to right and refuses a long axis tilted beyond MAX_TILT_DEG: a
+# strip turned by more than that either way is refused, not turned back. An artefact that greys the
+# parity cell together with the payload cell of a Gray bit that flips between n and n+-1 is
+# indistinguishable from a blend and reads n+-1; the least significant Gray bit (payload cell
+# N_BITS+2) is such a bit for every n and sits next to the parity cell, so a smudge across those two
+# adjacent cells can read +-1. The short-side frame check credits back blur light only beside the
+# frame: a grey artefact with a soft edge can still pass it, and a horizontal smear much longer than
+# the frame is wide in px (about 2x) dims those sides beyond the credit and refuses (7 px at 1 px per
+# strip unit reads, 9 px often does not).
+# Cost: every pass is a global threshold over the whole image; a frame with no strip, or only a
+# reversed one, makes all 2 x 4 passes (about 0.03-0.2 s at 1080p). For long recordings, crop to the
+# previous strip.
 CELL_W, CELL_H = 12, 24   # render_barcode's default cell; the decoder assumes these proportions
 FRAME = 4    # white quiet-frame thickness (px at native scale) so the strip can be located
 MARGIN = 4   # dark gap between frame and cells
 PAD = FRAME + MARGIN
-N_CELLS = 3 + N_BITS + 3
+START_GUARD = (1, 0, 1)
+STOP_GUARD = (0, 0, 1)    # differs from START_GUARD[::-1] in one cell: the orientation mark
+N_CELLS = len(START_GUARD) + N_BITS + 1 + len(STOP_GUARD)   # guards, payload, parity
 STRIP_W, STRIP_H = N_CELLS * CELL_W + 2 * PAD, CELL_H + 2 * PAD
 
 CELL_SAMPLE = (0.5, 0.6)  # sampled central fraction of a cell's width and height
@@ -89,6 +107,7 @@ MAX_LINE_SE = 0.1         # standard error of the fitted line's offset (frame th
 MAX_BOW = 0.2             # largest median residual of a quarter of the side, beyond noise (frame thicknesses)
 FRAME_MIN_LEVEL = 0.6     # normalised level the white frame must reach
 MARGIN_MAX_LEVEL = 0.4    # normalised level the dark margin must stay below
+REVERSED = "strip reversed: seen mirrored or turned 180 deg"   # BarcodeRead.reason
 
 
 def _gray(n: int) -> int:
@@ -107,7 +126,7 @@ def encode_bits(counter: int) -> list[int]:
     g = _gray(counter % (1 << N_BITS))
     bits = [(g >> (N_BITS - 1 - i)) & 1 for i in range(N_BITS)]
     parity = sum(bits) % 2
-    return [1, 0, 1] + bits + [parity, 0, 1]  # start guard, payload, parity, stop guard
+    return [*START_GUARD, *bits, parity, *STOP_GUARD]
 
 
 def render_barcode(counter: int, cell: int = CELL_W, height: int = CELL_H) -> np.ndarray:
@@ -128,7 +147,7 @@ def render_barcode(counter: int, cell: int = CELL_W, height: int = CELL_H) -> np
 class BarcodeRead:
     """Outcome of read_barcode. `code` is None when refused; `reason` says why (or how it was read:
     "ok", "erasure" = one ambiguous payload cell recovered by parity, "blend" = two consecutive
-    counters mixed, rounded to the dominant one)."""
+    counters mixed, rounded to the dominant one). REVERSED: a sound strip seen the wrong way round."""
     code: int | None
     reason: str
     corners: np.ndarray | None = None   # outer strip corners TL, TR, BR, BL (px) once the structure checked out
@@ -414,7 +433,10 @@ def _read_cells(g: np.ndarray, H: np.ndarray) -> BarcodeRead:
     state = np.where(lv >= 1 - LEVEL_MARGIN, 1, np.where(lv <= LEVEL_MARGIN, 0, -1))
     state[spread > MAX_CELL_SPREAD] = -1
     amb = tuple(int(i) for i in np.flatnonzero(state < 0))
-    if state[:3].tolist() != [1, 0, 1] or state[-2:].tolist() != [0, 1]:
+    start, stop = tuple(state[:len(START_GUARD)].tolist()), tuple(state[-len(STOP_GUARD):].tolist())
+    if start == STOP_GUARD[::-1] and stop == START_GUARD[::-1]:
+        return BarcodeRead(None, REVERSED, levels=lv, ambiguous=amb)
+    if start != START_GUARD or stop != STOP_GUARD:
         return BarcodeRead(None, "guard cells wrong or ambiguous", levels=lv, ambiguous=amb)
     payload, par = state[3:3 + N_BITS].copy(), int(state[3 + N_BITS])
     amb_p = np.flatnonzero(payload < 0)
@@ -451,12 +473,19 @@ def _counter(payload) -> int:
     return _ungray(gcode)
 
 
+def _tells(r: BarcodeRead) -> int:
+    """How much a refusal says about the strip (read_barcode reports the most telling one): an upright
+    strip that does not read > a reversed strip > anything that need not be a strip."""
+    return 2 if r.corners is not None else int(r.reason == REVERSED)
+
+
 def read_barcode(img: np.ndarray, locate: bool = True) -> BarcodeRead:
     """Find and read the strip in `img` (grey or BGR); locate=False: img is exactly the rendered
     strip (any size, same proportions). Returns a code only when the frame, margin, guards and
     the cell rules above all agree; otherwise None with the reason. Two strips that read different
     codes in the same pass are refused (a second strip only visible at another threshold is not
-    looked for)."""
+    looked for). A strip seen mirrored or turned by 180 deg is refused with the reason REVERSED; it does
+    not stop an upright strip in the same image from being read."""
     g = (img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)).astype(np.float32)
     if not locate:
         h, w = g.shape
@@ -469,7 +498,7 @@ def read_barcode(img: np.ndarray, locate: bool = True) -> BarcodeRead:
             r = _read_cells(g, H) if H is not None else BarcodeRead(None, why)
             if r.code is not None:
                 reads.append(r)
-            elif best is None or (best.corners is None and r.corners is not None):
+            elif best is None or _tells(r) > _tells(best):
                 best = r
         if reads:
             if len({r.code for r in reads}) > 1:
@@ -488,7 +517,8 @@ def decode_barcode(img: np.ndarray, locate: bool = True) -> int | None:
     by its white frame (locate=False: img is exactly the rendered strip). None if not found,
     guards/parity fail or too many cells are ambiguous. A frame blending two consecutive codes
     decodes to one of them or None (Gray code: consecutive counters differ in one payload bit
-    and in the parity). read_barcode gives the reason."""
+    and in the parity). None for a strip seen mirrored or turned by 180 deg, never another counter
+    value. read_barcode gives the reason."""
     return read_barcode(img, locate).code
 
 
