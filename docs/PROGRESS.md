@@ -6,8 +6,8 @@ Update after every merge. A fresh session reads this first and continues from "N
 - **Round 2** (from main 9d98c74, 2026-12-21; machine: 4-core Xeon 2.3 GHz VM). Baseline seed 0 and
   --seed-start 2000: 50 pass / 5 fail / 7 missing / 3 skip-machine(PASS) / 8 pending hw. Open at the start: AC-2.16–2.18,
   3.9, 5.3 (FAIL); 3.10–3.12, 5.8–5.11 (MISSING).
-- Main now (2d09f32): **55 pass / 0 fail / 7 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000. Missing: AC-3.10–3.12
-  (#23 in review), AC-5.10/5.11 (#21 in review), AC-5.8/5.9 (being written).
+- Main now (d3ebce8): **57 pass / 0 fail / 5 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000. Missing: AC-3.10–3.12
+  (#23, changes asked for), AC-5.8/5.9 (being written).
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
 
@@ -18,6 +18,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 | 2026-12-21 | E | #18 | A bank of three Kalman motion types (free fall, constant acceleration, swing) predicts the ball over 60 ms; None when the state or the precision is not enough | AC-5.3 18.40 → 1.398 / 18.47 → 1.079 PASS; totals 54/1/7 both | reviewer APPROVE, qc PASS (600 fresh triplets: max 1.72 cm), CI green (seed 1000: 1.119), **merged** 5b31e67. Limits: ~10% of shown frames > 5 cm off on clips with throws and bounces; the marker disappears on vigorous motion at 80 ms / 3 mm noise; below 20 fps raise `max_gap_s` |
 | 2026-12-22 | C | #20 | One dark and one white orientation cell make a mirrored or turned strip recognisable (`REVERSED`) | AC-3.9 0.4917 → 1 / 0.4917 → 1 PASS; totals 55/0/7 both | reviewer APPROVE, qc PASS (60 fresh seeds: 0 of 7200 reversed strips accepted, before 3575), CI green, **merged** cd77e0e. 16-bit counter, wraps after 18.2 min at 60 fps. Limit: a strip mirrored and turned at once reads normally |
 | 2026-12-22 | A | #22 | Every search box is clipped to the picture and nothing is shown outside it, so the tracker survives a ball that leaves while projecting | No gate moves; totals 55/0/7 both | reviewer APPROVE (after one round: the first version let a paler disc take over the track), qc PASS (60 leaving balls: 44 crashes → 0, 238 frames shown outside → 0, returning ball found 12/40 → 40/40), CI green, **merged** 2d09f32 |
+| 2026-12-22 | E | #21 | `app.G2GResponder` learns the dark level of a small region, answers the LED in the same camera frame and gives a reason for every press it may have spoiled | AC-5.10 MISSING → 1, AC-5.11 MISSING → 0 PASS on both; totals 57/0/5 both | reviewer APPROVE (third look: small LED, leftover brightness, finger with the press), qc PASS (7380 presses with an LED image ≥ 4 px: 131 late, 3 missed, all with a reason), CI green, **merged** d3ebce8. Limits: LED image ≥ 4 px; a finger one frame ahead of the LED makes the latency one frame too short; this mode runs no tracker |
 
 ## Rounds — round 1
 | Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
@@ -63,7 +64,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 ## Next (round 2, see AGENTS.md › Backlog)
 - Owner QC 2026-12-20 (D-020): referee fixes for Q-1, Q-2, Q-3, Q-8, Q-9, Q-10, Q-13; new
   projector-readiness gates AC-3.9–3.12, AC-5.8–5.11 (D-021). MILESTONE → M1 (all M1 gates pass on every seed set), RATCHET = every gate passing now.
-- E: finish #21 (latency-test mode, AC-5.10/5.11), then ProjectorRenderer (AC-5.8/5.9, branch wsE/projector-renderer), then the hardware
+- E: ProjectorRenderer (AC-5.8/5.9, branch wsE/projector-renderer), then the hardware
   CLI (calibrate, app --projector, app --g2g, g2g --video).
 - C: finish #23 (phone-video tool, AC-3.10–3.12), then the filming guide in docs/LATENCY_MEASUREMENT.md (branch wsC/docs-latency).
 - A: finish #19 (ball size from a partial first view), then the false takeover of a ball at rest (below).
