@@ -49,6 +49,18 @@ def test_measure_component_disc_and_rectangle():
     assert q.width > 20 and q.elong > 2 and q.disc_fill < 0.5
 
 
+@pytest.mark.parametrize("angle", range(0, 180, 15))
+def test_the_axis_of_a_streak_is_its_long_side(angle):
+    """Also for an exactly vertical, symmetric one (free fall): its axis was reported horizontal."""
+    u = np.round([np.cos(np.radians(angle)), np.sin(np.radians(angle))], 12)   # exactly (0, 1) at 90 degrees
+    yy, xx = np.mgrid[-40:41, -40:41]
+    s = np.clip(xx * u[0] + yy * u[1], -8, 8)
+    m = (np.hypot(xx - s * u[0], yy - s * u[1]) <= R).astype(np.uint8)
+    x, y, w, h = cv2.boundingRect(m)
+    comp, sat = _comp(m[y:y + h, x:x + w])
+    assert abs(float(measure_component(comp, x, y, sat).axis @ u)) > 0.98
+
+
 def test_square_fails_the_disc_test():
     m = np.zeros((30, 30), np.uint8)
     m[5:20, 5:20] = 1

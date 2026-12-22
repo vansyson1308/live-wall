@@ -106,10 +106,10 @@ def measure_component(comp: np.ndarray, x0: int, y0: int, sat_roi: np.ndarray, s
     tr, det = mu20 + mu02, mu20 * mu02 - mu11 * mu11
     disc = np.sqrt(max(tr * tr / 4 - det, 0.0))
     lmax, lmin = tr / 2 + disc, max(tr / 2 - disc, 0.0)
-    if abs(mu11) > 1e-9 or abs(mu20 - lmax) > 1e-9:
-        ax = np.array([mu11, lmax - mu20]) if abs(mu11) > 1e-9 else np.array([1.0, 0.0])
-    else:
-        ax = np.array([1.0, 0.0])
+    if abs(mu11) > 1e-9:
+        ax = np.array([mu11, lmax - mu20])
+    else:                               # symmetric: the long side is horizontal or vertical
+        ax = np.array([1.0, 0.0]) if mu20 >= mu02 else np.array([0.0, 1.0])
     ax = ax / max(np.linalg.norm(ax), 1e-9)
     cnts, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     pts = np.vstack(cnts) if cnts else None
