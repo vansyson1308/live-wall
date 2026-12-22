@@ -360,7 +360,10 @@ def test_g2g_one_dark_frame_does_not_refute_the_dark_level(fps):
     for i, f in enumerate([_frame(), spot, _frame(), _frame()]):
         resp.render(t + i / fps, f)
         assert (resp.reason is None) == (i != 1) and resp.state == "ready"
-    for i in range(4, 4 + int(0.1 * fps) + 3):
+    for i in range(4, 64):                                           # and dropouts do not add up
+        resp.render(t + i / fps, spot if i % 3 == 0 else _frame())
+        assert resp.state == "ready"
+    for i in range(64, 64 + int(0.1 * fps) + 3):
         resp.render(t + i / fps, spot)
         assert resp.reason
     assert resp.state == "stale"
