@@ -58,7 +58,9 @@ def scripted(monkeypatch, cam, H):
     def make(path, ready=True, **k):
         tr = Script(cam, path, ready)
         monkeypatch.setitem(app.REGISTRY, "script", lambda: tr)
-        return app.ProjectorRenderer(H, cam, tracker="script", **k), tr
+        rend = app.ProjectorRenderer(H, cam, tracker="script", **k)
+        rend._learnt = ready                                          # as learn_light() leaves it
+        return rend, tr
     return make
 
 
@@ -220,6 +222,25 @@ def test_clock_jump(scripted, jump):
         assert not tr.masks[30].any()                                 # our light's times were on the old clock
 
 
+def test_frames_without_a_capture_time_of_their_own_are_not_used(scripted):
+    """The same time twice, or a stalled camera's buffer handed over at once: a position with a wrong time
+    makes a wrong velocity. The marker is bridged as over a lost frame, and right again afterwards."""
+    rend, tr = scripted(_roll)
+    for i in range(30):
+        rend.render(i / 60, FRAME)
+    n = len(tr.times)
+    assert _marker(rend.render(29 / 60, FRAME)).any()
+    assert rend.status == "no frame" and len(tr.times) == n
+    for j in range(1, 4):                                             # 1 ms apart: a burst
+        rend.render(29 / 60 + j / 1000, FRAME)
+    assert len(tr.times) == n
+    out = rend.render(30 / 60, FRAME)
+    assert len(tr.times) == n + 1 and np.linalg.norm(_centre_m(rend, out) - _roll(0.5 + MTP)) < 0.003
+    for i in range(1, 60):                                            # a camera that really got 8 times faster
+        out = rend.render(0.5 + i / 480, FRAME)
+    assert len(tr.times) > n + 40 and np.linalg.norm(_centre_m(rend, out) - _roll(0.5 + 59 / 480 + MTP)) < 0.003
+
+
 # ---------------------------------------------------------------- our own light: what the tracker is told
 def test_mask_is_what_was_on_the_wall_when_the_frame_was_taken(scripted, cam):
     """Not the disc just drawn: the one drawn a motion-to-photon earlier, in camera pixels."""
@@ -264,6 +285,15 @@ def test_mask_is_withheld_only_while_it_would_hide_the_ball(scripted):
     for i in range(30):
         rend.render(i / 60, FRAME)
     assert all(m.any() for m in tr.masks[12:])
+
+
+def test_a_light_model_that_came_up_by_itself_is_not_trusted(scripted):
+    """A ball lost under its marker is sampled as lit wall: the tracker's model gets ready without having seen
+    any. Trusting it hid the ball under every marker from then on."""
+    rend, tr = scripted(_roll, ready=False)
+    tr.pm.ready = True
+    lit = [_marker(rend.render(i / 60, FRAME)).any() for i in range(30)]
+    assert all(lit[5:]) and not any(m.any() for m in tr.masks)
 
 
 def test_light_that_may_or_may_not_be_on_counts(cam, H):
@@ -447,6 +477,22 @@ def test_closed_loop(room, k, learn):
     err, ball, _ = _loop(room, default_scenes(11)["pendulum"], k, learn, 1.2)
     assert np.isfinite(ball).mean() >= 0.95 and np.isfinite(err).mean() >= 0.95
     assert np.nanpercentile(err, 95) < 2.5 and np.nanmedian(err) < 1.0 and np.nanpercentile(ball, 95) < 1.0
+
+
+@pytest.mark.parametrize("glitch", ["stall", "same_time"])
+def test_closed_loop_a_lost_ball_is_found_again_for_good(room, glitch):
+    """The prediction is worthless for a moment while our marker is on the ball. The loop must not get stuck in
+    marker shown, ball hidden, marker gone, ball found."""
+    sim, H = room
+    rend, lit, t0 = app.ProjectorRenderer(H, sim.cam), [], 0.0
+    for i, f in enumerate(render_clip(default_scenes(11)["pendulum"], sim.cam, 60.0, CLEAN, 11)):
+        if i == 45 and glitch == "stall":
+            t0 = 3600.0
+        t = f.t + t0 if not (glitch == "same_time" and i in (45, 46, 47)) else 44 / 60
+        lit.append(rend.render(t, f.image).any())
+        if i == 90:
+            break
+    assert all(lit[5:45]) and all(lit[56:])
 
 
 class _Through:

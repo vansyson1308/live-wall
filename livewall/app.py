@@ -488,7 +488,12 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
 # Until the light is learnt, the mask of a marker on the ball would only blank the ball out of the camera
 # image (the overlay then blinks: shown, ball lost, gone, ball found, shown ...), so the tracker gets the
 # image as it is while it follows a ball. With no ball to lose it always gets the mask, so our own
-# light is never taken for a ball, and every lit bit of wall teaches the model.
+# light is never taken for a ball. Only a model made by learn_light() counts as learnt: one that comes up
+# by itself during a session has mostly seen a ball that was lost under its marker, not the wall.
+#
+# Time. Positions are only worth something with the time they were taken. After a stall a camera hands over
+# its buffered frames at once: frames that follow the last one faster than MIN_FRAME_SHARE of the usual
+# interval, or carry the same time, are not used.
 MARKER_BGR = (0, 255, 0)     # pure green; nothing else render() draws may be (SPEC 4.2)
 MARKER_POINTS = 48           # polygon of the disc's outline
 LIGHT_SLACK_S = 0.010        # half a 60 Hz refresh, plus the jitter of the delay
@@ -496,6 +501,7 @@ MASK_MARGIN_PX = 2           # camera px: blur, camera shake, calibration error
 LEARN_DARK_S = 0.20          # learn_light: clean wall seen for this long, then the spots
 LEARN_LIT_S = 0.25
 LEARN_GRID = (6, 4)          # spots across and down: many wall colours, a few percent of the wall
+MIN_FRAME_SHARE = 0.25
 KEEP_LIGHT_S = 1.5           # history of our own light; motion_to_photon_s is below 1 s
 FPS_FRAMES = 15              # the frame rate is the median interval of this many frames
 
@@ -546,6 +552,7 @@ class ProjectorRenderer:
         self.stage_ms = dict.fromkeys(("mask", "track", "predict", "draw"), 0.0)
         self.learning = True
         self.light = "not learnt: call learn_light() before the session"
+        self._learnt = False                                  # learn_light() ended with a model of our light
         self._follows = False                                 # did the tracker report a ball in the last frame?
         self._learn_t = None                                  # start of the learning phase
 
@@ -557,9 +564,9 @@ class ProjectorRenderer:
         if math.isnan(t):
             self.status, self.reason = "no frame", "camera frame without a valid time"
             return out
-        self._tick(t)
         c0 = time.perf_counter()
-        problem = self._frame_problem(camera_frame)
+        early = self._tick(t)
+        problem = self._frame_problem(camera_frame) or early
         if problem is None:
             mask = self._light.seen_at(t)
             if self._follows and not self._sees_through_light():
@@ -595,17 +602,21 @@ class ProjectorRenderer:
                          "draw": (c4 - c3) * 1e3}
         return out
 
-    def _tick(self, t: float) -> None:
-        """Clock of the camera: frame rate, and what a jump of it means."""
+    def _tick(self, t: float) -> str | None:
+        """Clock of the camera: frame rate, and what a jump of it means. Why this frame's time is no
+        capture time, None when it can be one."""
         if self._t is not None:
             if t < self._t:
                 self._light.clear()                           # its times are on the old clock
-            elif t > self._t:
+            elif t - self._t < MIN_FRAME_SHARE * (float(np.median(self._dt)) if self._dt else 0.0) or t == self._t:
+                return "camera frames came in a burst or with the same time: not used"
+            else:
                 self._dt.append(t - self._t)
         self._t = t
         gap = max(0.05, 2.5 * float(np.median(self._dt))) if self._dt else 0.05     # as `run` for screen mode
         self.predictor.max_gap_s = gap
         self.predictor.max_horizon_s = self.motion_to_photon_s + gap
+        return None
 
     def _frame_problem(self, f) -> str | None:
         if f is None:
@@ -637,8 +648,7 @@ class ProjectorRenderer:
     # -- our own light
     def _sees_through_light(self) -> bool:
         """Can the tracker find the ball under our light? (BallTracker: model learnt, ball's colour known.)"""
-        pm = getattr(self.tracker, "pm", None)
-        return bool(getattr(pm, "ready", False)) and getattr(self.tracker, "ball_bgr", None) is not None
+        return self._learnt and self.tracker.pm.ready and getattr(self.tracker, "ball_bgr", None) is not None
 
     def learn_light(self, t: float, camera_frame) -> np.ndarray:
         """One frame of the learning phase: dark, green spots, dark. The tracker sees every frame of which it
@@ -647,12 +657,13 @@ class ProjectorRenderer:
         t = _seconds(t)
         if math.isnan(t):
             return out
-        self._tick(t)
+        early = self._tick(t)
+        problem = self._frame_problem(camera_frame) or early
         lag = self.motion_to_photon_s + 2 * LIGHT_SLACK_S
         if self._learn_t is None or t < self._learn_t:
             self._learn_t = t
         u = t - self._learn_t
-        if u >= lag and self._frame_problem(camera_frame) is None and self._light.steady_at(t):
+        if u >= lag and problem is None and self._light.steady_at(t):
             self._follows = self.tracker.update(camera_frame, t, self._light.seen_at(t)) is not None
         boxes = []
         if lag + LEARN_DARK_S <= u < 2 * lag + LEARN_DARK_S + LEARN_LIT_S:
@@ -664,7 +675,8 @@ class ProjectorRenderer:
         elif u >= 3 * lag + LEARN_DARK_S + LEARN_LIT_S:
             self.learning = False
             pm = getattr(self.tracker, "pm", None)
-            self.light = ("learnt" if getattr(pm, "ready", False) else
+            self._learnt = bool(getattr(pm, "ready", False))
+            self.light = ("learnt" if self._learnt else
                           "this tracker cannot learn it" if pm is None else
                           "not seen by the camera: is the projector on, and the room dim enough?")
         self._light.drawn(t + self.motion_to_photon_s, out, [b for b in boxes if b])
