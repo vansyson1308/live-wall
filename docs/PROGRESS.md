@@ -63,6 +63,9 @@ Update after every merge. A fresh session reads this first and continues from "N
 - referee: no suite has a second ball-like object, a net, a hand that takes the ball away, or a return at the picture's edge under our light, so
   the bench cannot see the points above.
 - track: no half period measured on S1 pendulum seeds 26003, 26006 and 26007 (cause unknown).
+- track, one bad frame fails a whole S2 clip (AC-2.6 allows none in a clip of about 40 scored frames), the same on round 1's main:
+  83006 incline: the ball rolls over a hand-coloured patch, at frame 46 the exposure drops and the position jumps 7 cm onto the patch for one
+  frame; 83009 projectile: at frame 26 half the ball is over an orange poster, no measurement for one frame.
 - track: large red posters (BGR 45,45,200): the ball is seen in 0–27 % of frames, the tracker sits on noise in the poster (qc of #26).
   Weak clips on main: S2 58020 (AC-2.6 0.589 incline, 2 wrong frames on the pendulum), S2 73000 (AC-2.6 0.210), S4 47000 (AC-1.10 0.923).
 - app.py: ball radius from the wall calibration (0.033 m × scale): S3 9040 availability 0.548 → 0.952, held ball beside a larger disc 6 → 0 of
