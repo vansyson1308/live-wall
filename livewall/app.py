@@ -42,6 +42,9 @@ camera open; frames of another size are accepted only with the same aspect ratio
 Without it the app is UNCALIBRATED: the frame is taken as a fronto-parallel wall `--wall-width-m` wide
 (default 4.0 m), origin bottom-left, Y up, and a permanent tag on the frame says the scale is assumed.
 
+Latency-test mode (docs/HARDWARE_RUNBOOK.md §3): `G2GResponder`, one projector frame per camera frame,
+white patch while the LED in the camera's LED ROI is on. See its section below for how it decides.
+
 Privacy (SPEC §8): the app keeps no video. It never writes frames or clips to disk; output frames are
 kept in memory only for short headless runs with `max_frames` set (the bench checks them); a live
 session keeps none.
@@ -52,18 +55,21 @@ then stops with how to switch to the GUI build (see NO_GUI_HELP); `--headless` s
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import time
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
 
 from livewall.geometry import WallCamera, apply_h, estimate_homography
 from livewall.kinematics import LiveKinematics
+from livewall.latency.glass2glass import render_barcode
 from livewall.latency.timing import now_ns
 from livewall.overlay import Overlay
 from livewall.track import REGISTRY
@@ -455,6 +461,361 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
     return {"frames": n, "out_frames": out_frames, "frame_ms": frame_ms, "submit_ms": submit_ms,
             "display_fps": None if headless else display_fps(shown_at), "n_shown": n_shown,
             "shown": shown, "mode": st.mode}
+
+
+# ---------------------------------------------------------------- latency-test mode
+# G2GResponder answers "is the LED on in THIS camera frame?" without waiting for another frame, so the
+# latency filmed by the phone is the system's, not the detector's. It is an instrument: the wall lights only
+# when the ROI was dark just before, so every lighting is an onset. When that is not certain the wall stays
+# dark, and when an onset may be wrong `reason` says so and what to do. Grey levels are 0-255.
+#
+# States
+#   learn  the dark level of the ROI and its surroundings: the mean of LEARN_S of steady picture. A frame that
+#          does not fit starts it again, so a black first frame or a hand moving away is not learnt.
+#   ready  the ROI looks dark. The LED turns on: lit, in the same frame.
+#   lit    until the LED goes off.
+#   wait   until the ROI is dark again and our own light is gone from the camera (OWN_LIGHT_S). A ROI that
+#          stays bright (something new in it, the camera was bumped) keeps the wall dark until relearn().
+#   stale  the ROI was darker than its dark level for STALE_S before any complete press: the LED was on, or something
+#          stood in front, while it was learnt. Nothing can be told from that level: relearn().
+# Signal. How far the LED_PX-th brightest pixel of the ROI (3x3 smoothed, largest channel, so coloured LEDs
+# count) is above its dark level, less what noise alone gives. A number of pixels, not a share of the ROI:
+# an LED image of 2 x 2 px counts the same however large the ROI was drawn. On above MIN_CONTRAST.
+# Late answers. The LED may turn on near the end of a frame's exposure. If the frame shows less than MIN_CONTRAST
+# of it, the answer comes with the next one. That is seen afterwards: the frame before was not quite dark.
+# Early answers. A finger that comes into the ROI with the press lights the wall, and the LED's own onset gets
+# no lighting. That is seen when the LED adds more than MIN_CONTRAST to it later than the second frame. So does
+# our own light when the LED mirrors it: the note names both.
+# Light changes. The surround ring (the ROI grown by RING_FRAC, minus the ROI) says how much the light on
+# the wall changed per colour channel: lamps, mains flicker, auto-exposure, white balance, and our own
+# patch. All of them scale the light a surface reflects (a scaling stays one after gamma), so the dark
+# level of this frame is the one of the frame before x ring gain. When the ROI agrees, that is the new
+# dark level. When it does not, only light beyond the old level counts too: a hand that darkens the
+# surroundings must not make the ROI look like an LED.
+# Own light. While our patch is on, the camera sees it. What the ring does not explain of it (glare on
+# the LED or its holder) must not hold the answer on after the LED goes off. The LED's own contrast is
+# measured on the first two frames of a press, before any light of ours can be back in the camera; a drop
+# of half of it below the brightest frame of the press means "off". That works for any glare as long as
+# the LED does not saturate the image, and up to half the LED's contrast if it does.
+G2G_PROJ_W, G2G_PROJ_H = 1280, 720
+G2G_PATCH_PX = 400           # side of the square response patch: 17% of the frame, mean level 44
+G2G_PATCH_EDGE = 60          # its distance from the left or right edge
+G2G_STRIP_SCALE = 2          # barcode magnification: 24 px per cell, mean level of the frame <= 9
+G2G_STRIP_BOTTOM = 20        # dark rows below the barcode
+LED_PX = 4                   # the smallest LED image that has its full contrast: 2 x 2 px
+MIN_CONTRAST = 30.0          # grey levels of excess light that make an LED "on"
+DARK_MAX = MIN_CONTRAST / 2      # less than this is "dark"
+FAINT_MIN = MIN_CONTRAST / 4     # more than this in the frame before a press: the LED was already on in it
+SAFE_CONTRAST = 2 * MIN_CONTRAST     # a press with less is reported: the next may be missed
+MIN_ROI_SIDE = 6             # px; a smaller ROI is a slip of the hand, not an LED
+RING_FRAC = 0.5              # ring width / ROI side (at least 8 px)
+MIN_RING_PX = 40             # surroundings needed to tell a light change from the LED
+RING_SAMPLES = 600           # ring pixels used (cost)
+DARK_OFFSET = 8.0            # grey levels added before taking ratios: noise in near-black pixels
+LEARN_S, LEARN_FRAMES = 0.25, 5      # the dark level is the mean of at least this
+REF_TAU_S = 2.0              # while ready, it follows slow changes this fast
+OWN_LIGHT_S = 0.25           # longest time our light takes to disappear from the camera image
+STALE_S = 0.1                # the ROI must stay darker this long (2 frames at least) to refute its dark level
+LONG_ON_S = 1.0              # a press this long is reported: a changed scene looks the same
+BRIGHTER = "Use a brighter LED, a closer camera or a darker room"
+COVERED = "the ROI or its surroundings got darker than learnt: something in front of the LED? If not, relearn()"
+
+
+class _Look(NamedTuple):
+    """One camera frame against the dark level expected in it (grey levels; what noise adds is still in it)."""
+    roi: np.ndarray          # h x w x 3
+    ring: np.ndarray         # n x 1 x 3
+    roi_dark: np.ndarray     # expected: dark level x light change
+    ring_dark: np.ndarray
+    calm: bool               # the surroundings agree on one light change
+    above: float             # the ROI's excess over the expected dark level
+    signal: float            # the same over the old dark level too
+    below: float             # how much darker than expected the ROI is
+
+
+class G2GResponder:
+    """Latency-test mode (contract: SPEC §4.2, gates AC-5.10/5.11; how it decides: comment above).
+
+    render(t, camera_frame) -> new 720x1280x3 uint8 projector frame: black, plus a white patch when the
+    LED inside `led_roi` = (x, y, w, h) camera px is on in this very frame. The caller owns the array.
+    A frame that cannot be judged is answered dark. After each call:
+      led_on   True / False, None when the frame could not be judged or a press would not be answered
+      reason   why not, or what may be wrong with the answer to the last press; None when all is well
+      signal   grey levels above the dark level (None without a usable frame or dark level)
+      state    "learn", "ready", "lit", "wait" or "stale" (comment above)
+      counter  index of the camera frame answered; with barcode=True it is on the frame as a
+               render_barcode strip, bottom centre, so a video shows which frame each response came from
+    Start with the LED off and no hand near it: LEARN_S of steady picture is the dark level. relearn() learns
+    it again: after moving the camera, the LED or a lamp near it, after a change of the camera's frame
+    size, and whenever `reason` asks for it. Leave 0.3 s between presses, and keep fingers out of the ROI.
+    The LED's image must be at least 4 px wide: below 3 px a late or missed press may go without a reason.
+
+    `patch` = (x, y, w, h) projector px. By default a square on the side of the wall away from the LED
+    (camera and projector both upright and facing the wall). Assumed: the LED is outside the projected
+    patch and strip, so only scattered light of ours reaches it.
+    A malformed ROI or patch raises ValueError at construction, an ROI that does not fit the camera frame
+    at the first frame (or the first one after relearn())."""
+
+    def __init__(self, led_roi, patch=None, barcode: bool = False):
+        self.led_roi = _int_rect(led_roi, "led_roi")
+        if min(self.led_roi[2:]) < MIN_ROI_SIDE:
+            raise ValueError(f"led_roi {self.led_roi} is too small: at least {MIN_ROI_SIDE} x {MIN_ROI_SIDE} px")
+        self.patch = None if patch is None else _int_rect(patch, "patch")
+        self.barcode = bool(barcode)
+        if self.patch is not None:
+            _check_patch(self.patch, self.barcode)
+        self.counter = -1
+        self.relearn()
+
+    def relearn(self) -> None:
+        """Forget the dark level and learn it again from the next frames. Keep the LED off."""
+        self._shape = None                                    # camera frame size the ROI was checked for
+        self._t = None
+        self._ref = None                                      # dark level: (ROI, ring samples)
+        self._noise, self._n = 0.0, 0                         # excess that noise alone gives; frames learnt
+        self._before = math.inf                               # signal of the frame before; inf: it was lost
+        self._dts: deque = deque(maxlen=9)                    # the last frame intervals (s)
+        self._dark_s = 0.0                                    # how long the ROI has been darker than its dark level
+        self._complete = False                                # a whole press was seen: the dark level is right
+        self._note: str | None = None                         # what may be wrong with the last press
+        self._enter("learn")
+        self.led_on, self.signal = None, None
+        self.reason: str | None = "no camera frame yet"
+
+    def _enter(self, state: str) -> None:
+        self.state, self._state_s = state, 0.0
+
+    def render(self, t: float, camera_frame) -> np.ndarray:
+        self.counter += 1
+        self.led_on = self._judge(self._elapsed(t), camera_frame)
+        out = np.zeros((G2G_PROJ_H, G2G_PROJ_W, 3), np.uint8)
+        if self.led_on:
+            x, y, w, h = self.patch
+            out[y:y + h, x:x + w] = 255
+        if self.barcode:
+            strip = _strip(self.counter)
+            y, x = _strip_origin(strip)
+            out[y:y + strip.shape[0], x:x + strip.shape[1]] = strip[:, :, None]
+        return out
+
+    def _elapsed(self, t) -> float:
+        """Seconds since the last frame. The frames decide, not the clock: one that stands still, jumps back
+        or is no number counts as 1/60 s per frame."""
+        try:
+            t = float(t)
+        except (TypeError, ValueError, OverflowError):
+            t = math.nan
+        dt = math.nan if self._t is None else t - self._t
+        self._t = t if math.isfinite(t) else self._t
+        return dt if dt > 0 else 1 / 60
+
+    # -- decision
+    def _judge(self, dt: float, frame) -> bool | None:
+        self._state_s += dt
+        lost = len(self._dts) > 2 and dt > 1.5 * float(np.median(self._dts))     # by the camera: only t tells
+        self._dts.append(dt)
+        self.signal = None
+        self.reason = self._unusable(frame)
+        if self.reason:
+            if self.state == "lit":                           # the rest of this press is no onset
+                self._enter("wait")
+            self._before = math.inf
+            return None
+        look = self._look(frame)
+        if self.state == "learn":
+            self._learn(look)
+            return None
+        s, before = look.signal - self._noise, self._before
+        self.signal = self._before = s
+        self.reason = self._note
+        if self.state == "lit":
+            self._n_on += 1
+            if self._n_on > 2 and s - before > MIN_CONTRAST:
+                self._note = ("the ROI got much brighter again during the last press. A finger in it? Then the wall "
+                              "lit before the LED: do not count this press. Our own light on the LED? Move the patch "
+                              "away. If the wall stays lit without the LED, relearn()")
+            self._peak = max(self._peak, s)
+            if self._n_on <= 2:                               # our own light is not back yet
+                self._contrast = self._peak
+            if s > self._off_level():
+                return self._still_lit()
+            self._enter("wait")
+        if self.state == "wait":
+            if self._state_s <= OWN_LIGHT_S:
+                if before <= self._off_level() < s and s > MIN_CONTRAST:
+                    return self._light(s, "the LED came on again less than 0.3 s after it went off. A new press may be "
+                                          "answered late: leave more time. The same press? Our own light spoils the "
+                                          "picture: move the patch away, or lower the exposure")
+            elif before < DARK_MAX:
+                self._complete = True
+                self._enter("ready")
+        if self.state == "ready":
+            return self._ready(look, s, math.inf if lost else before, dt)
+        if self.state == "stale":
+            self.reason = "the ROI is darker now than when its dark level was learnt (LED on, or a hand?): relearn()"
+        elif s < DARK_MAX and (not look.calm or look.below - self._noise > MIN_CONTRAST):
+            self.reason = COVERED                             # so soon after a press an LED would not be answered
+        elif s < DARK_MAX:
+            return False
+        elif self._state_s <= OWN_LIGHT_S:
+            self.reason = "the ROI is still bright: our own light, or a press too soon after the last (leave 0.3 s)"
+        else:
+            self.reason = (f"the ROI stays {s:.0f} levels brighter than its dark level, presses are not answered: "
+                           "something new in it, or the camera moved? With the LED off, relearn()")
+        return None
+
+    def _ready(self, look: _Look, s: float, before: float, dt: float) -> bool | None:
+        if s > MIN_CONTRAST:
+            note = None
+            if before == math.inf:
+                note = ("the camera frame before the last press was lost: the LED may have been on in it already, "
+                        "and the answer late")
+            elif before > FAINT_MIN:
+                note = (f"the last press was answered one frame late: the frame before already showed the LED, only "
+                        f"{before:.0f} levels above dark ({MIN_CONTRAST:.0f} needed). {BRIGHTER}")
+            elif not look.calm:
+                note = ("the surroundings changed together with the ROI: if that was no LED (camera moved, a hand), "
+                        "relearn()")
+            return self._light(s, note)
+        above, below = look.above - self._noise, look.below - self._noise
+        self._dark_s = self._dark_s + min(dt, STALE_S / 2) if below > MIN_CONTRAST else 0.0
+        if below > MIN_CONTRAST:
+            if look.calm and not self._complete and self._dark_s >= STALE_S:
+                self._enter("stale")
+            self.reason = COVERED
+        elif np.median(look.roi_dark[::3, ::3].min(2)) > 255.0 - MIN_CONTRAST:
+            self.reason = "the ROI is nearly white already: an LED cannot be told there, lower the exposure"
+        elif max(s, above) >= DARK_MAX:
+            self.reason = (f"the ROI is {max(s, above):.0f} levels brighter than its surroundings explain, not enough "
+                           f"to call the LED on. {BRIGHTER}. If the LED is off, relearn()")
+        else:
+            if np.median(look.ring) > DARK_OFFSET:            # a black picture (lights off) teaches nothing
+                self._follow(look, 1.0 - math.exp(-dt / REF_TAU_S))
+            return False
+        return None
+
+    def _off_level(self) -> float:
+        """The LED of this press (or the last) is off below this signal (comment above: own light)."""
+        return self._peak - 0.5 * self._contrast              # never below MIN_CONTRAST / 2
+
+    def _light(self, s: float, note: str | None) -> bool:
+        self._enter("lit")
+        self._n_on, self._peak, self._contrast = 1, s, s
+        self.reason = self._note = note
+        return True
+
+    def _still_lit(self) -> bool:
+        if self._n_on == 2 and self._note is None and self._contrast < SAFE_CONTRAST:
+            self._note = (f"the LED is only {self._contrast:.0f} levels above dark ({MIN_CONTRAST:.0f} needed): the "
+                          f"next press may be missed. {BRIGHTER}")
+        self.reason = self._note if self._state_s <= LONG_ON_S else (
+            f"lit for more than {LONG_ON_S:.0f} s: if the LED is off, something else is bright in the ROI (the patch "
+            "itself? move it away), then relearn()")
+        return True
+
+    # -- dark level
+    def _learn(self, look: _Look) -> None:
+        self.reason = (f"learning the dark level: keep the LED off and the picture still for {LEARN_S:g} s. If nothing "
+                       "moves and this stays, the picture is too noisy: more light")
+        if self._n == 0 or max(look.above, look.below) > MIN_CONTRAST:
+            self._ref, self._noise, self._n = (look.roi, look.ring), 0.0, 1      # does not fit: start from this frame
+            self._enter("learn")
+            return
+        self._n += 1
+        self._before = look.signal - self._noise
+        self._follow(look, 1.0 / self._n)
+        if self._n >= LEARN_FRAMES and self._state_s >= LEARN_S:
+            self._enter("ready")
+
+    def _follow(self, look: _Look, share: float) -> None:
+        """This frame's light is the light now; `share`: its weight in the mean."""
+        self._ref = tuple(dark + share * (now - dark) for dark, now in ((look.roi_dark, look.roi),
+                                                                        (look.ring_dark, look.ring)))
+        self._noise += share * (look.above - self._noise)
+
+    def _look(self, frame) -> _Look:
+        (x0, y0, x1, y1), (x, y, w, h) = self._crop, self.led_roi
+        img = cv2.GaussianBlur(frame[y0:y1, x0:x1], (3, 3), 0)
+        roi = img[y - y0:y - y0 + h, x - x0:x - x0 + w].astype(np.float32)
+        ring = img.reshape(-1, 1, 3)[self._ring].astype(np.float32)
+        old, ring_old = self._ref or (roi, ring)
+        gain = np.median((ring + DARK_OFFSET) / (ring_old + DARK_OFFSET), axis=0)[0]
+        affine = np.c_[np.diag(gain), DARK_OFFSET * (gain - 1.0)]       # (level + offset) x gain - offset
+        dark, ring_dark = (np.minimum(cv2.transform(a, affine), 255.0) for a in (old, ring_old))
+        calm = np.mean(np.abs(ring - ring_dark).max(2) > DARK_MAX) < 0.25
+        above = _brightest(roi - dark)
+        signal = above if gain.min() >= 1.0 else _brightest(roi - np.maximum(dark, old))
+        return _Look(roi, ring, dark, ring_dark, bool(calm), above, signal, _brightest(dark - roi))
+
+    # -- the camera frame
+    def _unusable(self, f) -> str | None:
+        if not isinstance(f, np.ndarray) or f.dtype != np.uint8 or f.ndim != 3 or f.shape[2] != 3 or f.size == 0:
+            return "no usable camera frame (need uint8 height x width x 3)"
+        if self._shape is None:
+            self._place(f.shape[0], f.shape[1])               # raises ValueError: the ROI does not fit
+        elif f.shape[:2] != self._shape:
+            return (f"camera frame changed size from {self._shape[1]}x{self._shape[0]} to {f.shape[1]}x{f.shape[0]}: "
+                    "led_roi may be wrong now. Draw it again, or relearn() if it still fits")
+        return None
+
+    def _place(self, h: int, w: int) -> None:
+        """Check the ROI against the camera frame; choose the ring samples and the patch."""
+        x, y, rw, rh = self.led_roi
+        if x < 0 or y < 0 or x + rw > w or y + rh > h:
+            raise ValueError(f"led_roi {self.led_roi} is not inside the {w}x{h} camera frame")
+        mx, my = max(8, round(RING_FRAC * rw)), max(8, round(RING_FRAC * rh))
+        x0, y0, x1, y1 = max(0, x - mx), max(0, y - my), min(w, x + rw + mx), min(h, y + rh + my)
+        around = np.ones((y1 - y0, x1 - x0), bool)
+        around[max(y - y0 - 2, 0):y - y0 + rh + 2, max(x - x0 - 2, 0):x - x0 + rw + 2] = False   # 2 px: LED blur
+        ring = np.flatnonzero(around)
+        if len(ring) < MIN_RING_PX:
+            raise ValueError(f"led_roi {self.led_roi} fills the {w}x{h} camera frame: leave surroundings "
+                             "around it (they tell a light change from the LED)")
+        self._crop = x0, y0, x1, y1
+        self._ring = ring[np.linspace(0, len(ring) - 1, min(len(ring), RING_SAMPLES)).round().astype(int)]
+        if self.patch is None:
+            left = x + rw / 2 < w / 2                          # LED on the left: patch on the right
+            px = G2G_PROJ_W - G2G_PATCH_EDGE - G2G_PATCH_PX if left else G2G_PATCH_EDGE
+            self.patch = (px, (_strip_origin(_strip(0))[0] - G2G_PATCH_PX) // 2, G2G_PATCH_PX, G2G_PATCH_PX)
+            _check_patch(self.patch, self.barcode)
+        self._shape = (h, w)
+
+
+def _int_rect(r, name: str) -> tuple[int, int, int, int]:
+    try:
+        v = [float(a) for a in r]
+    except (TypeError, ValueError, OverflowError):
+        v = []
+    if len(v) != 4 or not all(math.isfinite(a) and a == int(a) for a in v) or min(v[2:]) <= 0:
+        raise ValueError(f"{name} must be four whole numbers x, y, width, height with a positive size, got {r!r}")
+    return tuple(int(a) for a in v)
+
+
+def _check_patch(patch, barcode: bool) -> None:
+    x, y, w, h = patch
+    if x < 0 or y < 0 or x + w > G2G_PROJ_W or y + h > G2G_PROJ_H:
+        raise ValueError(f"patch {patch} is not inside the {G2G_PROJ_W}x{G2G_PROJ_H} projector frame")
+    if barcode:
+        s = _strip(0)
+        sy, sx = _strip_origin(s)
+        if x < sx + s.shape[1] and sx < x + w and y < sy + s.shape[0] and sy < y + h:
+            raise ValueError(f"patch {patch} covers the barcode strip at x {sx}, y {sy}")
+
+
+def _strip(counter: int) -> np.ndarray:
+    s = render_barcode(counter)
+    return cv2.resize(s, None, fx=G2G_STRIP_SCALE, fy=G2G_STRIP_SCALE, interpolation=cv2.INTER_NEAREST)
+
+
+def _strip_origin(strip: np.ndarray) -> tuple[int, int]:
+    """(row, column) of the strip's top-left corner: bottom centre, whatever its size."""
+    return G2G_PROJ_H - G2G_STRIP_BOTTOM - strip.shape[0], (G2G_PROJ_W - strip.shape[1]) // 2
+
+
+def _brightest(diff: np.ndarray) -> float:
+    """The LED_PX-th largest pixel of an h x w x 3 difference image, each pixel by its largest channel."""
+    a = cv2.max(cv2.max(diff[..., 0], diff[..., 1]), diff[..., 2]).ravel()
+    return float(np.partition(a, len(a) - LED_PX)[len(a) - LED_PX])
 
 
 # ---------------------------------------------------------------- sources and CLI
