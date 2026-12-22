@@ -11,9 +11,10 @@ its response is the only wall rise before the next press, however long that take
 
 Too good. The hardware gates are judged from `summary`: what makes a number too SHORT is refused or listed in
 `summary["may_be_too_good"]`, except the limits below that are not marked "warned", above all the shape of the
-patch's rise (a DLP's colour wheel: 2-3 ms). So a pass by less than 4 ms is no proof. A gate counts as passed only
-if `reason` is None, every entry has been checked and `n_presses` is the number really pressed (a press that the
-film does not show can go unnoticed).
+patch's rise (a DLP's colour wheel: 2-3 ms). So a pass by less than 4 ms is no proof (240 fps; at 120 fps the wheel
+made single presses up to 8.5 ms too short, p95 1.6-2.5). A gate counts as passed only if `reason` is None, every
+entry has been checked and `n_presses` is the number really pressed (a press that the film does not show can go
+unnoticed). Refused presses are not in the percentiles, even if only a lost frame is to blame (warned).
 
 Clock. Slow-motion files often lie: 240 frames per second stored as a 30 fps file. A file that says
 MIN_CAPTURE_FPS or more is in real time: its own times count. A slower one needs the rate it was filmed
@@ -24,7 +25,8 @@ rate typed in by hand: a 30 fps webcam, filmed at 120 and given as 240, shows a 
 a rate from the file can be `clock_confirmed`. `t_event_s` counts from the first frame, on that clock.
 
 Light. The fit needs levels proportional to light. The file's colour tag (colr box) says how the phone
-encoded them; without one they are taken as they are, which makes latencies too short (warned).
+encoded them; without one they are taken as they are, which makes latencies too short (warned). HDR (HLG, PQ) is
+refused: OpenCV 4.10 returns the levels of the file, 5.1 converts them first and clips the bright ones.
 
 Known limits (240 fps test videos; what is not marked "warned" goes unnoticed):
 - Short exposure (normal in good light): an edge that falls into the gap between two exposures is put in
@@ -39,7 +41,9 @@ Known limits (240 fps test videos; what is not marked "warned" goes unnoticed):
   shutter up to 3.5; DLP colour wheel, 3 steps in 17 ms: 2.6 too short, worst 2.9.
 - Late answers to two or more presses in a row, the last one merging with the next press's own (warned: no
   response): from the third press on, each gets the answer to the one before, far too SHORT.
-- Pictures stored twice or more (warned from 11 presses on): up to one real frame. Some repeated, blended: 4-7 ms.
+- A last press without an answer in a film that stops within 1 s of it: only `video_ends_before_response`.
+- Pictures stored twice or more (warned from 11 presses on): up to one real frame. Now and then repeated, blended,
+  or lost without a gap in the file's times: p95 error 2-6 ms, worst 7.
 - Strong compression (H.264 CRF 35, as after a messenger): 1-2 ms too long, p95 error 3-4.5, worst 7.
 - Automatic exposure that reacts to the light: p95 error 2 ms, worst 4.6. Slow drift: presses go missing
   (warned). Lamps flickering with the mains, 7-15 % peak to peak: single presses off by 2-3 ms.
@@ -64,13 +68,15 @@ MAX_STRAY = 0.05           # the other light's share of a region's step; from 0.
 MAX_DRIFT = 1.25           # change of the lit patch (highest / lowest) above which the phone's exposure was not locked
 MIN_PRESS_GAP_S = 0.2      # LED rises closer than this are one press: a bouncing contact or a double press
 MIN_LATENCY_S = 0.005      # no camera + projector answers faster; the LED shining on the wall region does
+MAX_SPREAD_MS = 100.0      # an answer this much over the median is suspect: a 15 fps webcam and the refresh explain 67 + 17
 CLIP_GREY, CLIP_FRACTION = 250, 0.1   # over-exposed: more than this share of the LIT pixels at or above this level
 MIN_LAG_PRESSES = 8        # presses needed to compare "answers its own press" with "answers an earlier one"
 FALSE_ALARM = 1e-3         # chance of seeing a refresh grid, or repeated frames, where there are none
 
 
 # ---------- what the file says about itself ----------
-_TRANSFER_CODES = {1: "bt709", 6: "bt709", 14: "bt709", 15: "bt709", 13: "srgb", 8: "linear", 18: "hlg"}   # ITU-T H.273
+_TRANSFER_CODES = {1: "bt709", 6: "bt709", 14: "bt709", 15: "bt709", 13: "srgb", 8: "linear",
+                   16: "hdr", 18: "hdr"}   # ITU-T H.273
 
 
 def _boxes(buf: bytes, lo: int, hi: int):
@@ -148,7 +154,7 @@ def container_info(path: str) -> dict:
 
 
 def light_table(transfer: str) -> np.ndarray:
-    """Light (0..1) for each 8-bit level under a camera curve: linear, bt709, srgb, hlg."""
+    """Light (0..1) for each 8-bit level under a camera curve: linear, bt709, srgb."""
     v = np.arange(256) / 255.0
     if transfer == "linear":
         out = v
@@ -156,9 +162,6 @@ def light_table(transfer: str) -> np.ndarray:
         out = np.where(v < 0.081, v / 4.5, ((v + 0.099) / 1.099) ** (1 / 0.45))
     elif transfer == "srgb":
         out = np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
-    elif transfer == "hlg":
-        a, b, c = 0.17883277, 0.28466892, 0.55991073
-        out = np.where(v <= 0.5, v * v / 3, (np.exp((v - c) / a) + b) / 12)
     else:
         raise ValueError(f"unknown transfer curve {transfer!r}")
     return out.astype(np.float32)
@@ -218,7 +221,8 @@ def frame_clock(pts, capture_fps: float | None = None, tag_fps: float | None = N
     and {"capture_fps", "file_fps", "source": "argument" | "tag" | "file", "slowed_by", "dropped_frames", "reason"}.
 
     Times that only jitter round an even grid (file ticks of 1/600 s) are put back on it; gaps of whole
-    frames are dropped frames. A slowed-down file with uneven times has mixed speeds and is refused."""
+    frames are dropped frames. A slowed-down file with uneven times has mixed speeds and is refused. An export that
+    plays its ends at normal speed but has even times is not noticed (p95 at most 0.9 ms too short in simulation)."""
     info = {"capture_fps": None, "file_fps": None, "source": None, "slowed_by": None, "dropped_frames": 0, "reason": None}
 
     def refuse(why):
@@ -425,6 +429,12 @@ def doubts(out: dict, sig: dict, rises: dict, t, delays: dict, display_hz: float
     if silent := sum(e["reason"] in ("no_response", "led_double_rise") for e in out["refused"]):
         yield True, (f"{silent} of {n} presses got no response or were double: the percentiles leave them out, and if the wall "
                      "fell behind, later answers may be paired with the wrong press")
+    if other := sum(e["reason"] not in ("no_response", "led_double_rise", "video_ends_before_response") for e in out["refused"]):
+        yield True, f"{other} of {n} presses could not be timed (see refused_reasons): the percentiles leave them out"
+    lat = [e["latency_ms"] for e in out["events"]]
+    if lat and max(lat) > np.median(lat) + MAX_SPREAD_MS:
+        yield True, (f"the slowest answer took {max(lat):.0f} ms, the median is {np.median(lat):.0f} ms: the wall may have fallen "
+                     "behind, and later answers may be paired with the wrong press")
     if out["unmatched_wall_rises"]:
         yield True, f"{out['unmatched_wall_rises']} wall rises answer no press: a press was missed, or something else lit the patch"
     if 0 in delays and any(delays[m][1] < 2 * delays[0][1] for m in (-1, 1) if m in delays):
@@ -485,6 +495,8 @@ def analyze_video(path: str, led_roi, wall_roi, capture_fps: float | None = None
         return out
 
     tags = container_info(path)
+    if tags["transfer"] == "hdr":
+        return finish("hdr_video", "the file is HDR (HLG or PQ), and what OpenCV makes of that depends on its version: film in SDR")
     out["transfer"] = transfer or tags["transfer"] or "linear"
     try:
         table = light_table(out["transfer"])
