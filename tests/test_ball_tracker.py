@@ -889,6 +889,9 @@ def test_pieces_of_a_letter_and_specks_start_no_track():
     assert tr.is_ball_like(streak, [streak])
     streak.solidity = 0.6
     assert not tr.is_ball_like(streak, [streak])
+    tr = BallTracker()                                           # the new streak rules need the radius
+    tr.prev_cands = [before]
+    assert tr.is_ball_like(streak, [streak])
 
 
 def test_the_known_size_decides_between_candidates_but_does_not_rule_out_the_only_one():
