@@ -60,7 +60,8 @@ ASPECT_WARN = 1.15           # projected picture this far from 16:9: more than a
 SKIP_FRAMES = 2              # camera frames thrown away after a new pattern ...
 PREVIEW_EVERY = 3
 MIN_DELAY_MS = 5             # --motion-to-photon-ms: less than this was meant in seconds
-NO_WAIT_S = 0.001            # the camera's next picture comes sooner than this after the work on one: it was waiting
+NO_WAIT = 0.25               # the camera's next picture is there within this share of its interval after the work on
+                             # one: it was waiting already (fetching it takes some ms) ...
 RATE_KEPT = 0.9              # ... which does not matter if the camera's own rate is kept to this share
 MAX_ROI_SIDE = 120           # px; a larger LED region costs time and takes in hands
 LOG_TOL_S = 0.05             # a press in the film and in the log are the same one within this ...
@@ -508,7 +509,9 @@ class G2GView:
 
 def session(frames, view, headless: bool, max_frames=None, live: bool = True, rated_fps: float = 0.0):
     """One projector frame per camera frame until q, a closed window, the end of the source or `max_frames`. Returns
-    the timing, and why it ended too early (or None). rated_fps: what the camera says it delivers, 0 if unknown."""
+    the timing, and why it ended too early (or None). rated_fps: what the camera says it delivers; if that is no
+    sensible number, the 60 it was asked for."""
+    rated_fps = rated_fps if 5 <= rated_fps <= 240 else 60.0
     seen, ms, n, quit_, windows = {}, [], 0, False, set()
     idle, done, slow = deque(maxlen=120), None, False         # waiting times for the camera's next picture
     for t, frame in app.watched(frames, seen):
@@ -525,7 +528,7 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
         n += 1
         if live and not slow and n % idle.maxlen == 1 and n > 1:
             rate = (idle.maxlen - 1) / max(seen["t"][-1] - seen["t"][-idle.maxlen], 1e-9)
-            slow = np.median(idle) < NO_WAIT_S and not rate > RATE_KEPT * rated_fps > 0
+            slow = np.median(idle) < NO_WAIT / rated_fps and rate < RATE_KEPT * rated_fps
             if slow:
                 print("WARNING: this computer is slower than the camera: the next picture is already waiting when one "
                       f"is done, so they are old when they are used. {view.slow}")
@@ -605,9 +608,8 @@ def app_main(a) -> int:
                 if max(view.r.led_roi[2:]) > MAX_ROI_SIDE:
                     print(f"WARNING: the LED region is wider than {MAX_ROI_SIDE} px: draw it closer round the LED")
             try:
-                rated = cap.get(cv2.CAP_PROP_FPS)
                 timing, early = session(frames, view, a.headless, a.max_frames or (300 if a.headless else None), live,
-                                        rated if np.isfinite(rated) else 0.0)
+                                        cap.get(cv2.CAP_PROP_FPS))
             finally:
                 view.close()
         finally:

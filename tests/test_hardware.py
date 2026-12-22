@@ -440,31 +440,43 @@ def test_a_window_that_never_says_it_is_there_does_not_end_the_session(room_file
     assert _run("app", "--projector", str(room_file)) == 0 and room.i == 50
 
 
-@pytest.mark.parametrize("work_ms, camera_fps, rated, slow", [
-    (20, 60, 60, True), (20, 60, 0, True), (12, 60, 60, False), (30, 30, 30, False), (12, 60, 0, False)])
-def test_a_computer_slower_than_the_camera_is_said(monkeypatch, capsys, work_ms, camera_fps, rated, slow):
-    """The driver keeps a picture ready. If the work takes longer than the camera, it is always old. (30, 30, 30): some
-    drivers wait for the picture only after its time was taken; the rate says that nothing is lost."""
+class _View(hardware.ProjectorView):
+    """Work that only takes time."""
+    def __init__(self, now, work_s):
+        self.now, self.work_s = now, work_s
+
+    def step(self, t, frame):
+        self.now[0] += self.work_s
+
+
+@pytest.mark.parametrize("work_ms, grab_ms, camera_fps, rated, slow", [
+    (20, 0, 60, 60, True), (25, 3, 60, 60, True), (25, 3, 60, 0, True), (40, 3, 30, 30, True),
+    (12, 0, 60, 60, False), (1, 2, 60, 60, False), (14, 2, 60, 60, False), (14, 2, 60, 0, False),
+    (14, 0, 60, float("nan"), False), (14, 2, 30, 0, False), (14, 2, 30, 60, False)])
+def test_a_computer_slower_than_the_camera_is_said(monkeypatch, capsys, work_ms, grab_ms, camera_fps, rated, slow):
+    """The driver keeps a picture ready. If the work takes longer than the camera, it is always old. Fetching a picture
+    takes time too. rated: what the camera reports, which may be nothing, or more than it delivers in the dark."""
     now = [0.0]
     monkeypatch.setattr(hardware, "clock", lambda: now[0])
-
-    class View(hardware.ProjectorView):
-        def __init__(self):
-            pass
-
-        def step(self, t, frame):
-            now[0] += work_ms / 1000 if (work_ms, camera_fps) != (30, 30) else 1 / 30
 
     def frames():
         k = 0
         while k < 400:
-            k = max(k + 1, int(now[0] * camera_fps + 1e-6)) if (work_ms, camera_fps) != (30, 30) else k + 1
-            now[0] = max(now[0], k / camera_fps) if (work_ms, camera_fps) != (30, 30) else now[0]
+            k = max(k + 1, int(now[0] * camera_fps + 1e-6))
+            now[0] = max(now[0], k / camera_fps) + grab_ms / 1000
             yield now[0], _still((54, 96))
-    text, early = hardware.session(frames(), View(), True, rated_fps=rated)
+    text, early = hardware.session(frames(), _View(now, work_ms / 1000), True, rated_fps=rated)
     out = capsys.readouterr().out
     assert (out.count("slower than the camera") == 1) == slow == ("was slower than the camera" in text)
     assert ("The latency test does not show this delay" in out) == slow and "the camera stopped" in early
+
+
+def test_a_driver_that_waits_after_the_time_was_taken_is_not_called_slow(monkeypatch, capsys):
+    """There the time between two pictures all looks like work. The rate says that nothing is lost."""
+    now = [0.0]
+    monkeypatch.setattr(hardware, "clock", lambda: now[0])
+    hardware.session(((now[0], _still((54, 96))) for _ in range(400)), _View(now, 1 / 30), True, rated_fps=30)
+    assert "slower" not in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------- app --g2g
