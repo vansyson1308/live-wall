@@ -164,6 +164,7 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Proposed separate round once the owner agrees, since it changes what the display shows: make the
   start/stop guards asymmetric, or add an orientation cell, so a reversed read always fails the
   guards.
+- **Done in round 2 (#20):** the strip carries an orientation mark; a mirrored or turned strip is refused (AC-3.9 = 1).
 
 
 ## Q-13 (2026-12-19) AC-2.3 scores inf when the pendulum's third zero crossing falls on the last frame
@@ -193,3 +194,54 @@ you think the gate or the referee is wrong. Never change a protected file instea
   availability 0.9974, 2 clips below 0.95 (0.850, 0.910); main has all 150 below 0.95.
 - Ask: should frames where the ball cannot be told apart from our own light on never-seen wall count
   against availability, or be treated like frames where the ball is not visible?
+
+## Q-15 (2026-12-22) No suite has a second object that looks like the ball
+- Not a gate failure: all 62 software gates pass on seeds 0 and 2000. This is what they cannot see.
+- The tracking suites have one ball, posters and our own trail. They have no second ball-like object, no net or bars in front of the
+  ball, no hand that takes the ball away, and no ball that comes back cut by the picture's edge under our light.
+- Found by the reviewers' and builders' own clips on main (drawn, not from the bench):
+  - a hand that picks the ball up under our light: 607 frames measured on the hand in 80 clips, a false speed above 1 m/s in 21;
+  - a larger disc sliding over a held ball under our light: a false speed in 30 of 40 clips;
+  - the ball vanishes beside another disc: the disc is taken in 8 of 222 clips (129 before #25);
+  - the ball comes back cut by the edge under our light: measured in about half of the frames.
+- AC-5.8/5.9 count about one second per clip, so they do not contain the short dark look of the projector mode (once a second on a
+  resting ball, 3–5 % of the markers), and their camera never sees the projected light.
+- Ask: add a suite with a second ball-like object, a net and a hand, and let APP_PROJ's camera see the projected light for 3 s or more?
+
+## Q-16 (2026-12-22) AC-2.3 is MISSING on about 9 % of the seed pairs, whatever the system does
+- Gate: AC-2.3 `S1_clean.phys_rel_err.half_period` (`livewall/metrics/kinematics.py::_estimate`, pendulum branch). It needs 3 zero
+  crossings, not counting the last interval (Q-13). Some S1 pendulum clips have only two in the ground truth itself, because the clip
+  ends too early. Then there is no reference and the clip does not count; if both clips of the pair are like that, the gate is MISSING,
+  which counts as not passed.
+- Evidence: the reference estimate alone (no tracker) on 1000 seed pairs from 100000 on: 402 pairs lose one clip, **94 lose both**.
+  Seen in the bench on the pairs 83016 and 83030. Seeds 0, 1000 and 2000 are not affected (seed 1 has no reference, seed 0 has one).
+- Ask: make the S1 pendulum clip long enough for 3 crossings (about 1.6 periods from any start), or take the half period from 2 crossings.
+
+## Q-17 (2026-12-22) No gate sees what our own marker does to the camera picture
+- Gate: AC-5.8 / AC-5.9 (`APP_PROJ`) use clips without any projected light (`bench.bench_app_projector`: `render_clip`, CLEAN), of a throw and a
+  free fall only. In a room the marker lies partly on the ball and pulls the measured centre towards itself (by 3.5–12 mm when it is 14 mm off); the
+  next marker follows that, and so on.
+- Evidence, main's code with the marker put back into the camera picture (`tests/test_projector_renderer.py::_loop`), 12 rooms (seeds
+  62001–62012), 60 fps, 60 ms delay. Share of the markers shown that are more than 1.5 cm off, by the strength of our light relative to the room's:
+
+  | light | slow roll (2784 frames, about 2670 markers shown) | at rest (1704 frames, about 1630 shown) |
+  |---|---|---|
+  | 0.25 | 9.4 %, worst 10.9 cm | 2.7 %, worst 15.1 cm |
+  | 0.5 | 6.9 %, 10.1 cm | 2.9 %, 15.1 cm |
+  | 1.0 | 1.6 %, 7.2 cm | 4.7 %, 18.8 cm |
+  | 1.5 | 0.7 %, 3.5 cm | 3.2 %, 10.0 cm |
+
+  A ball at rest has them in 3–5 of the 12 rooms, a slow roll in 5–12. AC-5.9 says 0.4 cm on every seed set. With a marker that the camera cannot see
+  the jumps are gone on roll and swing (qc's simulated room: 19 of 215 and 37 of 276 → 0 and 0).
+- Ask: a closed-loop suite, in which `ProjectorRenderer`'s picture is added to the next camera picture after the delay, at 0.5, 1 and 1.5 times
+  the room light, with a ball at rest, a slow roll and a swing; score the share of markers more than 2 cm off.
+
+## Q-18 (2026-12-22) AC-1.10 again (Q-14): the threshold does not absorb the case, because the gate takes the worst clip
+- Gate: AC-1.10 `S4.availability` ≥ 0.95. D-020 left Q-14 as it was: "2–3 clips in 150 and the 0.95 threshold already absorbs it". But a suite's
+  availability is the smallest of its clips (`livewall/metrics/tracking.py:102`), so one such clip fails the gate.
+- Evidence (qc of #24, main 681c050, the bench's own `run_clip` and metrics, seeds 4000–4039): 5 of 120 S4 clips are below 0.95 (free_fall 4000 0.783,
+  4003 0.883, 4027 0.817; projectile 4031 0.897, 4033 0.936), so 5 of 20 seed pairs fail. Mean availability 0.9935, no false lock in any clip. On
+  seeds 83000–83039 none of 20 pairs fails: together 5 of 40. Official benches: `--seed-start 4000` 59 pass / 3 fail (with AC-1.7 0.8205 and AC-1.8 7,
+  a pendulum that starts half hidden behind the arm), `--seed-start 4026` 61 / 1. The same frames are lost with the code before round 2 (9d98c74).
+- Ask: score the share of S4 clips with availability ≥ 0.95, or the mean, or leave out frames in which the ball rests under our light on wall never
+  seen without it? With the gate as it is a hidden seed set fails it about once in eight.

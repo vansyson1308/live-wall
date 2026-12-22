@@ -1,280 +1,247 @@
-# HANDOFF — autonomous run of 2026-12-18/19
+# HANDOFF: round 2 (2026-12-21/22)
 
-Owner: read this, then docs/QUESTIONS.md, then docs/PROGRESS.md › Rounds.
+Read this first, then `docs/PROGRESS.md` (what was tried, what is left). Round 1 is in the git history of this file.
 
 ## 1. Where things stand
-- **main is unchanged** (db58a7f): the agent could not merge (Q-7). Every round is an open PR,
-  built and benched against main, with an independent reviewer APPROVE, an independent qc PASS and
-  green CI before it was marked ready. Merging them is the owner's step (section 3).
-- Machine: Linux x86_64 VM, 4 cores (Xeon 2.1 GHz), 15 GB, Python 3.13, opencv-python-headless 5.1.
-  A bench takes ~95 s idle and 150–300 s while other benches run. Load average reached 40–60 while
-  reviewers and qc ran, which inflates the machine-skipped timing gates (AC-3.1, 3.2, 5.7); section 6
-  gives the CPU-time projections.
-- Hardware gates (M6, AC-6.x) are out of scope and stay PENDING_HW.
+- main 681c050: **62 PASS, 0 FAIL, 0 MISSING, 3 SKIP(PASS), 8 waiting for hardware** on seed 0, `--seed-start 2000` and `--seed-start 1000`. Every software gate of M1-M5 passes.
+  On other seeds AC-1.10 fails on about one pair in eight (section 5).
+- Round 2 closed the 12 gates that were open after your QC (D-020, D-021): depth from the ball size (#17), prediction over 60 ms (#18),
+  a strip that refuses mirrored reads (#20), latency-test mode (#21), latency from a phone video (#23), the marker on the ball in projector
+  pixels (#26). Rounds that moved no gate but make it sturdier or usable: the tracker (#22, #25, #28), warnings for bad films (#27), the runbook's
+  commands (#29, #31) and a filming guide (#30).
+- **Everything is simulated.** No real webcam, phone film or projector was available. Section 4 says what to check first on the hardware.
+- `MILESTONE`, `reports/RATCHET.json` and the protected files are untouched; raising them is yours.
 
-## 2. Gate table (M1–M5 software gates)
-Columns:
-- **main**: origin/main (db58a7f), seeds 0 and `--seed-start 2000`.
-- **final**: main with every PR of section 3 merged, in a scratch tree, benched on this machine at
-  load 1–3 (2026-12-19 10:09–10:20). The heads were #1 82f0e65, #2 6400f6b, #3 775a46e,
-  #4 4f329f1, #6 2bfb869, #7 9a588c6, #8 1c03c37, #9 00c9509, #10 ea6b798, #11 ecb0f54,
-  #12 1802407, #13 8e7f56c and #14 9a9afca. `--seed-start 1000` is the seed set CI prints.
+## 2. Gate table
+VM with 4 Xeon cores at 2.3 GHz, one bench at a time. SKIP(PASS): a timing gate that passes here but counts only on the reference laptop.
 
-Totals over the 57 M1–M5 software gates:
-- main: 20 PASS + 2 SKIP_MACHINE(PASS), with 30 FAIL and 5 MISSING.
-- final: 50 PASS + 3 SKIP_MACHINE(PASS), with 4 FAIL, on all three seed sets.
+| Gate | Metric | Threshold | seed 0 | seed 2000 | seed 1000 |
+|---|---|---|---|---|---|
+| AC-1.1 | `S1_clean.median_err_cm` | <= 0.5 | 0.1113 PASS | 0.1167 PASS | 0.1145 PASS |
+| AC-1.2 | `S1_clean.p95_err_cm` | <= 1.5 | 0.2904 PASS | 0.3075 PASS | 0.2741 PASS |
+| AC-1.3 | `S1_clean.availability` | >= 0.99 | 1 PASS | 1 PASS | 1 PASS |
+| AC-1.4 | `S2_hard.median_err_cm` | <= 1.0 | 0.1934 PASS | 0.1672 PASS | 0.1709 PASS |
+| AC-1.5 | `S2_hard.p95_err_cm` | <= 3.0 | 0.5454 PASS | 0.347 PASS | 0.4411 PASS |
+| AC-1.6 | `S2_hard.availability` | >= 0.95 | 1 PASS | 1 PASS | 1 PASS |
+| AC-1.7 | `S3_occlusion.availability` | >= 0.85 | 1 PASS | 1 PASS | 1 PASS |
+| AC-1.8 | `S3_occlusion.max_loss_run` | <= 6 | 0 PASS | 0 PASS | 0 PASS |
+| AC-1.9 | `S4_projector_feedback.false_lock_rate` | <= 0.01 | 0 PASS | 0 PASS | 0 PASS |
+| AC-1.10 | `S4_projector_feedback.availability` | >= 0.95 | 1 PASS | 0.9833 PASS | 1 PASS |
+| AC-1.11 | `S5_fast.availability` | >= 0.9 | 1 PASS | 1 PASS | 0.9792 PASS |
+| AC-1.12 | `S5_fast.median_err_cm` | <= 1.5 | 0.2076 PASS | 0.2409 PASS | 0.2358 PASS |
+| AC-1.13 | `ALL.false_lock_rate` | <= 0.01 | 0 PASS | 0 PASS | 0 PASS |
+| AC-1.14 | `S3_occlusion.max_reacquire_frames` | <= 6 | 0 PASS | 0 PASS | 0 PASS |
+| AC-2.1 | `S1_clean.phys_rel_err.g` | <= 0.02 | 0.001451 PASS | 0.001591 PASS | 0.002936 PASS |
+| AC-2.2 | `S2_hard.phys_rel_err.g` | <= 0.04 | 0.001872 PASS | 0.002828 PASS | 0.01185 PASS |
+| AC-2.3 | `S1_clean.phys_rel_err.half_period` | <= 0.01 | 0.000138 PASS | 0.0005577 PASS | 0.0009738 PASS |
+| AC-2.4 | `S1_clean.phys_rel_err.a_along` | <= 0.03 | 0.001175 PASS | 0.0006977 PASS | 0.002302 PASS |
+| AC-2.5 | `S1_clean.speed_rel_rmse` | <= 0.05 | 0.02938 PASS | 0.03061 PASS | 0.03662 PASS |
+| AC-2.6 | `S2_hard.speed_rel_rmse` | <= 0.12 | 0.07081 PASS | 0.04267 PASS | 0.04422 PASS |
+| AC-2.7 | `WALK.pos_rmse_cm` | <= 5.0 | 0.9555 PASS | 0.9555 PASS | 0.9555 PASS |
+| AC-2.8 | `WALK.vel_rmse_mps` | <= 0.15 | 0.1013 PASS | 0.1013 PASS | 0.1013 PASS |
+| AC-2.9 | `SCALE.R1.median_rel_err` | <= 0.01 | 0.004554 PASS | 0.004723 PASS | 0.004465 PASS |
+| AC-2.10 | `SCALE.R1.p95_rel_err_accepted` | <= 0.025 | 0.01583 PASS | 0.01592 PASS | 0.01647 PASS |
+| AC-2.11 | `SCALE.R1.refuse_rate` | <= 0.02 | 0 PASS | 0.0025 PASS | 0 PASS |
+| AC-2.12 | `SCALE.R1.coverage95` | >= 0.9 | 0.9875 PASS | 0.995 PASS | 0.9925 PASS |
+| AC-2.13 | `SCALE.R2.p95_rel_err_accepted` | <= 0.05 | 0.01661 PASS | 0.02127 PASS | 0.01973 PASS |
+| AC-2.14 | `SCALE.R2.refuse_rate` | <= 0.1 | 0.0225 PASS | 0.0275 PASS | 0.02 PASS |
+| AC-2.15 | `SCALE.R2.coverage95` | >= 0.88 | 0.9821 PASS | 0.9871 PASS | 0.9847 PASS |
+| AC-2.21 | `SCALE.R3.honest_rate` | >= 0.9 | 1 PASS | 1 PASS | 1 PASS |
+| AC-2.22 | `SCALE.R4.refuse_rate` | >= 0.95 | 0.975 PASS | 0.995 PASS | 0.99 PASS |
+| AC-2.16 | `OFFPLANE.O12.pos3d_rmse_cm` | <= 6.0 | 4.175 PASS | 4.406 PASS | 3.765 PASS |
+| AC-2.17 | `OFFPLANE.O12.g_rel_err` | <= 0.1 | 0.07395 PASS | 0.09388 PASS | 0.03849 PASS |
+| AC-2.18 | `OFFPLANE.O12.speed_scale_err` | <= 0.12 | 0.06788 PASS | 0.07938 PASS | 0.07245 PASS |
+| AC-2.19 | `OFFPLANE.flag_acc` | >= 0.95 | 1 PASS | 1 PASS | 0.9861 PASS |
+| AC-2.20 | `OFFPLANE.O3.g_rel_err` | <= 0.02 | 0.005382 PASS | 0.005387 PASS | 0.005181 PASS |
+| AC-2.23 | `OFFPLANE.O3.speed_scale_err` | <= 0.03 | 0.01045 PASS | 0.01913 PASS | 0.01051 PASS |
+| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 11.66 SKIP(PASS) | 10.09 SKIP(PASS) | 11.1 SKIP(PASS) |
+| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 2.454 SKIP(PASS) | 2.224 SKIP(PASS) | 2.306 SKIP(PASS) |
+| AC-3.3 | `G2G.per_event_p95_abs_err_ms` | <= 4.2 | 0.6628 PASS | 0.6628 PASS | 0.6628 PASS |
+| AC-3.4 | `G2G.barcode_decode_rate` | >= 0.995 | 1 PASS | 1 PASS | 1 PASS |
+| AC-3.7 | `G2G.blend_wrong_rate` | <= 0.0 | 0 PASS | 0 PASS | 0 PASS |
+| AC-3.9 | `G2G.reversed_reject_rate` | >= 0.99 | 1 PASS | 1 PASS | 1 PASS |
+| AC-3.10 | `G2G_VIDEO.per_event_p95_abs_err_ms` | <= 2.0 | 0.06151 PASS | 0.08147 PASS | 0.05167 PASS |
+| AC-3.11 | `G2G_VIDEO.detect_rate` | >= 0.98 | 1 PASS | 1 PASS | 1 PASS |
+| AC-3.12 | `G2G_VIDEO.spurious_events` | <= 0 | 0 PASS | 0 PASS | 0 PASS |
+| AC-3.5 | `STAIR.median_rel_abs_err` | <= 0.1 | 0.07971 PASS | 0.07971 PASS | 0.07971 PASS |
+| AC-3.8 | `STAIR.abs_median_bias` | <= 0.05 | 0.02244 PASS | 0.02244 PASS | 0.02244 PASS |
+| AC-3.6 | `STAIR.median_trials` | <= 80 | 80 PASS | 80 PASS | 80 PASS |
+| AC-4.1 | `SKETCH.template_acc` | >= 0.95 | 1 PASS | 1 PASS | 1 PASS |
+| AC-4.2 | `SKETCH.angle_mae_deg` | <= 3.0 | 0.7334 PASS | 0.7895 PASS | 0.7244 PASS |
+| AC-4.3 | `SKETCH.length_rel_mae` | <= 0.05 | 0.01332 PASS | 0.01412 PASS | 0.01264 PASS |
+| AC-4.4 | `SKETCH.unsupported_reject_rate` | >= 0.95 | 1 PASS | 1 PASS | 1 PASS |
+| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 0.004095 PASS | 0.003096 PASS | 0.003344 PASS |
+| AC-5.1 | `PROJ.sim_reproj_mean_px` | <= 1.0 | 0.003885 PASS | 0.00154 PASS | 0.001961 PASS |
+| AC-5.2 | `PROJ.sim_static_registration_cm` | <= 1.0 | 0.0015 PASS | 0.0005122 PASS | 0.0007652 PASS |
+| AC-5.3 | `PROJ.sim_dynamic_lag_cm_at_3mps_pred` | <= 5.0 | 1.398 PASS | 1.079 PASS | 1.119 PASS |
+| AC-5.4 | `STUDY.replay_identical` | >= 1 | 1 PASS | 1 PASS | 1 PASS |
+| AC-5.5 | `STUDY.injected_delay_abs_err_ms_p95` | <= 9.0 | 7.714 PASS | 8.15 PASS | 8.153 PASS |
+| AC-5.8 | `APP_PROJ.marker_present_rate` | >= 0.95 | 1 PASS | 1 PASS | 0.9919 PASS |
+| AC-5.9 | `APP_PROJ.marker_err_cm_p95` | <= 2.0 | 0.384 PASS | 0.42 PASS | 0.5776 PASS |
+| AC-5.10 | `APP_G2G.same_frame_rate` | >= 1 | 1 PASS | 1 PASS | 1 PASS |
+| AC-5.11 | `APP_G2G.false_on_frames` | <= 0 | 0 PASS | 0 PASS | 0 PASS |
+| AC-5.6 | `APP.frames_ok` | >= 1 | 1 PASS | 1 PASS | 1 PASS |
+| AC-5.7 | `APP.p95_frame_ms` | <= 33.0 | 4.583 SKIP(PASS) | 4.533 SKIP(PASS) | 6.255 SKIP(PASS) |
 
-The 4 remaining FAILs are blocked by the referee: AC-2.16, 2.17 and 2.18 (Q-2), and AC-5.3 (Q-1). In
-each case a protected test pins the system to the baseline the gate rejects. M6 (8 hardware gates)
-stays PENDING_HW.
+The 8 gates of M6 (AC-6.1 to AC-6.8) need the hardware. **The first session can settle only AC-6.1, 6.2 and 6.3.** For AC-6.4 the app does not record the
+ball's positions yet, so there is nothing to compare with a film of the throws; AC-6.5 to 6.8 have no command.
 
-| Gate | Metric | Threshold | main, seed 0 | main, 2000 | final, seed 0 | final, 2000 | final, 1000 (CI) | Moved by |
-|---|---|---|---|---|---|---|---|---|
-| AC-1.1 | `S1_clean.median_err_cm` | <= 0.5 | 0.1113 PASS | 0.1167 PASS | 0.1113 PASS | 0.1167 PASS | 0.1145 PASS | — |
-| AC-1.2 | `S1_clean.p95_err_cm` | <= 1.5 | 0.2904 PASS | 0.3075 PASS | 0.2904 PASS | 0.3075 PASS | 0.2741 PASS | — |
-| AC-1.3 | `S1_clean.availability` | >= 0.99 | 1 PASS | 1 PASS | 1 PASS | 1 PASS | 1 PASS | — |
-| AC-1.4 | `S2_hard.median_err_cm` | <= 1.0 | 95.67 FAIL | 88.13 FAIL | 0.1934 PASS | 0.1672 PASS | 0.1709 PASS | #12 |
-| AC-1.5 | `S2_hard.p95_err_cm` | <= 3.0 | 240 FAIL | 221.4 FAIL | 0.5454 PASS | 0.347 PASS | 0.4411 PASS | #12 |
-| AC-1.6 | `S2_hard.availability` | >= 0.95 | 0 FAIL | 0 FAIL | 1 PASS | 1 PASS | 1 PASS | #12 |
-| AC-1.7 | `S3_occlusion.availability` | >= 0.85 | 1 PASS | 1 PASS | 1 PASS | 1 PASS | 1 PASS | — |
-| AC-1.8 | `S3_occlusion.max_loss_run` | <= 6 | 0 PASS | 0 PASS | 0 PASS | 0 PASS | 0 PASS | — |
-| AC-1.9 | `S4_projector_feedback.false_lock_rate` | <= 0.01 | 0.09091 FAIL | 0.08571 FAIL | 0 PASS | 0 PASS | 0 PASS | #12 |
-| AC-1.10 | `S4_projector_feedback.availability` | >= 0.95 | 0.75 FAIL | 0.7333 FAIL | 1 PASS | 0.9833 PASS | 1 PASS | #13 |
-| AC-1.11 | `S5_fast.availability` | >= 0.9 | 1 PASS | 1 PASS | 1 PASS | 1 PASS | 0.9792 PASS | — |
-| AC-1.12 | `S5_fast.median_err_cm` | <= 1.5 | 0.2334 PASS | 0.2511 PASS | 0.2076 PASS | 0.2409 PASS | 0.2358 PASS | #12 |
-| AC-1.13 | `ALL.false_lock_rate` | <= 0.01 | 1 FAIL | 1 FAIL | 0 PASS | 0 PASS | 0 PASS | #12 |
-| AC-1.14 | `S3_occlusion.max_reacquire_frames` | <= 6 | 0 PASS | 0 PASS | 0 PASS | 0 PASS | 0 PASS | — |
-| AC-2.1 | `S1_clean.phys_rel_err.g` | <= 0.02 | 0.001451 PASS | 0.001591 PASS | 0.001451 PASS | 0.001591 PASS | 0.002936 PASS | — |
-| AC-2.2 | `S2_hard.phys_rel_err.g` | <= 0.04 | 1.002 FAIL | 1.002 FAIL | 0.001872 PASS | 0.002828 PASS | 0.01185 PASS | #12 |
-| AC-2.3 | `S1_clean.phys_rel_err.half_period` | <= 0.01 | 0.000138 PASS | 0.0005577 PASS | 0.000138 PASS | 0.0005577 PASS | 0.0009738 PASS | — |
-| AC-2.4 | `S1_clean.phys_rel_err.a_along` | <= 0.03 | 0.001175 PASS | 0.0006977 PASS | 0.001175 PASS | 0.0006977 PASS | 0.002302 PASS | — |
-| AC-2.5 | `S1_clean.speed_rel_rmse` | <= 0.05 | 0.03508 PASS | 0.04303 PASS | 0.02971 PASS | 0.03067 PASS | 0.03706 PASS | #14 (margin) |
-| AC-2.6 | `S2_hard.speed_rel_rmse` | <= 0.12 | 1.074 FAIL | 1.077 FAIL | 0.07112 PASS | 0.0428 PASS | 0.04392 PASS | #12 |
-| AC-2.7 | `WALK.pos_rmse_cm` | <= 5.0 | 33.21 FAIL | 33.21 FAIL | 0.9555 PASS | 0.9555 PASS | 0.9555 PASS | #2 |
-| AC-2.8 | `WALK.vel_rmse_mps` | <= 0.15 | 0.4027 FAIL | 0.4027 FAIL | 0.1013 PASS | 0.1013 PASS | 0.1013 PASS | #2 |
-| AC-2.9 | `SCALE.R1.median_rel_err` | <= 0.01 | 0.0129 FAIL | 0.01394 FAIL | 0.004554 PASS | 0.004723 PASS | 0.004465 PASS | #8 |
-| AC-2.10 | `SCALE.R1.p95_rel_err_accepted` | <= 0.02 | 0.06014 FAIL | 0.06095 FAIL | 0.01583 PASS | 0.01592 PASS | 0.01647 PASS | #8 |
-| AC-2.11 | `SCALE.R1.refuse_rate` | <= 0.02 | 0 PASS | 0 PASS | 0 PASS | 0.0025 PASS | 0 PASS | #8 |
-| AC-2.12 | `SCALE.R1.coverage95` | >= 0.9 | 0 FAIL | 0 FAIL | 0.9875 PASS | 0.995 PASS | 0.9925 PASS | #8 |
-| AC-2.13 | `SCALE.R2.p95_rel_err_accepted` | <= 0.05 | 0.06463 FAIL | 0.0796 FAIL | 0.01661 PASS | 0.02127 PASS | 0.01973 PASS | #8 |
-| AC-2.14 | `SCALE.R2.refuse_rate` | <= 0.1 | 0 PASS | 0 PASS | 0.0225 PASS | 0.0275 PASS | 0.02 PASS | #8 |
-| AC-2.15 | `SCALE.R2.coverage95` | >= 0.88 | 0 FAIL | 0 FAIL | 0.9821 PASS | 0.9871 PASS | 0.9847 PASS | #8 |
-| AC-2.21 | `SCALE.R3.honest_rate` | >= 0.9 | 0 FAIL | 0 FAIL | 1 PASS | 1 PASS | 1 PASS | #8 |
-| AC-2.22 | `SCALE.R4.refuse_rate` | >= 0.95 | 0.3525 FAIL | 0.375 FAIL | 0.975 PASS | 0.995 PASS | 0.99 PASS | #8 |
-| AC-2.16 | `OFFPLANE.O12.pos3d_rmse_cm` | <= 6.0 | 48.49 FAIL | 47.8 FAIL | 48.49 FAIL | 47.8 FAIL | 49.05 FAIL | blocked (Q-2) |
-| AC-2.17 | `OFFPLANE.O12.g_rel_err` | <= 0.1 | 0.3373 FAIL | 0.452 FAIL | 0.3373 FAIL | 0.452 FAIL | 0.4399 FAIL | blocked (Q-2) |
-| AC-2.18 | `OFFPLANE.O12.speed_scale_err` | <= 0.12 | 0.2815 FAIL | 0.3519 FAIL | 0.2815 FAIL | 0.3519 FAIL | 0.273 FAIL | blocked (Q-2) |
-| AC-2.19 | `OFFPLANE.flag_acc` | >= 0.95 | 0.6667 FAIL | 0.6667 FAIL | 1 PASS | 1 PASS | 0.9861 PASS | #9 |
-| AC-2.20 | `OFFPLANE.O3.g_rel_err` | <= 0.02 | 0.00538 PASS | 0.004547 PASS | 0.00538 PASS | 0.004547 PASS | 0.004415 PASS | — |
-| AC-2.23 | `OFFPLANE.O3.speed_scale_err` | <= 0.03 | 0.01041 PASS | 0.01928 PASS | 0.01041 PASS | 0.01928 PASS | 0.01051 PASS | — |
-| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 3.814 SKIP(PASS) | 3.803 SKIP(PASS) | 9.971 SKIP(PASS) | 9.892 SKIP(PASS) | 10.35 SKIP(PASS) | timing (all) |
-| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 0.3989 SKIP(PASS) | 0.4774 SKIP(PASS) | 2.077 SKIP(PASS) | 2.078 SKIP(PASS) | 2.225 SKIP(PASS) | timing (all) |
-| AC-3.3 | `G2G.per_event_p95_abs_err_ms` | <= 4.2 | 7.337 FAIL | 7.337 FAIL | 0.6628 PASS | 0.6628 PASS | 0.6628 PASS | #6 |
-| AC-3.4 | `G2G.barcode_decode_rate` | >= 0.995 | 0.825 FAIL | 0.825 FAIL | 1 PASS | 1 PASS | 1 PASS | #11 |
-| AC-3.7 | `G2G.blend_wrong_rate` | <= 0.0 | 0.05 FAIL | 0.05 FAIL | 0 PASS | 0 PASS | 0 PASS | #11 |
-| AC-3.5 | `STAIR.median_rel_abs_err` | <= 0.1 | 0.107 FAIL | 0.107 FAIL | 0.07971 PASS | 0.07971 PASS | 0.07971 PASS | #1 |
-| AC-3.8 | `STAIR.abs_median_bias` | <= 0.05 | 0.009985 PASS | 0.009985 PASS | 0.02244 PASS | 0.02244 PASS | 0.02244 PASS | #1 |
-| AC-3.6 | `STAIR.median_trials` | <= 80 | 59 PASS | 59 PASS | 80 PASS | 80 PASS | 80 PASS | #1 |
-| AC-4.1 | `SKETCH.template_acc` | >= 0.95 | 0 FAIL | 0 FAIL | 1 PASS | 1 PASS | 1 PASS | #3 |
-| AC-4.2 | `SKETCH.angle_mae_deg` | <= 3.0 | nan MISSING | nan MISSING | 0.7334 PASS | 0.7895 PASS | 0.7244 PASS | #3 |
-| AC-4.3 | `SKETCH.length_rel_mae` | <= 0.05 | nan MISSING | nan MISSING | 0.01332 PASS | 0.01412 PASS | 0.01264 PASS | #3 |
-| AC-4.4 | `SKETCH.unsupported_reject_rate` | >= 0.95 | 1 PASS | 1 PASS | 1 PASS | 1 PASS | 1 PASS | — |
-| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 1.269e-06 PASS | 2.964e-06 PASS | 0.003696 PASS | 0.004593 PASS | 0.003166 PASS | #3 |
-| AC-5.1 | `PROJ.sim_reproj_mean_px` | <= 1.0 | 72.5 FAIL | 70.22 FAIL | 0.003885 PASS | 0.00154 PASS | 0.001961 PASS | #4 |
-| AC-5.2 | `PROJ.sim_static_registration_cm` | <= 1.0 | 20.88 FAIL | 21.58 FAIL | 0.0015 PASS | 0.0005122 PASS | 0.0007652 PASS | #4 |
-| AC-5.3 | `PROJ.sim_dynamic_lag_cm_at_3mps_pred` | <= 5.0 | 18.4 FAIL | 18.47 FAIL | 18.4 FAIL | 18.47 FAIL | 18.43 FAIL | blocked (Q-1) |
-| AC-5.4 | `STUDY.replay_identical` | >= 1 | — MISSING | - MISSING | 1 PASS | 1 PASS | 1 PASS | #10 |
-| AC-5.5 | `STUDY.injected_delay_abs_err_ms_p95` | <= 9.0 | 15.99 FAIL | 15.08 FAIL | 7.714 PASS | 8.15 PASS | 8.153 PASS | #10 |
-| AC-5.6 | `APP.frames_ok` | >= 1 | — MISSING | - MISSING | 1 PASS | 1 PASS | 1 PASS | #7 |
-| AC-5.7 | `APP.p95_frame_ms` | <= 33.0 | — MISSING | - MISSING | 7.238 SKIP(PASS) | 5.498 SKIP(PASS) | 5.275 SKIP(PASS) | #7 |
-
-## 3. Merging the PRs (owner)
-Every PR below was built on the original main (db58a7f). Each has an independent reviewer APPROVE,
-an independent qc PASS (benched on seeds 0 and 2000 plus unseen seeds) and green CI. Squash-merge
-them in this order:
-
-1. **#5** (this branch: docs only — PROGRESS, QUESTIONS, HANDOFF). `livewall/scale.py` in #8 cites
-   Q-3, so #5 goes in with or before #8.
-2. Independent rounds, in any order: #1 (staircase), #2 (heel walk), #3 (sketch), #4 (projector
-   calibration), #6 (g2g onset), #7 (demo app), #8 (scale), #9 (planar flag), #10 (study runner and
-   delay line), #11 (barcode locator).
-3. **#12** (ball tracker), then **#13** (seeing the ball under our own projected light). #13 is
-   stacked on #12: its branch already contains #12's head (1802407) through a merge commit, so after
-   #12 is squash-merged, #13's diff is A2's change alone. Do not merge #13 first.
-4. **#14** (live velocity: kinematics only), independent of the others, in any order.
-
-Conflicts: every PR regenerates `reports/BENCH.md` and `reports/bench.json`, so each merge after the
-first conflicts there. Take either side. Three code files are shared:
-- `livewall/latency/glass2glass.py` is touched by #6 and #11. Their code merges cleanly; qc
-  checked the merged tree: 110 tests pass, and AC-3.3, 3.4 and 3.7 all pass on seeds 0 and 2000.
-- `livewall/demo.py` in #10 uses `Overlay`, which #7 changes. The combined unit suite passes.
-- `livewall/track/ball.py` is shared by #12 and #13 (stacked, see above).
-The lead merged every ready PR onto main in a scratch tree (only `reports/` conflicted), checked
-`PROTECTED.sha256`, ran the unit suite and benched it: section 2.
-
-After the last merge, run this on an idle machine and commit `reports/`:
+## 3. Demo on a laptop webcam
 ```bash
 pip install -e ".[dev]"
-pytest -q -m "not acceptance"
-python -m livewall bench
-python -m livewall bench --seeds 2 --seed-start 2000
 ```
-Several PRs' reports were measured under load (see section 6). Bumping `MILESTONE` and
-`reports/RATCHET.json` after your hidden-seed QC is yours (AGENTS.md rule 8). The agent never
-touched them.
-
-## 4. Run the demo on a laptop webcam
-The app is PR #7 (`livewall/app.py`); it exists on main only once that PR is merged.
-
 ```bash
-pip install -e ".[dev]"
 pip uninstall -y opencv-python-headless
+```
+```bash
 pip install opencv-python
+```
+```bash
 python -m livewall app --webcam 0
 ```
-- The package depends on `opencv-python-headless`, which cannot open windows; the GUI build
-  (`opencv-python`) can. Without it the window mode stops with that hint; `--headless` still works.
-- Keys: **q** / **Esc** quit, **m** cycles the mode (throw → walk → off), **h** toggles the latency HUD
-  (software ms, capture-to-screen ms, p50/p95 over 120 frames, display rate), **f** toggles full screen.
-- throw mode tracks the kit ball (an orange ball) with the default tracker `baseline` — after #12 that
-  is the prior-scored `BallTracker`; `--tracker baseline_color` selects the old colour-only one — and
-  draws trail, velocity arrow and the live height/speed graph. walk mode is a placeholder (pose model
-  not wired into the app). In screen mode the camera never sees the drawing, so #13's projector model
-  stays idle.
-- Scale: without `--calib` the frame is treated as a fronto-parallel wall `--wall-width-m` wide
-  (default 4.0 m) and the frame carries a permanent UNCALIBRATED tag. With a calibration:
-  `python -m livewall app --webcam 0 --calib wall.json`, where wall.json is
-  `{"wall_points": [[x, y], ...], "image_points": [[u, v], ...], "image_size": [w, h]}` (≥ 4 points,
-  metres and pixels; measure four marks on the wall with a tape) or `{"H_img_from_world": [[...]]}`.
-- Other options: `--video clip.mp4` (recorded clip, paced to its own timestamps), `--headless
-  --max-frames 300` (smoke run that prints timing), `--width/--height` (requested camera size),
-  `--no-hud`, `--fullscreen`, `--mode`.
-- Privacy: the app never writes frames or video to disk.
+- The second and third command are needed because the project installs the headless OpenCV, which cannot open windows. The commands of section 4 need
+  them too; `docs/HARDWARE_RUNBOOK.md` does not say so.
+- Keys: **q** or **Esc** quit, **m** changes the mode, **h** latency display, **f** full screen.
+- Without `--calib` the scale is a guess (the picture is taken as a wall 4 m wide, `--wall-width-m`) and the picture says UNCALIBRATED.
+- A later `pip install -e .` can bring the headless OpenCV back; then repeat the two lines.
+- Check speed and picture size without a window: `python -m livewall app --webcam 0 --headless --max-frames 300`.
+- The app writes no pictures and no video to disk.
 
-## 5. Point it at a projector
-There is no projector-pixel output mode yet: wall-aligned projection is milestone M6 (hardware), and
-the projector calibration code is not wired into the app. What works today:
+## 4. First session with a projector
+Follow `docs/HARDWARE_RUNBOOK.md`. The commands it names exist now:
 
-1. Connect the projector as a second display (extend, not mirror) and run
-   `python -m livewall app --webcam 0 --calib wall.json`.
-2. Drag the window onto the projector's display and press **f** for full screen (or start with
-   `--fullscreen` when the projector is the primary display).
-3. Point the webcam at the wall area the projector lights and measure `wall.json` on that wall
-   (four tape-measured marks, section 4). The overlay is then the camera picture with the drawing on
-   top, shown full screen: a "mirror" of the wall, not light that lands on the ball.
+1. Where the camera is and how the projector sees the wall. You click the four tape marks (3 x 1.5 m), **bottom left first**, then bottom right, top
+   right, top left. Marks at another distance: `--marks-m W,H`. Clicks that start at another corner are refused. If your order was right and is refused
+   all the same, put the camera upright and nearer the middle.
+   It prints the reprojection error in projector pixels (AC-6.1, at most 3) and the size the projected picture must have: check that size with the tape.
+   The pixel error says nothing about the metres. For those run step 4, hold the ball at one or two other measured points, for example the middle of the
+   rectangle, and read `at x … m, y … m` in the laptop window; 0,0 is the bottom left mark.
+```bash
+python -m livewall calibrate --out room.json --display 1
+```
+2. The latency test. Press the button on the LED at least 50 times and film LED and wall with a phone at 240 fps.
+```bash
+python -m livewall app --g2g --display 1 --log presses.json
+```
+3. The latency from the phone's film. `--presses` is the number of presses you counted.
+```bash
+python -m livewall g2g --video film.mp4 --presses 50 --log presses.json
+```
+4. The marker on the ball: for looking and for checking the metres, it settles no gate. Put the median from step 3 in place of 60.
+```bash
+python -m livewall app --projector room.json --display 1 --motion-to-photon-ms 60
+```
 
-What exists for the real projector step (PR #4, `livewall/projector.py`, not called by the app):
-- `calibrate(capture)` projects 24 Gray-code patterns through your `capture(pattern)` callback
-  (a 720×1280 uint8 image to show full screen on the projector; return the camera frame) and returns
-  `H_cam_from_proj` (3×3), or `None` when it cannot defend the fit (`calibrate_report` says why).
-- `proj_from_world(H_cam_from_proj, cam, xy_m)` gives the projector pixels that light wall points
-  `xy_m`, given the calibrated wall camera.
-- `Predictor` (baseline: last observation) is where motion-to-photon compensation goes; AC-5.3 is
-  blocked by the referee (Q-1).
-On hardware this needs: a `capture` that shows a pattern full screen on the projector, waits for the
-camera to see it (≥ 2 frames), and returns the frame; then an app mode that warps the overlay with
-`proj_from_world`. AC-6.1 (≤ 3 px reprojection) is the hardware gate for it.
+- `--display 1` is the second screen of the desktop. If the picture lands on the wrong one, use `--display-pos=X,Y` (with the `=`, or a negative
+  number is refused). On a Mac the program cannot find the
+  screens, so it needs `--display-pos` from the start.
+- With another webcam than the first one add `--webcam 1` to steps 1 and 2. Step 4 takes it from `room.json`.
+- Learning our light takes about a second: nobody in front of the wall until it says "our light: learnt". When the room light changes, empty the
+  wall and press **l**. If it says "not seen by the camera", check that the projector is on and the room is not too bright, then press **l** again. If
+  it says "not learnt", the delay is probably wrong: quit and start again with the measured `--motion-to-photon-ms`.
+- The app warns when the marker flickers, which catches only some wrong delays: no warning does not mean that the delay is right.
+- `docs/LATENCY_MEASUREMENT.md` has the filming steps for 2 and 3, and what each message means.
+- The projector's own settings (game mode, input, keystone) are part of the delay: film in the mode in which the marker will run. After a change of
+  keystone or picture size calibrate again.
+- **If the marker trails behind thrown balls,** look for a wrong measurement first (the guide lists the causes). Only when all are excluded try up to
+  17 ms more, for the marker only: AC-6.2 and AC-6.3 are judged by the film.
 
-## 6. Known limits
-Measured limits that reviewers and qc reported. None of them fails a gate on seeds 0 or 2000.
-- **Reports and timing.** Several PRs committed `reports/` measured while other benches ran, so their
-  AC-3.1/3.2 rows read high. At load 40–60 even main's own bench showed AC-3.1 near 25 ms. Measured
-  instead as per-frame CPU time, interleaved with main on the same frames, and scaled to main's idle
-  numbers (AC-3.1 3.8 ms, AC-3.2 0.40 ms): #12 ≈ 5–7 ms / 0.7–1.3 ms; #12 + #13 ≈ 7–9 ms / 1.2–2.0 ms
-  (gates 25 / 5 ms). The jitter grows because S4 frames (one suite in five) cost about 2.3× the
-  others with #13. Measured directly at load ≈ 0.7 (wall time ≈ CPU time), with #13's tracker and
-  #14's kinematics on jittered timestamps: frame total p95 10.8 ms and SD 2.3 ms; with main's
-  kinematics 10.1 / 2.2 ms. The final tree's own bench (section 2, load 1–3) reads 9.9–10.4 ms and
-  2.1–2.2 ms. So both gates pass on this VM core with about 2.3× (AC-3.1) and 2.2× (AC-3.2) margin. A reference laptop
-  whose single core is about 2× slower than this 2.1 GHz Xeon would bring AC-3.2 near 5 ms; #13's
-  `_refit` (about 1.8 ms on every S4 frame) is the first saving if it does.
-  After merging, re-run `python -m livewall bench` once on an idle machine and commit `reports/`.
-- **Tracking (PR #12).** Hidden-seed qc (over 1,000 unseen clips) found no systematic regression,
-  but:
-  - S2 is hard: on fresh pairs 9000–9059 AC-1.6 fails 3/30 and AC-2.6 8/30 (7 clips from the Q-10
-    landing artefact, 4 from the tracker: hand or poster false locks, a ball resting inside a
-    same-coloured poster). Main fails every S2 gate.
-  - S3 pair 9040: a 5 px sliver of the ball at the pendulum arm's edge became the first lock, so the
-    learnt radius was 2.6 px instead of 7.1 and the size clamp refused the whole ball for 26 frames.
-    About 1 in 800 S3 clips. Fix for a next round: do not learn the size from a partial first view.
-  - S5 pair 6030 lost AC-1.11 by one frame after a throw from rest (2/193 hidden S5 pairs fail it,
-    as on main).
-  - A second ball-like object inside the gate can still take the track after a short hide, as on main.
-  - Cost: about 1.5× main's per-frame CPU on the bench scenes, and up to 9× on a frame full of
-    ball-coloured structure (an orange curtain).
-- **S4 projector feedback (PR #13).**
-  - AC-1.10 margin is thin: the worst of 36 hidden pairs is exactly 0.950. Expect an occasional
-    hidden-pair miss (the builder's fresh set had 2 clips below 0.95 in 150).
-  - A ball resting from the first frame under our own trail on wall never seen without it is not
-    shown for up to about 13 frames (Q-14). No false lock.
-  - A skin-coloured hand under our trail, at the spot where the ball just vanished, can be taken for
-    the ball for up to about 0.5 s (reviewer probe; the bench never does this).
-  - A ball that leaves unseen from under its trail gets 3–5 wrong coasted frames.
-  - S4 frames cost about +5.6 ms CPU; `_refit` runs nearly every frame and is the obvious saving.
-- **Live velocity (PR #14).** It changes no pass/fail on seeds 0, 2000 or 1000 in the final tree;
-  it widens AC-2.5's margin. Alone on main, seed-start 1000 goes from 0.0526 FAIL to 0.0371 PASS.
-  - Cost: hardware timestamps always miss its cache. The miss path costs 0.52 / 1.15 ms per push on this
-    VM (p50 / p95, ±1 ms jitter; main's kinematics 0.07 / 0.13 ms), about +0.7 ms on the frame p95.
-  - The bench is 60 fps. At 120 fps, fast swings are up to 2.1–2.3× main's error before the
-    curvature adaptation switches on, and up to 1.5× over 3 s.
-  - Heavy-tailed 4 mm noise on fast swings is 5–10% worse than PR #14's first round, and a 0.75 m 90°
-    swing 5% worse. A short pendulum (0.25 m, 35°) is 1.02× main.
-  - Frames that straddle a landing still decide most AC-2.5/2.6 misses on hidden seeds (Q-10). On
-    fresh S1 pairs (10000–10079, 15000–15079) no pair fails without those frames (main: 4 of 40 per set).
-  - Under heavy-tailed noise or outliers the curvature measurement restarts more often (up to 48 per
-    1000 pushes at 120 fps with 3% outliers), which costs up to 7% mean error at 120 fps.
-  - The adapted span follows the swing's phase: at the end of a 0.5 m 35° clip it is 13 samples against
-    an optimum of 11 (11 over the clip). The unit test checks the median over the clip.
-- **Walk (PR #2).** It needs the heel keypoints from the synthetic pose. A real pose model is not
-  wired into the app, so walk mode there is a placeholder.
-- **Scale (PR #8).**
-  - When one category holds a wrong majority, the scale is wrong and still accepted.
-  - The tie-break runs over every subset: 2ⁿ time, fine for 9 or fewer categories, and that limit
-    is not enforced.
-  - AC-2.10 fails about 2% of hidden blocks against the ±5% D-013 errors (Q-9).
-  - `STRICT_D013` switches the R3 behaviour (Q-3).
-- **Planar flag (PR #9).**
-  - Correlated radius noise (AR(1), ρ 0.6–0.9) marks 5–20% of planar clips "not planar".
-  - About 1% of planar clips get `None` by design.
-  - A UI that shows `.planar` must also show `detectable_sd_m` (Q-11).
-- **Glass-to-glass onset (PR #6).**
-  - `MAX_RISE_SAMPLES=32` is counted in frames, so at 960 fps a 40 ms rise is refused.
-  - About 2.3 s of CPU per `paired_latencies` call.
-  - One test has a 5 s wall-clock limit.
-- **Barcode (PR #11).**
-  - The strip has no orientation mark: a strip turned 180° or mirrored, with parity 1, reads as
-    another valid code (Q-12). Tilt above 60° is refused.
-  - An artefact that greys cells 18 and 19 can still read ±1.
-  - Decoding takes about 9 ms on a bench-size frame and about 150 ms on a 1080p frame with no strip.
-- **Delay line (PR #10).**
-  - Feed it every camera frame stamped at capture, not detections only. On a drop-heavy push stream
-    a shown frame can be up to about 106 ms off a 300 ms request.
-  - One read can leak at start-up when the first interval is a gap.
-  - Bursty arrival stamps cause mass refusals (it fails safe).
-  - Suggested: `Overlay.reset()` instead of `demo.py` clearing the overlay's fields directly.
-- **Projector (PR #4).** Calibration is simulated only (AC-5.1/5.2). Real optics, keystone and
-  auto-exposure are untested (M6). The predictor is the baseline (AC-5.3 blocked, Q-1).
-- **Depth (AC-2.16–2.18).** Blocked by the referee (Q-2): no off-plane 3-D reconstruction ships.
-- **Staircase (PR #1).** AC-3.6 sits at the trial cap of 80; the stop rule is not in
-  STUDY_PROTOCOL (Q-5).
-- **App (PR #7).** AC-5.6 passes without exercising tracking (Q-8).
+What to look at first, because it could not be tried here:
+1. Whether the picture lands on the right display and really fills it (Windows and Linux find the displays in different ways).
+2. Whether the camera delivers 60 fps at 1280x720, and whether the laptop keeps up. A computer slower than the camera shows old pictures, and the
+   latency test cannot see that delay because no tracker runs in it. The margin is small: at 1280x720 one run on this VM needed about 15 ms per picture,
+   decoding included, of the 16.7 ms there are at 60 fps. A warning catches some cases, so read the rate in the laptop window. If it drops, add
+   `--width 960 --height 540` to steps 1, 2 and 4.
+3. The real delay from motion to light. **Measure it before you judge the marker**; 60 ms is only the default. In the simulation a setting that is
+   10 ms too short shows a nearly still ball's marker in 87 % of the frames instead of 98 % and makes it shake by up to 5 cm; 10 ms too long costs
+   thrown balls between 1 % and 20 % of their markers.
 
-## 7. Open questions for the owner
-Full evidence is in docs/QUESTIONS.md. In short:
+Changes I propose for the runbook (your file, not edited):
+- **Room light:** section 0 says to dim the lights. Better in the simulation: with a white picture the wall looks about twice as bright as with the
+  projector covered (our light = 1 to 1.5 times the room light). With more, from about 2 times on, the ball is lost now and then (a resting ball was shown
+  in 78 % of the frames at 2 times and 65 % at 3 times, in another simulation in about half at 3 times). With less, the marker of a slow roll jumps more
+  often (section 5).
+- **Step 2:** `calibrate` asks for clicks on the four tape marks. They fix the metres, so the registration error must be measured at one or two
+  **other** points, for example the middle.
+- **Step 2.4 (AC-6.6)** cannot be done yet: nothing finds the A4 sheets in a picture.
+- **Step 3:** link `docs/LATENCY_MEASUREMENT.md`; at least 50 presses instead of 40, at uneven intervals, with the wall dark for 0.3 s in between; use
+  `--log` and `--presses`. Keep the button on wires away from the LED: a finger that brightens the LED region one webcam frame early makes the latency
+  one frame too short (16.7 ms at 60 fps), and the app says `ok`. Film at 240 fps in SDR and use the original file.
+- **Before step 0:** the OpenCV with windows (the two pip lines of section 3).
 
-| Q | Gate | What the owner decides |
+## 5. Known limits
+**Marker on the ball (#26)**
+- **The marker jumps off the ball now and then, and no gate shows it (Q-17).** Its light on part of the ball pulls the measured centre towards it, and the
+  next marker follows. Share of the markers shown that are more than 1.5 cm off, in 12 simulated rooms (worst 19 cm):
+
+  | projector light compared with the room light | slow roll | ball at rest |
+  |---|---|---|
+  | 0.25 | 9.4 % | 2.7 % |
+  | 0.5 | 6.9 % | 2.9 % |
+  | 1.0 | 1.6 % | 4.7 % |
+  | 1.5 | 0.7 % | 3.2 % |
+
+  At rest it happens in 3-5 of the 12 rooms, mostly in the same two, and the light level does not help. A change of the prediction helped in one simulator and not in the other, so I did not merge it. The cause is in
+  the tracker; it is the first thing for the next round (PROGRESS.md).
+- On a ball at rest the marker blinks for about 33 ms once a second (67 ms at 30 fps). The camera cannot tell the ball from our own light on it,
+  so the wall goes dark for two frames to look. Without this rule a marker could stay on an empty wall for good in three situations: room light
+  lowered after the start, a wall of the ball's colour, a wrong delay. Now at most 1.2 s in those and about 0.1 s otherwise (144 clips).
+- Learn the light again after the room light has changed.
+- Thrown balls with bounces: 95 % of the markers within about 15 cm (8 cm if the camera did not see our light). A bounce cannot be predicted 60 ms
+  ahead, and our own light adds the rest. The gate's 2 cm hold for its own scenes.
+- When the room gets 30 % brighter than it was while our light was learnt, and the wall is overexposed in the camera picture, 40 % of the markers are lost.
+
+**Latency (#21, #23)**
+- The latency-test mode runs no tracker, so AC-6.2 measured with it leaves out the tracking time (5 ms median and 12 ms p95 for
+  the whole chain in the bench, with pictures of 960x540).
+- A slow webcam makes the median too long, by up to about 8 ms at 30 fps and 20 ms at 15 fps (simulated). Measure with the webcam at 60 fps.
+- With a DLP projector (colour wheel) the result can read 2-3 ms too short, and nothing in the film shows it. Treat a p95 of 56-60 ms as undecided.
+- Presses without an answer or with lost frames are not in the p95. They are counted and listed. A press the film does not show can only be found
+  by counting.
+- Presses are written to the `--log` file when the app ends. If it is killed, or the disk is full at that moment, they are lost.
+- HDR films (HLG, PQ) are refused when the file says so in its colour tag. Without a tag the tool cannot know: film in SDR.
+
+**Tracking**
+- If the tracker first locks onto another round object, it comes back to the real ball about 6 frames later than before #25, in exchange for far fewer
+  wrong takeovers (8 of 222 clips instead of 129).
+- Large red posters: the ball is seen in 0-27 % of the frames in front of them.
+- **The bench has no second ball-like object, no net and no hand that takes the ball away, so it does not see these:**
+  - a hand that picks the ball up under our light is taken for the ball (607 frames in 80 clips, a false speed in 21);
+  - a larger disc that slides over a held ball under our light gives a false speed in 30 of 40 clips;
+  - a ball that comes back cut by the picture's edge under our light is measured in about half of the frames.
+- The best next step for these is to give the tracker the ball's radius from the wall calibration; PROGRESS.md says what to measure first.
+- **Other seeds: expect a tracking gate to fail now and then.** Each of these gates takes the worst clip, so one bad clip fails it. Two samples of 20
+  seed pairs that nobody had used, all failures the same with the code before this round:
+
+  | seeds | what ran | pairs that fail | gates |
+  |---|---|---|---|
+  | 83000-83038 | all tracking suites | 2, and 2 more have no value for AC-2.3 | AC-2.6 on both, AC-1.13 on one (0.0104, limit 0.01) |
+  | 4000-4038 | S3 and S4 only | 5 on AC-1.10, one of them also on AC-1.7 and AC-1.8 | AC-1.10 down to 0.78, AC-1.7 0.82, AC-1.8 7 |
+
+  - AC-1.10: the ball rests under our own light from the first frames, on wall never seen without it. Nothing is shown for 4-12 frames, never a wrong place.
+    You answered this case in D-020 with "the 0.95 threshold already absorbs it"; with the worst clip counting it does not (Q-18).
+  - AC-1.7 and AC-1.8: a pendulum that starts half hidden behind the arm is not shown for its first 6 frames.
+  - AC-2.6: one bad frame in one clip (the ball over a hand-coloured patch, the ball half over an orange poster).
+  - AC-2.3: the simulated pendulum is too short to measure on about 9 % of all seed pairs, a gap in the referee (Q-16).
+
+**Depth (#17)**
+- Not used by the app yet. A ball radius that is 3 % off shows a ball on the wall as 7 cm in front of it, and memory grows without a bound.
+
+## 6. Rules: one thing to know
+`livewall/feasibility.py` holds reference solutions (D-009), so builders must not read it. Four commands of the builder of #29 also ran over it, because
+they used the pattern `livewall/*.py`. They printed its number of lines (837) and the lengths of 17 lines, no content. The builder reported it, and the file was
+then taken out of its working copy.
+
+## 7. Open questions for you
+| | Question | My proposal |
 |---|---|---|
-| Q-1 | AC-5.3 | A protected test pins the live `Predictor` to the baseline, so AC-5.3 and the test exclude each other. A causal quadratic predictor scores 2.71 cm (gate 5). Freeze the baseline inside the test. |
-| Q-2 | AC-2.16–2.18 | Same pattern for `OffPlaneEstimator`. Freeze the plane-only baseline inside the test. |
-| Q-3 | AC-2.21 | A protected test crashes when the scale estimator refuses an R3 scene. PR #8 ships "approximate" R3 scales. Strict D-013 is one constant (`STRICT_D013`) once the test skips refusals. |
-| Q-4 | M1 tracking | There is no feasibility reference for the S2/S4 tracking gates. |
-| Q-5 | AC-3.5/3.6 | Write the staircase stop rule and estimator (PR #1) into STUDY_PROTOCOL. AC-3.6 sits at the cap. |
-| Q-6 | — | The session's GitHub tooling appends an AI footer to PR bodies. Commits carry none. |
-| Q-7 | — | The agent cannot merge: section 3. |
-| Q-8 | AC-5.6 | The referee counts a frame as drawn without any ball on it. |
-| Q-9 | AC-2.10 | About a 2% chance per hidden block of failing against D-013's ±5%. Align the two numbers. |
-| Q-10 | AC-2.5, AC-2.6 | The referee scores the frame that straddles a landing (and the frames after an incline's floor contact). About 5% of free-fall and projectile clips fail even for a perfect causal display: about 21% of hidden S2 pairs fail AC-2.6 and about a third to a half of hidden S1 pairs fail AC-2.5, whatever the system does. Add one settle sample after the frame. |
-| Q-11 | AC-2.19 | Does "planar" mean "no evidence of a depth SD above 3 cm" (current) or an equivalence bound? |
-| Q-12 | (AC-6.2/6.3) | The barcode strip has no orientation mark. Approve a strip-design round (asymmetric guards or an orientation cell) before hardware. |
-| Q-13 | AC-2.3 | The pendulum half-period scores inf when the third zero crossing falls on the last frame and 1–2 mm of noise removes it (1 of 40 hidden pairs, main too). Ignore a crossing in the last interval. |
-| Q-14 | AC-1.10 | A ball resting from frame 0 under our own trail, on wall never seen without it, cannot be told from our light. Count those frames as not visible? |
+| 1 | Is a visible blink (once a second) on a resting ball acceptable for the study? | Yes for the demo. For the study, compare conditions that all blink alike. |
+| 2 | Does the runbook change as proposed in section 4? | Yes, before the first session. |
+| 3 | CI runs twice for every push (push and pull request). | Run it on pull requests and on main only; it halves the minutes. |
+| 4 | The repository is public and has no licence file. | Choose a licence, or make it private again after the round. |
+| 5 | Should the bench get a suite in which the camera sees our own marker (Q-17), and one with a second ball-like object, a net and a hand that takes the ball (Q-15)? | Yes, the marker first: these are the largest gaps between "all gates pass" and a real room. |
+| 6 | AC-1.10 fails on about one seed pair in eight, because it takes the worst clip (Q-18). Keep it so? | Count the share of clips, or leave out frames in which nothing tells the ball from our light. |
+| 7 | AC-2.3 has no value on about 9 % of the seed pairs, whatever the system does (Q-16). | Make the pendulum clips longer. |
+| 8 | 28 merged or closed branches are still on GitHub; I am not allowed to delete them. | Delete the ones listed below. Keep `wsE/marker-own-light` (not merged, for the next round). |
+
+Branches to delete: `qc/referee-round2`, `wsA/first-view-size`, `wsA/offscreen-crash`, `wsA/pin-part-limits`, `wsA/projector-residual`, `wsA/robust-init`, `wsA/still-ball`, `wsB/depth-from-size`, `wsB/heel-walk`, `wsB/live-velocity`, `wsB/mage-scale`, `wsB/planar-flag`, `wsC/barcode-locator`, `wsC/docs-latency`, `wsC/onset-extrapolation`, `wsC/phone-video`, `wsC/staircase-reversals`, `wsC/strip-orientation`, `wsC/study-runner`, `wsC/video-warnings`, `wsD/stroke-templates`, `wsE/calibrate-corner-order`, `wsE/demo-app`, `wsE/g2g-responder`, `wsE/hardware-commands`, `wsE/normalised-calibration`, `wsE/predictor`, `wsE/projector-renderer`.
