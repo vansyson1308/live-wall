@@ -53,14 +53,16 @@ PAYLOAD0, PARITY = 3, 3 + g2g.N_BITS
 
 # ---------- end to end ----------
 @pytest.mark.parametrize("code,kw", [(0, {}), (12345, dict(rot_deg=-20, yaw_deg=-35)),
-                                     (54321, dict(scale=1.0, yaw_deg=40)), (65534, dict(scale=2.2, rot_deg=12))])
+                                     (54321, dict(scale=1.0, yaw_deg=40)),
+                                     (65534, dict(scale=2.2, rot_deg=12, centre=(360.0, 180.0)))])
 def test_reads_warped_strip_and_finds_subpixel_corners(code, kw):
-    Hm = strip_to_px(**kw)
-    r = g2g.read_barcode(render_scene(g2g.render_barcode(code), Hm))
+    Hm, shape = strip_to_px(**kw), (360, 720)             # 292 strip units x 2.2 do not fit in 640 px
+    r = g2g.read_barcode(render_scene(g2g.render_barcode(code), Hm, shape=shape))
     assert r.code == code and r.reason == "ok" and r.ambiguous == ()
     true = cv2.perspectiveTransform(g2g._MODEL_OUTER.reshape(-1, 1, 2), Hm).reshape(4, 2)
     assert np.abs(r.corners - true).max() < 0.35
-    assert g2g.decode_barcode(cv2.cvtColor(render_scene(g2g.render_barcode(code), Hm), cv2.COLOR_GRAY2BGR)) == code
+    bgr = cv2.cvtColor(render_scene(g2g.render_barcode(code), Hm, shape=shape), cv2.COLOR_GRAY2BGR)
+    assert g2g.decode_barcode(bgr) == code
 
 
 @pytest.mark.parametrize("bg", [0.0, 120.0, 230.0])
@@ -140,7 +142,7 @@ def test_refuses_strip_cut_by_the_image_border():
 
 
 def test_refuses_strip_tilted_beyond_max_tilt():
-    # no orientation mark: a strip near vertical cannot be read left to right with confidence
+    # upright strip, long axis steeper than MAX_TILT_DEG: refused before any cell (or the mark) is read
     Hm = strip_to_px(scale=1.0, rot_deg=g2g.MAX_TILT_DEG + 15, yaw_deg=0)
     img = render_scene(g2g.render_barcode(99), Hm, shape=(480, 640))
     assert g2g.decode_barcode(img) is None
@@ -164,7 +166,8 @@ def test_refuses_wrong_parity():
     assert r.code is None and r.reason == "parity fails"
 
 
-@pytest.mark.parametrize("cell,level", [(0, 0.0), (1, 255.0), (g2g.N_CELLS - 1, 127.5)])
+@pytest.mark.parametrize("cell,level", [(0, 0.0), (1, 255.0), (2, 0.0), (g2g.N_CELLS - 3, 255.0),
+                                        (g2g.N_CELLS - 3, 127.5), (g2g.N_CELLS - 1, 127.5)])
 def test_refuses_broken_guards(cell, level):
     r = g2g.read_barcode(render_scene(strip_with(500, {cell: level}), strip_to_px()))
     assert r.code is None and r.reason in ("guard cells wrong or ambiguous", "frame/margin levels do not match the guards")
@@ -348,3 +351,117 @@ def test_two_strips_with_different_codes_are_refused():
                                                                               centre=(320, 340)), shape=(480, 640), noise=0))
     assert g2g.decode_barcode(same) == 111
     assert canvas.shape == both.shape
+
+
+# ---------- orientation mark (AC-3.9, Q-12) ----------
+MARK_W, MARK_D = 2, g2g.N_CELLS - 3       # always white / always dark; they swap places in a mirrored view
+PARITY_1, PARITY_0 = 12345, 12346          # one counter of each parity: before the mark, parity 1 read backwards
+
+
+def mirrored(a):
+    return a[:, ::-1]
+
+
+def turned(a):
+    return a[::-1, ::-1]
+
+
+def test_guards_never_match_their_own_mirror_image_whatever_the_counter():
+    assert MARK_W + MARK_D == g2g.N_CELLS - 1
+    assert g2g.STOP_GUARD != g2g.START_GUARD[::-1]
+    for code in range(1 << g2g.N_BITS):
+        bits = g2g.encode_bits(code)
+        back = bits[::-1]
+        assert len(bits) == g2g.N_CELLS and (bits[MARK_W], bits[MARK_D]) == (1, 0)
+        assert (back[MARK_W], back[MARK_D]) == (0, 1)          # both cells of the mark read wrong
+    assert [g2g.encode_bits(c)[PARITY] for c in (PARITY_1, PARITY_0)] == [1, 0]
+
+
+@pytest.mark.parametrize("code", [PARITY_1, PARITY_0, 0, 65535])
+@pytest.mark.parametrize("flip", [mirrored, turned])
+def test_reversed_strip_is_refused_with_its_reason(code, flip):
+    a = flip(g2g.render_barcode(code))
+    r = g2g.read_barcode(a, locate=False)
+    assert r.code is None and r.reason == g2g.REVERSED and r.corners is None
+    for i, kw in enumerate([{}, dict(rot_deg=-20, yaw_deg=-35), dict(scale=1.0, yaw_deg=40)]):
+        img = render_scene(a, strip_to_px(**kw), seed=i)
+        r = g2g.read_barcode(img)
+        assert r.code is None and r.reason == g2g.REVERSED, (kw, r.reason)
+        assert g2g.decode_barcode(img) is None and g2g.locate_barcode(img) is None
+
+
+def test_mirrored_equals_turned_and_flipped_top_to_bottom_equals_upright():
+    # the strip is symmetric top to bottom, so there are only two views to tell apart
+    for code in (PARITY_1, PARITY_0):
+        a = g2g.render_barcode(code)
+        assert np.array_equal(mirrored(a), turned(a)) and not np.array_equal(mirrored(a), a)
+        both = mirrored(turned(a))                                     # mirrored AND turned = flipped vertically
+        assert np.array_equal(both, a)
+        assert g2g.decode_barcode(render_scene(both, strip_to_px())) == code   # the right counter: read it
+
+
+@pytest.mark.parametrize("rot_deg,reason", [(180.0, g2g.REVERSED), (150.0, g2g.REVERSED), (-140.0, g2g.REVERSED),
+                                            (100.0, None)])
+def test_strip_rotated_past_the_tilt_limit_is_never_read_backwards(rot_deg, reason):
+    for code in (PARITY_1, PARITY_0):
+        Hm = strip_to_px(scale=1.0, rot_deg=rot_deg, yaw_deg=10, centre=(320, 240))
+        r = g2g.read_barcode(render_scene(g2g.render_barcode(code), Hm, shape=(480, 640)))
+        assert r.code is None and (reason is None or r.reason == reason), (code, r.reason)
+
+
+def test_blends_leave_the_mark_alone_upright_read_reversed_refused():
+    for code in (PARITY_1, PARITY_0, 32767, 65535):                    # 65535 -> 0: the counter wraps
+        nxt = (code + 1) % (1 << g2g.N_BITS)
+        for w in (0.5, 0.6, 0.35):
+            a = w * g2g.render_barcode(code).astype(np.float32) + (1 - w) * g2g.render_barcode(code + 1).astype(np.float32)
+            r = g2g.read_barcode(render_scene(a, strip_to_px()))
+            assert r.code in (code, nxt) and r.reason == "blend", (code, w, r.reason)
+            assert w == 0.5 or r.code == (code if w > 0.5 else nxt)
+            assert r.levels[MARK_W] > 0.9 and r.levels[MARK_D] < 0.1
+            for flip in (mirrored, turned):
+                r = g2g.read_barcode(render_scene(flip(a), strip_to_px()))
+                assert r.code is None and r.reason == g2g.REVERSED, (code, w, r.reason)
+
+
+def test_one_artefact_on_a_reversed_strip_never_makes_it_read():
+    # the mark needs two opposite changes 18 cells apart; one cell or one patch can give only one
+    for code in (PARITY_1, PARITY_0):
+        for i in range(g2g.N_CELLS):
+            for level in (0.0, 127.5, 255.0):
+                a = mirrored(strip_with(code, {i: level}))
+                assert g2g.read_barcode(a, locate=False).code is None, (code, i, level)
+        for width in (3, 8, 15):
+            for first in range(0, g2g.N_CELLS - width + 1, 3):
+                for level in (0.0, 127.5, 255.0):
+                    a = mirrored(strip_with(code, dict.fromkeys(range(first, first + width), level)))
+                    assert g2g.read_barcode(a, locate=False).code is None, (code, first, width, level)
+
+
+def test_upright_strip_is_read_next_to_its_mirrored_copy():
+    # e.g. a mirrored camera preview on a laptop inside the phone's view
+    kw = dict(scale=1.0, yaw_deg=0, rot_deg=0)
+    up = render_scene(g2g.render_barcode(PARITY_1), strip_to_px(centre=(320, 120), **kw), shape=(480, 640), noise=0)
+    rev = render_scene(mirrored(g2g.render_barcode(PARITY_1)), strip_to_px(centre=(320, 340), **kw),
+                       shape=(480, 640), noise=0)
+    assert g2g.decode_barcode(np.maximum(up, rev)) == PARITY_1
+
+
+def test_refusal_reports_the_most_telling_strip():
+    tells = [g2g._tells(r) for r in (g2g.BarcodeRead(None, "frame edge not found"), g2g.BarcodeRead(None, g2g.REVERSED),
+                                     g2g.BarcodeRead(None, "parity fails", corners=np.zeros((4, 2))))]
+    assert tells == sorted(tells) and len(set(tells)) == 3
+    # a reversed strip next to one whose guards are painted over: the reversed one is reported
+    kw = dict(scale=1.0, yaw_deg=0, rot_deg=0)
+    for first, second in ((120, 340), (340, 120)):
+        bad = render_scene(strip_with(PARITY_1, {1: 255.0}), strip_to_px(centre=(320, first), **kw), shape=(480, 640), noise=0)
+        rev = render_scene(mirrored(g2g.render_barcode(PARITY_0)), strip_to_px(centre=(320, second), **kw),
+                           shape=(480, 640), noise=0)
+        r = g2g.read_barcode(np.maximum(bad, rev))
+        assert r.code is None and r.reason == g2g.REVERSED
+
+
+def test_counter_range_covers_a_session_and_wraps():
+    # 15 min is our own margin, not a spec value: docs/LATENCY_MEASUREMENT.md asks for >= 50 events, >= 0.5 s
+    # apart, in each of 3 conditions, i.e. at least 75 s of recording
+    assert (1 << g2g.N_BITS) / 60.0 > 15 * 60                           # seconds at 60 fps before it wraps
+    assert g2g.encode_bits(1 << g2g.N_BITS) == g2g.encode_bits(0)
