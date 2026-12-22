@@ -62,11 +62,12 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
    ```
    python -m livewall app --g2g --webcam 0 --display 1 --log presses.json
    ```
-   - Use the webcam that `calibrate` used (`--webcam 0`, `1`, …): the delay belongs to that webcam.
+   - Use the webcam and the picture size that `calibrate` used (`--webcam 0`, `1`, …; `--width`, `--height` if you gave them): the
+     delay belongs to them.
    - It prints the screens it found. If the picture is on the wrong one: `--display N`, or `--display-pos X,Y`.
    - It asks you to draw a rectangle round the LED in the window "LiveWall camera". You may switch the LED on to find it, but
-     switch it **off again before you press Enter**. Draw it close: more than 120 px is too wide. It prints `next time: x,y,w,h`; with `--led-roi x,y,w,h` you need not draw again as long as
-     nothing has moved.
+     switch it **off again before you press Enter**. Draw it close: more than 120 px is too wide. It prints
+     `next time: x,y,w,h`; with `--led-roi x,y,w,h` you need not draw again as long as nothing has moved.
 4. Wait for `ready for a press` in that window. Press once: the patch must light up and go dark again with the LED. After a press
    it says `wait` for a moment. If it says `not ready: …`, do what the text says. "Press r" means: LED off, hand away, then the
    key `r`; the app learns the dark LED again.
@@ -87,7 +88,12 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
    the LED did; step 10 leaves these presses out. `ok` means that the app noticed nothing: it cannot see a finger that is one
    frame early (step 1). A press with any other message stays in the result, late answers too. If more than one press in ten is
    not counted, or a message comes again and again, fix the cause and film again: where some fingers come two frames early,
-   others come one frame early. Stop with `q`: the app writes `presses.json`.
+   others come one frame early.
+
+   Stop with `q`, or close a window: the app writes `presses.json`. Then read its last line. `camera … at … fps` is the rate that
+   really came. If it is clearly below the webcam's rate (60 fps), there was too little light or the computer was too slow. For
+   some slow computers a `WARNING: this computer is slower than the camera` comes too, but not always. The delay of a slow
+   computer is in your film: close other programs and film again.
 9. Copy the phone's **original file** by cable. A messenger or a video editor compresses it again.
 
 **Analyse**
@@ -96,9 +102,9 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
     ```
     python -m livewall g2g --video phone.mp4 --log presses.json
     ```
-    - It says `looking for the lit patch ...` and puts a picture together from the first seconds of the film (1500 pictures, 6 s at
-      240 fps), so that LED and patch are both lit in it. This can take a while. Then it asks for two rectangles: draw one close round the LED (little
-      dark in it) and one **inside** the white patch.
+    - It says `looking for the lit patch (up to half a minute) ...` and puts a picture together from the first seconds of the film
+      (1500 pictures, 6 s at 240 fps), so that LED and patch are both lit in it. Then it asks for two rectangles: one close round
+      the LED (little dark in it), one **inside** the lit patch.
     - If it stops with `no press was found in the first seconds of the film`: film again with a press in the first 3 s, or give
       both regions yourself, `--led-roi x,y,w,h --wall-roi x,y,w,h`, in pixels of the **phone video**. The `--led-roi` of step 3 is
       in webcam pixels and does not fit here.
@@ -129,14 +135,18 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
 14. Give the **median** to the marker: `python -m livewall app --projector room.json --display 1 --motion-to-photon-ms MEDIAN`.
     - **An error of 10 ms is visible in either direction** (simulation, PR #26). Set too short, the marker shook by
       about 5 cm on a slow ball. Set too long, thrown balls had a marker 80 % of the time instead of 96 %.
-    - The value is in milliseconds, as `g2g` prints it. Seconds (0.06) are refused. Without the option the app assumes 60 ms and
-      says so.
-    - `app --projector` takes the webcam from `room.json`. With another webcam, measure again.
+    - The value is in milliseconds, as `g2g` prints it. Less than 5 is refused, because it was meant in seconds. Without the option
+      the app assumes 60 ms and says so.
+    - The app takes the webcam from `room.json` and says in its first line which one it is. With another webcam, calibrate and
+      measure again. The warning `webcam 0 is not the one of the calibration` may be ignored only if it is the same webcam with a
+      new number and nobody moved it.
     - The app warns `the marker flickers` for **some** wrong delays only. No warning proves nothing: measure.
     - The median is not exactly this delay: a press waits half a webcam frame on average, and no tracker runs in the test. The
       two nearly cancel (calculated, not measured), but only while the computer keeps up with the webcam.
-    - If the app warns that the computer is slower than the camera, pictures wait in a queue and the real delay is longer than the
-      measured one. The latency test cannot show this, because it runs no tracker. Close other programs until the warning is gone.
+    - `WARNING: this computer is slower than the camera`: the real delay is now longer than the measured one. The latency test did
+      not show it, because no tracker runs there. Close other programs. If that does not help, calibrate again with a smaller
+      picture (`--width 960 --height 540`) and measure again with the same two options. The warning does not notice every slow
+      computer: read the rate in the last line here too.
 
 ### Example of the output
 From a film and a webcam clip made by a computer, 50 presses. **The numbers are no measurement.** The app, during the test (each
@@ -150,7 +160,7 @@ press 20 at 13.28 s (camera frame 930): NOT COUNTED: the ROI got much brighter a
 press 21 at 13.88 s (camera frame 966): ok
 …
 saved presses.json: give it to `g2g --video` with --log
-2181 frames | software ms p50 1.1 p95 1.5 | camera 640x360 at 60.0 fps, longest gap 17 ms | 50 presses answered, not to be counted: 20 | no tracker runs in this mode: its time per frame is not in this latency | no video kept
+2181 frames | software ms p50 0.8 p95 1.1 | camera 640x360 at 60.0 fps, longest gap 17 ms | 50 presses answered, not to be counted: 20 | no tracker runs in this mode: its time per frame is not in this latency | no video kept
 ```
 `g2g --video` with `--presses 50 --log presses.json`:
 ```
@@ -188,7 +198,7 @@ measured in latency-test mode: no tracker ran, its time per frame comes on top
 | Code | Meaning |
 |---|---|
 | 0 | the command finished. **Not** "gate passed": see step 12 |
-| 1 | refused, or stopped with a reason: `livewall g2g: refused: …`; also when the webcam stops during the test |
+| 1 | refused, or stopped with a reason: `livewall g2g: refused: …` |
 | 2 | cannot start: wrong option, no file, no webcam, no such screen, no window |
 | 130 | you stopped it with Ctrl+C |
 
@@ -266,6 +276,7 @@ LED off, hand away, then the key `r`. ROI: the rectangle round the LED.
 | the LED came on again less than 0.3 s after it went off / ROI still bright | presses too close | leave more time |
 | ROI nearly white already | an LED cannot be told there | lower the webcam's exposure |
 | camera frame changed size | the ROI may be wrong now | start again and draw it again, or press `r` if it still fits |
+| `the camera stopped after … frames` (in the terminal, exit code 1) | cable, or another program took the webcam | film again; the presses up to then are saved |
 | the LED region is wider than 120 px | too much besides the LED in it | start again, draw it closer |
 
 ### The strip (`read_barcode(...).reason`)
