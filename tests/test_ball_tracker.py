@@ -561,13 +561,13 @@ def _rest(tr, i0=0, n=10, c=(100, 120), extra=None):
     (30, 1.2 * R, ORANGE, 5),         # larger: measured again from its saturated pixels, still the same blob
     (30, R, ORANGE, 19),              # put down in the last frame that shows the ball
     (17, R, ORANGE, 5),               # almost touching
-    (13, 5.0, ORANGE, 5),             # smaller, its centre within one ball diameter
+    (11, 4.0, ORANGE, 5),             # a small spot, its centre within one ball diameter
 ])
 def test_a_disc_that_stood_beside_the_resting_ball_does_not_take_over_its_track(dist, r, colour, since):
     """The ball is taken away: the disc beside it is not the ball. It may be locked once the track is
     lost, and then as a new one: the wall never computes a speed from the jump."""
     tr, live = BallTracker(), LiveKinematics()
-    for i in range(40):
+    for i in range(55):
         img = _wall()
         if i >= since:                                            # the ball is found first
             _ball(img, (100 + dist, 100), r=r, colour=colour)
@@ -597,10 +597,10 @@ def test_a_slowly_rolling_ball_is_not_a_disc_that_stood_beside_it():
 
 
 def test_a_disc_beside_the_place_where_the_ball_leaves_the_picture_does_not_take_over_its_track():
-    """Last seen half cut by the picture edge, so not whole; the disc is more than one diameter away."""
+    """Last seen half cut by the picture edge, so not whole; the disc is a little over a diameter away."""
     tr = BallTracker()
     for i in range(26):
-        img = _ball(_wall(), (300, 136))
+        img = _ball(_wall(), (305, 121))
         if i < 20:
             _ball(img, (320 - max(0, 19 - i) * 5, 110))
         det = tr.update(img, i / 60)
@@ -610,6 +610,7 @@ def test_a_disc_beside_the_place_where_the_ball_leaves_the_picture_does_not_take
             assert det is None or det.predicted
         if i == 19:
             assert tr.last.area < 0.6 * np.pi * R ** 2
+            assert np.linalg.norm(tr.last.centre - (305, 121)) < 1.25 * 2 * R
 
 
 def test_the_other_part_of_the_ball_beside_a_thin_pole_is_still_the_ball():
