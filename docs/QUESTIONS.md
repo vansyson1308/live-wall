@@ -218,11 +218,20 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Ask: make the S1 pendulum clip long enough for 3 crossings (about 1.6 periods from any start), or take the half period from 2 crossings.
 
 ## Q-17 (2026-12-22) No gate sees what our own marker does to the camera picture
-- Gate: AC-5.8 / AC-5.9 (`APP_PROJ`) use clips without any projected light (`bench.bench_app_projector`: `render_clip`, CLEAN), of a throw and a free fall only. In a room the marker lies partly on
-  the ball, shifts the measured centre by 3–6 mm, and the predictor takes that for a new motion: the next marker is wrong, which shifts the
-  centre again.
-- Evidence (qc of #29 in its own simulated room, then builder-E): on a slow roll or swing 19 of 215 and 37 of 276 markers were more than 1.5 cm
-  off, up to 9 cm. With a marker that the camera cannot see: 0 and 0. In the repository's own scenes with the marker put back into the picture
-  (seeds 61004–61009, light 1.5 times the room): 20 of 2321 markers, all in one seed; none with the light hidden. AC-5.9 says 0.38 cm throughout.
-- Ask: a closed-loop suite, in which `ProjectorRenderer`'s picture is added to the next camera picture after the delay, at 1 and 1.5 times the room
-  light, with a slow roll and a swing; score the share of markers more than 2 cm off.
+- Gate: AC-5.8 / AC-5.9 (`APP_PROJ`) use clips without any projected light (`bench.bench_app_projector`: `render_clip`, CLEAN), of a throw and a
+  free fall only. In a room the marker lies partly on the ball and pulls the measured centre towards itself (by 3.5–12 mm when it is 14 mm off); the
+  next marker follows that, and so on.
+- Evidence, main's code with the marker put back into the camera picture (`tests/test_projector_renderer.py::_loop`), 12 rooms (seeds
+  62001–62012), 60 fps, 60 ms delay. Share of the markers more than 1.5 cm off, by the strength of our light relative to the room's:
+
+  | light | slow roll (2784 frames) | at rest (1704 frames) |
+  |---|---|---|
+  | 0.25 | 9.4 %, worst 10.9 cm | 2.7 %, worst 15.1 cm |
+  | 0.5 | 6.9 %, 10.1 cm | 2.9 %, 15.1 cm |
+  | 1.0 | 1.6 %, 7.2 cm | 4.7 %, 18.8 cm |
+  | 1.5 | 0.7 %, 3.5 cm | 3.2 %, 10.0 cm |
+
+  A ball at rest has them in 3–5 of the 12 rooms, a slow roll in 5–12. AC-5.9 says 0.4 cm on every seed set. With a marker that the camera cannot see
+  the jumps are gone on roll and swing (qc's simulated room: 19 of 215 and 37 of 276 → 0 and 0).
+- Ask: a closed-loop suite, in which `ProjectorRenderer`'s picture is added to the next camera picture after the delay, at 0.5, 1 and 1.5 times
+  the room light, with a ball at rest, a slow roll and a swing; score the share of markers more than 2 cm off.
