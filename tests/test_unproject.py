@@ -362,6 +362,31 @@ def test_a_change_of_picture_size_long_after_the_ball_was_lost_needs_no_wait():
     assert tr.update(img, 30 / 60, np.zeros((H // 2, W), np.uint8)) is not None
 
 
+def _resized(h, w):
+    """A ball at rest in a picture of that size, with an empty projector mask."""
+    img = _camera(_ball(np.full((h, w, 3), 170, np.float32), (60.0, 50.0)), np.random.default_rng(1))
+    return img, np.zeros((h, w), np.uint8)
+
+
+def test_one_frame_of_another_size_does_not_cut_the_wait_short():
+    """The size is back after one frame: the track is gone all the same, and the wait goes on."""
+    tr = BallTracker()
+    _closed_loop(tr, lambda i: (100.0 + 2 * i, 100.0), n=20)
+    for i in range(tr.max_coast + 1):
+        img, mask = _resized(H // 2 if i == 0 else H, W)
+        det = tr.update(img, (20 + i) / 60, mask)
+        assert (det is None) == (i < tr.max_coast)
+
+
+def test_reset_ends_the_wait():
+    tr = BallTracker()
+    _closed_loop(tr, lambda i: (100.0 + 2 * i, 100.0), n=20)
+    img, mask = _resized(H // 2, W)
+    assert tr.update(img, 20 / 60, mask) is None and tr.wait > 0
+    tr.reset()
+    assert tr.update(img, 21 / 60, mask) is not None
+
+
 def test_a_mask_of_another_size_than_the_picture_hides_everything():
     """Which pixels are our own is not known then: nothing is measured (a ball seen may be the one we
     drew), the track coasts as for any missed frame, and goes on when the mask fits again."""
