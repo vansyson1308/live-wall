@@ -3,6 +3,7 @@ fake cv2 whose camera sees what the commands show on the projector window, a mot
 import copy
 import csv
 import ctypes
+import io
 import json
 import sys
 from pathlib import Path
@@ -494,7 +495,7 @@ def test_a_window_that_never_says_it_is_there_does_not_end_the_session(room_file
 class _View(hardware.ProjectorView):
     """Work that only takes time."""
     def __init__(self, now, work_s):
-        self.now, self.work_s = now, work_s
+        self.now, self.work_s, self.log = now, work_s, None
 
     def step(self, t, frame):
         self.now[0] += self.work_s
@@ -537,10 +538,24 @@ def _rows(path):
         return list(csv.DictReader(f))
 
 
-def _seen(i, status="no ball", ball=None, marker=None, reason=None):
-    """Time and state of a renderer after camera frame i."""
+def _state(status="no ball", ball=None, marker=None, reason=None):
+    """What a renderer says after a camera frame."""
     xy = [None if p is None else np.array(p) for p in (ball, marker)]
-    return 100 + i / 60, SimpleNamespace(status=status, ball_m=xy[0], marker_m=xy[1], reason=reason)
+    return SimpleNamespace(status=status, ball_m=xy[0], marker_m=xy[1], reason=reason)
+
+
+class _FullDisk:
+    """A file on a disk with room for `left` bytes more: as real ones do, it takes a part of the last write."""
+    def __init__(self, file, left):
+        self.file, self.left = file, left
+
+    def write(self, data):
+        n = self.file.write(data[:self.left])
+        self.left -= n
+        return n
+
+    def __getattr__(self, name):
+        return getattr(self.file, name)
 
 
 def test_position_log_changes_nothing_and_holds_what_the_renderer_said(sim, room_file, tmp_path, monkeypatch, capsys):
@@ -567,6 +582,7 @@ def test_position_log_changes_nothing_and_holds_what_the_renderer_said(sim, room
 
     def near(text, v):
         return abs(float(text) - v) < 0.6e-4
+    assert [r["waited_for_picture_ms"] for r in rows] == [""] + ["16.7"] * 59             # here work takes no time
     for i, (row, (t, _, status, reason, at, marker)) in enumerate(zip(rows, sessions[1])):
         time_s = t - sessions[1][0][0]
         assert int(row["frame"]) == i and near(row["picture_time_s"], time_s) and row["status"] == status
@@ -581,22 +597,75 @@ def test_position_log_changes_nothing_and_holds_what_the_renderer_said(sim, room
 
 
 def test_position_log_reads_as_numbers(tmp_path):
-    """No text may split a cell or a line for a reader that knows no quotes. No ball and no marker do not read as 0."""
+    """No text may split a cell or a line, or need an encoding. No ball and no marker do not read as 0."""
     f = tmp_path / "p.csv"
-    log = hardware.PositionLog(f, 62.5, "given", 'my "new", #2\nroom.json')
-    for args in ((0, "no ball", None, None, "a yellow, orange or red wall"), (1, "ball", (1.0, 2.0), (1.5, -0.25)),
-                 (2, "ball (coasting)", None, (1.6, 2.5)), (5, "no frame", None, None, "no usable position")):
-        log.add(*_seen(*args))
+    log = hardware.PositionLog(f, 62.5, "given", 'phòng "học", #2\nroom.json')
+    for i, r in ((0, _state(reason="a yellow, orange or red wall")), (1, _state("ball", (1.0, 2.0), (1.5, -0.25))),
+                 (2, _state("ball (coasting)", (7.0, 7.0), (1.6, 2.5))),              # not seen, whatever ball_m says
+                 (5, _state("ball (half hidden, 12 px)", None, None, "no usable position"))):
+        log.add(100 + i / 60, r, i / 1000, "; webcam 1, not 0")
     log.close()
-    a = np.genfromtxt(f, delimiter=",", names=True, encoding="utf-8")
+    assert f.read_bytes().isascii()
+    a = np.genfromtxt(f, delimiter=",", names=True)
     assert a.dtype.names == hardware.LOG_COLUMNS and len(a) == 4
     np.testing.assert_allclose(a["picture_time_s"], np.array([0, 1, 2, 5]) / 60, atol=1e-4)
+    np.testing.assert_array_equal(a["waited_for_picture_ms"], [0, 1, 2, 5])
     np.testing.assert_array_equal(a["measured_x_m"], [np.nan, 1, np.nan, np.nan])
     np.testing.assert_array_equal(a["marker_y_m"], [np.nan, -0.25, 2.5, np.nan])
     np.testing.assert_allclose(a["marker_time_s"] - a["picture_time_s"], [np.nan, 0.0625, 0.0625, np.nan], atol=1e-4)
     rows = _rows(f)
     assert rows[0]["no_marker_reason"] == "a yellow; orange or red wall" and rows[1]["no_marker_reason"] == ""
-    assert {r["calibration"] for r in rows} == {"my new ; 2 room.json"}
+    assert rows[3]["status"] == "ball (half hidden; 12 px)"
+    assert {r["calibration"] for r in rows} == {"ph?ng h?c ; 2 room.json; webcam 1; not 0"}
+
+
+def test_the_log_says_when_the_camera_is_not_as_calibrated(room_file, tmp_path, monkeypatch):
+    big, still = cv2.resize(_still(), (1280, 720)), _still()
+    for i, (args, end) in enumerate((([], "; pictures of 1280x720 not 960x540"),
+                                     (["--webcam", "3"], "; webcam 3 not 0; pictures of 1280x720 not 960x540"))):
+        Room(monkeypatch, lambda t, out: big if t > 0.05 else still, keys={6: "q"})
+        assert _run("app", "--projector", str(room_file), "--log-positions", str(tmp_path / f"{i}.csv"), *args) == 0
+        first, last = (r["calibration"] for r in _rows(tmp_path / f"{i}.csv")[::5])
+        assert last.endswith(end) and first == last.removesuffix("; pictures of 1280x720 not 960x540")
+
+
+def test_the_log_shows_which_pictures_are_older_than_their_time(tmp_path, monkeypatch):
+    """A driver that keeps 4 pictures, and work that takes 45 ms now and then: the pictures after it were waiting. The
+    rule of the docstring finds them. measured_x_m holds the moment in which the camera delivered the picture."""
+    now, arrived = [0.0], [0.0]
+    monkeypatch.setattr(hardware, "clock", lambda: now[0])
+
+    def frames():
+        k = -1
+        while k < 600:
+            k = max(k + 1, int(now[0] * 60 + 1e-6) - 3)
+            arrived[0] = k / 60
+            now[0] = t = max(now[0], arrived[0]) + 0.0005
+            now[0] += 0.002                                                # decoding comes after the time was taken
+            yield t, _still((54, 96))
+    for work_ms in (6, 10, 12):
+        class View(_View):
+            def step(self, t, frame):
+                self.now[0] += 0.045 if self.log.rows % 40 == 20 else self.work_s
+                self.r = _state("ball", (arrived[0], 0.0), (0.0, 0.0))
+        view = View(now, work_ms / 1000)
+        view.log, view.note = hardware.PositionLog(tmp_path / f"{work_ms}.csv", 60, "given", "room.json"), ""
+        now[0] = 0.0
+        hardware.session(frames(), view, True)
+        rows = _rows(tmp_path / f"{work_ms}.csv")
+        late = 1000 * np.array([float(r["picture_time_s"]) - float(r["measured_x_m"]) for r in rows])
+        waited = np.array([float(r["waited_for_picture_ms"] or "nan") for r in rows])
+        use = waited >= np.nanmedian(waited) / 2
+        assert late.max() - late.min() > 28 and np.ptp(late[use]) < 0.2
+        assert not use[0] and use.mean() > 0.6 and np.nanmin(waited) == 0.5
+
+
+def test_a_recorded_clip_is_not_waited_for(tmp_path):
+    view = _View([0.0], 0.0)
+    view.log, view.note, view.r = hardware.PositionLog(tmp_path / "p.csv", 60, "given", "room.json"), "", _state()
+    hardware.session(((i / 30, _still((54, 96))) for i in range(5)), view, True, live=False)
+    assert [(r["picture_time_s"], r["waited_for_picture_ms"]) for r in _rows(tmp_path / "p.csv")][3:] == [
+        ("0.1000", ""), ("0.1333", "")]
 
 
 def test_an_assumed_delay_is_called_assumed_in_the_log(room_file, tmp_path, monkeypatch):
@@ -606,9 +675,23 @@ def test_an_assumed_delay_is_called_assumed_in_the_log(room_file, tmp_path, monk
         ("60", "assumed")}
 
 
-@pytest.mark.parametrize("end, code", [("q", 0), ("window", 0), ("ctrl+c", 130), ("camera", 1), ("crash", None)])
-def test_position_log_is_complete_however_the_session_ends(room_file, tmp_path, monkeypatch, capsys, end, code):
-    """And before it ends: a program that is killed closes nothing."""
+def test_the_picture_is_out_before_its_row_is_written(room_file, tmp_path, monkeypatch):
+    """A stick or a network drive can keep a write waiting. That must not hold back the marker."""
+    class File(_FullDisk):
+        def write(self, data):
+            order.append("row")
+            return super().write(data)
+    room, order = Room(monkeypatch, lambda t, out: _still(), keys={8: "q"}), []
+    monkeypatch.setattr(hardware, "open", lambda *a, **k: File(open(*a, **k), 10 ** 6), raising=False)
+    monkeypatch.setattr(cv2, "imshow", lambda name, img: order.append(name) or room._show(name, img))
+    assert _run("app", "--projector", str(room_file), "--log-positions", str(tmp_path / "p.csv")) == 0
+    assert [e for e in order[1:] if e != hardware.LAPTOP] == [hardware.PROJECTOR, "row"] * 8        # [0]: a black one
+
+
+@pytest.mark.parametrize("end, code, n", [("q", 0, 40), ("window", 0, 40), ("camera", 1, 40), ("ctrl+c", 130, 39),
+                                          ("crash", None, 39)])
+def test_position_log_is_complete_however_the_session_ends(room_file, tmp_path, monkeypatch, capsys, end, code, n):
+    """And before it ends: a program that is killed closes nothing. The last two end it while frame 40 is shown."""
     f, on_disk = tmp_path / "p.csv", []
     room = Room(monkeypatch, lambda t, out: _still(), keys={40: "q"} if end == "q" else {},
                 frames=40 if end == "camera" else 3000, close={40: hardware.LAPTOP} if end == "window" else None)
@@ -625,8 +708,8 @@ def test_position_log_is_complete_however_the_session_ends(room_file, tmp_path, 
             main(["app", "--projector", str(room_file), "--log-positions", str(f)])
     else:
         assert _run("app", "--projector", str(room_file), "--log-positions", str(f)) == code
-    assert all(n == i for i, n in on_disk) and len(_rows(f)) == 40
-    assert f"saved {f}: 40 rows" in capsys.readouterr().out
+    assert all(have == max(i - 1, 0) for i, have in on_disk) and len(_rows(f)) == n
+    assert f"saved {f}: {n} rows" in capsys.readouterr().out
 
 
 def test_position_log_is_checked_before_the_camera_opens(room_file, tmp_path, monkeypatch, capsys):
@@ -647,20 +730,6 @@ def test_position_log_is_checked_before_the_camera_opens(room_file, tmp_path, mo
     assert old.read_text() == "the last session" and not new.exists() and room.released == 1
 
 
-class _FullDisk:
-    """A file on a disk with room for `left` bytes more: as real ones do, it takes a part of the last write."""
-    def __init__(self, file, left):
-        self.file, self.left = file, left
-
-    def write(self, data):
-        n = self.file.write(data[:self.left])
-        self.left -= n
-        return n
-
-    def __getattr__(self, name):
-        return getattr(self.file, name)
-
-
 def test_a_full_disk_ends_the_log_and_not_the_projector(room_file, tmp_path, monkeypatch, capsys):
     f = tmp_path / "p.csv"
     monkeypatch.setattr(hardware, "open", lambda *a, **k: _FullDisk(open(*a, **k), 3000), raising=False)
@@ -671,20 +740,42 @@ def test_a_full_disk_ends_the_log_and_not_the_projector(room_file, tmp_path, mon
     assert _run("app", "--projector", str(room_file), "--log-positions", str(f)) == 0 and room.i == 60
     rows, out = _rows(f), capsys.readouterr().out
     assert 5 < len(rows) < 60 and f.read_bytes().endswith(b"\n") and None not in rows[-1].values()
-    why = f"the position log {f} ends after {len(rows)} rows: the disk is full"
-    assert out.count("WARNING: " + why) == 2 and "saved" not in out and "marker on 0 of 60 frames" in out
-    assert why in said[-1] and why not in said[0]
+    why = f"WARNING: the position log {f} ends after {len(rows)} rows: the disk is full"
+    assert why in out and "saved" not in out and "marker on 0 of 60 frames" in out
+    assert why in said[-1] and why not in said[0]                          # in the laptop's window, from then on
 
 
-def test_a_folder_that_goes_away_ends_the_log_and_not_the_projector(tmp_path, capsys):
-    (tmp_path / "stick").mkdir()
-    log = hardware.PositionLog(tmp_path / "stick" / "p.csv", 60, "given", "room.json")
-    (tmp_path / "stick").rmdir()
+@pytest.mark.parametrize("gone, why", [
+    ("folder", "ends after 0 rows: No such file"), ("file", "may be lost: No such file"),
+    ("close", "may be lost: I/O error")])
+def test_a_file_that_goes_away_is_not_called_saved(tmp_path, monkeypatch, capsys, gone, why):
+    f = tmp_path / "stick" / "p.csv"
+    f.parent.mkdir()
+    log = hardware.PositionLog(f, 60, "given", "room.json")
+    if gone == "folder":
+        f.parent.rmdir()
     for i in range(3):
-        log.add(*_seen(i))
+        log.add(i / 60, _state())
+    if gone == "file":
+        f.unlink()
+    if gone == "close":
+        def fail():
+            raise OSError(5, "I/O error")
+        log._file = SimpleNamespace(close=fail)
     log.close()
     out = capsys.readouterr().out
-    assert out.count("ends after 0 rows") == 2 and "No such file" in out
+    assert f"WARNING: the position log {f} {why}" in out and "saved" not in out
+
+
+def test_a_terminal_without_these_letters_does_not_end_the_session(room_file, tmp_path, monkeypatch):
+    """Python writes cp1252 when the output of a Windows program goes to a file."""
+    f, terminal = tmp_path / "vị trí.csv", io.BytesIO()
+    f2 = tmp_path / "phòng học.json"
+    f2.write_bytes(room_file.read_bytes())
+    room = Room(monkeypatch, lambda t, out: _still(), keys={9: "q"})
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(terminal, encoding="cp1252", write_through=True))
+    assert _run("app", "--projector", str(f2), "--log-positions", str(f)) == 0 and room.i == 9
+    assert b"v? tr\xed.csv: 9 rows" in terminal.getvalue() and len(_rows(f)) == 9
 
 
 # ---------------------------------------------------------------- app --g2g
