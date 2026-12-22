@@ -383,7 +383,7 @@ def _learn(rend, frame=lambda t, out: FRAME, fps=60):
     return outs, i / fps
 
 
-@pytest.mark.parametrize("fps", [30, 60])
+@pytest.mark.parametrize("fps", [30, 50, 60])                            # at 50 frames are taken as the light changes
 def test_learn_light_shows_spots_on_the_empty_wall_and_ends(scripted, fps):
     rend, tr = scripted(lambda t: None)
     assert rend.learning and "learn_light" in rend.light
