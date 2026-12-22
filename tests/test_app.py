@@ -64,8 +64,9 @@ def test_only_a_real_calibration_tells_the_tracker_how_large_the_ball_is(clip, m
     wall = np.float32(cam.to_img([[0.5, 2.0], [3.5, 2.0], [3.5, 0.3], [0.5, 0.3]]))
     app.ProjectorRenderer(cv2.getPerspectiveTransform(corners, wall), cam, ball_radius_m=0.05)    # always calibrated
     mid = cam.to_img([[cam.width_m / 2, cam.height_m / 2]])[0]
-    r = [t.wall_r(mid) for t in asked]
-    assert r[0] is None and r[1] == r[2] == pytest.approx(0.033 * cam.px_per_m(), rel=0.03)
+    assert not hasattr(asked[0], "wall_r")
+    r = [None] + [t.wall_r(mid) for t in asked[1:]]
+    assert r[1] == r[2] == pytest.approx(0.033 * cam.px_per_m(), rel=0.03)
     assert r[3] == pytest.approx(r[1] * 0.05 / 0.033)
 
 

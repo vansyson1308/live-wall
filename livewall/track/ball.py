@@ -5,12 +5,10 @@ In a classroom that is usually not the ball: an orange poster, a hand under a wa
 our own projection. This tracker scores every ball-coloured candidate with priors the system
 legitimately has, and initialises / re-acquires only on candidates that pass them:
 
-- **size**: learned at the first lock, then adapted only from whole, round, saturated, nearly still
-  views (a blurred ball is narrower in the colour mask), within `auto_clamp` of the first estimate.
-  With `ball_radius_px` (the ball's size on the wall, from the calibration: `wall_radius`) a blob of that size
-  is always acceptable, and nothing smaller. A ball in front of the wall looks larger, so a larger disc is
-  accepted too, but only if nothing of the size on the wall is in view: the known size decides between
-  candidates, it does not rule out the only one.
+- **size**: the ball's apparent radius `ball_radius_px` (from the wall calibration and the kit
+  ball's diameter, if known) or, when None, learned at the first lock. The estimate adapts only from
+  whole, round, saturated, nearly still views (a blurred ball is narrower in the colour mask), within
+  `auto_clamp` of the first estimate (or 0.6-1.6x the given radius).
 - **shape**: a ball is a disc when it is slow, and a motion-blur capsule (width ~ the ball diameter)
   when it is fast. A static blob cannot be elongated (blur needs motion): an elongated candidate
   must have moved along its streak since the previous frame -- something was behind it then and is
@@ -26,12 +24,6 @@ legitimately has, and initialises / re-acquires only on candidates that pass the
   the pixels that differ from that background (it is never inferred from the motion model); a ghost
   left where the ball rested before it was tracked is told apart (the frame looks like the structure
   again there).
-- **outline** (only with `ball_radius_px`): a ball that is partly hidden, or touches something of its
-  colour, when it is first seen is no disc, but the free part of its edge is still an arc of the known
-  radius (`ball_outline`). Clearly more than half a circle is enough where something visibly covers all of
-  the rest (no wall is seen there: a cut-off sticker has nothing over it); where the ball merges with a
-  poster, all but a neck must be free (else a corner or a bar would do). Without a track a blob is
-  judged so once, when it appears, and not if that place looked the same before.
 - **partial views**: the learned ball half hidden by an occluder edge (a convex piece of a disc of
   the learned size and colour that came into view after the ball was last seen, within `cut_keep_s`
   of it) can re-acquire the track; a blob narrower than the ball updates the filter with a noise of
@@ -77,9 +69,6 @@ from livewall.track.base import Detection
 from livewall.track.unproject import ProjectionModel
 
 _K3 = np.ones((3, 3), np.uint8)
-_OUTLINE_R = 14.0             # an outline is measured in a picture scaled so that the ball has this radius (px)
-_RAYS = 48                    # and in this many directions
-_RAY = np.stack([np.cos(np.arange(_RAYS) * 2 * np.pi / _RAYS), np.sin(np.arange(_RAYS) * 2 * np.pi / _RAYS)])
 
 
 @dataclass
@@ -101,12 +90,6 @@ class Candidate:
     colour: np.ndarray | None = None   # distractors only: median gain-normalised BGR of their pixels
     spread: float = 0.0                # distractors only: median sum|BGR - colour| over their pixels
     lit: float = 0.0                   # share of its pixels recovered from under our own projection
-
-    def covers(self, xy) -> bool:
-        """Is the point `xy` within the blob's length and width?"""
-        d = xy - self.centre
-        across = d[0] * self.axis[1] - d[1] * self.axis[0]
-        return abs(d @ self.axis) <= self.length / 2 and abs(across) <= max(self.width / 2, 2)
 
     @property
     def elong(self) -> float:
@@ -146,60 +129,6 @@ def measure_component(comp: np.ndarray, x0: int, y0: int, sat_roi: np.ndarray, s
     h, w = comp.shape
     return Candidate(np.array([cx + x0, cy + y0]), float(a), 4 * np.sqrt(lmin), 4 * np.sqrt(lmax), ax,
                      sat, fill, (x0, y0, w, h), sub, mec_r=float(rad), solidity=solidity)
-
-
-def wall_radius(H_img_from_wall, radius_m: float):
-    """The radius (px) that a ball of `radius_m` metres on the wall has in the picture, as a function of its place
-    (x, y) there. From the wall calibration alone: it is the wall's scale along the direction in which the wall
-    does not come nearer (a ball, unlike the wall, is not foreshortened when the camera looks from the side)."""
-    H = np.asarray(H_img_from_wall, float)
-    n = np.hypot(H[2, 0], H[2, 1])
-    level = np.array([H[2, 1], -H[2, 0]]) / n if n > 0 else np.array([1.0, 0.0])
-    k = (np.linalg.inv(H)[2] * radius_m * np.linalg.norm(H[:2, :2] @ level)).tolist()     # 1 / depth, times that
-    return lambda xy: max(float(abs(k[0] * xy[0] + k[1] * xy[1] + k[2])), 1.0)
-
-
-def _outline_kernel() -> np.ndarray:
-    """High where a ring just inside the ball's edge is ball coloured and a ring just outside it is not."""
-    n = int(_OUTLINE_R) + 3
-    d = np.hypot(*np.mgrid[-n:n + 1, -n:n + 1])
-    inner, outer = (d <= _OUTLINE_R - 1) & (d >= 0.6 * _OUTLINE_R), (d >= _OUTLINE_R + 1) & (d <= n)
-    return inner / inner.sum() - outer / outer.sum()
-
-
-_OUTLINE_KERNEL = _outline_kernel()
-
-
-def ball_outline(mask: np.ndarray, clear: np.ndarray):
-    """The circle of about the radius `_OUTLINE_R` that the edge of `mask` (uint8, 1 = ball coloured) follows
-    furthest: (centre, radius, length of its longest unbroken arc in degrees), or None. An edge counts only
-    where the pixels beyond it can be judged (`clear`, uint8)."""
-    m = mask.astype(np.float32)
-    score = cv2.filter2D(m, -1, _OUTLINE_KERNEL, borderType=cv2.BORDER_CONSTANT)
-    c, r = np.array(cv2.minMaxLoc(score, mask)[3], float), _OUTLINE_R
-    steps, rays = np.arange(0.6 * r, 1.5 * r, 0.25, np.float32), np.arange(_RAYS)
-    for tol in (0.25 * r, 0.13 * r, 0.1 * r):                     # fit a circle to the arc, look again from its centre
-        x, y = (c[:, None, None] + _RAY[..., None] * steps).astype(np.float32)
-        on = cv2.remap(m, x, y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE) >= 0.5
-        seen = cv2.remap(clear, x, y, cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT, borderValue=0) > 0
-        out = np.minimum((~on).argmax(1), len(steps) - 1)         # first step beyond the edge
-        edge = steps[out] - 0.125
-        ok = on[:, 0] & (np.abs(edge - r) <= tol)
-        for k in range(5):                                        # and nothing ball coloured for one more pixel
-            beyond = np.minimum(out + k, len(steps) - 1)
-            ok &= ~on[rays, beyond] & seen[rays, beyond]
-        run, whole = rays, ok | np.roll(ok, 1) & np.roll(ok, -1)  # noise may break it at a single ray
-        if not whole.all():                                       # the longest run of rays, round the clock
-            ends = np.flatnonzero(~whole)
-            gap = np.diff(np.r_[ends, ends[0] + _RAYS])
-            k = int(gap.argmax())
-            run = (ends[k] + 1 + np.arange(gap[k] - 1)) % _RAYS
-        if len(run) < _RAYS // 4:
-            return None
-        on_it = run[ok[run]]
-        r, *move = np.linalg.lstsq(np.c_[np.ones(len(on_it)), _RAY[:, on_it].T], edge[on_it], rcond=None)[0]
-        c = c + np.clip(move, -0.4 * _OUTLINE_R, 0.4 * _OUTLINE_R)
-    return c, float(r), 360.0 * len(run) / _RAYS
 
 
 class KalmanCA:
@@ -361,13 +290,6 @@ class _LocalBackground:
         tau_s = max(self.tau_min, 4.0 * fill_spread)
         return np.where(valid, diff_t > self.tau(), diff_s > tau_s).astype(np.uint8)
 
-    def knows(self, image, g, roi, on) -> bool:
-        """Do the pixels `on` (bool mask) of the roi look as they did when this place was learnt?"""
-        self._alloc(image.shape)
-        x0, y0, x1, y1 = roi
-        diff = np.abs(image[y0:y1, x0:x1][on].astype(np.float32) / g - self.B[y0:y1, x0:x1][on]).sum(1)
-        return bool(((diff <= self.tau()) & (self.valid[y0:y1, x0:x1][on] > 0)).mean() >= 0.8)
-
     def is_ghost(self, image, g, x, y, comp, colour, spread) -> bool:
         """A difference blob left where the ball used to be (it was partly learnt into the
         background): there the frame looks like the structure again, within the structure's own
@@ -387,21 +309,18 @@ class _LocalBackground:
 class BallTracker:
     """Colour candidates + size/shape/colour/motion priors + background difference + Kalman gating.
 
-    ball_radius_px: the radius of a ball on the wall: a number, or a function of the place (x, y) in the
-    picture (`wall_radius`; a camera beside the projector sees the near end of the wall up to 1.6 times larger
-    than the middle). None = learn it at the first lock; it is then kept within `auto_clamp` of that first
-    estimate and within `radius_range`, and forgotten when the track is dropped, so a wrong first lock cannot
-    lock the real ball out.
+    ball_radius_px: expected apparent radius of the ball (None = learn it at the first lock; it is
+    then kept within `auto_clamp` of that first estimate and within `radius_range`, and forgotten when
+    the track is dropped, so a wrong first lock cannot lock the real ball out).
     """
 
     name = "ball"
 
-    def __init__(self, ball_radius_px=None, hsv_lo=(0, 120, 60), hsv_hi=(25, 255, 255),
+    def __init__(self, ball_radius_px: float | None = None, hsv_lo=(0, 120, 60), hsv_hi=(25, 255, 255),
                  sat_prior=145.0, sat_learned_frac=0.8, min_area=10, max_coast=6, coast_sigma_r=0.8,
                  coast_sigma_masked_r=0.8, max_keep=24, use_proj_mask=True, radius_range=(2.5, 40.0),
                  max_speed_d=150.0, auto_clamp=(0.7, 1.4), cut_keep_s=2.0):
-        self.wall_r = ball_radius_px if callable(ball_radius_px) else lambda xy: ball_radius_px
-        self.r_known = ball_radius_px is not None
+        self.prior_r = None if ball_radius_px is None else float(ball_radius_px)
         self.lo, self.hi = np.array(hsv_lo, np.uint8), np.array(hsv_hi, np.uint8)
         self.sat_prior, self.sat_learned_frac = float(sat_prior), float(sat_learned_frac)
         self.min_area, self.max_coast, self.coast_sigma_r = min_area, max_coast, coast_sigma_r
@@ -418,8 +337,8 @@ class BallTracker:
         self.kf = KalmanCA()
         self.misses = 0
         self.locked = False
-        self.r = None                  # current radius estimate (px) where the track is, None without one
-        self.r0 = None                 # radius at the first lock of the current model (anchor of the clamp)
+        self.r = self.prior_r          # current radius estimate (px), None until known
+        self.r0 = self.prior_r         # radius at the first lock of the current model (anchor of the clamp)
         self.sat_ball = None           # learned median saturation of the (round) ball
         self.sat_clean = False         # learnt from a whole, still view (only then may it lower `sat_prior`)
         self.model_last = None         # (r, sat_ball, sat_clean, t) of the last dropped track: cut discs only
@@ -438,10 +357,8 @@ class BallTracker:
         self._proj = None
 
     # ------------------------------------------------------------------ priors
-    def _diam(self, at=None):
-        """Diameter (px) of the ball: of the track, else of a ball on the wall at the point `at`, else None."""
-        r = self.r if self.r is not None or at is None else self.wall_r(at)
-        return None if r is None else 2.0 * r
+    def _diam(self):
+        return 2.0 * self.r if self.r is not None else None
 
     def _sat_acquire(self):
         """Saturation a candidate needs to be acquired: the prior, lowered by a learnt colour only if
@@ -451,27 +368,16 @@ class BallTracker:
         return min(self.sat_prior, self.sat_learned_frac * self.sat_ball)
 
     def _size_ok(self, c: Candidate, lo=0.6, hi=1.4) -> bool:
-        D, (r0, r1) = self._diam(c.centre), self.radius_range
-        if D is None or self.r is None and c.width < 2 * r0:       # too few pixels to tell a ball by
+        D = self._diam()
+        if D is None:
+            r0, r1 = self.radius_range
             return 2 * r0 <= c.width <= 2 * r1
-        if lo * D <= c.width <= hi * D:
-            return True
-        if not self.r_known:
-            return False
-        on_wall = 2.0 * self.wall_r(c.centre)          # the size it has on the wall is always right
-        return lo * on_wall <= c.width <= hi * on_wall or self._larger(c) and c.width <= 2 * r1
-
-    def _larger(self, c: Candidate) -> bool:
-        """Is `c`, looked at without a track, larger than the ball on the wall? It may be the ball in front of the wall,
-        so it is judged as if the size were not known, but anything that has the size on the wall is preferred."""
-        return self.r_known and self.r is None and c.width > 1.4 * 2.0 * self.wall_r(c.centre)
+        return lo * D <= c.width <= hi * D
 
     def _moved_like_streak(self, c: Candidate, cands=()) -> bool:
         """An elongated blob is a ball only if it moved along its streak since the last frame: a blob of
         the previous frame lies behind it along its axis, that blob is gone now, and nothing was where
-        `c` is (static marks in a row, e.g. dashed tape, are all still in place). With the ball's radius given also:
-        both of its ends moved (of a bar that an arm begins to cover one end stays), and neither place is inside
-        another blob."""
+        `c` is (static marks in a row, e.g. dashed tape, are all still in place)."""
         streak = c.length - c.width
         same = max(2.0, 0.25 * c.width)
         if any(np.linalg.norm(p.centre - c.centre) < same for p in self.prev_cands):
@@ -479,16 +385,9 @@ class BallTracker:
         for p in self.prev_cands:
             d = c.centre - p.centre
             n = float(np.linalg.norm(d))
-            if not (0.3 * streak <= n <= 3.0 * streak + c.width and abs(d @ c.axis) >= 0.8 * n
-                    and 0.6 * c.width <= p.width <= 1.6 * c.width):
-                continue
-            if not self.r_known:
-                stays = any(np.linalg.norm(q.centre - p.centre) < same for q in cands)
-            else:
-                stays = n - abs(c.length - p.length) / 2 < 0.3 * streak \
-                    or any(q is not c and q.covers(p.centre) for q in cands) \
-                    or any(q is not p and q.covers(c.centre) for q in self.prev_cands)
-            if not stays:
+            if 0.3 * streak <= n <= 3.0 * streak + c.width and abs(d @ c.axis) >= 0.8 * n \
+                    and 0.6 * c.width <= p.width <= 1.6 * c.width \
+                    and not any(np.linalg.norm(q.centre - p.centre) < same for q in cands):
                 return True
         return False
 
@@ -500,14 +399,9 @@ class BallTracker:
             return False
         if c.elong <= 1.4:
             return c.disc_fill >= 0.68 and c.area >= 0.45 * np.pi * (c.width / 2) ** 2
-        if c.elong > 8 or self.r_known and c.solidity < 0.9:     # a blurred ball is solid, a piece of a letter is not
+        if c.elong > 8:
             return False
         return self._moved_like_streak(c, cands)
-
-    def _kept_model(self):
-        """The model of the last dropped track, for `cut_keep_s` after its ball was last seen, else None."""
-        m = self.model_last
-        return m if m is not None and self.now is not None and self.now - m[3] <= self.cut_keep_s else None
 
     def is_cut_disc(self, c: Candidate) -> bool:
         """The learnt ball partly hidden by an occluder edge: a convex piece of a disc of the learnt
@@ -518,8 +412,8 @@ class BallTracker:
         own projection cuts it."""
         if self.sat_ball is not None:
             r, sat, seen = self.r, self.sat_ball, self.t_meas
-        elif self._kept_model() is not None:
-            r, sat, _, seen = self.model_last
+        elif self.model_last is not None and self.now is not None and self.now - self.model_last[3] <= self.cut_keep_s:
+            r, sat, seen = self.model_last[0], self.model_last[1], self.model_last[3]
         else:
             return False
         if r is None or sat is None or c.sub or self._touches_proj(c):
@@ -544,14 +438,14 @@ class BallTracker:
         (behind a pole, a net)."""
         if self.last is None or self.t_meas is None or c.born is None or c.born > self.t_meas:
             return False
-        D = self._diam(c.centre)
+        D = self._diam()
         n = float(np.linalg.norm(c.centre - self.last.centre))
         return n > D or n >= 0.5 * D and self.last.area >= 0.7 * np.pi * (D / 2) ** 2
 
     def _plausible_when_tracking(self, c: Candidate, max_streak: float) -> bool:
         """Relaxed priors for a gated candidate (partial occlusion, blur, vignette). A streak cannot be
         longer than the distance the ball travels in one frame period (exposure <= frame period)."""
-        D = self._diam(c.centre)
+        D = self._diam()
         if D is None:
             return True
         # a sliver is acceptable only where our own projection explains the missing part
@@ -575,19 +469,10 @@ class BallTracker:
         x0, y0 = max(x - 2, 0), max(y - 2, 0)
         return bool((pm[y0:y + h + 2, x0:x + w + 2] > 0).any())
 
-    def _misled(self, cands) -> bool:
-        """Does the track follow something larger than the ball on the wall that has never moved, while something as
-        large as the ball there, and as saturated, is in view beside it?"""
-        if not self.r_known or self.moved or self.r <= 1.4 * self.wall_r(self.last.centre):
-            return False
-        return any(c.width <= 1.4 * 2.0 * self.wall_r(c.centre) and c.lit < 0.5
-                   and c.sat >= self.sat_learned_frac * self.sat_ball and self.is_ball_like(c, cands)
-                   and np.linalg.norm(c.centre - self.last.centre) > self.r + c.width / 2 for c in cands)
-
     def _is_distractor(self, c: Candidate) -> bool:
         """Ball-coloured structure that can never be the ball as a whole (poster, merged blob)."""
-        D = self._diam(c.centre)
-        if D is None or self._larger(c):   # size unknown yet: what is not a disc is not acquirable as a whole
+        D = self._diam()
+        if D is None:   # size unknown yet: anything that is not a disc is not acquirable as a whole
             return (c.width > 2 * self.radius_range[1] or c.area > np.pi * self.radius_range[1] ** 2
                     or c.elong > 1.4 or c.disc_fill < 0.68)
         return c.width > 1.6 * D or c.area > np.pi * (D / 2) ** 2 * 3 + D * max(c.length - c.width, 0)
@@ -652,55 +537,6 @@ class BallTracker:
                     and not self.bg.is_ghost(image, g, x0 + x, y0 + y, comp, struct.colour, struct.spread):
                 out.append(c)
         return out
-
-    def _outlined(self, image, hsv, cmask, g, b: Candidate, near=None):
-        """The ball in the blob `b`, known by its outline although something hides a part of it or touches it
-        (0 or 1 candidates). Only with the ball's radius given: an arc of just any size proves little. Not what
-        looked the same before (the round end of a bar, when an arm covers the rest)."""
-        at = b.centre if near is None else near[0]
-        r = self._diam(at) / 2
-        if r < 4.5 or b.area < 1.5 * r * r or b.lit >= 0.5:
-            return []
-        x0, y0, x1, y1 = self._box(b, r + 4, cmask.shape)
-        if near is not None:                         # a live track: only about where it is expected
-            zone = self._ball_zone(at, 2.5 * r + 4, cmask.shape)
-            x0, y0, x1, y1 = max(x0, zone[0]), max(y0, zone[1]), min(x1, zone[2]), min(y1, zone[3])
-            if x1 - x0 < 2 * r or y1 - y0 < 2 * r:
-                return []
-        part, on = image[y0:y1, x0:x1], cmask[y0:y1, x0:x1] > 0
-        size = (round((x1 - x0) * _OUTLINE_R / r), round((y1 - y0) * _OUTLINE_R / r))
-        fine = cv2.cvtColor(cv2.resize(part, size, interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2HSV)
-        mask = cv2.morphologyEx(cv2.inRange(fine, self.lo, self.hi), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
-        clear = np.ones_like(mask)
-        if self._proj is not None:
-            clear = np.uint8(cv2.resize(self._proj[y0:y1, x0:x1], size, interpolation=cv2.INTER_NEAREST) == 0)
-        found = ball_outline(np.uint8(mask > 0) & clear, clear)
-        if found is None or not 0.85 <= found[1] / _OUTLINE_R <= 1.2:
-            return []
-        centre, r, arc = (found[0] + 0.5) * r / _OUTLINE_R - 0.5 + (x0, y0), found[1] * r / _OUTLINE_R, found[2]
-        dy, dx = np.mgrid[y0:y1, x0:x1] - centre[::-1, None, None]
-        far = np.hypot(dx, dy)
-        disc = on & (far <= r + 1)
-        if not disc.any() or self.bg.knows(image, g, (x0, y0, x1, y1), disc):
-            return []
-        if disc.sum() < 0.9 * b.area:                # it touches something of its colour: all but a neck is free
-            if arc < 270:
-                return []
-        else:                                        # something hides a part: all of that part, no wall is seen there
-            to_arc = dx * (b.centre[0] - centre[0]) + dy * (b.centre[1] - centre[1]) > 0
-            hidden = (far <= r - 1) & (cv2.dilate(np.uint8(on), _K3) == 0)
-            wall = (far >= r + 2) & (far <= r + 4) & ~on & to_arc
-            if arc < 205 or hidden.sum() < 3 or wall.sum() < 3:
-                return []
-            other = np.abs(cv2.blur(part, (3, 3))[hidden] - np.median(part[wall], 0)).sum(1) >= self.bg.tau_min
-            if other.mean() < 0.9:
-                return []
-        c = measure_component(disc.astype(np.uint8), x0, y0, hsv[y0:y1, x0:x1, 1])
-        learnt = self.sat_ball if self.sat_ball is not None else (self._kept_model() or (0, 0))[1]
-        if c is None or c.sat < max(self._sat_acquire(), self.sat_learned_frac * learnt):    # a warm-lit hand is paler
-            return []
-        c.centre, c.cut = centre, True
-        return [c]
 
     @staticmethod
     def _box(c, pad, shape):
@@ -800,9 +636,6 @@ class BallTracker:
                 image[y0:y0 + bgr.shape[0], x0:x0 + bgr.shape[1]] = bgr
         hsv, cmask, cands, big = self._candidates(image, proj_mask, g, patch)
         self._date_blobs(cands + big, t)
-        if pred is not None and self._misled(cands):
-            self._forget()
-            self.locked, pred = False, None
 
         # One rule for acquiring and re-acquiring. A track looks in its gate with relaxed shape priors
         # (partial views, blur, structures), always with the learnt colour. Whenever no prediction is
@@ -828,9 +661,8 @@ class BallTracker:
             exclude.append(self._box(chosen, D / 2 + 4, shape))
         if pred is not None:
             exclude.append(self._ball_zone(pred[0][:2], D + 4, shape))
-        bars = [c for c in cands if self.r_known and c.elong > 1.4 and c.born < t]        # a ball's streak does not stay
-        for b in big + bars:
-            self.bg.update(image, g, self._box(b, (self._diam(b.centre) or D) + 4, shape), exclude)
+        for b in big:
+            self.bg.update(image, g, self._box(b, D + 4, shape), exclude)
         if self._proj is not None:
             self.pm.observe(raw, g, self._proj, exclude)
 
@@ -898,10 +730,6 @@ class BallTracker:
                     and b.bbox[1] - gate <= p[1] <= b.bbox[1] + b.bbox[3] + gate]
         roi = self._ball_zone(p, gate, image.shape)
         for b in touching:
-            whole = [c for c in self._outlined(image, hsv, cmask, g, b, (p, gate)) if ok(c)] if self.r_known else []
-            if whole:                                 # the ball itself, not the part of it that differs from `b`
-                near += whole
-                continue
             r = self._refine(b, hsv, cmask, p, D)     # the ball merged with a less saturated blob
             if r is not None and ok(r):
                 r.lit = b.lit
@@ -978,17 +806,12 @@ class BallTracker:
         def close(c):
             return 0.0 if near is None else -float(np.linalg.norm(c.centre - near[0]))
 
-        found = [c for c in cands if inside(c) and self.is_ball_like(c, cands) and c.lit < 0.5]
-        ok = [c for c in found if not self._larger(c)]
-        if not ok and self.r_known:
-            new = [b for b in cands + big if b.born == self.now]       # what stays gets no second chance
-            ok = [c for b in new for c in self._outlined(image, hsv, cmask, g, b, near) if inside(c)]
+        ok = [c for c in cands if inside(c) and self.is_ball_like(c, cands) and c.lit < 0.5]
         if not ok:
             for b in big:
                 roi = self._box(b, 2, image.shape)
-                found += [c for c in self._sub_candidates(image, hsv, cmask, g, roi, b)
-                          if inside(c) and self.is_ball_like(c, cands)]
-            ok = [c for c in found if not self._larger(c)] or found    # a larger one only if there is no other
+                ok += [c for c in self._sub_candidates(image, hsv, cmask, g, roi, b)
+                       if inside(c) and self.is_ball_like(c, cands)]
         if not ok:
             cut = [c for c in cands + big if inside(c) and self.is_cut_disc(c)]
             if not cut:
@@ -998,9 +821,9 @@ class BallTracker:
             return best
         if near is not None:
             return max(ok, key=close)
+        D = self._diam()
 
         def score(c):
-            D = self._diam(c.centre)
             s = -abs(c.elong - 1.0) + c.sat / 255.0
             if D is not None:
                 s -= abs(c.width / D - 1.0)
@@ -1012,17 +835,13 @@ class BallTracker:
             self.kf = KalmanCA()
             self.locked = True
             self.origin, self.moved = c.centre.copy(), False
-        if c.cut and self.sat_ball is None and self._kept_model() is not None:
-            # the partly hidden ball of the last track: same ball, same model (one known by its outline has the
-            # size of a ball on the wall, not the one the last ball had elsewhere or nearer)
-            if self.is_cut_disc(c):
-                self.r = self.r0 = self.model_last[0]
+        if c.cut and self.sat_ball is None and self.model_last is not None:
+            # the partly hidden ball of the last track: same ball, same model
+            self.r = self.r if self.r is not None else self.model_last[0]
+            self.r0 = self.r0 if self.r0 is not None else self.r
             self.sat_ball, self.sat_clean = self.model_last[1], self.model_last[2]
-        on_wall = self.wall_r(c.centre)
-        if self.r is None:              # first lock: the acquired blob sets the scale (no ball looks smaller than
-            self.r = self.r0 = float(max(np.clip(c.width / 2, *self.radius_range), on_wall or 0.0))    # on the wall)
-        elif self.r_known and self.last is not None:    # the picture's scale changes from place to place
-            self.r *= on_wall / self.wall_r(self.last.centre)
+        if self.r is None:              # first lock in auto mode: the acquired blob sets the scale
+            self.r = self.r0 = float(np.clip(c.width / 2, *self.radius_range))
         first_colour = self.sat_ball is None
         if first_colour:                # the first view sets the colour model; clean views refine it
             self.sat_ball = c.sat
@@ -1048,8 +867,8 @@ class BallTracker:
             self.sat_ball, self.sat_clean, first_colour = c.sat, True, True
         if clean:
             r_new = 0.9 * self.r + 0.1 * c.width / 2
-            if self.r_known:
-                r_new = float(np.clip(r_new, 0.6 * on_wall, self.radius_range[1]))
+            if self.prior_r is not None:
+                r_new = float(np.clip(r_new, 0.6 * self.prior_r, 1.6 * self.prior_r))
             else:
                 r_new = float(np.clip(r_new, self.auto_clamp[0] * self.r0, self.auto_clamp[1] * self.r0))
                 r_new = float(np.clip(r_new, *self.radius_range))
@@ -1063,7 +882,7 @@ class BallTracker:
         only to recognise the same ball partly hidden (cut disc)."""
         if self.sat_ball is not None and self.r is not None:
             self.model_last = (self.r, self.sat_ball, self.sat_clean, self.t_meas)
-        self.r = self.r0 = None
+        self.r = self.r0 = self.prior_r
         self.sat_ball, self.sat_clean = None, False
         self.ball_bgr = None            # the colour looked for under our own light goes with it
 
@@ -1090,12 +909,12 @@ class BallTracker:
 
     def _masked(self, xy, proj_mask) -> bool:
         """Is the predicted ball under our own projection (we know why it is not seen)?"""
-        r = (self._diam(xy) or 2 * self.radius_range[0]) / 2
+        r = self.r or self.radius_range[0]
         return bool(self.use_proj_mask and proj_mask is not None and self._under_mask(proj_mask, xy, r) >= 0.5)
 
     def _coast_limit(self, xy, proj_mask) -> float:
         """Largest position SD (px) at which a prediction is still shown."""
-        r = (self._diam(xy) or 2 * self.radius_range[0]) / 2
+        r = self.r or self.radius_range[0]
         return (self.coast_sigma_masked_r if self._masked(xy, proj_mask) else self.coast_sigma_r) * r
 
     def _shown(self, x, P, misses, proj_mask) -> bool:
