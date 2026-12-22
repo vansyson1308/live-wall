@@ -514,6 +514,8 @@ def test_load_wall_refuses_a_horizon_inside_the_frame(tmp_path):
     {"H_img_from_world": np.eye(3).tolist(), "height_m": -1},
     {"H_img_from_world": np.eye(3).tolist(), "image_size": [640]},
     {"H_img_from_world": np.eye(3).tolist(), "image_size": 640},
+    {"H_img_from_world": np.eye(3).tolist(), "image_size": [0.4, 0.4]},
+    {"H_img_from_world": np.eye(3).tolist(), "image_size": [1280, 0.3]},
     {"something": 1},
     [1, 2, 3],
 ])
