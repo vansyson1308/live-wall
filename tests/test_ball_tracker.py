@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
+from livewall.kinematics import LiveKinematics
 from livewall.track import REGISTRY
 from livewall.track.ball import BallTracker, Candidate, KalmanCA, _LocalBackground, measure_component
 from livewall.track.base import BaselineColorTracker
@@ -572,6 +573,25 @@ def test_a_wedge_seen_first_does_not_fix_the_size(hold):
     assert tr.r == pytest.approx(r, rel=0.1) and tr._size_final()
 
 
+def test_no_speed_comes_from_the_jump_when_the_ball_is_uncovered():
+    """The ball rests; the centre of the wedge is off by most of its radius. When arm and hand are gone the
+    ball is shown at once where it is, but the wall computes no speed across the jump (it is at rest)."""
+    r, tr, live, shown = 9.0, BallTracker(), LiveKinematics(), []
+    for i in range(50):
+        img = _ball(_wall(), (160.5, 120), r=r)
+        det = tr.update(_wedge_view(img) if i < 14 else img, i / 60)
+        assert det is not None
+        v = None if det.predicted else live.push(i / 60, det.px / 100)
+        if i < 14:
+            assert not det.predicted
+            off = np.linalg.norm(det.px - (160.5, 120))
+        else:
+            assert np.linalg.norm(det.px - (160.5, 120)) < 1.0
+            assert det.predicted == (i < 14 + tr.max_coast)
+            shown += [] if v is None else [np.linalg.norm(v)]
+    assert off > 0.6 * r and len(shown) > 10 and max(shown) < 0.1
+
+
 def test_a_ball_uncovered_slowly_is_followed():
     """The arm and the hand draw back a little each frame from a ball at rest: it is measured again as soon
     as what is seen of it is round (a wedge that is not is no evidence of a ball), and its size is learnt."""
@@ -646,33 +666,30 @@ def test_a_ball_hidden_while_a_larger_disc_appears_beside_it_is_found_again(held
 
 
 def test_which_larger_disc_is_the_ball_uncovered():
-    """`_uncovered` while the size is provisional: a new disc that overlaps the piece measured last, or one
-    that spreads over its place. Refused: a disc beside that place, new or not, our own projection, a
-    background difference and a paler blob; and any, once a whole view has agreed with the size."""
+    """`_uncovered` while the size is provisional: a larger disc that spreads over the place of the piece
+    measured last. Refused: a disc beside that place, our own projection, a background difference and a
+    paler blob; and any, once a whole view has agreed with the size."""
     def disc(x, r=2 * R, fill=0.86, **kw):
         return Candidate(np.array([x, 100.0]), np.pi * r * r, 2 * r, 2 * r, np.array([1.0, 0.0]), kw.pop("sat", 220.0),
                          fill, (int(x - r), int(100 - r), int(2 * r), int(2 * r)), **kw)
 
-    near, beside = 100 + 2.9 * R, 100 + 3.1 * R                   # the two discs touch at 3 R
+    over, beside = 100 + 1.9 * R, 100 + 2.1 * R                   # its rim is 2 R from its centre
     tr = BallTracker()
-    tr._accept(1.0, disc(100.0, r=R, fill=0.72, born=1.0))        # not round enough to be the whole ball
+    tr._accept(1.0, disc(100.0, r=R, fill=0.72))                  # not round enough to be the whole ball
     assert tr.r == pytest.approx(R) and not tr._size_final()
-    assert tr._uncovered(disc(near, born=1.1))                    # came into view since, over the piece
-    assert not tr._uncovered(disc(beside, born=1.1))              # came into view since, beside it
-    assert not tr._uncovered(disc(near, born=1.0))                # was there next to the piece
-    assert tr._uncovered(disc(100 + 1.9 * R, born=1.0))           # the measured blob itself, grown
-    assert not tr._uncovered(disc(105.0, r=1.1 * R, born=1.1))    # no larger than the ball
-    assert not tr._uncovered(disc(near, born=1.1, lit=0.1))
-    assert not tr._uncovered(disc(near, born=1.1, sub=True))
-    assert not tr._uncovered(disc(near, born=1.1, sat=130.0))
+    assert tr._uncovered(disc(over)) and not tr._uncovered(disc(beside))
+    assert not tr._uncovered(disc(105.0, r=1.1 * R))              # no larger than the ball
+    assert not tr._uncovered(disc(over, lit=0.1))
+    assert not tr._uncovered(disc(over, sub=True))
+    assert not tr._uncovered(disc(over, sat=130.0))
     tr._proj = np.zeros((240, 320), np.uint8)
-    tr._proj[90:110, 130:140] = 255                               # our own projection touches it
-    assert not tr._uncovered(disc(near, born=1.1))
+    tr._proj[90:110, 125:135] = 255                               # our own projection touches it
+    assert not tr._uncovered(disc(over))
     tr._proj = None
-    tr._accept(1.2, disc(100.0, r=0.8 * R, born=1.0))             # round, but of another size
+    tr._accept(1.2, disc(100.0, r=0.8 * R))                       # round, but of another size
     assert not tr._size_final()
-    tr._accept(1.3, disc(100.0, r=tr.r, born=1.0))
-    assert tr._size_final() and not tr._uncovered(disc(near, born=1.4))
+    tr._accept(1.3, disc(100.0, r=tr.r))
+    assert tr._size_final() and not tr._uncovered(disc(over))
     assert BallTracker(ball_radius_px=R)._size_final()            # a given size is never provisional
 
 

@@ -11,8 +11,9 @@ legitimately has, and initialises / re-acquires only on candidates that pass the
   `auto_clamp` of the first estimate (or 0.6-1.6x the given radius). The first view may show only a
   piece of the ball (between an arm and a hand, at the image border), so a learnt size is provisional
   until one whole view agrees with it (the first view itself, if it looks whole): until then a larger
-  disc of the ball's colour that comes into view over the place of that piece is the ball uncovered,
-  and sets the size anew.
+  disc of the ball's colour that spreads over the place of that piece is the ball uncovered, and sets
+  the size anew. The centre of the piece was not the ball's, so the track starts anew too, and its first
+  `max_coast` frames are flagged `predicted=True`: no velocity comes from the jump between the two.
 - **shape**: a ball is a disc when it is slow, and a motion-blur capsule (width ~ the ball diameter)
   when it is fast. A static blob cannot be elongated (blur needs motion): an elongated candidate
   must have moved along its streak since the previous frame -- something was behind it then and is
@@ -343,6 +344,7 @@ class BallTracker:
         self.r = self.prior_r          # current radius estimate (px), None until known
         self.r0 = self.prior_r         # radius at the first lock of the current model (anchor of the clamp)
         self.size_seen = False         # a whole view agreed with the learnt size (`_size_final`)
+        self.settle = 0                # frames left in which the ball, just uncovered, gives no velocity
         self.sat_ball = None           # learned median saturation of the (round) ball
         self.sat_clean = False         # learnt from a whole, still view (only then may it lower `sat_prior`)
         self.model_last = None         # (r, sat_ball, sat_clean, t) of the last dropped track: cut discs only
@@ -389,17 +391,14 @@ class BallTracker:
     def _uncovered(self, c: Candidate) -> bool:
         """Is `c` the ball seen (more) whole, after views that showed only a piece of it? Only while the
         learnt size is provisional: a larger disc of the ball's colour, seen in the open (never next to our
-        own projection, never a background difference). It spreads over the place of the last measurement,
-        or came into view since then and overlaps the piece measured there. A larger disc beside that place
-        is not the ball: nothing is shown rather than a guess."""
+        own projection, never a background difference) that spreads over the place where the piece was last
+        measured. A larger disc beside that place is not the ball: nothing is shown rather than a guess."""
         if (self.r is None or self.last is None or self._size_final() or not self._is_disc(c)
                 or c.width <= (1 + _SIZE_TOL) * self._diam()
                 or self.sat_ball is not None and c.sat < self.sat_learned_frac * self.sat_ball
                 or c.sub or c.lit > 0 or self._touches_proj(c)):
             return False
-        new = c.born is not None and self.t_meas is not None and c.born > self.t_meas
-        reach = c.width / 2 + (self.last.width / 2 if new else 0.0)
-        return float(np.linalg.norm(c.centre - self.last.centre)) <= reach
+        return float(np.linalg.norm(c.centre - self.last.centre)) <= c.width / 2
 
     def _cut_by_known_edge(self, c: Candidate) -> bool:
         """May an edge the system knows about, the image border or our own projection, hide part of it?"""
@@ -497,8 +496,8 @@ class BallTracker:
         D = self._diam()
         if D is None:   # size unknown yet: anything that is not a disc is not acquirable as a whole
             return not self._is_disc(c)
-        if not self._size_final() and self._is_disc(c):
-            return False                  # it may be the ball uncovered
+        if self._uncovered(c):
+            return False
         return c.width > 1.6 * D or c.area > np.pi * (D / 2) ** 2 * 3 + D * max(c.length - c.width, 0)
 
     # ------------------------------------------------------------------ detection
@@ -620,6 +619,7 @@ class BallTracker:
 
     # ------------------------------------------------------------------ main loop
     def update(self, image, t, proj_mask=None):
+        self.settle = max(self.settle - 1, 0)
         self.now = t
         self._proj = proj_mask if self.use_proj_mask else None
         self._shape = image.shape[:2]
@@ -676,7 +676,7 @@ class BallTracker:
                     and chosen.disc_fill >= 0.68:
                 self._learn_colour(raw, g, chosen)
             self._accept(t, chosen, speed_px)
-            return Detection(chosen.centre.copy(), conf=1.0)
+            return Detection(chosen.centre.copy(), conf=1.0, predicted=self.settle > 0)
         return self._coast(t, proj_mask)
 
     def _associate(self, image, hsv, cmask, g, pred, dt, cands, big, D, t=None):
@@ -832,7 +832,10 @@ class BallTracker:
         return max(ok, key=score)
 
     def _accept(self, t, c: Candidate, speed_px: float = 0.0):
-        if not self.locked:
+        uncovered = self._uncovered(c)
+        if uncovered and self.locked:
+            self.settle = self.max_coast
+        if not self.locked or uncovered:
             self.kf = KalmanCA()
             self.locked = True
             self.origin, self.moved = c.centre.copy(), False
@@ -841,7 +844,7 @@ class BallTracker:
             self.r = self.r if self.r is not None else self.model_last[0]
             self.r0 = self.r0 if self.r0 is not None else self.r
             self.sat_ball, self.sat_clean = self.model_last[1], self.model_last[2]
-        if self.r is None or self._uncovered(c):
+        if self.r is None or uncovered:
             # first lock in auto mode, or the ball uncovered after a partial first view: the blob sets the scale
             self.r = self.r0 = float(np.clip(c.width / 2, *self.radius_range))
             self.size_seen = False
