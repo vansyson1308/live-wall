@@ -1,7 +1,8 @@
 # Measuring end-to-end latency (hardware phase, M6)
 
 Software timestamps miss camera exposure/readout/USB and projector processing/scan-out, so the
-number that matters is measured optically.
+number that matters is measured optically. **To do the measurement, go to *Filming steps*.** The sections before it are about the
+analysis code.
 
 ## Setup
 1. A phone filming at ≥ 240 fps sees, in one shot: an **event LED** (or the ball crossing a taped
@@ -50,51 +51,56 @@ refused, see *Messages and what to do*.
 cable, close other programs, check the projector's rear / ceiling setting, keep reflections off the strip.
 
 **Set up**
-1. Fix the LED beside the projected picture, at the height of the white answer patch. It must not be in the
-   patch or in the frame-counter strip. The patch appears on the side of the wall away from the LED.
-   **Put the button on wires, away from the LED.** A finger that reaches the LED region one webcam frame before the LED makes
-   the latency one frame too short (16.7 ms at 60 fps, 33 ms at 30 fps). If it does so at every press, the small spread hides it,
-   and **the app does not notice it**: it says `ok`. It notices a finger only from two frames before the LED on. The LED must
-   be at least 4 px wide in the webcam picture.
+1. Fix the LED beside the projected picture, at the height of the white answer patch, but not in the patch or in the
+   frame-counter strip. The patch appears on the side of the wall away from the LED. The LED must be at least 4 px wide in the
+   webcam picture.
+   **Put the button on wires, away from the LED.** A finger in the LED region one webcam frame before the LED makes the latency
+   16.7 ms too short (60 fps; 33 ms at 30 fps), and **the app says `ok`**. It notices a finger that comes two frames early or more
+   only if the LED is clearly brighter than the finger in the webcam picture. A brightly lit finger beside a red LED can get `ok`
+   however early it comes. If every press does it, the small spread hides it.
 2. Switch off lamps that flicker, but keep **good light for the webcam**: in low light some webcams slow down or skip
    pictures, and answers can then come over 100 ms late. Do not move the webcam, the LED or a lamp after this.
-3. Set the projector to "Extend", not "Duplicate". LED **off**, no hand near it. Start
+3. Set up the projector as you will use it later: "Extend", not "Duplicate"; picture mode (game mode), keystone, picture
+   processing, input, refresh rate. **The delay belongs to these settings too**: write them down, and measure again after any
+   change. With and without game mode are two films and two medians. Then, LED **off** and no hand near it:
    ```
    python -m livewall app --g2g --webcam 0 --display 1 --log presses.json
    ```
    - Use the webcam and the picture size that `calibrate` used (`--webcam 0`, `1`, …; `--width`, `--height` if you gave them): the
      delay belongs to them.
    - It prints the screens it found. If the picture is on the wrong one: `--display N`, or `--display-pos X,Y`.
-   - It asks you to draw a rectangle round the LED in the window "LiveWall camera". You may switch the LED on to find it, but
-     switch it **off again before you press Enter**. Draw it close: more than 120 px is too wide. It prints
-     `next time: x,y,w,h`; with `--led-roi x,y,w,h` you need not draw again as long as nothing has moved.
+   - It asks you to draw a rectangle round the LED in the window "LiveWall camera", at least 6 x 6 px and at most 120 px wide. The
+     picture stands still; it was taken just after the start. To see the LED lit in it, hold the button while you start the
+     command. **Let go before you press Enter.** It prints `next time: x,y,w,h`; with `--led-roi x,y,w,h` you need not draw
+     again as long as nothing has moved.
 4. Wait for `ready for a press` in that window. Press once: the patch must light up and go dark again with the LED. After a press
    it says `wait` for a moment. If it says `not ready: …`, do what the text says. "Press r" means: LED off, hand away, then the
    key `r`; the app learns the dark LED again.
 
 **Film**
 
-5. Phone on its tripod, sideways (landscape) and upright, back camera, no mirror effect. LED, patch and strip in
+5. Phone on its tripod, sideways (landscape), not upside down, back camera, no mirror effect. LED, patch and strip in
    one shot, LED and patch at the same height in the picture. The LED must not shine on the patch. The phone must not move
    while it films.
-6. Slow motion at **240 fps, in SDR**: switch HDR (HLG, Dolby Vision, HDR10) off in the camera app. Lock
-   exposure and focus. LED and patch must not be burnt out to plain white.
-7. Start filming with the LED off, then press the key `n` in the window "LiveWall camera": the app counts from 1 again. Make
-   the first press **within 3 s of starting the film**; step 10 needs it. Press the button **at least 50 times** by hand and
+6. Slow motion at **240 fps, in SDR**: switch HDR (HLG, Dolby Vision, HDR10) off in the camera app. Take a mode that really
+   films 240 pictures per second, not one that calculates pictures in between. Lock exposure and focus. LED and patch must not
+   be burnt out to plain white.
+7. LED off. Press the key `n` in the window "LiveWall camera"; it must show `0 presses`. Then start filming, and make the first
+   press **within 3 s**; step 10 needs it. Press the button **at least 50 times** by hand (the runbook says about 40: 50 holds) and
    **count the presses**: short presses, at least 0.5 s apart, at **uneven** intervals, and never less than 0.3 s dark between
-   two presses. Film 1 s more after the last one. With 10 presses or fewer the tool cannot tell that the film holds every
-   picture twice.
-8. The app prints one line for each press. `NOT COUNTED` means that something, mostly a finger, lit the wall before
-   the LED did; step 10 leaves these presses out. `ok` means that the app noticed nothing: it cannot see a finger that is one
-   frame early (step 1). A press with any other message stays in the result, late answers too. If more than one press in ten is
-   not counted, or a message comes again and again, fix the cause and film again: where some fingers come two frames early,
-   others come one frame early.
+   two presses. Film 1 s more after the last one. With 10 presses or fewer the tool can check neither the film's clock nor
+   whether the film holds every picture twice.
+8. The app prints one line for each press. `NOT COUNTED` means that something, mostly a finger, lit the wall before the LED did;
+   step 10 leaves these presses out. `ok` only means that the app noticed nothing (step 1). A press with any other message stays
+   in the result, late answers too. If more than one press in ten is not counted, or a message comes again and again, fix the
+   cause and film again: where some fingers are noticed, others are not.
 
-   Stop with `q`, or close a window: the app writes `presses.json`. Then read its last line. `camera … at … fps` is the rate that
-   really came. If it is clearly below the webcam's rate (60 fps), there was too little light or the computer was too slow. For
-   some slow computers a `WARNING: this computer is slower than the camera` comes too, but not always. The delay of a slow
-   computer is in your film: close other programs and film again.
-9. Copy the phone's **original file** by cable. A messenger or a video editor compresses it again.
+   Stop the film, then press `q` at once: the app writes `presses.json`. `camera … at … fps` in its last line is the webcam's real
+   rate, but only over the last 600 pictures (10 s at 60 fps); the window shows the same while you press. If it is clearly below
+   60 fps, there was too little light or the computer was too slow. `WARNING: this computer is slower than the camera` does not
+   come every time. This delay is in your film: close other programs and film again.
+9. Copy the phone's **original file** by cable. A messenger or a video editor compresses it again. Not checked: trimming
+   on the phone may do so too, and an iPhone may need the setting that keeps originals.
 
 **Analyse**
 
@@ -114,39 +120,40 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
     set on the phone: `--capture-fps 240`. Never guess it: a wrong rate gives a wrong latency.
 12. Read the output (example below). After `REFUSED` there is no result. `NOT A GATE RESULT YET` means that something is open:
     - your count is missing, or it is not the number in the film; or the log does not fit the film: solve it, or film again;
-    - there is a line `MAY BE TOO GOOD`. It says why a latency may be shorter than the true one. Remove the cause and film again, or
-      check it by hand. **The command cannot see your check: it says `NOT A GATE RESULT YET` again, and the owner decides.** Without a
-      note the numbers do not count for the gates.
+    - there is a line `MAY BE TOO GOOD`: a latency may be shorter than the true one. Remove the cause and film again, or check it by
+      hand. **The command cannot see your check: it says `NOT A GATE RESULT YET` again, and the owner decides.** Without a note the
+      numbers do not count for the gates.
 
-    Write into `reports/HW_<date>.md`: median, p95, SD, the number of presses, how many were refused and left out and why, and for
-    every `MAY BE TOO GOOD` three lines, for example:
+    Write into `reports/HW_<date>.md`: the projector settings, median, p95, SD, the number of presses, how many were refused and left
+    out and why, and for every `MAY BE TOO GOOD` three lines, for example:
     ```
     line:     the capture rate of 240 fps was typed in and the film cannot prove it
-    checked:  phone set to 240 fps (photo of the setting); webcam at 60 fps (last line of `app --g2g`)
+    checked:  phone set to 240 fps (photo of the setting); webcam at 60 fps (seen in the window during the presses)
     decision: counts / does not count, date, name
     ```
     Delete the film only after that. The command says when nothing is open: `Delete the film when you have noted these numbers`.
-13. No `MAY BE TOO GOOD` does not mean exact: the tool cannot see how the projector's own light rises. A DLP projector with a
-    colour wheel makes the latencies 2-3 ms too short, other rises up to about 4 ms (simulation, PR #23). If p95 passes its gate by
-    less than that, it is not proven. This holds for 240 fps: at 120 fps single presses can be up to 8.5 ms too short.
+13. The gates: p95 ≤ 60 ms, SD ≤ 8 ms. No `MAY BE TOO GOOD` does not mean exact: the tool cannot see how the projector's own light
+    rises. A DLP projector with a colour wheel makes the latencies 2-3 ms too short, other rises up to about 4 ms (simulation,
+    PR #23). If p95 passes its gate by less than that, it is not proven. At 120 fps single presses can be up to 8.5 ms too short.
 
 **Use the delay**
 
-14. Give the **median** to the marker: `python -m livewall app --projector room.json --display 1 --motion-to-photon-ms MEDIAN`.
+14. Give the **median** to the marker, with the projector settings of the film (step 3):
+    `python -m livewall app --projector room.json --display 1 --motion-to-photon-ms MEDIAN`.
     - **An error of 10 ms is visible in either direction** (simulation, PR #26). Set too short, the marker shook by
       about 5 cm on a slow ball. Set too long, thrown balls had a marker 80 % of the time instead of 96 %.
     - The value is in milliseconds, as `g2g` prints it. Less than 5 is refused, because it was meant in seconds. Without the option
       the app assumes 60 ms and says so.
-    - The app takes the webcam from `room.json` and says in its first line which one it is. With another webcam, calibrate and
-      measure again. The warning `webcam 0 is not the one of the calibration` may be ignored only if it is the same webcam with a
-      new number and nobody moved it.
+    - The app takes the webcam from `room.json`. With another webcam, calibrate and measure again. The warning
+      `webcam 0 is not the one of the calibration` is harmless only if the same webcam got a new number and nobody moved it.
     - The app warns `the marker flickers` for **some** wrong delays only. No warning proves nothing: measure.
-    - The median is not exactly this delay: a press waits half a webcam frame on average, and no tracker runs in the test. The
-      two nearly cancel (calculated, not measured), but only while the computer keeps up with the webcam.
-    - `WARNING: this computer is slower than the camera`: the real delay is now longer than the measured one. The latency test did
-      not show it, because no tracker runs there. Close other programs. If that does not help, calibrate again with a smaller
-      picture (`--width 960 --height 540`) and measure again with the same two options. The warning does not notice every slow
-      computer: read the rate in the last line here too.
+    - The median is not exactly this delay: a press waits half a webcam frame on average, and no tracker runs in the test. At 60 fps
+      the two nearly cancel (within about 6 ms), so do not add the tracker's time that `comes on top` in the output of `g2g`.
+      **With a slower webcam in good light the median is too long**, up to about 8 ms at 30 fps and 20 ms at 15 fps (simulation,
+      PR #30). Nothing warns you: use a webcam that really gives 60 fps.
+    - `WARNING: this computer is slower than the camera`: the real delay is now longer than the measured one, because no tracker ran
+      in the test. Close other programs. If that does not help, calibrate and measure again with a smaller picture
+      (`--width 960 --height 540` for both). The warning does not come every time: read the rate in the window here too.
 
 ### Example of the output
 From a film and a webcam clip made by a computer, 50 presses. **The numbers are no measurement.** The app, during the test (each
@@ -186,8 +193,9 @@ MAY BE TOO GOOD: 1 of 50 presses got no response or were double: the percentiles
 MAY BE TOO GOOD: 1 of 50 presses could not be timed (each has its reason): the percentiles leave them out
 measured in latency-test mode: no tracker ran, its time per frame comes on top
 ```
+- With windows, the last line of the app says `camera frame -> projector window ms` instead of `software ms`.
 - `press 20`: the finger came two webcam frames before the LED and made it 33 ms too short. It is left out because the log says so.
-- `press 31`: the wall did not answer. The next press is then refused too, because its answer may be the late one of press 31. So one
+- `press 31`: the wall did not answer. The next press is refused too, because its answer may be the late one of press 31. So one
   unanswered press gives two refused ones and two lines `MAY BE TOO GOOD`.
 - `p95 with the … unanswered presses as infinitely late` is the honest p95 when the wall missed presses. With too many of them it
   is `infinite`.
@@ -213,15 +221,16 @@ It knows neither the log nor your count: compare `summary["n_presses"]` with it 
 - **Capture rate.** Slow motion filmed at 240 fps is often stored as a 30 fps file. If the file says 100 fps or more, its
   own rate counts. Else the tool needs the tag that Android writes, or `--capture-fps`: the rate set on the phone, not the
   one the file shows. If two of these disagree it refuses.
-- **Check of the rate.** The wall can only light up on a refresh of the projector. With 8 presses or more the tool checks this.
-  A rate twice too high is refused if the webcam runs at 60 fps. With a **webcam at 30 or 15 fps** the film cannot show
-  the mistake: every latency comes out at half its true value. So a rate given by hand is always
-  `NOT confirmed` and `MAY BE TOO GOOD`: check the phone's setting and the webcam's rate. A rate twice too low doubles every
-  latency and is only warned about. For a projector that does not run at 60 Hz give `--display-hz`.
+- **Check of the rate.** The wall can only light up on a refresh of the projector. The tool checks this with 11 presses or more
+  (13 if they are 5 s apart). A rate twice too high is refused if the webcam runs at 60 fps. With a **webcam at 30 or 15 fps** the
+  film cannot show the mistake: every latency comes out at half its true value. So a rate given by hand is always
+  `NOT confirmed` and `MAY BE TOO GOOD`: check the phone's setting and the webcam's rate. `wall on a 30.0 Hz grid` with a webcam
+  at 30 fps means that the rate is not too high; at 15 fps it means nothing. A rate twice too low doubles every latency and is only
+  warned about. For a projector that does not run at 60 Hz give `--display-hz`.
 - **Pairing.** The answer to a press is the only wall rise before the next press, however late it is. If a press may have got the
   answer to an earlier one, it is refused.
 - **Result.** `summary` has n, median, p95, SD, max, the refused presses with their reasons, `unmatched_wall_rises`,
-  `clock_confirmed`, `n_warnings` and `may_be_too_good`. With fewer than 20 presses p95 is the largest value.
+  `clock_confirmed`, `n_warnings` and `may_be_too_good`. With 20 presses or fewer p95 is the largest value.
 
 **What a bad film costs** (error of one latency at 240 fps, simulation, PR #23; no real phone video measured yet):
 
@@ -229,15 +238,16 @@ It knows neither the log nor your count: compare `summary["n_presses"]` with it 
 |---|---|---|---|
 | good file, normal quality | 0.42 ms | 0.46 ms | – |
 | compressed again (as by a messenger) | 3.0 ms, noisy picture 4.5 ms | 7.1 ms | **no** |
-| automatic exposure that reacts to the light | 0.5 ms | 2.7 ms | **not always** |
-| short shutter (a tenth of the frame), not given to the tool | 2.4 ms | 2.8 ms | **no** |
+| pictures now and then repeated, blended (slow motion that the phone calculates) or lost without a gap | 2-6 ms | 7 ms | **no** |
+| automatic exposure that reacts to the light | 2 ms | 4.6 ms | **not always** |
+| short shutter (a tenth of the frame), not given with `--exposure-ms` | 2.4 ms | 2.8 ms | **no** |
 | LED over-exposed (latency too long) | 2.0 ms | 2.2 ms | yes |
 | patch lights up within one phone frame (latency too short) | 2.4 ms | 2.5 ms | yes |
 | LED shines on the patch, 15 % of the patch's own light (latency too short) | 3.2 ms | 3.4 ms | yes |
 | every picture stored twice | 4.5 ms | 4.6 ms | yes |
 
-**Late answers in a row.** If the wall answers several presses in a row later than the next press, some latencies can come out far too short.
-The tool then says that a press got no answer or was double. Do not judge a gate on such a film: press less often and film again.
+**Late answers in a row.** If the wall answers several presses in a row later than the next press, some latencies come out far too
+short. The tool then says that a press got no answer or was double. Do not judge a gate on such a film: press less often, film again.
 
 ## Frame-counter strip (`read_barcode`)
 - Only `read_barcode` reads the strip; `analyze_video` does not need it and does not look at it.
@@ -259,8 +269,8 @@ The tool then says that a press got no answer or was double. Do not judge a gate
 
 ### The app during the test (window "LiveWall camera")
 The second line says `ready for a press`, `wait`, `the LED is on` or `not ready: …` with the reason. The third line,
-`last press: …`, is a remark on the press before; go on when the second line says `ready for a press`. "Press r" always means:
-LED off, hand away, then the key `r`. ROI: the rectangle round the LED.
+`last press: …`, is a remark on the press before; go on when the second line says `ready for a press`. "Press r": see step 4.
+ROI: the rectangle round the LED.
 
 | Message says | Meaning | Do |
 |---|---|---|
@@ -327,10 +337,10 @@ A few are normal: they are left out and counted. If many are refused, film again
 | Warning | Do |
 |---|---|
 | **the capture rate … was typed in** | check the rate set on the phone, and that the webcam really runs at 60 fps (some slow down in dim light) |
-| **nothing confirms the capture rate** | check it; 8 presses or more; give `--display-hz` if the projector is not at 60 Hz |
+| **nothing confirms the capture rate** | check it; 11 presses or more; give `--display-hz` if the projector is not at 60 Hz |
 | **… presses got no response or were double** | see `no_response` and `led_double_rise` |
-| **… presses could not be timed** | one unanswered press usually gives this entry too: the press after it is refused as `may_answer_an_earlier_press`. For the others see their reasons in the list of presses; they are not in p95, and it may have been the slowest ones. Film again if there are many |
-| **the slowest answer took …, the median is …** | more than 100 ms apart: the wall may have fallen behind, or the webcam skipped or slowed down (low light). The message gives the time of that press in the file: look at it there. More light for the webcam, press less often, film again |
+| **… presses could not be timed** | one unanswered press usually gives this entry too (see `press 31` in the example). The others have their reasons in the list of presses; they are not in p95, and may have been the slowest. Film again if there are many |
+| **the slowest answer took …, the median is …** | more than 100 ms apart: the wall fell behind, or the webcam slowed down. The message gives the time of that press in the file: look at it there. More light for the webcam, press less often, film again |
 | **… wall rises answer no press** | brighter LED, tighter ROI; nothing else may light the patch |
 | **presses too evenly spaced** | press at uneven intervals |
 | **wall lights up within one frame** | the latency can be too short by the amount shown: add it before comparing with the gate |
