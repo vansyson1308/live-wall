@@ -177,8 +177,15 @@ def colour_track(code):
 @pytest.mark.parametrize("iso", [False, True])
 def test_container_tags(tmp_path, iso):
     f = tmp_path / "t.mp4"
-    f.write_bytes(box(b"ftyp", b"isom") + box(b"mdat", b"x" * 100) + box(b"moov", colour_track(18) + android_meta(240.0, iso=iso)))
-    assert V.container_info(str(f)) == {"capture_fps": 240.0, "transfer": "hlg"}
+    for code, name in ((13, "srgb"), (16, "hdr"), (18, "hdr")):               # 16: PQ, 18: HLG
+        f.write_bytes(box(b"ftyp", b"isom") + box(b"mdat", b"x" * 100) + box(b"moov", colour_track(code) + android_meta(240.0, iso=iso)))
+        assert V.container_info(str(f)) == {"capture_fps": 240.0, "transfer": name}
+
+
+def test_hdr_is_refused_whatever_curve_is_given(monkeypatch):
+    analyse = fake(monkeypatch, *frames(), tags=(None, "hdr"))
+    for r in (analyse(), analyse(transfer="bt709")):
+        assert r["reason"] == "hdr_video" and r["events"] == [] and r["summary"]["n"] == 0 and doubt(r, "film in SDR") == (True, False)
 
 
 def test_container_tags_missing_or_damaged(tmp_path):
@@ -199,7 +206,7 @@ def test_container_tags_missing_or_damaged(tmp_path):
 
 
 def test_light_tables():
-    for name in ("linear", "bt709", "srgb", "hlg"):
+    for name in ("linear", "bt709", "srgb"):
         t = V.light_table(name)
         assert t.shape == (256,) and t[0] == pytest.approx(0, abs=1e-6) and t[255] == pytest.approx(1, abs=2e-3)
         assert (np.diff(t) > 0).all()
@@ -427,6 +434,7 @@ def test_missing_and_late_responses_are_counted(monkeypatch):
         (pytest.approx(PRESS[3], abs=1e-3), "no_response"), (pytest.approx(PRESS[4], abs=1e-3), "may_answer_an_earlier_press")]
     assert r["summary"]["n_presses"] == N and r["summary"]["n"] == N - 2 and doubt(r, "got no response") == (True, True)
     assert r["summary"]["max_ms"] == pytest.approx((onsets_60hz(lat=lat) - PRESS)[7] * 1000, abs=0.6)    # 0.3 s, not dropped
+    assert doubt(r, "1 of 18 presses could not be timed") == (True, True)         # the press after it, not the unanswered one
 
 
 @pytest.mark.parametrize("first", ["slips", "loses a frame", "double, one answer"])
@@ -457,6 +465,28 @@ def test_a_press_the_led_did_not_show_is_told(monkeypatch):
     r = fake(monkeypatch, led[:len(wall)], wall[:len(led)])()
     assert r["summary"]["unmatched_wall_rises"] == 2 and r["summary"]["refused_reasons"] == {"two_responses": 2}
     assert r["summary"]["n"] == N - 4 and doubt(r, "2 wall rises answer no press") == (True, True)
+
+
+def test_presses_that_could_not_be_timed_are_told(monkeypatch):
+    led, wall = frames()
+    keep = np.ones(len(led), bool)
+    keep[int(PRESS[5] * FPS)] = False                                     # one frame lost, at the LED
+    r = fake(monkeypatch, led[keep], wall[keep], np.flatnonzero(keep) / FPS)()
+    assert r["summary"]["refused_reasons"] == {"frames_dropped_at_led": 1} and doubt(r, "1 of 18 presses could not") == (True, True)
+    # a film that stops too soon after the last press, or a double press: not this rule
+    r = fake(monkeypatch, *(s[:int((PRESS[-1] + 0.03) * FPS)] for s in (led, wall)))()
+    assert r["summary"]["refused_reasons"] == {"video_ends_before_response": 1} and r["warnings"] == []
+    r = fake(monkeypatch, np.maximum(led - light([PRESS[5] + 0.05], 0.0005, len(led), lit=0.03), 0), wall)()
+    assert r["summary"]["refused_reasons"] == {"led_double_rise": 1} and doubt(r, "could not be timed") == (False, False)
+
+
+def test_an_answer_far_slower_than_the_others_is_told(monkeypatch):
+    lat = np.full(N, 0.06)
+    lat[3] = 0.02                                                         # a fast one is no sign of it
+    for lat[7], told in ((0.15, False), (0.17, True)):
+        r = fake(monkeypatch, *frames(wall=PRESS + lat))()
+        assert r["summary"]["n"] == N and doubt(r, "the slowest answer took") == (told, told)
+    assert doubt(r, "took 170 ms, the median is 60 ms") == (True, True)
 
 
 def test_a_short_film_with_nothing_to_compare(monkeypatch):
