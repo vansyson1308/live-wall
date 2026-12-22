@@ -1,4 +1,4 @@
-"""CLI: python -m livewall {bench,demo,app,calibrate,g2g,feasibility,protect} ..."""
+"""CLI: python -m livewall {bench,demo,app,calibrate,scale-check,g2g,feasibility,protect} ..."""
 import argparse
 
 APP_MODES = ("throw", "walk", "off")   # = livewall.app.MODES (kept here so parsing imports no cv2)
@@ -11,15 +11,16 @@ PROJECTOR_NOTES = (                    # in the help and at the start of `app --
     "that it is still there.")
 
 
-def _numbers(n: int, kind=float, least=None):
-    """Argument type: `n` numbers separated by commas, e.g. x,y,w,h."""
+def _numbers(n: int, kind=float, least=None, times=False):
+    """Argument type: `n` numbers separated by commas, e.g. x,y,w,h. times: or 2n, 3n, ..."""
     def parse(text: str):
         try:
             v = tuple(kind(p) for p in text.split(","))
         except ValueError:
             v = ()
-        if len(v) != n or (least is not None and min(v) < least):
-            raise argparse.ArgumentTypeError(f"needs {n} numbers separated by commas, got {text!r}")
+        if not v or (len(v) % n if times else len(v) != n) or (least is not None and min(v) < least):
+            raise argparse.ArgumentTypeError(f"needs {n} numbers{' for each' * times} separated by commas, got "
+                                             f"{text!r}")
         return v
     return parse
 
@@ -94,6 +95,15 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--marks-px", type=_numbers(8), default=None, metavar="U,V,...",
                    help="camera pixels of the marks instead of clicks: bottom left, bottom right, top right, top left")
     c.add_argument("--settle-ms", type=float, default=400.0, help="wait after each pattern (default 400)")
+    k = sub.add_parser("scale-check", help="are the metres of a calibration right? Compare them with A4 sheets")
+    k.add_argument("--calib", required=True, metavar="ROOM.JSON", help="file written by `calibrate`; it is not changed")
+    k.add_argument("--webcam", type=int, default=None, metavar="INDEX", help="camera index (default: as calibrated)")
+    k.add_argument("--image", default=None, metavar="FILE",
+                   help="a still from the camera of the calibration, not moved, instead of the camera")
+    k.add_argument("--sheets-px", type=_numbers(8, times=True), default=None, metavar="U,V,...",
+                   help="camera pixels of the sheets' corners instead of clicks, 4 corners for each sheet")
+    _projector_screen(k)
+    _camera_size(k)
     g = sub.add_parser("g2g", help="latency from a slow-motion film of the LED and the wall patch (app --g2g)")
     g.add_argument("--video", required=True, metavar="FILE", help="the phone's film")
     g.add_argument("--led-roi", type=_roi, default=None, metavar="X,Y,W,H", help="LED in the film (default: draw it)")
@@ -136,6 +146,9 @@ def main(argv=None):
         else:
             from livewall.app import cli_main
         raise SystemExit(cli_main(a))
+    elif a.cmd == "scale-check":
+        from livewall import scalecheck
+        raise SystemExit(scalecheck.main(a))
     elif a.cmd in ("calibrate", "g2g"):
         from livewall import hardware
         raise SystemExit(hardware.calibrate_main(a) if a.cmd == "calibrate" else hardware.g2g_main(a))
