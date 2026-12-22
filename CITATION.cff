@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use LiveWall in research, please cite it."
+title: "LiveWall: a camera-tracked, projector-ready physics wall and measurement harness for latency and tracking-error thresholds"
+type: software
+authors:
+  - family-names: "Nguyen"
+    given-names: "Van Son"
+version: 0.1.0
+date-released: 2026-12-22
+license: Apache-2.0
+repository-code: "https://github.com/vansyson1308/live-wall"
