@@ -19,7 +19,7 @@ at: Android's com.android.capture.fps tag or the `capture_fps` argument. No rate
 between these: refused. The projector's refresh is a second check: responses on a grid of twice
 `display_hz` mean a clock at half speed (filmed at 120, given as 240): refused. That cannot prove a
 rate typed in by hand: a 30 fps webcam, filmed at 120 and given as 240, shows a 60 Hz grid too. So only
-a rate from the file can be `clock_confirmed`. `t_event_s` counts from the first frame, on the capture clock.
+a rate from the file can be `clock_confirmed`. `t_event_s` counts from the first frame, on that clock.
 
 Light. The fit needs levels proportional to light. The file's colour tag (colr box) says how the phone
 encoded them; without one they are taken as they are, which makes latencies too short (warned).
@@ -30,7 +30,7 @@ Known limits (240 fps test videos; what is not marked "warned" goes unnoticed):
   the refresh falls on the frames; 1.6 and 0.3 ms if `exposure_s` is given.
 - Light of one region on the other (warned): from a tenth of the step on, the edge fit takes it for the
   foot of the rise. LED on the wall region, 12-20 %: 2-4 ms too SHORT.
-- Weak step or small LED in a large region (warned): p95 error 2-5 ms at ordinary compression, worst 19.
+- Step below 50 grey levels, small LED in a large region (warned): p95 error 2-5 ms at usual compression, worst 19.
 - Over-exposed (warned): up to a frame interval early; LED: latency too long, patch: too SHORT.
 - Rise of the patch: within one frame at a fixed point of the frame (warned) up to 2.7 ms too short.
   S-shaped 8 / 16 ms: 1 / 2 late; exponential 3 / 6 ms: 1.7 / 2.1 early; colour wheel, 3 steps in 17 ms: 2.7 early.
@@ -53,7 +53,7 @@ MIN_CAPTURE_FPS = 100.0    # slower video cannot time an edge to a few ms, and 2
 RATE_TOL = 0.02            # capture rates closer than this are the same rate
 MIN_NOISE = 0.01           # level error the fit allows for (share of the step): codecs quantise and repeat still regions
 MIN_STEP_GREY = 5.0        # smallest dark -> bright step (grey levels of 255) that counts as a light going on ...
-WEAK_STEP_GREY = 40.0      # ... and that a phone's codec keeps well enough to time (mean over the region)
+WEAK_STEP_GREY = 50.0      # ... and that a phone's codec keeps well enough to time: at 40 still errors over 2 ms
 MAX_STRAY = 0.05           # the other light's share of a region's step; from 0.1 on the edge fit takes it for the rise
 MAX_DRIFT = 1.25           # change of the lit patch (highest / lowest) above which the phone's exposure was not locked
 MIN_PRESS_GAP_S = 0.2      # LED rises closer than this are one press: a bouncing contact or a double press
@@ -407,15 +407,15 @@ def doubts(out: dict, sig: dict, rises: dict, t, delays: dict, display_hz: float
     come out too SHORT, what to tell the owner). `out` as analyze_video returns it, t: middle of each frame."""
     clock, hz, fps = out["clock"], out["clock"]["refresh_hz"], out["clock"]["capture_fps"]
     frame_ms, n = 1000 / fps, len(out["events"]) + len(out["refused"])
-    if hz is None:
+    if clock["source"] == "argument":
+        yield True, (f"the capture rate of {fps:.0f} fps was typed in and the film cannot prove it: with a slow webcam (30 or 15 "
+                     "fps), a film made at half that rate looks the same and has twice this latency. Check phone and webcam")
+    elif hz is None:
         yield True, (f"nothing confirms the capture rate of {fps:.0f} fps (from the {clock['source']}): if the film was made "
                      "at half of it, the true latency is twice as long")
-    elif hz < 0.75 * display_hz:
+    if hz is not None and hz < 0.75 * display_hz:
         yield False, (f"the wall lights up on a {hz:.1f} Hz grid, half of the {display_hz:g} Hz refresh: the system answers at "
                       f"that rate, or the film was made at twice {fps:.0f} fps and the true latency is half")
-    elif clock["source"] == "argument":
-        yield True, (f"the capture rate of {fps:.0f} fps was typed in and the film cannot prove it: a 30 fps webcam, filmed at "
-                     "half that rate, looks the same and has twice this latency. Check the phone's setting and the webcam")
     if silent := sum(e["reason"] == "no_response" for e in out["refused"]):
         yield True, (f"{silent} of {n} presses got no response: the percentiles leave them out, and if the wall fell behind, "
                      "later answers may be paired with the wrong press")

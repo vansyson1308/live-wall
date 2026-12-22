@@ -284,17 +284,20 @@ def test_wrong_capture_rate_does_not_pass(monkeypatch):
     s = r["summary"]                                                     # no number from a wrong clock survives
     assert s["n"] == 0 and s["median_ms"] is s["p95_ms"] is None
     assert s["refused_reasons"]["clock_contradicts_refresh"] >= N - 2
-    # a 30 fps webcam answers every other refresh: on that clock it looks like 60 Hz. Only the owner can know
-    slow = np.ceil((PRESS + LAT) * 30) / 30 + 0.0011
-    r = fake(monkeypatch, light(PRESS, 0.0005, n, 120), light(slow, 0.008, n, 120), np.arange(n) / 30)(capture_fps=240)
-    assert np.median([e["latency_ms"] for e in r["events"]]) == pytest.approx(np.median(slow - PRESS) * 500, abs=2)
-    assert not r["summary"]["clock_confirmed"] and doubt(r, "was typed in") == (True, True)
+    # a slow webcam answers on every 2nd or 4th refresh: on that clock it looks like 60 or 30 Hz. Only the owner can know
+    for cam in (30, 15):
+        slow = np.ceil((PRESS + LAT) * cam) / cam + 0.0011
+        r = fake(monkeypatch, light(PRESS, 0.0005, n, 120), light(slow, 0.008, n, 120), np.arange(n) / 30)(capture_fps=240)
+        assert np.median([e["latency_ms"] for e in r["events"]]) == pytest.approx(np.median(slow - PRESS) * 500, abs=2)
+        assert not r["summary"]["clock_confirmed"] and doubt(r, "was typed in") == (True, True)
+        assert doubt(r, "half of the 60 Hz refresh") == (cam == 15, False)
     # the right rate, from the tag: nothing to doubt
     r = fake(monkeypatch, led, wall, np.arange(n) / 30, tags=(120.0, "bt709"))()
     assert r["clock"]["confirmed"] and np.allclose([e["latency_ms"] for e in r["events"]], (onsets_60hz() - PRESS) * 1000, atol=1.5)
     # the other way round the latency doubles; the app may also draw at 30 Hz: told, but no reason to think it too good
-    r = fake(monkeypatch, *frames(), np.arange(len(frames()[0])) / 30)(capture_fps=120)
+    r = fake(monkeypatch, *frames(), np.arange(len(frames()[0])) / 30, tags=(120.0, "bt709"))()
     assert r["reason"] is None and not r["clock"]["confirmed"] and doubt(r, "half of the 60 Hz refresh") == (True, False)
+    assert r["summary"]["may_be_too_good"] == []
     # no grid at all: the numbers stand, with the doubt
     r = fake(monkeypatch, *frames(wall=PRESS + 0.06 + np.random.default_rng(1).uniform(0, 0.02, N)))()
     assert len(r["events"]) == N and not r["clock"]["confirmed"] and doubt(r, "nothing confirms the capture rate") == (True, True)
@@ -478,7 +481,7 @@ def test_light_of_one_region_on_the_other(monkeypatch, region):
 
 def test_weak_steps_are_told(monkeypatch):
     for k, how in (("led", "round the LED"), ("wall", "inside the patch")):
-        for step, weak in ((60, False), (20, True)):
+        for step, weak in ((60, False), (40, True)):
             run = fake(monkeypatch, *frames())
             sig = V.read_signals("", {}, None)[0]
             sig[k]["grey"] = 40 + (sig[k]["grey"] - 40) * step / 200
