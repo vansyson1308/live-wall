@@ -35,8 +35,11 @@ earlier, by a camera delay that nobody knows here. The delay is the same for eve
 for. While the app was busy for longer, the driver may have kept pictures: until the app has caught up, they are older
 than their time says, by up to some camera intervals. No status shows that, but waited_for_picture_ms is near 0. For a
 comparison with a film leave out the rows in which it is empty or below half of the column's median. If that median is
-below 2 ms, the app has no time left between two pictures, and nobody can tell: take a smaller picture and repeat.
-A gap in picture_time_s with a long wait: the camera sent nothing. A picture sent twice gives two rows with two times.
+below a quarter of the time between two pictures (4.2 ms at 60 fps, 8.3 ms at 30), the app has too little time left,
+and nobody can tell: take a smaller picture and repeat. All this needs a driver that hands out a kept picture at once.
+Check it on every new computer: after a deliberate hiccup some waits must be near 0. A gap in picture_time_s with a
+long wait: the camera sent nothing, or the computer was stuck and this row is late. A picture sent twice gives two
+rows with two times.
 marker_time_s = picture_time_s + motion-to-photon is the moment the marker is for: compare marker_x_m with the ball at
 that time, not with measured_x_m of the same row. A film has a clock of its own, so it needs one time offset, which
 takes in the camera delay too.
