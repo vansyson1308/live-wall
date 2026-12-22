@@ -151,6 +151,17 @@ def test_an_outline_is_looked_at_once_when_the_thing_appears(monkeypatch):
     assert set(asked) == {0.0, 20 / 60}
 
 
+def test_no_outline_is_looked_for_in_a_crowd(monkeypatch):
+    """On a wall of nearly the ball's colour `BallTracker` alone takes a second for its many specks."""
+    img, asked = _wall(), []
+    monkeypatch.setattr(outline, "outlined", lambda *a: asked.append(1))
+    for i in range(35):
+        cv2.rectangle(img, (4 + 9 * i, 10), (7 + 9 * i, 30), ORANGE, -1)
+    tr = OutlineTracker(R)
+    assert tr.update(img, 0.0) is None and not asked and tr.around.B is None
+    assert tr.update(_half_hidden(ARM), 1 / 60) is None and asked
+
+
 def test_the_round_end_of_a_bar_was_there_before_the_arm_covered_the_rest():
     """An arm goes over a bar with round ends of the ball's radius. From one frame to the next only an end is
     left, as of a ball half hidden by the arm. Without the bar's past it cannot be told from one."""

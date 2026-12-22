@@ -23,6 +23,7 @@ from livewall.track.ball import BallTracker, Candidate, _LocalBackground, measur
 from livewall.track.base import Detection
 
 _K3 = np.ones((3, 3), np.uint8)
+_CROWD = 30                   # with more ball-coloured things in view (a wooden wall) an outline would take too long
 _DIFFERS = 24                 # sum|BGR - colour| from which two colours are not the same surface
 _OUTLINE_R = 14.0             # an outline is measured in a picture scaled so that the ball has this radius (px)
 _RAYS = 48                    # and in this many directions
@@ -187,6 +188,10 @@ class OutlineTracker(BallTracker):
         found = super().update(image, t, proj_mask)
         if self._view is None:         # the frame was not looked at
             return found
+        image, g, _, cmask, cands, big = self._view
+        if len(cands) + len(big) > _CROWD:
+            self.half = None
+            return found
         ball, r = None, None
         if found is not None or self.locked and self.misses < self.max_coast:
             self.half, ball, r = None, self.kf.x[:2], self.r
@@ -201,7 +206,6 @@ class OutlineTracker(BallTracker):
             if c is not None:
                 self.half = _HalfSeen(self, c, t, self.around, **self._kw)
                 found, ball, r = Detection(c.centre.copy(), conf=1.0), c.centre, self.half.r
-        image, g, _, cmask, cands, big = self._view
         exclude = [] if ball is None else [self._ball_zone(ball, 2 * r + 4, cmask.shape)]
         for b in big + [c for c in cands if c.elong > 1.4 and c.born < t]:       # a ball's streak does not stay
             self.around.update(image, g, self._box(b, 2 * self.wall_r(b.centre) + 4, cmask.shape), exclude)
