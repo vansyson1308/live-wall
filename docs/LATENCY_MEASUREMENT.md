@@ -148,8 +148,12 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
       `webcam 0 is not the one of the calibration` is harmless only if the same webcam got a new number and nobody moved it.
     - The app warns `the marker flickers` for **some** wrong delays only. No warning proves nothing: measure.
     - The median is not exactly this delay: a press waits half a webcam frame on average, and no tracker runs in the test. At 60 fps
-      the two nearly cancel (within about 6 ms), so do not add the tracker's time that `comes on top` in the output of `g2g`.
-      **With a slower webcam in good light the median is too long**, up to about 8 ms at 30 fps and 20 ms at 15 fps (simulation,
+      the two nearly cancel on average (within about 6 ms), so do not add the tracker's time that `comes on top` in the output of
+      `g2g`.
+    - **If the marker trails behind thrown balls although you measured, try up to one refresh (17 ms) more.** When webcam and
+      projector run exactly in step, the tracker can cost a whole refresh. In a simulation of that case (PR #30) 14 ms more brought
+      the error from 5.4 to 0.2 cm. With a webcam that drifts against the projector the measured median was the best of four values.
+    - **With a slower webcam in good light the median is too long**, up to about 8 ms at 30 fps and 20 ms at 15 fps (simulation,
       PR #30). Nothing warns you: use a webcam that really gives 60 fps.
     - `WARNING: this computer is slower than the camera`: the real delay is now longer than the measured one, because no tracker ran
       in the test. Close other programs. If that does not help, calibrate and measure again with a smaller picture
@@ -280,8 +284,8 @@ ROI: the rectangle round the LED.
 | lit for more than 1 s | button held, or something bright in the ROI (the patch itself?) | short presses; else move LED and patch apart, press `r` |
 | the surroundings changed together with the ROI | camera moved, or a hand | if so, press `r` |
 | NOT COUNTED: the ROI got much brighter again during the last press | a finger lit the wall before the LED, or our own light shines on the LED | button away from the LED; else move the patch away from it |
-| last press answered one frame late | the LED looks too weak | brighter LED, or webcam closer to it; no lamp shining on the LED; film again |
-| LED only … levels above dark / not enough to call the LED on | same, the next press may be missed | same |
+| last press answered one frame late | the LED came on at the end of an exposure: normal once in a while, also with a bright LED. If it comes back often, the LED looks too weak | only then: brighter LED, or webcam closer to it; no lamp shining on the LED; film again |
+| LED only … levels above dark / not enough to call the LED on | the LED looks too weak, the next press may be missed | brighter LED, or webcam closer to it; no lamp shining on the LED |
 | camera frame before the last press was lost | that answer may be late | press again; if it returns, close other programs on the computer |
 | the LED came on again less than 0.3 s after it went off / ROI still bright | presses too close | leave more time |
 | ROI nearly white already | an LED cannot be told there | lower the webcam's exposure |
@@ -367,8 +371,8 @@ At 240 fps onset uncertainty is about ±4.2 ms per edge [Warburton 2022, doi:10.
 Gray-coded optical markers reach < 1 ms [Billeter 2016, doi:10.1109/ISMAR-Adjunct.2016.0072].
 Cross-check one session with a second method (photodiode or a second camera), as recommended by
 [Penner 2026, doi:10.1145/3811335]. The analyzer is validated in simulation by AC-3.3/AC-3.4.
-The whole path, `app --g2g` and `g2g --video`, was checked on three simulated films (QC of PR #29): median and p95 came out at most
-1.4 ms from the true ones. A real film can be worse: see *What a bad film costs* and step 13.
+The whole path, `app --g2g` and `g2g --video`, was checked on four simulated films without mistakes (QC of PR #29 and #30): median
+and p95 came out at most about 2 ms from the true ones. A real film can be worse: see *What a bad film costs* and step 13.
 
 ## Report
 Distribution (P50/P95/SD) per condition, separately for movement onset, steady motion, reversals
