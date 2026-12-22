@@ -427,6 +427,7 @@ def test_missing_and_late_responses_are_counted(monkeypatch):
         (pytest.approx(PRESS[3], abs=1e-3), "no_response"), (pytest.approx(PRESS[4], abs=1e-3), "may_answer_an_earlier_press")]
     assert r["summary"]["n_presses"] == N and r["summary"]["n"] == N - 2 and doubt(r, "got no response") == (True, True)
     assert r["summary"]["max_ms"] == pytest.approx((onsets_60hz(lat=lat) - PRESS)[7] * 1000, abs=0.6)    # 0.3 s, not dropped
+    assert doubt(r, "1 of 18 presses could not be timed") == (True, True)         # the press after it, not the unanswered one
 
 
 @pytest.mark.parametrize("first", ["slips", "loses a frame", "double, one answer"])
@@ -457,6 +458,28 @@ def test_a_press_the_led_did_not_show_is_told(monkeypatch):
     r = fake(monkeypatch, led[:len(wall)], wall[:len(led)])()
     assert r["summary"]["unmatched_wall_rises"] == 2 and r["summary"]["refused_reasons"] == {"two_responses": 2}
     assert r["summary"]["n"] == N - 4 and doubt(r, "2 wall rises answer no press") == (True, True)
+
+
+def test_presses_that_could_not_be_timed_are_told(monkeypatch):
+    led, wall = frames()
+    keep = np.ones(len(led), bool)
+    keep[int(PRESS[5] * FPS)] = False                                     # one frame lost, at the LED
+    r = fake(monkeypatch, led[keep], wall[keep], np.flatnonzero(keep) / FPS)()
+    assert r["summary"]["refused_reasons"] == {"frames_dropped_at_led": 1} and doubt(r, "1 of 18 presses could not") == (True, True)
+    # a film that stops too soon after the last press, or a double press: not this rule
+    r = fake(monkeypatch, *(s[:int((PRESS[-1] + 0.03) * FPS)] for s in (led, wall)))()
+    assert r["summary"]["refused_reasons"] == {"video_ends_before_response": 1} and r["warnings"] == []
+    r = fake(monkeypatch, np.maximum(led - light([PRESS[5] + 0.05], 0.0005, len(led), lit=0.03), 0), wall)()
+    assert r["summary"]["refused_reasons"] == {"led_double_rise": 1} and doubt(r, "could not be timed") == (False, False)
+
+
+def test_an_answer_far_slower_than_the_others_is_told(monkeypatch):
+    lat = np.full(N, 0.06)
+    lat[3] = 0.02                                                         # a fast one is no sign of it
+    for lat[7], told in ((0.15, False), (0.17, True)):
+        r = fake(monkeypatch, *frames(wall=PRESS + lat))()
+        assert r["summary"]["n"] == N and doubt(r, "the slowest answer took") == (told, told)
+    assert doubt(r, "took 170 ms, the median is 60 ms") == (True, True)
 
 
 def test_a_short_film_with_nothing_to_compare(monkeypatch):
