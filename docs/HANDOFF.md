@@ -4,6 +4,7 @@ Read this first, then `docs/PROGRESS.md` (what was tried, what is left). Round 1
 
 ## 1. Where things stand
 - main 681c050: **62 PASS, 0 FAIL, 0 MISSING, 3 SKIP(PASS), 8 waiting for hardware** on seed 0, `--seed-start 2000` and `--seed-start 1000`. Every software gate of M1-M5 passes.
+  On other seeds AC-1.10 fails on about one pair in eight (section 5).
 - Round 2 closed the 12 gates that were open after your QC (D-020, D-021): depth from the ball size (#17), prediction over 60 ms (#18),
   a strip that refuses mirrored reads (#20), latency-test mode (#21), latency from a phone video (#23), the marker on the ball in projector
   pixels (#26). Rounds that moved no gate but make it sturdier or usable: the tracker (#22, #25, #28), warnings for bad films (#27), the runbook's
@@ -126,7 +127,7 @@ python -m livewall app --g2g --display 1 --log presses.json
 ```bash
 python -m livewall g2g --video film.mp4 --presses 50 --log presses.json
 ```
-4. The marker on the ball, for looking only (see section 2). Put the median from step 3 in place of 60.
+4. The marker on the ball: for looking and for checking the metres, it settles no gate. Put the median from step 3 in place of 60.
 ```bash
 python -m livewall app --projector room.json --display 1 --motion-to-photon-ms 60
 ```
@@ -136,8 +137,8 @@ python -m livewall app --projector room.json --display 1 --motion-to-photon-ms 6
   screens, so it needs `--display-pos` from the start.
 - With another webcam than the first one add `--webcam 1` to steps 1 and 2. Step 4 takes it from `room.json`.
 - Learning our light takes about a second: nobody in front of the wall until it says "our light: learnt". When the room light changes, empty the
-  wall and press **l**. If it says "not seen by the camera", check that the projector is on and the room is not too bright; if it says "not learnt", the
-  delay is probably wrong. Then press **l** again.
+  wall and press **l**. If it says "not seen by the camera", check that the projector is on and the room is not too bright, then press **l** again. If
+  it says "not learnt", the delay is probably wrong: quit and start again with the measured `--motion-to-photon-ms`.
 - The app warns when the marker flickers, which catches only some wrong delays: no warning does not mean that the delay is right.
 - `docs/LATENCY_MEASUREMENT.md` has the filming steps for 2 and 3, and what each message means.
 - The projector's own settings (game mode, input, keystone) are part of the delay: film in the mode in which the marker will run. After a change of
@@ -153,7 +154,7 @@ What to look at first, because it could not be tried here:
    `--width 960 --height 540` to steps 1, 2 and 4.
 3. The real delay from motion to light. **Measure it before you judge the marker**; 60 ms is only the default. In the simulation a setting that is
    10 ms too short shows a nearly still ball's marker in 87 % of the frames instead of 98 % and makes it shake by up to 5 cm; 10 ms too long costs
-   thrown balls between 1 % and 17 % of their markers.
+   thrown balls between 1 % and 20 % of their markers.
 
 Changes I propose for the runbook (your file, not edited):
 - **Room light:** section 0 says to dim the lights. Better in the simulation: with a white picture the wall looks about twice as bright as with the
@@ -180,7 +181,7 @@ Changes I propose for the runbook (your file, not edited):
   | 1.0 | 1.6 % | 4.7 % |
   | 1.5 | 0.7 % | 3.2 % |
 
-  At rest it happens in 3-5 of the 12 rooms, nearly always in the same two, and the light level does not help. A change of the prediction helped in one simulator and not in the other, so I did not merge it. The cause is in
+  At rest it happens in 3-5 of the 12 rooms, mostly in the same two, and the light level does not help. A change of the prediction helped in one simulator and not in the other, so I did not merge it. The cause is in
   the tracker; it is the first thing for the next round (PROGRESS.md).
 - On a ball at rest the marker blinks for about 33 ms once a second (67 ms at 30 fps). The camera cannot tell the ball from our own light on it,
   so the wall goes dark for two frames to look. Without this rule a marker could stay on an empty wall for good in three situations: room light
@@ -218,7 +219,7 @@ Changes I propose for the runbook (your file, not edited):
   | 4000-4038 | S3 and S4 only | 5 on AC-1.10, one of them also on AC-1.7 and AC-1.8 | AC-1.10 down to 0.78, AC-1.7 0.82, AC-1.8 7 |
 
   - AC-1.10: the ball rests under our own light from the first frames, on wall never seen without it. Nothing is shown for 4-12 frames, never a wrong place.
-    You answered this case in D-020 with "the threshold absorbs it"; with the worst clip counting it does not (Q-18).
+    You answered this case in D-020 with "the 0.95 threshold already absorbs it"; with the worst clip counting it does not (Q-18).
   - AC-1.7 and AC-1.8: a pendulum that starts half hidden behind the arm is not shown for its first 6 frames.
   - AC-2.6: one bad frame in one clip (the ball over a hand-coloured patch, the ball half over an orange poster).
   - AC-2.3: the simulated pendulum is too short to measure on about 9 % of all seed pairs, a gap in the referee (Q-16).
