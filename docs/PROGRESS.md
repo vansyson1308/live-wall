@@ -6,7 +6,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 - **Round 2** (from main 9d98c74, 2026-12-21; machine: 4-core Xeon 2.3 GHz VM). Baseline seed 0 and
   --seed-start 2000: 50 pass / 5 fail / 7 missing / 3 skip-machine(PASS) / 8 pending hw. Open at the start: AC-2.16–2.18,
   3.9, 5.3 (FAIL); 3.10–3.12, 5.8–5.11 (MISSING).
-- Main now (681c050): **62 pass / 0 fail / 0 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000: every software gate of
+- Main now (681c050): **62 pass / 0 fail / 0 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0, 1000 and 2000: every software gate of
   M1–M5 passes.
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
@@ -77,8 +77,10 @@ Update after every merge. A fresh session reads this first and continues from "N
   frame; 83009 projectile: at frame 26 half the ball is over an orange poster, no measurement for one frame.
 - **track, first thing for the next round: our own light pulls the measured centre** (Q-17). A disc of our light 4 / 14 / 33 mm beside a resting
   ball moves the centre by 4.0 / 11.9 / 20.0 mm in room 62006, 2.6 / 7.7 / 11.7 in 62001, 3.7 / 10.2 / 13.8 in 62003, 2.5 / 3.5 / 3.2 in 62002
-  (`experiments/marker_jumps/pull.py` on the branch wsE/marker-own-light, 20 s per room, no loop). The marker follows it, on main on 0.7–9 % of the frames of a
-  slow roll and 3–5 % at rest. Once the centre holds, look at the dropped change of the predictor again, on new rooms.
+  (`experiments/marker_jumps/pull.py` on the branch wsE/marker-own-light, 20 s per room, no loop). The marker follows it, on main 0.7–9 % of the markers shown
+  on a slow roll and 3–5 % at rest are more than 1.5 cm off. Once the centre holds, look at the dropped change of the predictor again, on new rooms.
+- 20 other seed pairs (4000–4038) on main 681c050, S3 and S4 only: AC-1.10 fails on 5 (a ball at rest under our own light on wall never seen without it,
+  Q-14, Q-18), AC-1.7/1.8 on one (4000: a pendulum that starts half hidden behind the arm). The same before round 2.
 - track: large red posters (BGR 45,45,200): the ball is seen in 0–27 % of frames, the tracker sits on noise in the poster (qc of #26).
   Weak clips on main: S2 58020 (AC-2.6 0.589 incline, 2 wrong frames on the pendulum), S2 73000 (AC-2.6 0.210), S4 47000 (AC-1.10 0.923).
 - app.py: ball radius from the wall calibration (0.033 m × scale): S3 9040 availability 0.548 → 0.952, held ball beside a larger disc 6 → 0 of
