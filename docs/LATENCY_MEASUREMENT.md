@@ -223,7 +223,7 @@ It knows neither the log nor your count: compare `summary["n_presses"]` with it 
 - **Result.** `summary` has n, median, p95, SD, max, the refused presses with their reasons, `unmatched_wall_rises`,
   `clock_confirmed`, `n_warnings` and `may_be_too_good`. With fewer than 20 presses p95 is the largest value.
 
-What a bad film costs (error of one latency at 240 fps, simulation, PR #23; no real phone video measured yet):
+**What a bad film costs** (error of one latency at 240 fps, simulation, PR #23; no real phone video measured yet):
 
 | Film | p95 error | worst | The tool says so |
 |---|---|---|---|
@@ -357,6 +357,8 @@ At 240 fps onset uncertainty is about ±4.2 ms per edge [Warburton 2022, doi:10.
 Gray-coded optical markers reach < 1 ms [Billeter 2016, doi:10.1109/ISMAR-Adjunct.2016.0072].
 Cross-check one session with a second method (photodiode or a second camera), as recommended by
 [Penner 2026, doi:10.1145/3811335]. The analyzer is validated in simulation by AC-3.3/AC-3.4.
+The whole path, `app --g2g` and `g2g --video`, was checked on three simulated films (QC of PR #29): median and p95 came out at most
+1.4 ms from the true ones. A real film can be worse: see *What a bad film costs* and step 13.
 
 ## Report
 Distribution (P50/P95/SD) per condition, separately for movement onset, steady motion, reversals
