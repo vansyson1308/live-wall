@@ -479,7 +479,9 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
 # Feedback (SPEC 4.3). The camera sees our light. What it sees in the frame taken at t is not the frame we
 # are drawing now but the one that was on the wall at t: a frame drawn from the camera frame of time t0
 # lands at t0 + motion-to-photon and stays until the next one lands. Camera and projector do not run in
-# step and the delay jitters, so everything that may have been on within LIGHT_SLACK_S of t counts.
+# step and the delay jitters, so everything that may have been on within LIGHT_SLACK_S of t counts. Not more
+# than that: each marker position in the mask that is not on the wall spoils the shape of our light for the
+# tracker's model of it (10 ms, three discs at 60 fps, lost the ball most often when the marker was right).
 #
 # A right marker always covers the ball. So the tracker must see the ball THROUGH our light: its
 # projection model (track/unproject.py) does that once it has learnt what the light does to this wall,
@@ -496,7 +498,7 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
 # interval, or carry the same time, are not used.
 MARKER_BGR = (0, 255, 0)     # pure green; nothing else render() draws may be (SPEC 4.2)
 MARKER_POINTS = 48           # polygon of the disc's outline
-LIGHT_SLACK_S = 0.010        # half a 60 Hz refresh, plus the jitter of the delay
+LIGHT_SLACK_S = 0.004        # jitter of the delay
 MASK_MARGIN_PX = 2           # camera px: blur, camera shake, calibration error
 LEARN_DARK_S = 0.20          # learn_light: clean wall seen for this long, then the spots
 LEARN_LIT_S = 0.25
@@ -605,13 +607,10 @@ class ProjectorRenderer:
     def _tick(self, t: float) -> str | None:
         """Clock of the camera: frame rate, and what a jump of it means. Why this frame's time is no
         capture time, None when it can be one."""
-        if self._t is not None:
-            if t < self._t:
-                self._light.clear()                           # its times are on the old clock
-            elif t - self._t <= MIN_FRAME_SHARE * (float(np.median(self._dt)) if self._dt else 0.0):
+        if self._t is not None and t >= self._t:              # else a new clock: starts here
+            if t - self._t <= MIN_FRAME_SHARE * (float(np.median(self._dt)) if self._dt else 0.0):
                 return "camera frames came in a burst or with the same time: not used"
-            else:
-                self._dt.append(t - self._t)
+            self._dt.append(t - self._t)
         self._t = t
         gap = max(0.05, 2.5 * float(np.median(self._dt))) if self._dt else 0.05     # as `run` for screen mode
         self.predictor.max_gap_s = gap
@@ -687,9 +686,6 @@ class _OwnLight:
 
     def __init__(self, H_cam_from_proj, width_px: int, height_px: int):
         self.H, self.w, self.h = H_cam_from_proj, width_px, height_px
-        self.clear()
-
-    def clear(self) -> None:
         self._on: deque = deque()                             # (time it landed, [(x0, y0, mask)]), oldest first
 
     def drawn(self, t_on: float, frame: np.ndarray, boxes) -> None:

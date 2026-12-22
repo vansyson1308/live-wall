@@ -171,6 +171,15 @@ def test_reasons_when_nothing_is_drawn(scripted):
     assert rend.reason == "no ball in the camera image" and rend.status == "no ball" and rend.marker_m is None
 
 
+def test_reset_forgets_the_ball(scripted):
+    rend, _ = scripted(_roll)
+    for i in range(30):
+        out = rend.render(i / 60, FRAME)
+    assert out.any()
+    rend.reset()
+    assert rend.learning and not rend.render(30 / 60, None).any() and rend.marker_m is None
+
+
 def test_a_lost_or_unusable_frame_is_bridged_then_explained(scripted):
     rend, tr = scripted(_roll)
     for i in range(30):
@@ -269,7 +278,9 @@ def test_mask_is_what_was_on_the_wall_when_the_frame_was_taken(scripted, cam):
         # it was drawn for i/60, so it is on the ball in this very frame; the newest one is 30 cm ahead
         assert np.linalg.norm(c - (0.7 + v * i / 60, 1.2)) < 0.03
         on_wall = cv2.warpPerspective(_marker(outs[i - 6]).astype(np.uint8), rend.H, (960, 540))
-        assert m[on_wall > 0].all() and (m > 0).sum() < 6 * max(on_wall.sum(), 1)
+        k = 2 * app.MASK_MARGIN_PX + 1                                # blur and shake: a margin all around
+        assert m[cv2.dilate(on_wall, np.ones((k, k), np.uint8)) > 0].all()
+        assert (m > 0).sum() < 6 * max(on_wall.sum(), 1)
 
 
 def test_mask_is_a_new_array_in_camera_pixels_for_every_frame(scripted):
@@ -336,9 +347,11 @@ def test_light_that_may_or_may_not_be_on_counts(cam, H):
     own.drawn(1.0, a, [(300, 300, 320, 320)])
     own.drawn(1.1, b, [(900, 300, 920, 320)])
     own.drawn(1.2, out, [])
-    n = [cv2.connectedComponents(own.seen_at(t))[0] - 1 for t in (0.98, 0.995, 1.05, 1.095, 1.105, 1.15, 1.205, 1.22)]
+    s = app.LIGHT_SLACK_S / 2
+    n = [cv2.connectedComponents(own.seen_at(t))[0] - 1
+         for t in (1 - 4 * s, 1 - s, 1.05, 1.1 - s, 1.1 + s, 1.15, 1.2 + s, 1.2 + 4 * s)]
     assert n == [0, 1, 1, 2, 2, 1, 1, 0]
-    assert [own.steady_at(t) for t in (1.05, 1.15, 1.195, 1.205, 1.3)] == [True, True, False, False, True]
+    assert [own.steady_at(t) for t in (1.05, 1.15, 1.2 - s, 1.2 + s, 1.3)] == [True, True, False, False, True]
     for i in range(1000):                                             # the history does not grow
         own.drawn(2.0 + i / 60, a, [(300, 300, 320, 320)])
     assert len(own._on) < 100
@@ -510,6 +523,23 @@ def test_closed_loop(room, k, learn):
     err, ball, _ = _loop(room, default_scenes(11)["pendulum"], k, learn, 1.2)
     assert np.isfinite(ball).mean() >= 0.95 and np.isfinite(err).mean() >= 0.95
     assert np.nanpercentile(err, 95) < 2.5 and np.nanmedian(err) < 1.0 and np.nanpercentile(ball, 95) < 1.0
+
+
+class _Swing:
+    """Wide and fast: the marker of the last frame is a quarter of its size behind."""
+    duration = 3.0
+
+    def pos(self, t):
+        t = np.atleast_1d(np.asarray(t, float))
+        return np.c_[2.0 + 0.9 * np.sin(2.6 * t), 1.1 + 0.35 * np.sin(3.7 * t + 0.5)]
+
+
+def test_closed_loop_ball_is_seen_under_a_marker_that_is_right(room):
+    """The mask must have the shape of our light: with discs of other frames in it the tracker lost the ball,
+    most often when the marker was exactly on it."""
+    err, ball, _ = _loop(room, _Swing(), 1.5, True, 2.8)
+    assert np.isfinite(ball).mean() >= 0.95 and np.isfinite(err).mean() >= 0.98
+    assert np.nanpercentile(err, 95) < 1.5
 
 
 @pytest.mark.parametrize("glitch", ["stall", "same_time"])
