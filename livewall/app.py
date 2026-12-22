@@ -1218,12 +1218,11 @@ def capture_frames(cap, live: bool = True, fps: float = 30.0, clock=time.perf_co
 
 def request_camera(cap, width: int | None = None, height: int | None = None) -> None:
     """Ask a webcam for `width` x `height`, by default 1280x720, at 60 fps. MJPG first: most USB webcams reach
-    that only compressed. No queue in the driver: its pictures would be old. The camera decides, and one that
-    refuses works as it is: see camera_line."""
+    that only compressed. The camera decides, and one that refuses works as it is: see camera_line."""
     if not (width or height):
         width, height = 1280, 720
     for prop, v in ((cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG")), (cv2.CAP_PROP_FRAME_WIDTH, width),
-                    (cv2.CAP_PROP_FRAME_HEIGHT, height), (cv2.CAP_PROP_FPS, 60), (cv2.CAP_PROP_BUFFERSIZE, 1)):
+                    (cv2.CAP_PROP_FRAME_HEIGHT, height), (cv2.CAP_PROP_FPS, 60)):
         if v:
             cap.set(prop, v)
 

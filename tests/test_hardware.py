@@ -450,20 +450,21 @@ class _View(hardware.ProjectorView):
 
 
 @pytest.mark.parametrize("work_ms, grab_ms, camera_fps, rated, slow", [
-    (20, 0, 60, 60, True), (25, 3, 60, 60, True), (25, 3, 60, 0, True), (40, 3, 30, 30, True),
+    (20, 0, 60, 60, True), (17.5, 0, 60, 60, True), (25, 3, 60, 60, True), (25, 3, 60, 0, True), (40, 3, 30, 30, True),
     (12, 0, 60, 60, False), (1, 2, 60, 60, False), (14, 2, 60, 60, False), (14, 2, 60, 0, False),
-    (14, 0, 60, float("nan"), False), (14, 2, 30, 0, False), (14, 2, 30, 60, False)])
+    (29, 2, 30, 30, False), (14, 0, 60, float("nan"), False), (14, 2, 30, 0, False), (14, 2, 30, 60, False)])
 def test_a_computer_slower_than_the_camera_is_said(monkeypatch, capsys, work_ms, grab_ms, camera_fps, rated, slow):
     """The driver keeps a picture ready. If the work takes longer than the camera, it is always old. Fetching a picture
-    takes time too. rated: what the camera reports, which may be nothing, or more than it delivers in the dark."""
-    now = [0.0]
+    takes time too, and the camera's pictures come up to 2 ms early or late. rated: what the camera reports, which may
+    be nothing, or more than it delivers in the dark."""
+    now, rng = [0.0], np.random.default_rng(0)
     monkeypatch.setattr(hardware, "clock", lambda: now[0])
 
     def frames():
         k = 0
         while k < 400:
             k = max(k + 1, int(now[0] * camera_fps + 1e-6))
-            now[0] = max(now[0], k / camera_fps) + grab_ms / 1000
+            now[0] = max(now[0], k / camera_fps + rng.uniform(-0.002, 0.002)) + grab_ms / 1000
             yield now[0], _still((54, 96))
     text, early = hardware.session(frames(), _View(now, work_ms / 1000), True, rated_fps=rated)
     out = capsys.readouterr().out

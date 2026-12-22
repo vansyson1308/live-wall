@@ -402,7 +402,7 @@ def test_cli_asks_the_webcam_and_says_what_it_delivers(clip, monkeypatch, capsys
     assert e.value.code == 0 and gaps == [0.05]                        # what a camera of 60 fps gets
     assert cap.asked[0] == (cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))       # first: it limits the sizes
     assert cap.asked[1:] == [(cv2.CAP_PROP_FRAME_WIDTH, want[0]), (cv2.CAP_PROP_FRAME_HEIGHT, want[1]),
-                             (cv2.CAP_PROP_FPS, 60), (cv2.CAP_PROP_BUFFERSIZE, 1)]
+                             (cv2.CAP_PROP_FPS, 60)]
     out = capsys.readouterr().out
     assert "camera 960x540 at " in out and "20 frames" in out
 
