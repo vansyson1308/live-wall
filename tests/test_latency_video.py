@@ -177,8 +177,15 @@ def colour_track(code):
 @pytest.mark.parametrize("iso", [False, True])
 def test_container_tags(tmp_path, iso):
     f = tmp_path / "t.mp4"
-    f.write_bytes(box(b"ftyp", b"isom") + box(b"mdat", b"x" * 100) + box(b"moov", colour_track(18) + android_meta(240.0, iso=iso)))
-    assert V.container_info(str(f)) == {"capture_fps": 240.0, "transfer": "hlg"}
+    for code, name in ((13, "srgb"), (16, "hdr"), (18, "hdr")):               # 16: PQ, 18: HLG
+        f.write_bytes(box(b"ftyp", b"isom") + box(b"mdat", b"x" * 100) + box(b"moov", colour_track(code) + android_meta(240.0, iso=iso)))
+        assert V.container_info(str(f)) == {"capture_fps": 240.0, "transfer": name}
+
+
+def test_hdr_is_refused_whatever_curve_is_given(monkeypatch):
+    analyse = fake(monkeypatch, *frames(), tags=(None, "hdr"))
+    for r in (analyse(), analyse(transfer="bt709")):
+        assert r["reason"] == "hdr_video" and r["events"] == [] and r["summary"]["n"] == 0 and doubt(r, "film in SDR") == (True, False)
 
 
 def test_container_tags_missing_or_damaged(tmp_path):
@@ -199,7 +206,7 @@ def test_container_tags_missing_or_damaged(tmp_path):
 
 
 def test_light_tables():
-    for name in ("linear", "bt709", "srgb", "hlg"):
+    for name in ("linear", "bt709", "srgb"):
         t = V.light_table(name)
         assert t.shape == (256,) and t[0] == pytest.approx(0, abs=1e-6) and t[255] == pytest.approx(1, abs=2e-3)
         assert (np.diff(t) > 0).all()

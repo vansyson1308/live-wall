@@ -25,7 +25,8 @@ rate typed in by hand: a 30 fps webcam, filmed at 120 and given as 240, shows a 
 a rate from the file can be `clock_confirmed`. `t_event_s` counts from the first frame, on that clock.
 
 Light. The fit needs levels proportional to light. The file's colour tag (colr box) says how the phone
-encoded them; without one they are taken as they are, which makes latencies too short (warned).
+encoded them; without one they are taken as they are, which makes latencies too short (warned). HDR (HLG, PQ) is
+refused: OpenCV 4.10 returns the levels of the file, 5.1 converts them first and clips the bright ones.
 
 Known limits (240 fps test videos; what is not marked "warned" goes unnoticed):
 - Short exposure (normal in good light): an edge that falls into the gap between two exposures is put in
@@ -41,7 +42,8 @@ Known limits (240 fps test videos; what is not marked "warned" goes unnoticed):
 - Late answers to two or more presses in a row, the last one merging with the next press's own (warned: no
   response): from the third press on, each gets the answer to the one before, far too SHORT.
 - A last press without an answer in a film that stops within 1 s of it: only `video_ends_before_response`.
-- Pictures stored twice or more (warned from 11 presses on): up to one real frame. Some repeated, blended: 4-7 ms.
+- Pictures stored twice or more (warned from 11 presses on): up to one real frame. Now and then repeated, blended,
+  or lost without a gap in the file's times: p95 error 2-6 ms, worst 7.
 - Strong compression (H.264 CRF 35, as after a messenger): 1-2 ms too long, p95 error 3-4.5, worst 7.
 - Automatic exposure that reacts to the light: p95 error 2 ms, worst 4.6. Slow drift: presses go missing
   (warned). Lamps flickering with the mains, 7-15 % peak to peak: single presses off by 2-3 ms.
@@ -73,7 +75,8 @@ FALSE_ALARM = 1e-3         # chance of seeing a refresh grid, or repeated frames
 
 
 # ---------- what the file says about itself ----------
-_TRANSFER_CODES = {1: "bt709", 6: "bt709", 14: "bt709", 15: "bt709", 13: "srgb", 8: "linear", 18: "hlg"}   # ITU-T H.273
+_TRANSFER_CODES = {1: "bt709", 6: "bt709", 14: "bt709", 15: "bt709", 13: "srgb", 8: "linear",
+                   16: "hdr", 18: "hdr"}   # ITU-T H.273
 
 
 def _boxes(buf: bytes, lo: int, hi: int):
@@ -151,7 +154,7 @@ def container_info(path: str) -> dict:
 
 
 def light_table(transfer: str) -> np.ndarray:
-    """Light (0..1) for each 8-bit level under a camera curve: linear, bt709, srgb, hlg."""
+    """Light (0..1) for each 8-bit level under a camera curve: linear, bt709, srgb."""
     v = np.arange(256) / 255.0
     if transfer == "linear":
         out = v
@@ -159,9 +162,6 @@ def light_table(transfer: str) -> np.ndarray:
         out = np.where(v < 0.081, v / 4.5, ((v + 0.099) / 1.099) ** (1 / 0.45))
     elif transfer == "srgb":
         out = np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
-    elif transfer == "hlg":
-        a, b, c = 0.17883277, 0.28466892, 0.55991073
-        out = np.where(v <= 0.5, v * v / 3, (np.exp((v - c) / a) + b) / 12)
     else:
         raise ValueError(f"unknown transfer curve {transfer!r}")
     return out.astype(np.float32)
@@ -495,6 +495,8 @@ def analyze_video(path: str, led_roi, wall_roi, capture_fps: float | None = None
         return out
 
     tags = container_info(path)
+    if tags["transfer"] == "hdr":
+        return finish("hdr_video", "the file is HDR (HLG or PQ), and what OpenCV makes of that depends on its version: film in SDR")
     out["transfer"] = transfer or tags["transfer"] or "linear"
     try:
         table = light_table(out["transfer"])
