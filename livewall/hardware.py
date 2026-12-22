@@ -52,10 +52,16 @@ from livewall.track import REGISTRY
 
 PROJECTOR, LAPTOP = "LiveWall projector", "LiveWall camera"
 MARKS = ("bottom left", "bottom right", "top right", "top left")
+WINDOW_PX = 1280, 720        # the laptop's window
+MIN_LINES = 20, 11           # projector lines read across and down, of 39 and 22: with fewer, a few late pictures can
+                             # give a wrong mapping with a perfect error
 MIN_MARK_SIDE_PX = 60        # marks closer than this in the picture: a click error of 2 px is more than 3 %
 ASPECT_WARN = 1.15           # projected picture this far from 16:9: more than a projector 30 degrees off axis
 SKIP_FRAMES = 2              # camera frames thrown away after a new pattern ...
 PREVIEW_EVERY = 3
+MIN_DELAY_MS = 5             # --motion-to-photon-ms: less than this was meant in seconds
+NO_WAIT_S = 0.001            # the camera's next picture comes sooner than this after the work on one: it was waiting
+RATE_KEPT = 0.9              # ... which does not matter if the camera's own rate is kept to this share
 MAX_ROI_SIDE = 120           # px; a larger LED region costs time and takes in hands
 LOG_TOL_S = 0.05             # a press in the film and in the log are the same one within this ...
 LOG_MIN_SHARE = 0.8          # ... if this share of the presses in the log is found in the film ...
@@ -92,6 +98,13 @@ def parse_xrandr(text: str) -> list[tuple[bool, int, int, int, int]]:
             for m in re.finditer(r"^\S+ connected (primary )?(\d+)x(\d+)\+(\d+)\+(\d+)", text, re.M)]
 
 
+def _real_pixels() -> None:
+    """Windows: positions on the desktop in real pixels, not in scaled ones."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.user32.SetProcessDPIAware()
+
+
 def _windows_displays() -> list[tuple[bool, int, int, int, int]]:
     import ctypes
     from ctypes import wintypes
@@ -100,7 +113,6 @@ def _windows_displays() -> list[tuple[bool, int, int, int, int]]:
         _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT), ("work", wintypes.RECT),
                     ("flags", wintypes.DWORD)]
     user32 = ctypes.windll.user32
-    user32.SetProcessDPIAware()                               # real pixels, not scaled ones
     found = []
     proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT),
                               wintypes.LPARAM)
@@ -117,6 +129,7 @@ def _windows_displays() -> list[tuple[bool, int, int, int, int]]:
 
 def projector_position(display: int | None, pos=None) -> tuple[int, int]:
     """Top-left corner of the projector's screen on the desktop. display: 0 main screen, 1 (default) the next."""
+    _real_pixels()
     if pos is not None:
         return int(pos[0]), int(pos[1])
     display, found = 1 if display is None else display, displays()
@@ -134,6 +147,7 @@ def open_windows(a) -> None:
     app.require_gui(instead)
     position = projector_position(a.display, a.display_pos)
     app.open_window(LAPTOP, instead=instead)
+    enlarge(*WINDOW_PX)
     app.open_window(PROJECTOR, instead=instead)
     cv2.moveWindow(PROJECTOR, position[0] + 40, position[1] + 40)       # full screen fills the screen it is on
     cv2.imshow(PROJECTOR, np.zeros((PROJ_H, PROJ_W, 3), np.uint8))
@@ -141,12 +155,36 @@ def open_windows(a) -> None:
     app.set_fullscreen(PROJECTOR, True)
 
 
-def draw_region(picture, what: str, then: str = "then press Enter") -> tuple[int, int, int, int]:
-    """Let the user draw a rectangle round `what` in the laptop window."""
-    print(f"draw a rectangle round {what} in the window \"{LAPTOP}\", {then}")
+def enlarge(width: int, height: int) -> None:
+    """Fit the laptop's window to a picture of this shape. Windows opens it with 320 x 320 px and leaves it so: too
+    small to click a mark or to read the status."""
+    s = min(WINDOW_PX[0] / width, WINDOW_PX[1] / height)
+    cv2.resizeWindow(LAPTOP, round(width * s), round(height * s))
+
+
+def closed(seen: set, names=(PROJECTOR, LAPTOP)) -> str | None:
+    """The name of a window that was closed with the mouse. To be asked right after waitKey: the next imshow opens the
+    window again, the projector's not in full screen. `seen` collects the windows that were there: some desktops
+    never say so, and there a window that is not there means nothing."""
+    for name in names:
+        try:
+            there = cv2.getWindowProperty(name, cv2.WND_PROP_VISIBLE) >= 1
+        except cv2.error:
+            there = False
+        if there:
+            seen.add(name)
+        elif name in seen:
+            return name
+    return None
+
+
+def draw_region(picture, where: str, then: str = "then press Enter") -> tuple[int, int, int, int]:
+    """Let the user draw a rectangle `where` ("round the LED") in the laptop window."""
+    print(f"draw a rectangle {where} in the window \"{LAPTOP}\", {then}")
+    enlarge(picture.shape[1], picture.shape[0])
     r = tuple(int(v) for v in cv2.selectROI(LAPTOP, picture, True, False))
     if min(r[2:]) <= 0:
-        raise ValueError(f"no region drawn round {what}")
+        raise ValueError(f"no region drawn {where}")
     print("next time: " + ",".join(map(str, r)))
     return r
 
@@ -169,15 +207,22 @@ def open_source(a):
 def pattern_capture(frames, settle_s: float):
     """capture(pattern) for calibrate_report: show it, let the camera see it, return the camera picture. A frame
     counts when more than SKIP_FRAMES frames and `settle_s` have passed: projector delay, exposure, buffers."""
+    seen: set = set()
+
+    def wait():
+        cv2.waitKey(1)
+        if name := closed(seen):
+            raise Refused(f"the window \"{name}\" was closed")
+
     def capture(pattern):
         cv2.imshow(PROJECTOR, pattern)
-        cv2.waitKey(1)
+        wait()
         shown, n = clock(), 0
         for t, frame in frames:
             n += 1
             if n > SKIP_FRAMES and t - shown >= settle_s:
                 return frame
-            cv2.waitKey(1)
+            wait()
         raise RuntimeError("the camera stopped")
     return capture
 
@@ -200,6 +245,8 @@ def marks_problem(px) -> str | None:
 def click_marks(picture) -> np.ndarray:
     """The four marks clicked in the laptop window: u takes the last click back, Enter accepts, q gives up."""
     pts: list = []
+    seen: set = set()
+    enlarge(picture.shape[1], picture.shape[0])
 
     def on_mouse(event, x, y, *_):
         if event == cv2.EVENT_LBUTTONDOWN and len(pts) < 4:
@@ -214,6 +261,8 @@ def click_marks(picture) -> np.ndarray:
                            why or "Enter: accept", "u take the last click back  q give up"])
         cv2.imshow(LAPTOP, img)
         key = cv2.waitKey(20) & 0xFF
+        if closed(seen, (LAPTOP,)):
+            raise Refused(f"the window \"{LAPTOP}\" was closed")
         if key in (ord("u"), 8) and pts:
             pts.pop()
         elif key in (10, 13) and len(pts) == 4 and why is None:
@@ -222,10 +271,11 @@ def click_marks(picture) -> np.ndarray:
             raise Refused("given up at the marks")
 
 
-def make_room(report, size, marks_m, marks_px) -> dict:
+def make_room(report, size, marks_m, marks_px, webcam: int = 0) -> dict:
     """The content of room.json from an accepted calibration; Refused with the reason if it cannot be used."""
     marks_m, marks_px = np.asarray(marks_m, float), np.asarray(marks_px, float)
-    room = {"image_size": list(size), "H_img_from_world": estimate_homography(marks_m, marks_px).tolist(),
+    room = {"image_size": list(size), "webcam": webcam,
+            "H_img_from_world": estimate_homography(marks_m, marks_px).tolist(),
             "width_m": float(np.ptp(marks_m[:, 0])), "height_m": float(np.ptp(marks_m[:, 1])),
             "H_cam_from_proj": report.H_cam_from_proj.tolist(), "reprojection_rms_px": report.rms_proj_px,
             "marks_m": marks_m.tolist(), "marks_px": marks_px.tolist(), "made": time.strftime("%Y-%m-%d %H:%M")}
@@ -242,6 +292,8 @@ def read_room(path) -> dict:
     room = json.loads(Path(path).read_text())
     if "H_cam_from_proj" not in room or not room.get("image_size"):
         raise ValueError(f"{path} has no projector calibration: make it with `python -m livewall calibrate`")
+    if not isinstance(room.setdefault("webcam", 0), int):
+        raise ValueError(f"{path}: \"webcam\" must be a camera index")
     room_at(room, *(round(v) for v in room["image_size"]))
     return room
 
@@ -281,17 +333,26 @@ def calibrate_main(a) -> int:
             capture = pattern_capture(frames, a.settle_ms / 1000)
             print("projecting 24 patterns: keep the camera still and stay out of the picture")
             report = calibrate_report(capture)
+            print(app.camera_line(seen))
+            slower = f"--settle-ms {500 if a.settle_ms < 500 else 2 * a.settle_ms:g}"
             if report.H_cam_from_proj is None:
                 raise Refused(f"{report.reason}. Is the picture on the projector, the light dimmed and the whole "
-                              "projected area in the camera's view? Did the camera move, or something shiny reflect?")
+                              "projected area in the camera's view? Did the camera move, or something shiny reflect? "
+                              "Does the lens bend straight lines (wide angle)? Or did some pictures come late: try "
+                              + slower)
+            if report.n_lines_u < MIN_LINES[0] or report.n_lines_v < MIN_LINES[1]:
+                raise Refused(f"only {report.n_lines_u} and {report.n_lines_v} of the projected lines were read, "
+                              f"{MIN_LINES[0]} and {MIN_LINES[1]} are needed. Probably some pictures came late and "
+                              f"still showed the pattern before: try {slower}. Or a part of the projected area is "
+                              "covered or outside the camera's view")
             picture = capture(np.full((PROJ_H, PROJ_W), 255, np.uint8))
-            print(app.camera_line(seen))
         finally:
             cap.release()
         if a.marks_px is None:
             print(f"click the 4 tape marks in the window \"{LAPTOP}\": " + ", ".join(MARKS))
         px = click_marks(picture) if a.marks_px is None else np.reshape(a.marks_px, (4, 2))
-        room = make_room(report, (picture.shape[1], picture.shape[0]), [[0, 0], [w, 0], [w, h], [0, h]], px)
+        room = make_room(report, (picture.shape[1], picture.shape[0]), [[0, 0], [w, 0], [w, h], [0, h]], px,
+                         a.webcam)
         out.write_text(json.dumps(room, indent=1))
         pw, ph = projected_size(room)
         print(f"saved {out}\n"
@@ -310,6 +371,8 @@ def calibrate_main(a) -> int:
 class ProjectorView:
     """`app --projector`: a ProjectorRenderer for the picture size the camera delivers, and what to say about it."""
     keys = "l learn our light again (nobody in front of the wall)"
+    slow = ("The latency test does not show this delay: no tracker runs there. Close other programs, or calibrate "
+            "again with a smaller picture (--width 960 --height 540)")
 
     def __init__(self, room: dict, motion_to_photon_s: float, tracker: str):
         self.room, self.mtp, self.tracker = room, motion_to_photon_s, tracker
@@ -375,6 +438,7 @@ class ProjectorView:
 class G2GView:
     """`app --g2g`: a G2GResponder and the list of the presses it answered."""
     keys = "r learn the dark level again (LED off, no hand near it)  n count from 1 again (when the film starts)"
+    slow = "The film shows this delay too. Close other programs"
 
     def __init__(self, led_roi, log=None):
         self.r = G2GResponder(led_roi, barcode=True)
@@ -442,10 +506,14 @@ class G2GView:
             print(f"saved {self.log}: give it to `g2g --video` with --log")
 
 
-def session(frames, view, headless: bool, max_frames=None, live: bool = True) -> str:
-    """One projector frame per camera frame until q, the end of the source or `max_frames`. Returns the timing."""
-    seen, ms, n, quit_, visible = {}, [], 0, False, False
+def session(frames, view, headless: bool, max_frames=None, live: bool = True, rated_fps: float = 0.0):
+    """One projector frame per camera frame until q, a closed window, the end of the source or `max_frames`. Returns
+    the timing, and why it ended too early (or None). rated_fps: what the camera says it delivers, 0 if unknown."""
+    seen, ms, n, quit_, windows = {}, [], 0, False, set()
+    idle, done, slow = deque(maxlen=120), None, False         # waiting times for the camera's next picture
     for t, frame in app.watched(frames, seen):
+        if done is not None:
+            idle.append(t - done)
         start = t if live else clock()
         out = view.step(t, frame)
         if not headless:
@@ -453,7 +521,16 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True) ->
             key = cv2.waitKey(1)
         ms.append((clock() - start) * 1000)
         n += 1
-        if not headless:
+        if live and not slow and n % idle.maxlen == 1 and n > 1:
+            rate = (idle.maxlen - 1) / max(seen["t"][-1] - seen["t"][-idle.maxlen], 1e-9)
+            slow = np.median(idle) < NO_WAIT_S and not rate > RATE_KEPT * rated_fps > 0
+            if slow:
+                print("WARNING: this computer is slower than the camera: the next picture is already waiting when one "
+                      f"is done, so they are old when they are used. {view.slow}")
+        if not headless and (name := closed(windows)):
+            print(f"the window \"{name}\" was closed")
+            quit_ = True
+        elif not headless:
             k = chr(key & 0xFF).lower() if key >= 0 else ""
             quit_ = k in ("q", "\x1b")
             view.key(k)
@@ -463,18 +540,16 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True) ->
                 text, width = [*view.lines(), app.camera_line(seen), "q/Esc quit  " + view.keys], frame.shape[1] // 10
                 app.draw_hud(picture, [s for line in text for s in textwrap.wrap(line, max(40, width))])
                 cv2.imshow(LAPTOP, picture)
-                shown = cv2.getWindowProperty(LAPTOP, cv2.WND_PROP_VISIBLE)
-                quit_ |= visible and shown < 1                # closed with the mouse
-                visible |= shown >= 1
         if quit_ or n == max_frames:
             break
+        done = clock()
     if not n:
         raise Refused("no frame from the camera")
-    if live and not quit_ and n != max_frames:
-        print(f"the camera stopped after {n} frames")
+    early = f"the camera stopped after {n} frames" if live and not quit_ and n != max_frames else None
     what = "software" if headless else "camera frame -> projector window"
     p50, p95 = np.percentile(ms, (50, 95))
-    return f"{n} frames | {what} ms p50 {p50:.1f} p95 {p95:.1f} | {app.camera_line(seen)}"
+    return (f"{n} frames | {what} ms p50 {p50:.1f} p95 {p95:.1f} | {app.camera_line(seen)}"
+            + (" | this computer was slower than the camera" if slow else "")), early
 
 
 def app_main(a) -> int:
@@ -485,7 +560,17 @@ def app_main(a) -> int:
             if a.tracker not in REGISTRY:
                 raise ValueError(f"unknown tracker {a.tracker!r}; known: {', '.join(sorted(REGISTRY))}")
             ms = 1000 * MOTION_TO_PHOTON_S if a.motion_to_photon_ms is None else a.motion_to_photon_ms
-            view = ProjectorView(read_room(a.projector), ms / 1000, a.tracker)
+            if not ms >= MIN_DELAY_MS:
+                raise ValueError(f"--motion-to-photon-ms {ms:g}: it is in milliseconds, at least {MIN_DELAY_MS}")
+            room = read_room(a.projector)
+            view = ProjectorView(room, ms / 1000, a.tracker)
+            if live:
+                a.webcam = room["webcam"] if a.webcam is None else a.webcam
+            print(f"calibration {a.projector}, made {room.get('made', 'at an unknown time')} with webcam "
+                  f"{room['webcam']}" + (f" | now webcam {a.webcam}" if live else ""))
+            if live and a.webcam != room["webcam"]:
+                print(f"WARNING: webcam {a.webcam} is not the one of the calibration. That is right only if it is the "
+                      "same camera with a new number, and it was not moved")
             if not (a.width or a.height):
                 a.width, a.height = view.size
             if a.motion_to_photon_ms is None:
@@ -505,9 +590,12 @@ def app_main(a) -> int:
         cap, live, frames = open_source(a)
         try:
             if view is None:
+                picture = None
                 for _, picture in zip(range(30), (f for _, f in frames)):       # the exposure settles
                     pass
-                view = G2GView(draw_region(picture, "the LED (on or off, no hand near it)",
+                if picture is None:
+                    raise Refused("no frame from the camera")
+                view = G2GView(draw_region(picture, "round the LED (on or off, no hand near it)",
                                            "and switch the LED off before you press Enter"), a.log)
             if a.g2g:
                 print("no tracker runs in this mode. LED off and hands away until it says \"ready for a press\"; then "
@@ -515,12 +603,16 @@ def app_main(a) -> int:
                 if max(view.r.led_roi[2:]) > MAX_ROI_SIDE:
                     print(f"WARNING: the LED region is wider than {MAX_ROI_SIDE} px: draw it closer round the LED")
             try:
-                timing = session(frames, view, a.headless, a.max_frames or (300 if a.headless else None), live=live)
+                rated = cap.get(cv2.CAP_PROP_FPS)
+                timing, early = session(frames, view, a.headless, a.max_frames or (300 if a.headless else None), live,
+                                        rated if np.isfinite(rated) else 0.0)
             finally:
                 view.close()
         finally:
             cap.release()
         print(f"{timing} | {view.summary()} | no video kept")
+        if early:
+            raise Refused(early)
     return _exit("app", run)
 
 
@@ -633,9 +725,10 @@ def g2g_main(a) -> int:
         rois = {"LED": a.led_roi, "wall patch": a.wall_roi}
         if None in rois.values():
             app.open_window(LAPTOP, instead="give --led-roi and --wall-roi")
-            print("looking for the lit patch ...")
+            print("looking for the lit patch (up to half a minute) ...")
             picture = lit_picture(a.video)
-            rois = {k: v or draw_region(picture, f"the {k}") for k, v in rois.items()}
+            rois = {k: v or draw_region(picture, where) for (k, v), where in
+                    zip(rois.items(), ("round the LED", "inside the lit wall patch"))}
         made = a.presses
         if made is None and sys.stdin is not None and sys.stdin.isatty():
             reply = input("How many times did you press the button while filming? (Enter: I do not know) ").strip()
@@ -656,8 +749,8 @@ def _exit(cmd: str, run) -> int:
     except Refused as e:
         print(f"livewall {cmd}: refused: {e}", file=sys.stderr)
         return 1
-    except (ValueError, OSError, app.GuiUnavailable) as e:
-        print(f"livewall {cmd}: {e}", file=sys.stderr)
+    except (ValueError, OSError, app.GuiUnavailable, cv2.error) as e:
+        print(f"livewall {cmd}: {str(e).strip()}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print(f"livewall {cmd}: interrupted", file=sys.stderr)

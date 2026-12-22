@@ -93,7 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="size of the rectangle of the 4 tape marks, metres (default 3,1.5)")
     c.add_argument("--marks-px", type=_numbers(8), default=None, metavar="U,V,...",
                    help="camera pixels of the marks instead of clicks: bottom left, bottom right, top right, top left")
-    c.add_argument("--settle-ms", type=float, default=200.0, help="wait after each pattern (default 200)")
+    c.add_argument("--settle-ms", type=float, default=400.0, help="wait after each pattern (default 400)")
     g = sub.add_parser("g2g", help="latency from a slow-motion film of the LED and the wall patch (app --g2g)")
     g.add_argument("--video", required=True, metavar="FILE", help="the phone's film")
     g.add_argument("--led-roi", type=_roi, default=None, metavar="X,Y,W,H", help="LED in the film (default: draw it)")

@@ -894,7 +894,7 @@ REF_TAU_S = 2.0              # while ready, it follows slow changes this fast
 OWN_LIGHT_S = 0.25           # longest time our light takes to disappear from the camera image
 STALE_S = 0.1                # the ROI must stay darker this long (2 frames at least) to refute its dark level
 LONG_ON_S = 1.0              # a press this long is reported: a changed scene looks the same
-BRIGHTER = "Use a brighter LED, a closer camera or a darker room"
+BRIGHTER = "Use a brighter LED or a closer camera, and no lamp shining on the LED"
 DO_NOT_COUNT = "do not count this press"      # in `reason` of a press that must be left out (and of no other)
 COVERED = "the ROI or its surroundings got darker than learnt: something in front of the LED? If not, relearn()"
 
@@ -1218,11 +1218,12 @@ def capture_frames(cap, live: bool = True, fps: float = 30.0, clock=time.perf_co
 
 def request_camera(cap, width: int | None = None, height: int | None = None) -> None:
     """Ask a webcam for `width` x `height`, by default 1280x720, at 60 fps. MJPG first: most USB webcams reach
-    that only compressed. The camera decides, and one that refuses works as it is: see camera_line."""
+    that only compressed. No queue in the driver: its pictures would be old. The camera decides, and one that
+    refuses works as it is: see camera_line."""
     if not (width or height):
         width, height = 1280, 720
     for prop, v in ((cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG")), (cv2.CAP_PROP_FRAME_WIDTH, width),
-                    (cv2.CAP_PROP_FRAME_HEIGHT, height), (cv2.CAP_PROP_FPS, 60)):
+                    (cv2.CAP_PROP_FRAME_HEIGHT, height), (cv2.CAP_PROP_FPS, 60), (cv2.CAP_PROP_BUFFERSIZE, 1)):
         if v:
             cap.set(prop, v)
 
@@ -1289,8 +1290,6 @@ def _cli_run(a, cal) -> int:
         seen: dict = {}
         fps = cap.get(cv2.CAP_PROP_FPS)
         fps = float(fps) if np.isfinite(fps) and fps > 1 else 30.0
-        if live:
-            fps = min(fps, 30.0)         # sets the gap that is bridged: a webcam that says 60 may deliver 30
         wall = None if cal is None else (lambda w, h: wall_from_calibration(cal, w, h))
         max_frames = a.max_frames
         if a.headless and max_frames is None:
