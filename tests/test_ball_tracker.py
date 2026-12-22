@@ -720,3 +720,22 @@ def test_a_pale_blurred_ball_thrown_from_rest_is_measured():
     assert len(cands) == 1 and cands[0].sat < 0.8 * tr.sat_ball   # paler than the learnt ball
     det = tr.update(img, i / 60)
     assert det is not None and not det.predicted and abs(det.px[0] - 112) < 3
+
+
+@pytest.mark.parametrize("dist, seen, other", [
+    (0.9, 0.6, False),       # not seen whole: a blob within one diameter may be the ball's other part
+    (0.9, 0.8, True),        # seen whole: it has no other part
+    (1.1, 0.6, True),        # further away than one diameter
+    (0.4, 1.0, False),       # the ball's own blob
+])
+def test_what_counts_as_another_object_beside_the_ball(dist, seen, other):
+    """`dist` in ball diameters, `seen` as a share of the ball's disc when it was last measured."""
+    def blob(x, area):
+        return Candidate(centre=np.array([x, 100.0]), area=area, width=10.0, length=12.0, axis=np.array([0.0, 1.0]),
+                         sat=200.0, disc_fill=0.8, bbox=(int(x) - 5, 94, 10, 12), born=0.0)
+    tr = BallTracker(ball_radius_px=R)
+    tr.last, tr.t_meas = blob(100.0, seen * np.pi * R ** 2), 1.0
+    c = blob(100.0 + dist * 2 * R, 80.0)
+    assert bool(tr._stood_beside(c)) == other
+    c.born = 1.5                                                 # it came into view after that: it may be the ball
+    assert not tr._stood_beside(c)
