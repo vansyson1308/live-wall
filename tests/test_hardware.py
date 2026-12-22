@@ -215,6 +215,7 @@ def test_calibrate_refuses_and_writes_nothing(monkeypatch, tmp_path, capsys, pic
 def test_calibrate_checks_before_the_camera_opens(monkeypatch, tmp_path, capsys):
     for args, why in ((["--out", str(tmp_path / "no" / "r.json")], "no folder"),
                       (["--marks-m", "3,0"], "width and a height"),
+                      (["--out", str(tmp_path)], f"cannot write {tmp_path}"),
                       (["--marks-px", "0,0,9,9,0,9,9,0"], "crossed, mirrored"),
                       (["--display", "2"], "no screen 2")):
         room = Room(monkeypatch, None)
@@ -260,6 +261,45 @@ def test_marks_must_be_upright_unmirrored_and_uncrossed():
         assert "mirrored" in hardware.marks_problem(wrong)
     assert "too close" in hardware.marks_problem([(200, 130), (800, 130), (800, 100), (200, 100)])
     assert hardware.marks_problem([bl, br, tr]) and hardware.marks_problem([bl, br, tr, (np.nan, 3)])
+
+
+def _marks_seen(rng, roll):
+    """The marks in the picture of a camera somewhere in front of them, rolled by `roll` degrees."""
+    a = np.radians(roll)
+    while True:
+        at = [2 + rng.uniform(-1.5, 1.5), 1.15 + rng.uniform(-0.8, 1.0), rng.uniform(1.5, 4.5)]
+        z = np.array([2.0, 1.15, 0]) - at
+        x = np.cross(z, [0, 1.0, 0])
+        x, z = x / np.linalg.norm(x), z / np.linalg.norm(z)
+        y = np.cross(z, x)
+        p = np.c_[MARKS_M, np.zeros(4)] - at
+        u, v = p @ (np.cos(a) * x + np.sin(a) * y), p @ (np.cos(a) * y - np.sin(a) * x)
+        px = np.round(np.c_[u, v] / (p @ z)[:, None] * 900 + [640, 360])
+        if (px > 0).all() and (px < [1280, 720]).all():
+            return px
+
+
+def test_marks_clicked_from_another_corner_are_refused():
+    """They fit a wall with turned axes perfectly. A camera on a crooked tripod is no reason to refuse."""
+    rng = np.random.default_rng(5)
+    for roll in np.tile([-20, -10, 0, 10, 20], 20):
+        px = _marks_seen(rng, roll)
+        assert hardware.marks_problem(px) is None, (roll, px)
+        for first in (1, 2, 3):
+            why = hardware.marks_problem(np.roll(px, -first, 0))
+            assert why and "bottom left first, then bottom right, top right, top left" in why, (roll, first, px)
+
+
+def test_a_mark_outside_the_picture_is_refused(sim, monkeypatch, tmp_path, capsys):
+    px, f = sim.cam.to_img(MARKS_M), tmp_path / "r.json"
+    right, up = 959.6 - px[:, 0].max(), -0.4 - px[:, 1].min()
+    for shift, code in (([0, 0], 0), ([right, 0], 1), ([0, up], 1)):
+        f.unlink(missing_ok=True)
+        Room(monkeypatch, _patterns(sim))
+        marks = ",".join(f"{v:.3f}" for v in (px + shift).ravel())
+        assert _run("calibrate", "--out", str(f), "--marks-px", marks) == code
+        assert f.exists() == (code == 0)
+        assert ("outside the camera's picture of 960x540" in capsys.readouterr().err) == (code == 1)
 
 
 def test_marks_are_clicked_and_a_click_can_be_redone(monkeypatch):
@@ -403,11 +443,26 @@ def test_projector_mode_checks_before_the_camera_opens(room_file, tmp_path, monk
     for args, why in (([str(bare)], "no projector calibration"), ([str(broken)], "H_cam_from_proj"),
                       ([str(room_file), "--tracker", "nope"], "unknown tracker"),
                       ([str(room_file), "--motion-to-photon-ms", "0.06"], "in milliseconds"),
-                      ([str(room_file), "--motion-to-photon-ms", "2000"], "motion_to_photon_s"),
+                      ([str(room_file), "--motion-to-photon-ms", "2000"], "in milliseconds, at least 5 and less than"),
+                      ([str(room_file), "--motion-to-photon-ms", "nan"], "in milliseconds"),
                       ([str(room_file), "--display", "5"], "no screen 5")):
         room = Room(monkeypatch, None)
         assert _run("app", "--projector", *args) == 2
         assert why in capsys.readouterr().err and not any(e[0] == "camera" for e in room.events)
+
+
+@pytest.mark.parametrize("key, value, why", [
+    ("image_size", [0.4, 0.4], "image_size must be"), ("H_cam_from_proj", {"a": 1}, "H_cam_from_proj must be a 3x3"),
+    ("H_cam_from_proj", [["abc"] * 3] * 3, "H_cam_from_proj must be a 3x3"), ("webcam", "front", "camera index"),
+    ("H_img_from_world", [["abc"] * 3] * 3, "'abc'"), ("width_m", "abc", "width_m"),
+    ("image_size", ["abc", 3], "'abc'")])
+def test_a_damaged_room_file_is_named_with_the_reason(room_file, tmp_path, monkeypatch, capsys, key, value, why):
+    f = tmp_path / "damaged.json"
+    f.write_text(json.dumps({**json.loads(room_file.read_text()), key: value}))
+    room = Room(monkeypatch, None)
+    assert _run("app", "--projector", str(f)) == 2 and not any(e[0] == "camera" for e in room.events)
+    err = capsys.readouterr().err
+    assert str(f) in err and why in err
 
 
 def test_projector_mode_uses_the_calibrated_camera(room_file, tmp_path, monkeypatch, capsys):
@@ -594,6 +649,19 @@ def test_g2g_headless_on_a_recorded_clip(tmp_path, monkeypatch, capsys):
     assert "is not inside the 320x240 camera frame" in capsys.readouterr().err
 
 
+def test_g2g_log_is_checked_before_the_camera_opens(monkeypatch, tmp_path, capsys):
+    """It is written after the last press: too late to find out. The check itself leaves nothing behind."""
+    for log, why in ((tmp_path, f"cannot write {tmp_path}"), (tmp_path / "no" / "p.json", "there is no folder")):
+        room = _led_room(monkeypatch, lambda i: False, frames=5)
+        assert _run("app", "--g2g", "--led-roi", "400,200,40,40", "--log", str(log)) == 2
+        assert why in capsys.readouterr().err and not any(e[0] == "camera" for e in room.events)
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    old.write_text("the last one")
+    for f in (old, new):
+        hardware.check_writable(f)
+    assert old.read_text() == "the last one" and not new.exists()
+
+
 def test_a_camera_that_stops_is_said(monkeypatch, capsys):
     room = _led_room(monkeypatch, lambda i: False, frames=50)
     assert _run("app", "--g2g", "--led-roi", "400,200,40,40") == 1
@@ -665,7 +733,9 @@ def test_every_doubt_and_the_reason_of_a_refused_film_are_printed():
     res = {**_film([None] * 5)[0], "reason": "hdr_film", "clock": None, "warnings": ["film again without HDR"]}
     text = "\n".join(hardware.latency_lines(res, 5))
     assert "clock: ? fps (not known)" in text and "REFUSED: hdr_film" in text and "film again without HDR" in text
-    assert "latency ms" not in text
+    assert "latency ms" not in text and "LED region" not in text
+    res = {**_film([None] * 5)[0], "reason": "led_never_lights_up"}
+    assert "is the LED region right?" in "\n".join(hardware.latency_lines(res, 5))
 
 
 def test_only_presses_marked_by_the_app_are_left_out():

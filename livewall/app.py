@@ -226,7 +226,7 @@ def read_calibration(path) -> dict:
             if len(size) != 2 or not all(np.isfinite(v) and v > 0 for v in size):
                 raise ValueError("image_size must be [width, height] in pixels")
         width_m, height_m = _opt_positive(d, "width_m"), _opt_positive(d, "height_m")
-    except (TypeError, KeyError) as e:
+    except (TypeError, KeyError, ValueError) as e:
         raise ValueError(f"malformed calibration {path}: {e}") from e
     return {"H": H, "image_size": size, "width_m": width_m, "height_m": height_m}
 
