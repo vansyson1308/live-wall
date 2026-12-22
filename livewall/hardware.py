@@ -53,7 +53,8 @@ SKIP_FRAMES = 2              # camera frames thrown away after a new pattern ...
 PREVIEW_EVERY = 3
 MAX_ROI_SIDE = 120           # px; a larger LED region costs time and takes in hands
 LOG_TOL_S = 0.05             # a press in the film and in the log are the same one within this ...
-LOG_MIN_SHARE = 0.8          # ... if this share of the presses in the log is found in the film
+LOG_MIN_SHARE = 0.8          # ... if this share of the presses in the log is found in the film ...
+LOG_MIN_COST_S = 0.012       # ... and a wrong pairing is off by more than camera frames alone explain (30 fps)
 LEFT_OUT_WARN = 0.1          # more presses than this left out: the set-up is wrong, not the presses
 
 
@@ -291,8 +292,8 @@ def calibrate_main(a) -> int:
               f"measure this with the tape: expected size of the projected picture {pw:.2f} x {ph:.2f} m")
         if not 1 / ASPECT_WARN < pw / ph / (PROJ_W / PROJ_H) < ASPECT_WARN:
             print("WARNING: that is far from 16:9. Are the marks really that far apart, and was each one hit?")
-        print("the four marks fix the wall mapping exactly, so they cannot check it: for the registration error hold the "
-              "ball at one or two other measured points, for example the middle of the rectangle")
+        print("the four marks fix the wall mapping exactly, so they cannot check it: for the registration error hold "
+              "the ball at one or two other measured points, for example the middle of the rectangle")
     return _exit("calibrate", run)
 
 
@@ -398,7 +399,7 @@ class G2GView:
         n, out = len(self.presses), [i + 1 for i, p in enumerate(self.presses) if not p["counts"]]
         s = f"{n} presses answered" + (f", not to be counted: {', '.join(map(str, out))}" if out else "")
         if len(out) > LEFT_OUT_WARN * n:
-            s += ". Too many: move the button so that no finger comes near the LED, or the patch away from it, and repeat"
+            s += ". Too many: move the button so that no finger comes near the LED, or the patch away from it"
         return s + " | no tracker runs in this mode: its time per frame is not in this latency"
 
     def close(self) -> None:
@@ -472,7 +473,8 @@ def app_main(a) -> int:
                     pass
                 view = G2GView(draw_region(picture, "the LED (LED off or on, no hand near it)"), a.log)
             if a.g2g:
-                print("no tracker runs in this mode. Keep the LED off and hands away until it says \"ready for a press\"")
+                print("no tracker runs in this mode. LED off and hands away until it says \"ready for a press\"; then "
+                      "press at uneven intervals, 0.4 s apart or more")
                 if max(view.r.led_roi[2:]) > MAX_ROI_SIDE:
                     print(f"WARNING: the LED region is wider than {MAX_ROI_SIDE} px: draw it closer round the LED")
             try:
@@ -487,17 +489,24 @@ def app_main(a) -> int:
 
 # ---------------------------------------------------------------- g2g --video
 def left_out(log: dict, film_t) -> tuple[list[int], str | None]:
-    """Indices of the film's presses (times film_t) that the app marked DO_NOT_COUNT, and why the log cannot be used."""
+    """Indices of the film's presses (times film_t) that the app marked DO_NOT_COUNT, and why the log cannot be used.
+    The two clocks differ by a shift: the one with the smallest mean distance from a press in the log to the nearest
+    one in the film. People press in a rhythm, so a shift by whole presses fits almost as well: refused unless
+    every other shift is clearly worse."""
     lit = [p for p in log["presses"] if np.isfinite(p["t"])]
     film_t, t = np.asarray(film_t, float), np.array([p["t"] for p in lit], float)
-    if not len(lit) or not len(film_t):
-        return [], "no presses to compare"
-    shifts = (film_t[:, None] - t[None]).ravel()
-    hits = [(np.abs(film_t[:, None] - t - s).min(0) < LOG_TOL_S).sum() for s in shifts]
-    s = shifts[int(np.argmax(hits))]
-    if max(hits) < max(3, LOG_MIN_SHARE * len(t)):
-        return [], f"only {max(hits)} of its {len(t)} presses are found in the film"
-    return [j for j, x in enumerate(film_t - s) for p in lit
+    if len(lit) < 3 or len(film_t) < 3:
+        return [], "fewer than 3 presses to compare"
+    shifts = (film_t[:, None] - t).ravel()
+    off = np.abs(film_t[None, :, None] - t - shifts[:, None, None]).min(1)              # shift x press in the log
+    cost = np.minimum(off, LOG_TOL_S).mean(1)
+    best = int(np.argmin(cost))
+    found = int((off[best] < LOG_TOL_S).sum())
+    if found < LOG_MIN_SHARE * len(t):
+        return [], f"only {found} of its {len(t)} presses are found in the film"
+    if cost[np.abs(shifts - shifts[best]) > 2 * LOG_TOL_S].min(initial=np.inf) < max(2 * cost[best], LOG_MIN_COST_S):
+        return [], "the presses are too evenly spaced to tell which is which: press at uneven intervals"
+    return [j for j, x in enumerate(film_t - shifts[best]) for p in lit
             if not p["counts"] and p["t"] - LOG_TOL_S <= x <= p["t"] + p["lit_s"]], None
 
 
@@ -506,8 +515,8 @@ def latency_lines(res: dict, made: int | None = None, log: dict | None = None) -
     s, clock = res["summary"], res["clock"] or {}
     rows = sorted([(e["t_event_s"], e["latency_ms"], None) for e in res["events"]]
                   + [(e["t_event_s"], None, e["reason"]) for e in res["refused"]], key=lambda r: r[0])
-    out = [f"clock: {clock.get('capture_fps')} fps ({clock.get('source')}), wall on a {clock.get('refresh_hz')} Hz grid, "
-           f"{'confirmed' if clock.get('confirmed') else 'NOT confirmed'}"]
+    out = [f"clock: {clock.get('capture_fps')} fps ({clock.get('source')}), wall on a {clock.get('refresh_hz')} Hz "
+           f"grid, {'confirmed' if clock.get('confirmed') else 'NOT confirmed'}"]
     skip, why = left_out(log, [r[0] for r in rows]) if log is not None else ([], None)
     for j, (t, ms, reason) in enumerate(rows):
         out.append(f"press {j + 1} at {t - rows[0][0]:.2f} s: " + (f"{ms:.1f} ms" if ms is not None else reason)

@@ -162,8 +162,9 @@ def test_calibrate_reports_and_opens_the_right_screen(sim, monkeypatch, tmp_path
     assert "camera 960x540 at 60.0 fps" in out and "WARNING" not in out
     assert "1: 1280x720 at 1920,0" in out
     names = [e[0] for e in room.events]
-    move = room.events[names.index("move")]
-    assert move[1] == hardware.PROJECTOR and move[2] >= 1920 and names.index("prop") > names.index("move")
+    move, full = names.index("move"), room.events.index(("prop", hardware.PROJECTOR, cv2.WND_PROP_FULLSCREEN,
+                                                         cv2.WINDOW_FULLSCREEN))
+    assert room.events[move][1] == hardware.PROJECTOR and room.events[move][2] >= 1920 and full > move
     assert names.index("open") < names.index("camera") and room.released == 1
     assert ("close", hardware.PROJECTOR) in room.events
     assert room.asked[0][0] == cv2.CAP_PROP_FOURCC                     # before size and rate
@@ -369,13 +370,13 @@ def test_g2g_keys_and_the_press_in_progress(capsys):
     seq = [dark] * 40 + [led] * 5 + [dark] * 30 + [led] * 5
     for i, f in enumerate(seq):
         view.step(i / 60, f)
-    assert len(view.presses) == 1 and "ready" not in view.lines()[1][:0]
+    assert len(view.presses) == 1
     view.close()
     assert len(view.presses) == 2 and "press 2 at 0.58 s" in capsys.readouterr().out
     view.key("n")
     assert view.presses == [] and view.summary().startswith("0 presses")
     view.key("r")
-    assert view.r.state == "learn" and "learning the dark level" not in view.lines()[0]
+    assert view.r.state == "learn"
 
 
 def test_g2g_region_can_be_drawn(monkeypatch, capsys):
@@ -416,12 +417,15 @@ def test_a_camera_that_stops_is_said(monkeypatch, capsys):
 
 
 # ---------------------------------------------------------------- g2g --video
-def _film(lat, reasons=None, t0=3.2, every=0.7, reason=None):
-    """A result of analyze_video (its contract): latencies in ms, None for a press refused with reasons[i]."""
-    t = [t0 + every * i + 0.05 * (i % 3) for i in range(len(lat))]
+def _film(lat, reasons=None, sd=0.04):
+    """A result of analyze_video (its contract): latencies in ms, None for a press refused with reasons[i]. Pressed as
+    people do when asked for one every half second."""
+    t = (3.2 + np.cumsum(np.random.default_rng(3).normal(0.5, sd, len(lat)))).tolist()
     ev = [{"t_event_s": a, "latency_ms": m} for a, m in zip(t, lat) if m is not None]
-    re = [{"t_event_s": a, "reason": (reasons or {}).get(i, "no_response")} for i, (a, m) in enumerate(zip(t, lat)) if m is None]
-    return {"events": ev, "refused": re, "unmatched_wall_rises": 0, "reason": reason, "warnings": ["w1", "too short maybe"],
+    re = [{"t_event_s": a, "reason": (reasons or {}).get(i, "no_response")}
+          for i, (a, m) in enumerate(zip(t, lat)) if m is None]
+    return {"events": ev, "refused": re, "unmatched_wall_rises": 0, "reason": None,
+            "warnings": ["w1", "too short maybe"],
             "clock": {"capture_fps": 240.0, "source": "tag", "refresh_hz": 60.0, "confirmed": True},
             "summary": {"n_presses": len(lat), "n": len(ev), "may_be_too_good": ["too short maybe"]}}, t
 
@@ -453,12 +457,25 @@ def test_only_presses_marked_by_the_app_are_left_out():
     text = "\n".join(hardware.latency_lines(res, 40, _log(t, bad={7}, lead=0.1)))
     assert "39 timed, 0 refused, 1 left out" in text and "max 90.0" in text and "press 8 at" in text
     assert text.split("press 8 at")[1].split("\n")[0].endswith("left out: the app said do not count this press")
-    jitter = np.random.default_rng(0).uniform(-0.02, 0.02, 40)
-    assert hardware.left_out(_log(np.array(t) + jitter, bad={3, 30}), t)[0] == [3, 30]
-    late = _log(t[5:], bad={2})                                        # five presses before the app counted
-    assert hardware.left_out(late, t)[0] == [7]
+    r = np.random.default_rng(0)
+    for fps in (30, 60):                                               # the app knows its presses to a camera frame
+        jitter = r.uniform(0, 1 / fps, 40)
+        assert hardware.left_out(_log(np.array(t) + jitter, bad={3, 30}), t) == ([3, 30], None)
+        late = _log((np.array(t) + jitter)[5:], bad={2})               # five presses before the app counted
+        assert hardware.left_out(late, t) == ([7], None)
+        some = _log((np.array(t) + jitter)[[i for i in range(40) if i not in (4, 9)]], bad={2})      # it missed two
+        assert hardware.left_out(some, t) == ([2], None)
     many = "\n".join(hardware.latency_lines(res, 40, _log(t, bad=set(range(6)))))
     assert "too many presses left out" in many
+
+
+def test_presses_like_a_metronome_leave_nothing_out():
+    """Shifted by one press the log fits as well: leaving out the neighbour would be worse than leaving out none."""
+    for sd in (0.0, 0.004):
+        t = np.array(_film([50.0] * 40, sd=sd)[1])
+        for log in (_log(t, bad={7}), _log(t[1:], bad={7}), _log(t[:-3], bad={7})):
+            skip, why = hardware.left_out(log, t)
+            assert skip == [] and "evenly spaced" in why
 
 
 def test_a_log_of_another_film_leaves_nothing_out():
@@ -468,7 +485,7 @@ def test_a_log_of_another_film_leaves_nothing_out():
     assert skip == [] and "found in the film" in why
     text = "\n".join(hardware.latency_lines(res, 40, _log(other, bad={1, 2})))
     assert "WARNING: the log does not fit" in text and "40 timed" in text
-    assert hardware.left_out({"presses": []}, t)[1]
+    assert hardware.left_out({"presses": []}, t) == ([], "fewer than 3 presses to compare")
 
 
 def test_g2g_video_command(tmp_path, monkeypatch, capsys):
