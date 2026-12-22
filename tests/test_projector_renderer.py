@@ -35,12 +35,15 @@ def H(cam):
     return cv2.getPerspectiveTransform(corners, np.float32(cam.to_img(wall)))
 
 
+LIGHT = [(1.1, 0.0, 3.0, 170.0), (1.8, 0.0, 6.0, 170.0), (1.1, 0.0, 3.0, 170.0)]     # q, p, SD, wall: a good model
+
+
 class Script:
     """A tracker that reports the scripted wall position for the frame's time, and keeps what it was given."""
 
     def __init__(self, cam, path, ready=True):
         self.cam, self.path, self.masks, self.times = cam, path, [], []
-        self.pm = SimpleNamespace(ready=ready)
+        self.pm = SimpleNamespace(ready=ready, fit=LIGHT if ready else None)
         self.ball_bgr = np.array([20, 110, 230.0])
 
     def update(self, image, t, proj_mask=None):
@@ -70,9 +73,9 @@ FRAME.setflags(write=False)
 
 def _marker(out):
     """Pixel mask of the marker; everything else must be black."""
-    g = (out == GREEN).all(2)
-    assert not out[~g].any()
-    return g
+    g = cv2.inRange(out, (0, 255, 0), (0, 255, 0))
+    assert cv2.countNonZero(g) == cv2.countNonZero(cv2.transform(out, np.ones((1, 3), np.float32)))
+    return g > 0
 
 
 def _centre_m(rend, out):
@@ -85,8 +88,10 @@ def _roll(t):
 
 
 # ---------------------------------------------------------------- the marker
-def test_marker_is_the_balls_outline_where_the_ball_will_be(scripted):
-    rend, _ = scripted(_roll)
+@pytest.mark.parametrize("radius", [None, 0.06])
+def test_marker_is_the_balls_outline_where_the_ball_will_be(scripted, radius):
+    rend, _ = scripted(_roll, **({} if radius is None else {"ball_radius_m": radius}))
+    radius = radius or app.BALL_RADIUS_M
     outs = [rend.render(i / 60, FRAME) for i in range(30)]
     t = 29 / 60
     out = outs[-1]
@@ -102,7 +107,7 @@ def test_marker_is_the_balls_outline_where_the_ball_will_be(scripted):
     px = np.c_[xs[box].ravel(), ys[box].ravel()].astype(float)
     d = np.linalg.norm(rend.cam.to_world(apply_h(rend.H, px)) - want, axis=1)
     lit, one = near[box].ravel(), 0.0033                              # one projector pixel is about 2.5 mm
-    assert d[lit].max() < app.BALL_RADIUS_M + one and lit[d < app.BALL_RADIUS_M - one].all()
+    assert d[lit].max() < radius + one and lit[d < radius - one].all()
 
 
 @pytest.mark.parametrize("mtp", [0.03, 0.09])
@@ -171,13 +176,20 @@ def test_reasons_when_nothing_is_drawn(scripted):
     assert rend.reason == "no ball in the camera image" and rend.status == "no ball" and rend.marker_m is None
 
 
-def test_reset_forgets_the_ball(scripted):
-    rend, _ = scripted(_roll)
-    for i in range(30):
+def test_reset_forgets_the_ball_and_the_light(scripted):
+    rend, tr = scripted(lambda t: _roll(t - 1))
+    _learn(rend)
+    for i in range(60, 90):
         out = rend.render(i / 60, FRAME)
-    assert out.any()
+    assert out.any() and tr.masks[-1].any() and rend.light == "learnt"
     rend.reset()
-    assert rend.learning and not rend.render(30 / 60, None).any() and rend.marker_m is None
+    assert rend.learning and "not learnt" in rend.light and not rend.render(90 / 60, None).any()
+    assert rend.marker_m is None
+    rend.render(91 / 60, FRAME)
+    assert not tr.masks[-1].any()                                     # what was on the wall is forgotten,
+    for i in range(92, 120):
+        out = rend.render(i / 60, FRAME)
+    assert out.any() and not any(m.any() for m in tr.masks[-28:])     # and that the tracker sees through it
 
 
 def test_a_lost_or_unusable_frame_is_bridged_then_explained(scripted):
@@ -278,7 +290,7 @@ def test_mask_is_what_was_on_the_wall_when_the_frame_was_taken(scripted, cam):
         # it was drawn for i/60, so it is on the ball in this very frame; the newest one is 30 cm ahead
         assert np.linalg.norm(c - (0.7 + v * i / 60, 1.2)) < 0.03
         on_wall = cv2.warpPerspective(_marker(outs[i - 6]).astype(np.uint8), rend.H, (960, 540))
-        k = 2 * app.MASK_MARGIN_PX + 1                                # blur and shake: a margin all around
+        k = 2 * app.MASK_MARGIN_PX + 1                                # blur: a margin all around
         assert m[cv2.dilate(on_wall, np.ones((k, k), np.uint8)) > 0].all()
         assert (m > 0).sum() < 6 * max(on_wall.sum(), 1)
 
@@ -292,6 +304,52 @@ def test_mask_is_a_new_array_in_camera_pixels_for_every_frame(scripted):
         assert all(m is not None and m.shape == (540, 960) for m in tr.masks)
         assert len({id(m) for m in tr.masks}) == 40                   # all alive, so ids are distinct objects
         assert not any(np.shares_memory(a, b) for a, b in zip(tr.masks, tr.masks[1:]))
+
+
+@pytest.mark.parametrize("fps, delay", [(60, MTP), (60, 0.053), (60, 0.067), (30, 0.053), (50, 0.067), (120, 0.053)])
+def test_a_ball_seen_only_under_our_own_light_must_show_itself_in_the_dark(scripted, fps, delay):
+    """A tracker that takes our light for the ball once the ball has gone. The marker keeps itself alive then."""
+    drawn = []                                                        # (time, lit?), on the wall `delay` later
+
+    def path(t):
+        light = [lit for a, lit in drawn if a + delay <= t + 1e-9]
+        return (2.0, 1.2) if t < 3.2 or t > 6.0 or light and light[-1] else None
+
+    rend, _ = scripted(path)
+    shown, why = [], []
+    for i in range(int(6.5 * fps)):
+        drawn.append((i / fps, bool(rend.render(i / fps, FRAME).any())))
+        shown.append(drawn[-1][1])
+        why.append(rend.reason)
+        if i == int(5.9 * fps):
+            assert rend.status == "no ball" and "taken for the ball" in rend.light
+    t, shown = np.arange(len(shown)) / fps, np.array(shown)
+    there = (t > 0.2) & (t < 3.2)                                     # a ball that is there keeps its marker
+    n = app.ProjectorRenderer._look_frames(rend)
+    assert (~shown[there]).sum() == 2 * n and n == (3 if fps == 120 else 2)
+    assert {why[i] for i in np.flatnonzero(there & ~shown)} == {
+        "dark for a moment, to see whether the ball is really there"}
+    gone = np.flatnonzero(shown & (t > 3.2) & (t < 6.0))              # one that is not loses it, for good
+    assert t[gone.max()] - 3.2 < app.OPEN_S + delay + 4 / fps
+    assert "it was our own light" in " ".join(filter(None, why))
+    assert shown[t > 6.15].all()                                      # until it comes back
+
+
+def test_a_look_that_was_too_short_gets_longer(scripted):
+    """Our light comes 15 ms sooner than set: the picture believed dark shows a lit ball, which the tracker does not
+    know without the mask. That costs the marker once, not at every look."""
+    drawn, tr = [], None
+
+    def path(t):
+        lit = [on for a, on in drawn if a + 0.045 <= t + 1e-9]
+        return (2.0, 1.2) if not (lit and lit[-1]) or tr.masks[-1].any() else None
+
+    rend, tr = scripted(path)
+    _learn(rend)
+    for i in range(60, 420):
+        drawn.append((i / 60, bool(rend.render(i / 60, FRAME).any())))
+    shown = np.array([on for _, on in drawn])
+    assert 0.88 < shown[10:120].mean() < 0.97 and shown[120:].mean() > 0.945 and rend.light == "learnt"
 
 
 def test_mask_is_withheld_only_while_it_would_hide_the_ball(scripted):
@@ -338,27 +396,22 @@ def test_mask_is_withheld_until_the_balls_colour_is_known(scripted):
     assert tr.masks[-1].any()
 
 
-def test_light_that_may_or_may_not_be_on_counts(cam, H):
+def test_light_that_may_or_may_not_be_on_counts():
     """Camera and projector are not in step: within the slack of a change, both pictures are masked."""
-    own, out = app._OwnLight(H, 960, 540), np.zeros((PROJ_H, PROJ_W, 3), np.uint8)
-    a, b = out.copy(), out.copy()
-    a[300:320, 300:320] = GREEN
-    b[300:320, 900:920] = GREEN
-    own.drawn(1.0, a, [(300, 300, 320, 320)])
-    own.drawn(1.1, b, [(900, 300, 920, 320)])
-    own.drawn(1.2, out, [])
+    own = app._OwnLight(960, 540)
+    a, b = (np.float32([[x, 300], [x + 20, 300], [x + 20, 320], [x, 320]]) for x in (300, 700))
+    own.drawn(1.0, [a])
+    own.drawn(1.1, [b])
+    own.drawn(1.2, [])
     s = app.LIGHT_SLACK_S / 2
     n = [cv2.connectedComponents(own.seen_at(t))[0] - 1
          for t in (1 - 4 * s, 1 - s, 1.05, 1.1 - s, 1.1 + s, 1.15, 1.2 + s, 1.2 + 4 * s)]
     assert n == [0, 1, 1, 2, 2, 1, 1, 0]
-    assert [own.steady_at(t) for t in (1.05, 1.15, 1.2 - s, 1.2 + s, 1.3)] == [True, True, False, False, True]
+    assert [own.steady_at(t, 2 * s) for t in (1.05, 1.15, 1.2 - s, 1.2 + s, 1.3)] == [True, True, False, False, True]
+    assert own.steady_at(1.15, 0.04) and not own.steady_at(1.15, 0.06)
     for i in range(1000):                                             # the history does not grow
-        own.drawn(2.0 + i / 60, a, [(300, 300, 320, 320)])
+        own.drawn(2.0 + i / 60, [a])
     assert len(own._on) < 100
-    edge = out.copy()
-    edge[:4, :4] = GREEN
-    own.drawn(20.1, edge, [(0, 0, 4, 4)])
-    assert own.seen_at(20.2).any()
 
 
 def test_frames_belong_to_the_caller(scripted):
@@ -394,14 +447,25 @@ def test_learn_light_shows_spots_on_the_empty_wall_and_ends(scripted, fps):
     assert not lit[0] and not lit[-1] and lit[k[0]:k[-1] + 1].all()
     assert cv2.connectedComponents(_marker(outs[k[0]]).astype(np.uint8))[0] - 1 == np.prod(app.LEARN_GRID)
     # the tracker saw no frame of a time before our first dark picture landed (the desktop may be on the wall),
-    assert tr.times[0] >= MTP + app.LIGHT_SLACK_S
-    # then a clean wall, then the spots with a mask, and no frame of which it is not known
+    # then a clean wall, then the spots with a mask, and no frame of which it is not known: whatever the true
+    # delay is between 40 and 80 ms, the wall was as the mask says
     seen = np.array([m.any() for m in tr.masks])
-    assert not seen[0] and seen.sum() * 1.0 / fps > 0.15 and (~seen).sum() / fps > 0.15
-    for m, tt in zip(tr.masks, tr.times):
-        i = np.searchsorted(np.arange(len(outs)) / fps + MTP, [tt - app.LIGHT_SLACK_S, tt + app.LIGHT_SLACK_S],
-                            side="right") - 1
-        assert m.any() == all(lit[max(j, 0)] and j >= 0 for j in i)
+    assert not seen[0] and seen.sum() * 1.0 / fps > 0.2 and (~seen).sum() / fps > 0.2
+    drawn = np.arange(len(outs)) / fps
+    for delay in (0.04, 0.05, MTP, 0.07, 0.08):
+        i = np.searchsorted(drawn + delay, np.array(tr.times) + 1e-9, side="right") - 1
+        assert i.min() >= 0 and (lit[i] == seen).all(), delay
+
+
+@pytest.mark.parametrize("fit", [
+    [(1.0, -32.0, 32.0, 223.0), (1.0, -53.0, 56.0, 255.0), (1.0, -32.0, 32.0, 223.0)],       # seen: 50 ms, 3x
+    [(1.0, 0.0, 3.1, 179.0), (1.0, -1.0, 18.9, 217.0), (1.0, 0.0, 3.1, 179.0)],              # seen: 50 ms, 0.5x
+    [(1.1, 0.0, 30.0, 170.0), (1.3, 0.0, 60.0, 170.0), (1.1, 0.0, 30.0, 170.0)]], ids=["darker", "nothing", "vague"])
+def test_a_model_that_is_not_our_light_is_refused(scripted, fit):
+    rend, tr = scripted(lambda t: None)
+    tr.pm.fit = fit
+    _learn(rend)
+    assert "motion_to_photon_s" in rend.light and not rend._learnt
 
 
 def test_learn_light_says_when_it_failed(scripted):
@@ -421,12 +485,15 @@ def test_learn_light_says_when_it_failed(scripted):
 
 # ---------------------------------------------------------------- set-up errors
 def test_unusable_calibrations_are_refused_with_a_reason(cam, H):
-    far = np.array([[1, 0, 5000], [0, 1, 0], [0, 0, 1.0]]) @ H
+    left = apply_h(H, [[0, 0], [0, PROJ_H]])[:, 0].min()
+    far, sliver, part = (np.array([[1, 0, dx], [0, 1, 0], [0, 0, 1.0]]) @ H for dx in (5000, 930 - left, 860 - left))
+    app.ProjectorRenderer(part, cam)
     fold = H.copy()
     fold[2] = [0.002, 0, -1.0]                                        # horizon at x = 500 px, inside the picture
     for bad, why in ((None, "no projector calibration"), ("x", "3x3"), (np.eye(2), "3x3"), (H * np.nan, "3x3"),
                      (np.zeros((3, 3)), "degenerate"), (np.outer([1, 2, 1.0], [1, 0, 1.0]), "degenerate"),
-                     (fold, "horizon"), (far, "outside the 960x540 camera image")):
+                     (fold, "horizon"), (far, "outside the 960x540 camera image"),
+                     (sliver, "outside the 960x540 camera image")):
         with pytest.raises(ValueError, match=why):
             app.ProjectorRenderer(bad, cam)
     for bad in (None, H):
@@ -455,56 +522,76 @@ def test_equivalent_and_mirrored_calibrations_work(monkeypatch, cam, H, change):
 CROSS = np.array([[1.0, 0.1, 0.0], [0.1, 1.0, 0.1], [0.0, 0.1, 1.0]], np.float32)     # projector -> camera colours
 
 
-@pytest.fixture(scope="module")
-def room():
-    sim = ProjectorCameraSim(11)
-    return sim, calibrate(sim.capture)
+REST = (2.0, 1.2)
 
 
-def _with_light(img, out, sim, k):
-    """The camera picture with the projector frame `out` on the wall and on the ball: a surface reflects its
-    colour times the light on it, so grey levels grow by 1 + k x light (k = 1: as bright as the room)."""
-    if out is None or not out.any() or k == 0:
-        return img
-    lit = cv2.warpPerspective(out, sim.H_cam_from_proj, (img.shape[1], img.shape[0])).astype(np.float32) / 255
-    return np.clip(img * (1 + k * (lit @ CROSS.T)), 0, 255).astype(np.uint8)
+class _Still:
+    """A ball at rest, or none."""
+    duration = 0.2
 
-
-class _Nobody:
-    duration = 1.0
+    def __init__(self, at):
+        self.at = at
 
     def pos(self, t):
-        return np.full((np.atleast_1d(t).size, 2), -6.0)
+        return np.tile(self.at, (np.atleast_1d(t).size, 1)).astype(float)
 
 
-def _loop(room, scene, k, learn, seconds, mtp=MTP):
+@pytest.fixture(scope="module")
+def room():
+    """Simulated camera and projector, the calibration, and some pictures of the wall without and with a ball."""
+    sim = ProjectorCameraSim(11)
+    empty, ball = ([f.image for f in render_clip(_Still(at), sim.cam, 60.0, CLEAN, 11)] for at in ((-6, -6), REST))
+    return SimpleNamespace(sim=sim, H=calibrate(sim.capture), empty=empty, ball=ball)
+
+
+def _picture(room, img, out, k, wall=None, dim=1.0):
+    """The camera picture `img` with a board of another colour behind the ball at rest, the room light x `dim`, and
+    the projector frame `out` on the wall and on the ball: a surface reflects its colour times the light on it
+    (k = 1: our light is as bright as the room was before it was dimmed)."""
+    img = cv2.convertScaleAbs(img, alpha=dim)
+    if wall is not None:
+        x, y = room.sim.cam.to_img(np.array([REST]))[0].astype(int)
+        board = img[y - 90:y + 90, x - 120:x + 120]
+        board[cv2.subtract(board[..., 2], board[..., 0]) <= 90 * dim] = np.uint8(np.multiply(wall, dim))
+    lit = None if out is None else cv2.warpPerspective(out, room.sim.H_cam_from_proj, img.shape[1::-1])
+    if lit is not None and lit.any():
+        x, y, w, h = cv2.boundingRect(lit[..., 1])
+        at = np.s_[y:y + h, x:x + w]
+        img[at] = np.clip(img[at] * (1 + k / dim * (lit[at] / 255.0 @ CROSS.T)), 0, 255)
+    return img
+
+
+def _learnt(room, k, delay=MTP, wall=None):
+    """A renderer that has learnt the light, what it drew [(time on the wall, frame)], and the time."""
+    rend, log, t, i = app.ProjectorRenderer(room.H, room.sim.cam), [(-9.0, None)], 0.0, 0
+    while rend.learning:
+        t = i / 60
+        img = _picture(room, room.empty[i % len(room.empty)], _on_wall(log, t), k, wall)
+        log.append((t + delay, rend.learn_light(t, img)))
+        i += 1
+    assert rend.light == "learnt"
+    return rend, log, i / 60
+
+
+def _on_wall(log, t):
+    return [out for a, out in log if a <= t + 1e-9][-1]
+
+
+def _loop(room, scene, seconds, k=1.5, clock=lambda i, t: t):
     """Errors (cm) of the marker against the true ball when the light lands, NaN where there is none; of the
-    measured position; and, for each frame without the ball in the picture, whether a marker was drawn."""
-    sim, H = room
-    rend = app.ProjectorRenderer(H, sim.cam)
-    log = [(-9.0, None)]
-    t0 = 0.0
-    if learn:
-        wall = [f.image for f in render_clip(_Nobody(), sim.cam, 60.0, CLEAN, 11)][:50]
-        i = 0
-        while rend.learning:
-            t0 = i / 60
-            on = [o for a, o in log if a <= t0 + 1e-9][-1]
-            log.append((t0 + mtp, rend.learn_light(t0, _with_light(wall[i], on, sim, k))))
-            i += 1
-        assert rend.light == "learnt"
-        t0 += 1 / 60
+    measured position; and, for each frame without the ball in the picture, whether a marker was drawn.
+    clock(frame, time) -> what the camera says."""
+    rend, log, t0 = _learnt(room, k)
     err, ball, hidden = [], [], []
-    for f in render_clip(scene, sim.cam, 60.0, CLEAN, 11):
+    for i, f in enumerate(render_clip(scene, room.sim.cam, 60.0, CLEAN, 11)):
         if f.t > seconds:
             break
         t = f.t + t0
-        on = [o for a, o in log if a <= t + 1e-9][-1]
-        out = rend.render(t, _with_light(f.image, on, sim, k))
-        log.append((t + mtp, out))
+        out = rend.render(clock(i, t), _picture(room, f.image, _on_wall(log, t), k))
+        log = log[-20:] + [(t + MTP, out)]
         if f.t < 0.15:
             continue
-        true = scene.pos(np.array([f.t, f.t + mtp]))
+        true = scene.pos(np.array([f.t, f.t + MTP]))
         if not f.visible:                                             # out of the picture: nothing to be right about
             assert rend.ball_m is None
             hidden.append(out.any())
@@ -512,17 +599,33 @@ def _loop(room, scene, k, learn, seconds, mtp=MTP):
         g = _marker(out)
         ys, xs = np.nonzero(g)
         err.append(np.nan if not g.any() else
-                   np.linalg.norm(sim.world_from_proj([[xs.mean(), ys.mean()]])[0] - true[1]) * 100)
+                   np.linalg.norm(room.sim.world_from_proj([[xs.mean(), ys.mean()]])[0] - true[1]) * 100)
         ball.append(np.nan if rend.ball_m is None else np.linalg.norm(rend.ball_m - true[0]) * 100)
     return np.array(err), np.array(ball), np.array(hidden)
 
 
-@pytest.mark.parametrize("k, learn", [(0.0, False), (1.5, True)], ids=["light_not_seen", "brighter_than_the_room"])
-def test_closed_loop(room, k, learn):
-    """The bench's camera never sees our light; the wall's does. Both must work."""
-    err, ball, _ = _loop(room, default_scenes(11)["pendulum"], k, learn, 1.2)
-    assert np.isfinite(ball).mean() >= 0.95 and np.isfinite(err).mean() >= 0.95
-    assert np.nanpercentile(err, 95) < 2.5 and np.nanmedian(err) < 1.0 and np.nanpercentile(ball, 95) < 1.0
+RED, DARK, ORANGE = (40, 25, 190), (70, 85, 55), (30, 110, 235)           # orange: a poster of the ball's colour
+
+
+@pytest.mark.parametrize("wall, dim, k, delay, stays_s", [
+    (None, 1.0, 1.5, MTP, 0.1), (RED, 1.0, 1.5, MTP, 0.1), (DARK, 1.0, 1.5, MTP, 0.1),
+    (RED, 0.7, 1.5, MTP, 1.15), (DARK, 0.5, 1.5, MTP, 1.15),              # the room got darker after learn_light()
+    (ORANGE, 1.0, 0.5, MTP, 1.15),                                        # the ball's colour is never learnt
+    (None, 1.0, 3.0, 0.045, 0.1), (None, 1.0, 3.0, 0.05, 0.1)],           # the projector is faster than believed
+    ids=["grey", "red", "dark", "red_room_down", "dark_room_down", "orange", "45ms", "50ms"])
+def test_closed_loop_the_marker_goes_when_the_ball_is_taken_away(room, wall, dim, k, delay, stays_s):
+    """A ball at rest is taken away from under its marker. Our light on the empty wall must not keep it alive."""
+    rend, log, t0 = _learnt(room, k, delay, wall)
+    shown = []
+    for i in range(int((0.5 + stays_s + 0.4) * 60)):
+        t = t0 + i / 60
+        img = (room.ball if i < 30 else room.empty)[i % len(room.empty)]
+        out = rend.render(t, _picture(room, img, _on_wall(log, t), k, wall, dim))
+        log = log[-20:] + [(t + delay, out)]
+        shown.append(out.any())
+    assert np.mean(shown[8:30]) > 0.4                                     # it was there
+    assert max(np.flatnonzero(shown)) < 30 + stays_s * 60 and rend.status == "no ball"
+    assert stays_s > 1 or rend.light == "learnt"                          # no false alarm
 
 
 class _Swing:
@@ -537,25 +640,20 @@ class _Swing:
 def test_closed_loop_ball_is_seen_under_a_marker_that_is_right(room):
     """The mask must have the shape of our light: with discs of other frames in it the tracker lost the ball,
     most often when the marker was exactly on it."""
-    err, ball, _ = _loop(room, _Swing(), 1.5, True, 2.8)
-    assert np.isfinite(ball).mean() >= 0.95 and np.isfinite(err).mean() >= 0.98
-    assert np.nanpercentile(err, 95) < 1.5
+    err, ball, _ = _loop(room, _Swing(), 2.8)
+    assert np.isfinite(ball).mean() >= 0.95 and np.isfinite(err).mean() >= 0.96     # it is dark in 4 frames of 160
+    assert np.nanpercentile(err, 95) < 1.5 and np.nanpercentile(ball, 95) < 1.0
 
 
-@pytest.mark.parametrize("glitch", ["stall", "same_time"])
+@pytest.mark.parametrize("glitch", ["stall", "same_time", "back"])
 def test_closed_loop_a_lost_ball_is_found_again_for_good(room, glitch):
     """The prediction is worthless for a moment while our marker is on the ball. The loop must not get stuck in
     marker shown, ball hidden, marker gone, ball found."""
-    sim, H = room
-    rend, lit, t0 = app.ProjectorRenderer(H, sim.cam), [], 0.0
-    for i, f in enumerate(render_clip(default_scenes(11)["pendulum"], sim.cam, 60.0, CLEAN, 11)):
-        if i == 45 and glitch == "stall":
-            t0 = 3600.0
-        t = f.t + t0 if not (glitch == "same_time" and i in (45, 46, 47)) else 44 / 60
-        lit.append(rend.render(t, f.image).any())
-        if i == 90:
-            break
-    assert all(lit[5:45]) and all(lit[56:])
+    clock = {"stall": lambda i, t: t + 3600 * (i >= 45), "back": lambda i, t: t - 0.5 * (i >= 45),
+             "same_time": lambda i, t: t - max(i - 44, 0) / 60 * (i <= 47)}[glitch]
+    err, _, _ = _loop(room, default_scenes(11)["pendulum"], 1.4, clock=clock)
+    lit = np.isfinite(err)                                                # from frame 9 on
+    assert lit[:35].all() and lit[47:].sum() >= len(lit) - 47 - 2, np.flatnonzero(~lit) + 9
 
 
 class _Through:
@@ -571,7 +669,7 @@ def test_closed_loop_ball_leaves_the_picture_and_returns(room):
     """Our light goes out with it: no crash, no marker without a ball, and the marker comes back with the ball.
     Known limit, in the tracker: it takes the size of the ball cut by the picture's edge for the ball's own, and
     then loses it for a few frames at a time under our light (measured in about 80% of the frames, not all)."""
-    err, ball, hidden = _loop(room, _Through(), 1.5, True, 1.7)
+    err, ball, hidden = _loop(room, _Through(), 1.7)
     assert len(hidden) > 20 and hidden.mean() < 0.2
     k = np.flatnonzero(np.isnan(ball))                                # never lost before it left
     assert np.isfinite(ball).mean() > 0.6 and k.min() > 40
