@@ -409,6 +409,9 @@ def test_light_that_may_or_may_not_be_on_counts():
     assert n == [0, 1, 1, 2, 2, 1, 1, 0]
     assert [own.steady_at(t, 2 * s) for t in (1.05, 1.15, 1.2 - s, 1.2 + s, 1.3)] == [True, True, False, False, True]
     assert own.steady_at(1.15, 0.04) and not own.steady_at(1.15, 0.06)
+    for x, t, under in ((310, 1.05, True), (299.2, 1.05, True), (297, 1.05, False), (310, 1.107, True),
+                        (310, 1.15, False)):
+        assert own.covers((x, 310.0), t) == under, (x, t)
     for i in range(1000):                                             # the history does not grow
         own.drawn(2.0 + i / 60, [a])
     assert len(own._on) < 100
@@ -460,7 +463,8 @@ def test_learn_light_shows_spots_on_the_empty_wall_and_ends(scripted, fps):
 @pytest.mark.parametrize("fit", [
     [(1.0, -32.0, 32.0, 223.0), (1.0, -53.0, 56.0, 255.0), (1.0, -32.0, 32.0, 223.0)],       # seen: 50 ms, 3x
     [(1.0, 0.0, 3.1, 179.0), (1.0, -1.0, 18.9, 217.0), (1.0, 0.0, 3.1, 179.0)],              # seen: 50 ms, 0.5x
-    [(1.1, 0.0, 30.0, 170.0), (1.3, 0.0, 60.0, 170.0), (1.1, 0.0, 30.0, 170.0)]], ids=["darker", "nothing", "vague"])
+    [(1.1, 0.0, 30.0, 170.0), (1.3, 0.0, 60.0, 170.0), (1.1, 0.0, 30.0, 170.0)],
+    [(1.0, -53.0, 4.0, 255.0)] * 3], ids=["darker", "nothing", "vague", "clearly darker"])
 def test_a_model_that_is_not_our_light_is_refused(scripted, fit):
     rend, tr = scripted(lambda t: None)
     tr.pm.fit = fit
