@@ -387,6 +387,28 @@ def test_reset_ends_the_wait():
     assert tr.update(img, 21 / 60, mask) is not None
 
 
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_a_ball_that_comes_back_cut_by_the_picture_edge_gets_its_full_size(side):
+    """With the projector on: the ball leaves, the track is dropped, and the first view of the next track is
+    cut by the picture edge. The size learnt from it is too small, until the ball is seen whole in the open."""
+    def path(i):
+        x = 60.0 - 6 * i if i < 15 else -60.0 if i < 55 else 0.3 * R + 5 * (i - 55)
+        return (x if side == "left" else W - 1 - x, 110.0)
+    tr, sizes = BallTracker(), []
+
+    class Recorder:
+        def update(self, *frame):
+            det = tr.update(*frame)
+            sizes.append(tr.r)
+            return det
+    out = _closed_loop(Recorder(), path, n=80)
+    assert all(det is None for _, det, _ in out[30:55]) and sizes[54] is None      # dropped, size forgotten
+    assert next(r for r in sizes[55:] if r is not None) < 0.85 * R                 # cut by the edge
+    assert abs(sizes[-1] / R - 1) < 0.1
+    for c, det, _ in out[58:]:
+        assert det is not None and np.linalg.norm(det.px - c) < 3.0
+
+
 def test_a_mask_of_another_size_than_the_picture_hides_everything():
     """Which pixels are our own is not known then: nothing is measured (a ball seen may be the one we
     drew), the track coasts as for any missed frame, and goes on when the mask fits again."""
