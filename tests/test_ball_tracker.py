@@ -555,18 +555,21 @@ def _rest(tr, i0=0, n=10, c=(100, 120), extra=None):
     return i0 + n
 
 
-@pytest.mark.parametrize("dist, r, colour", [
-    (30, R, (85, 140, 235)),          # paler than the ball
-    (30, R, ORANGE), (24, R, ORANGE), (60, R, ORANGE),
-    (30, 1.2 * R, ORANGE),            # larger: measured again from its saturated pixels, still the same blob
+@pytest.mark.parametrize("dist, r, colour, since", [
+    (30, R, (85, 140, 235), 5),       # paler than the ball
+    (30, R, ORANGE, 5), (24, R, ORANGE, 5), (60, R, ORANGE, 5),
+    (30, 1.2 * R, ORANGE, 5),         # larger: measured again from its saturated pixels, still the same blob
+    (30, R, ORANGE, 19),              # put down in the last frame that shows the ball
+    (17, R, ORANGE, 5),               # almost touching
+    (13, 5.0, ORANGE, 5),             # smaller, its centre within one ball diameter
 ])
-def test_a_disc_that_stood_beside_the_resting_ball_does_not_take_over_its_track(dist, r, colour):
+def test_a_disc_that_stood_beside_the_resting_ball_does_not_take_over_its_track(dist, r, colour, since):
     """The ball is taken away: the disc beside it is not the ball. It may be locked once the track is
     lost, and then as a new one: the wall never computes a speed from the jump."""
     tr, live = BallTracker(), LiveKinematics()
     for i in range(40):
         img = _wall()
-        if i >= 5:                                                # the ball is found first
+        if i >= since:                                            # the ball is found first
             _ball(img, (100 + dist, 100), r=r, colour=colour)
         if i < 20:
             _ball(img, (100, 100))
@@ -593,9 +596,25 @@ def test_a_slowly_rolling_ball_is_not_a_disc_that_stood_beside_it():
     assert old > 10
 
 
+def test_a_disc_beside_the_place_where_the_ball_leaves_the_picture_does_not_take_over_its_track():
+    """Last seen half cut by the picture edge, so not whole; the disc is more than one diameter away."""
+    tr = BallTracker()
+    for i in range(26):
+        img = _ball(_wall(), (300, 136))
+        if i < 20:
+            _ball(img, (320 - max(0, 19 - i) * 5, 110))
+        det = tr.update(img, i / 60)
+        if i < 20:
+            assert det is not None and abs(det.px[1] - 110) < 2.0
+        else:
+            assert det is None or det.predicted
+        if i == 19:
+            assert tr.last.area < 0.6 * np.pi * R ** 2
+
+
 def test_the_other_part_of_the_ball_beside_a_thin_pole_is_still_the_ball():
     """A pole splits the ball into two blobs, and the tracker measures one. When that one is covered the
-    other was there all along, but the two fit into one ball: the track goes on with it."""
+    other was there all along, but the ball was not seen whole: the track goes on with it."""
     r, tr = 10.0, BallTracker(ball_radius_px=10.0)
     for i in range(24):
         img = _ball(_wall(), (100, 100), r=r)
@@ -607,8 +626,21 @@ def test_the_other_part_of_the_ball_beside_a_thin_pole_is_still_the_ball():
         det = tr.update(img, i / 60)
         assert det is not None and np.linalg.norm(det.px - (100, 100)) < 0.8 * r
         if i == 15:
-            assert abs(det.px[0] - 100) > 0.3 * r and len(tr.prev_cands) + len(tr.prev_all) >= 2
+            assert abs(det.px[0] - 100) > 0.3 * r and len(tr.prev_all) == 2
             measured = det.px[0]
+
+
+def test_a_ball_rolling_behind_a_net_is_measured_in_every_frame():
+    """Crossed bars cut it into parts on a diagonal, and the track changes from one to the other."""
+    r, tr = 10.0, BallTracker(ball_radius_px=10.0)
+    for i in range(60):
+        c = (60 + 1.5 * max(0, i - 8), 100.0)
+        img = _ball(_wall(), c, r=r)
+        for k in range(0, 320, 17):                              # 3 px bars, 14 px meshes, right of the start
+            img[:, max(k, 72):max(k + 3, 72)] = (60, 60, 60)
+            img[k:k + 3, 72:] = (60, 60, 60)
+        det = tr.update(img, i / 60)
+        assert det is not None and not det.predicted and np.linalg.norm(det.px - c) < 0.8 * r
 
 
 def test_a_resting_ball_unseen_for_a_frame_is_not_swapped_for_another_ball():

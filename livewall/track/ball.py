@@ -434,18 +434,13 @@ class BallTracker:
 
     def _stood_beside(self, c: Candidate) -> bool:
         """Was `c` already there, somewhere else, when the ball was last measured? Then it is another
-        object. Two blobs that fit into one ball together may be its parts beside a thin occluder."""
+        object. Only a ball that was not seen whole can have a second part there, within one diameter
+        (behind a pole, a net)."""
         if self.last is None or self.t_meas is None or c.born is None or c.born > self.t_meas:
             return False
         D = self._diam()
-        d = c.centre - self.last.centre
-        n = float(np.linalg.norm(d))
-        if n < 0.5 * D:
-            return False
-        # how far the two reach together along the line that joins them
-        along = [abs(float(b.axis @ d)) / n for b in (c, self.last)]
-        reach = [a * b.length + np.sqrt(max(1 - a * a, 0.0)) * b.width for a, b in zip(along, (c, self.last))]
-        return n + sum(reach) / 2 > 1.2 * D
+        n = float(np.linalg.norm(c.centre - self.last.centre))
+        return n > D or n >= 0.5 * D and self.last.area >= 0.7 * np.pi * (D / 2) ** 2
 
     def _plausible_when_tracking(self, c: Candidate, max_streak: float) -> bool:
         """Relaxed priors for a gated candidate (partial occlusion, blur, vignette). A streak cannot be
