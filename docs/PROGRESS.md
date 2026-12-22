@@ -19,6 +19,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 | 2026-12-22 | C | #20 | One dark and one white orientation cell make a mirrored or turned strip recognisable (`REVERSED`) | AC-3.9 0.4917 → 1 / 0.4917 → 1 PASS; totals 55/0/7 both | reviewer APPROVE, qc PASS (60 fresh seeds: 0 of 7200 reversed strips accepted, before 3575), CI green, **merged** cd77e0e. 16-bit counter, wraps after 18.2 min at 60 fps. Limit: a strip mirrored and turned at once reads normally |
 | 2026-12-22 | A | #22 | Every search box is clipped to the picture and nothing is shown outside it, so the tracker survives a ball that leaves while projecting | No gate moves; totals 55/0/7 both | reviewer APPROVE (after one round: the first version let a paler disc take over the track), qc PASS (60 leaving balls: 44 crashes → 0, 238 frames shown outside → 0, returning ball found 12/40 → 40/40), CI green, **merged** 2d09f32 |
 | 2026-12-22 | E | #21 | `app.G2GResponder` learns the dark level of a small region, answers the LED in the same camera frame and gives a reason for every press it may have spoiled | AC-5.10 MISSING → 1, AC-5.11 MISSING → 0 PASS on both; totals 57/0/5 both | reviewer APPROVE (third look: small LED, leftover brightness, finger with the press), qc PASS (7380 presses with an LED image ≥ 4 px: 131 late, 3 missed, all with a reason), CI green, **merged** d3ebce8. Limits: LED image ≥ 4 px; a finger one frame ahead of the LED makes the latency one frame too short; this mode runs no tracker |
+| 2026-12-22 | A | #19 | The learnt ball size stays open until one whole view agrees with it, so a partial first view does not fix a size that is too small | No gate moves; totals 55/0/7 both | qc PASS on the gates, reviewer CHANGES twice, **closed**. Gain: a wedge as first lock loses 3.4 frames instead of 18.7. Cost: the first right speed comes 9 frames later in 35 of 60 releases from the hand, false speed up to 4 m/s when a larger disc leaves. Simpler: main with `ball_radius_px` from the wall calibration gives the same 0.952 on S3 9040 and takes no disc (0 of 24 clips) |
 
 ## Rounds — round 1
 | Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
@@ -67,5 +68,5 @@ Update after every merge. A fresh session reads this first and continues from "N
 - E: ProjectorRenderer (AC-5.8/5.9, branch wsE/projector-renderer), then the hardware
   CLI (calibrate, app --projector, app --g2g, g2g --video).
 - C: finish #23 (phone-video tool, AC-3.10–3.12), then the filming guide in docs/LATENCY_MEASUREMENT.md (branch wsC/docs-latency).
-- A: finish #19 (ball size from a partial first view), then the false takeover of a ball at rest (below).
+- A: the false takeover of a ball at rest and near the exit (branch wsA/still-ball), then the ball radius from the wall calibration in app.py.
 - Then: combined bench on seeds 0, 1000 and 2000, docs/HANDOFF.md, stop.
