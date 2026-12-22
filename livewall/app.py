@@ -203,7 +203,7 @@ def read_calibration(path) -> dict:
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
         raise ValueError(f"cannot read calibration {path}: {e}") from e
     if not isinstance(d, dict):
-        raise ValueError("calibration JSON must be an object")
+        raise ValueError(f"malformed calibration {path}: it must be a JSON object")
     try:
         if "H_img_from_world" in d:
             H = np.asarray(d["H_img_from_world"], float)
@@ -223,10 +223,10 @@ def read_calibration(path) -> dict:
         size = d.get("image_size")
         if size is not None:
             size = tuple(float(v) for v in size)
-            if len(size) != 2 or not all(np.isfinite(v) and v > 0 for v in size):
+            if len(size) != 2 or not all(np.isfinite(v) and round(v) >= 1 for v in size):
                 raise ValueError("image_size must be [width, height] in pixels")
         width_m, height_m = _opt_positive(d, "width_m"), _opt_positive(d, "height_m")
-    except (TypeError, KeyError, ValueError) as e:
+    except (TypeError, KeyError, ValueError, OverflowError) as e:
         raise ValueError(f"malformed calibration {path}: {e}") from e
     return {"H": H, "image_size": size, "width_m": width_m, "height_m": height_m}
 
