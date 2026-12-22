@@ -6,7 +6,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 - **Round 2** (from main 9d98c74, 2026-12-21; machine: 4-core Xeon 2.3 GHz VM). Baseline seed 0 and
   --seed-start 2000: 50 pass / 5 fail / 7 missing / 3 skip-machine(PASS) / 8 pending hw. Open at the start: AC-2.16–2.18,
   3.9, 5.3 (FAIL); 3.10–3.12, 5.8–5.11 (MISSING).
-- Main now (5e0d057): **62 pass / 0 fail / 0 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000: every software gate of
+- Main now (681c050): **62 pass / 0 fail / 0 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000: every software gate of
   M1–M5 passes.
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
@@ -27,6 +27,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 | 2026-12-22 | E | #26 | `app.ProjectorRenderer`: tracker → wall metres → Predictor at the landing time → a disc in projector pixels, with a mask of our own light, `learn_light()`, and a short look into the dark for a ball seen only under our light | **AC-5.8 MISSING → 1.0 / 1.0, AC-5.9 MISSING → 0.384 / 0.420 cm; totals 62/0/0 both** | reviewer CHANGES, qc BLOCK (marker kept itself alive on an empty wall, three causes) → fixed, both approve (144 take-away clips, marker out within 1.17 s), CI green, **merged** 842e4d3. All light results are simulated. A delay set 10 ms wrong costs markers (a slow ball 0.975 → 0.869) and makes them shake by up to 5 cm |
 | 2026-12-22 | E | #29 | The runbook's commands exist and run headless on synthetic input: `calibrate`, `app --projector FILE --display N`, `app --g2g`, `g2g --video FILE` (new `livewall/hardware.py`) | none moves; 62/0/0 both | reviewer CHANGES (three ways to go wrong without a word in the first session: a wrong calibration file with an error of 0.02 px after late pictures, marks clicked in a 320 px window on Windows, webcam 0 whatever was calibrated) → fixed, APPROVE; qc PASS in its own simulated room (worst calibration error 0.80 cm over 14 rooms, no wrong mapping saved in 108 disturbed runs, latency median and p95 within 1.4 ms), CI green, **merged** 84dde24. Nothing has seen a real camera, projector or Windows. Open from qc: marks clicked from the wrong corner (#31); the marker jumps 2–9 cm on some frames of a slow roll or swing, the same on main before (Q-17, next PR) |
 | 2026-12-22 | C | #30 | `docs/LATENCY_MEASUREMENT.md`: how to film the latency test, what every message means, how the delay goes into the app; `video.py` messages name the command-line options | none moves; 62/0/0 both | reviewer CHANGES twice (the projector's own settings belong to the delay; slow webcams make the median too long; an early finger beside a red LED is never noticed; "try 17 ms more" could hide a wrong measurement) → fixed, APPROVE; qc PASS (guide followed step by step in simulation, 21 film cases equal to main), CI green, **merged** 5e0d057. Nobody has followed it with real devices |
+| 2026-12-22 | E | #31 | `calibrate` refuses marks clicked from another corner; `app --g2g --log` keeps an old log when a run ends before any press; damaged room files, marks outside the picture and unwritable paths get a reason | none moves; 62/0/0 both | reviewer APPROVE with a better rule for the corners (wrong starts accepted 507 → 20 of 116,228 level views), taken; qc BLOCK (the log of the last film was emptied by a refused start, main too) → fixed, both approve (0 of 184,000 wrong orders accepted, 1021 tests), CI green, **merged** 681c050. A camera high up and far to the side can be refused with the right order |
 
 ## Rounds — round 1
 | Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
@@ -90,7 +91,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 ## Next (round 2, see AGENTS.md › Backlog)
 - Owner QC 2026-12-20 (D-020): referee fixes for Q-1, Q-2, Q-3, Q-8, Q-9, Q-10, Q-13; new
   projector-readiness gates AC-3.9–3.12, AC-5.8–5.11 (D-021). MILESTONE → M1 (all M1 gates pass on every seed set), RATCHET = every gate passing now.
-- E: #31 (marks from the wrong corner, old log kept, clearer refusals), then the PR against the marker jumps: our own light on part of the ball shifts
-  the measured centre and the predictor follows it (Q-17).
+- E: the PR against the marker jumps (branch wsE/marker-own-light): our own light on part of the ball shifts the measured centre and the predictor
+  follows it (Q-17).
 - A: done for this round. The best next step is the ball radius from the wall calibration (see the follow-ups).
 - Then: combined bench on seeds 0, 1000 and 2000, docs/HANDOFF.md, stop.
