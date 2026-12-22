@@ -6,8 +6,8 @@ Update after every merge. A fresh session reads this first and continues from "N
 - **Round 2** (from main 9d98c74, 2026-12-21; machine: 4-core Xeon 2.3 GHz VM). Baseline seed 0 and
   --seed-start 2000: 50 pass / 5 fail / 7 missing / 3 skip-machine(PASS) / 8 pending hw. Open at the start: AC-2.16–2.18,
   3.9, 5.3 (FAIL); 3.10–3.12, 5.8–5.11 (MISSING).
-- Main now (8cac72e): **60 pass / 0 fail / 2 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000. Missing: AC-5.8/5.9
-  (#26: both pass there on every seed tried, but a marker could keep itself alive on an empty wall; being fixed).
+- Main now (842e4d3): **62 pass / 0 fail / 0 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000: every software gate of
+  M1–M5 passes.
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
 
@@ -24,6 +24,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 | 2026-12-22 | C | #27 | What the final reviews of #23 found can be told to the user: presses that could not be timed and an answer more than 100 ms over the median are listed, HDR films are refused | No gate moves; totals 60/0/2 both | reviewer APPROVE (2997 films with a wall that falls behind: the only silent ones hide a press), qc PASS (25 good films as before, 18 faulty ones all listed), CI green, **merged** f8e5598. An HDR film without a colour tag in the file is not recognised |
 | 2026-12-22 | A | #25 | A blob that was already there, somewhere else, when the ball was last measured is another object; only a ball not seen whole can have a second part within one diameter | No gate moves; totals 60/0/2 both. A disc beside a vanishing ball is taken in 8 of 222 clips (129 before) | reviewer APPROVE (after one round: the first version refused the ball behind crossed bars), qc PASS (308 paired clips identical, 280 own clips: 105 → 6 taken), CI green, **merged** f4b7a92. Price: a track that sits on a wrong object comes back about 6 frames later; a half-hidden ball beside a disc that almost touches it is still taken (11 of 33) |
 | 2026-12-22 | A | #28 | Test only: the two limits of the rule from #25 are pinned. The planned change, a wider size limit for a ball under our own light, is dropped: 2 px for every lit blob brings back a ball that returns from the picture's edge (measured in 0.46 → 1.00 of the last third), but more hands and discs are taken for the ball (607 → 839 frames in 80 clips with a hand, 324 → 406 in 40 with a larger disc); only for blobs entirely under our light it costs nothing and gains nothing | No gate moves; totals 60/0/2 | reviewer APPROVE (8 mutations caught), qc PASS, CI green, **merged** 8cac72e |
+| 2026-12-22 | E | #26 | `app.ProjectorRenderer`: tracker → wall metres → Predictor at the landing time → a disc in projector pixels, with a mask of our own light, `learn_light()`, and a short look into the dark for a ball seen only under our light | **AC-5.8 MISSING → 1.0 / 1.0, AC-5.9 MISSING → 0.384 / 0.420 cm; totals 62/0/0 both** | reviewer CHANGES, qc BLOCK (marker kept itself alive on an empty wall, three causes) → fixed, both approve (144 take-away clips, marker out within 1.17 s), CI green, **merged** 842e4d3. All light results are simulated. A delay set 10 ms wrong costs markers (a slow ball 0.975 → 0.869) and makes them shake by up to 5 cm |
 
 ## Rounds — round 1
 | Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
@@ -66,6 +67,9 @@ Update after every merge. A fresh session reads this first and continues from "N
   Weak clips on main: S2 58020 (AC-2.6 0.589 incline, 2 wrong frames on the pendulum), S2 73000 (AC-2.6 0.210), S4 47000 (AC-1.10 0.923).
 - app.py: ball radius from the wall calibration (0.033 m × scale): S3 9040 availability 0.548 → 0.952, held ball beside a larger disc 6 → 0 of
   24. Measure first: a ball held 0.5–1.5 m in front of the wall, which scale to use under perspective, another ball size.
+- projector mode: `learn_light()` could note which camera frame first shows the spots and use that for the mask (at 50 ms true and 60 set, the
+  mask alone moved gives 0.82 → 0.89 on throws). The mask's rim of 1 px costs a slow ball markers when the delay is 10 ms too short (2 px: 0.935
+  instead of 0.869), but 2 px loses fast swings. From 2x the room light on, a resting ball is lost now and then (0.78).
 - app.py: the wall mapping is built once; after a change of the camera's picture size the metres are off by the scale.
 - glass2glass.py `pair_events`: refuse an event whose response is already high at its onset, and do not pair a refused press with the next answer.
 - glass2glass.py barcode: white is normalised mostly from the left end, so reads drop when the right edge is > 35% darker.
@@ -80,8 +84,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 ## Next (round 2, see AGENTS.md › Backlog)
 - Owner QC 2026-12-20 (D-020): referee fixes for Q-1, Q-2, Q-3, Q-8, Q-9, Q-10, Q-13; new
   projector-readiness gates AC-3.9–3.12, AC-5.8–5.11 (D-021). MILESTONE → M1 (all M1 gates pass on every seed set), RATCHET = every gate passing now.
-- E: #26 ProjectorRenderer (AC-5.8/5.9): a ball seen only under our own light must be confirmed in the open; then the hardware
-  CLI (calibrate, app --projector, app --g2g, g2g --video; branch wsE/hardware-commands).
+- E: the hardware commands (calibrate, app --projector, app --g2g, g2g --video; branch wsE/hardware-commands).
 - C: the filming guide docs/LATENCY_MEASUREMENT.md (branch wsC/docs-latency), after the commands are final.
 - A: done for this round. The best next step is the ball radius from the wall calibration (see the follow-ups).
 - Then: combined bench on seeds 0, 1000 and 2000, docs/HANDOFF.md, stop.
