@@ -164,6 +164,7 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Proposed separate round once the owner agrees, since it changes what the display shows: make the
   start/stop guards asymmetric, or add an orientation cell, so a reversed read always fails the
   guards.
+- **Done in round 2 (#20):** the strip carries an orientation mark; a mirrored or turned strip is refused (AC-3.9 = 1).
 
 
 ## Q-13 (2026-12-19) AC-2.3 scores inf when the pendulum's third zero crossing falls on the last frame
@@ -193,3 +194,16 @@ you think the gate or the referee is wrong. Never change a protected file instea
   availability 0.9974, 2 clips below 0.95 (0.850, 0.910); main has all 150 below 0.95.
 - Ask: should frames where the ball cannot be told apart from our own light on never-seen wall count
   against availability, or be treated like frames where the ball is not visible?
+
+## Q-15 (2026-12-22) No suite has a second object that looks like the ball
+- Not a gate failure: all 62 software gates pass on seeds 0 and 2000. This is what they cannot see.
+- The tracking suites have one ball, posters and our own trail. They have no second ball-like object, no net or bars in front of the
+  ball, no hand that takes the ball away, and no ball that comes back cut by the picture's edge under our light.
+- Found by the reviewers' and builders' own clips on main (drawn, not from the bench):
+  - a hand that picks the ball up under our light: 607 frames measured on the hand in 80 clips, a false speed above 1 m/s in 21;
+  - a larger disc sliding over a held ball under our light: a false speed in 30 of 40 clips;
+  - the ball vanishes beside another disc: the disc is taken in 8 of 222 clips (129 before #25);
+  - the ball comes back cut by the edge under our light: measured in about half of the frames.
+- AC-5.8/5.9 count about one second per clip, so they do not contain the short dark look of the projector mode (once a second on a
+  resting ball, 3–5 % of the markers), and their camera never sees the projected light.
+- Ask: add a suite with a second ball-like object, a net and a hand, and let APP_PROJ's camera see the projected light for 3 s or more?
