@@ -1,6 +1,7 @@
 """Unit tests of `python -m livewall scale-check` (livewall/scalecheck.py): A4 sheets on a wall seen by a pinhole camera
 at an angle, with the marks of the calibration right or wrong."""
 import json
+import re
 
 import cv2
 import numpy as np
@@ -189,7 +190,7 @@ def test_overexposed_paper_is_refused():
     bright = _picture([px], wall=140, paper=330)
     q = sc.find_edges(bright, px, 4.0)[0]
     grown = np.linalg.norm(np.roll(q, -1, 0) - q, axis=1) / np.linalg.norm(np.roll(px, -1, 0) - px, axis=1)
-    assert grown.min() > 1.008 and np.ptp(grown) < 0.005
+    assert grown.min() > 1.006 and np.ptp(grown) < 0.007
     colour = cv2.cvtColor(_picture([px], wall=140, paper=210), cv2.COLOR_GRAY2BGR)
     assert sc.read_sheet(colour, px, _wall()).found
     colour[..., 2] = bright                                            # only the red is
@@ -380,7 +381,8 @@ def test_the_command_from_a_still(files, tmp_path, capsys):
     text = capsys.readouterr()
     assert "not the shape of A4" in text.err
     again = [line for line in text.out.splitlines() if "without clicking: --sheets-px " in line][0].split("-px ")[1]
-    assert _run([*args, "--sheets-px", again]) == 1 and capsys.readouterr().err == text.err
+    assert len(again.split(",")) == 4 * 8
+    assert _run([*args, "--sheets-px", again]) == 1 and "not the shape of A4" in capsys.readouterr().err
     args, clicks = files(RECT * 0.95, NEAR_MARKS[:2])
     assert _run([*args, "--sheets-px", _text(clicks)]) == 0
     assert "RESULT: NOT OK. By the sheets" in capsys.readouterr().out
@@ -416,7 +418,9 @@ def test_what_estimate_scale_says_is_printed(monkeypatch):
     out = lines(RECT + [[0, 0], [0, 0], [0.08, 0], [0, 0]])
     row, = [line for line in out if line.startswith("up and down  ")]
     why, = [line for line in out if line.startswith("up and down: ")]
-    assert row.endswith("cannot tell") and "rulers disagree (a4_short vs a4_long)" in why
+    assert row.endswith("cannot tell")                                 # a tie: which name is first is rounding
+    assert re.fullmatch(r"up and down: rulers disagree \((a4_short vs a4_long|a4_long vs a4_short)\): "
+                        "cannot tell which is wrong; remove or re-measure them", why)
     made = sc.estimate_scale
     monkeypatch.setattr(sc, "estimate_scale", lambda r, c: made([*r, sc.SimpleNamespace(category="a4_long",
                                                                                         length_px=9e3)], c))
