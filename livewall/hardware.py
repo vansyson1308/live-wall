@@ -59,7 +59,7 @@ MIN_MARK_SIDE_PX = 60        # marks closer than this in the picture: a click er
 ASPECT_WARN = 1.15           # projected picture this far from 16:9: more than a projector 30 degrees off axis
 SKIP_FRAMES = 2              # camera frames thrown away after a new pattern ...
 PREVIEW_EVERY = 3
-MIN_DELAY_MS = 5             # --motion-to-photon-ms: less than this was meant in seconds
+DELAY_MS = 5, 1000           # --motion-to-photon-ms: less than this was meant in seconds; the renderer's limit
 NO_WAIT = 0.25               # the camera's next picture is there within this share of its interval after the work on
                              # one: it was waiting already (fetching it takes some ms) ...
 RATE_KEPT = 0.97             # ... which does not matter if the camera's own rate is kept to this share
@@ -229,15 +229,19 @@ def pattern_capture(frames, settle_s: float):
 
 
 def marks_problem(px) -> str | None:
-    """Why four points cannot be the MARKS in their order, in a picture that is upright and not mirrored."""
+    """Why four points cannot be the MARKS in their order. The picture must not be mirrored, and the lower and the upper
+    side together must run more across than up: else the order that starts at the next corner looks just as good. A
+    camera that is rolled far, or high up and far to the side, can break that with the right order."""
     px = np.asarray(px, float)
     if px.shape != (4, 2) or not np.isfinite(px).all():
         return "four marks are needed"
     side, after = np.roll(px, -1, 0) - px, np.roll(px, -2, 0) - np.roll(px, -1, 0)
     turn = side[:, 0] * after[:, 1] - side[:, 1] * after[:, 0]              # all the same sign: not crossed
     bl, br, tr, tl = px
-    if not (turn.max() < 0 and (br + tr)[0] > (bl + tl)[0] and (bl + br)[1] > (tl + tr)[1]):
-        return "the marks are crossed, mirrored or in another order: " + ", ".join(MARKS)
+    if not (turn.max() < 0 and (br + tr)[0] > (bl + tl)[0] and (bl + br)[1] > (tl + tr)[1]
+            and (br + tr - bl - tl)[0] > abs((br + tr - bl - tl)[1])):
+        return (f"the marks are crossed, mirrored or in another order. The order is {MARKS[0]} first, then "
+                + ", ".join(MARKS[1:]) + ". If that was the order: put the camera upright and nearer the middle")
     if np.linalg.norm(side, axis=1).min() < MIN_MARK_SIDE_PX:
         return f"the marks are less than {MIN_MARK_SIDE_PX} px apart in the picture: too close for a wall scale"
     return None
@@ -247,6 +251,7 @@ def click_marks(picture) -> np.ndarray:
     """The four marks clicked in the laptop window: u takes the last click back, Enter accepts, q gives up."""
     pts: list = []
     seen: set = set()
+    wrong = None                                              # why the last four clicks were not taken
     enlarge(picture.shape[1], picture.shape[0])
 
     def on_mouse(event, x, y, *_):
@@ -255,11 +260,12 @@ def click_marks(picture) -> np.ndarray:
     cv2.setMouseCallback(LAPTOP, on_mouse)
     while True:
         img, why = picture.copy(), marks_problem(pts) if len(pts) == 4 else None
+        wrong = why if len(pts) == 4 else wrong
         for i, p in enumerate(pts):
             cv2.drawMarker(img, (round(p[0]), round(p[1])), (0, 0, 255), cv2.MARKER_CROSS, 20, 1)
             app.label(img, MARKS[i], (round(p[0]) + 8, round(p[1]) - 8))
-        app.draw_hud(img, [f"click the centre of the {MARKS[len(pts)]} mark" if len(pts) < 4 else
-                           why or "Enter: accept", "u take the last click back  q give up"])
+        app.draw_hud(img, (why or (f"click the centre of the {MARKS[len(pts)]} mark" if len(pts) < 4 else
+                                   "Enter: accept")).split(". ") + ["u take the last click back  q give up"])
         cv2.imshow(LAPTOP, img)
         key = cv2.waitKey(20) & 0xFF
         if closed(seen, (LAPTOP,)):
@@ -269,12 +275,18 @@ def click_marks(picture) -> np.ndarray:
         elif key in (10, 13) and len(pts) == 4 and why is None:
             return np.array(pts)
         elif key in (ord("q"), 27):
-            raise Refused("given up at the marks")
+            raise Refused("given up at the marks" + (f": {wrong}" if wrong else ""))
+
+
+def check_inside(px, size) -> None:
+    if not ((np.asarray(px) >= 0) & (np.asarray(px) <= np.array(size) - 1)).all():
+        raise Refused(f"a mark is outside the camera's picture of {size[0]}x{size[1]} px")
 
 
 def make_room(report, size, marks_m, marks_px, webcam: int = 0) -> dict:
     """The content of room.json from an accepted calibration; Refused with the reason if it cannot be used."""
     marks_m, marks_px = np.asarray(marks_m, float), np.asarray(marks_px, float)
+    check_inside(marks_px, size)
     room = {"image_size": list(size), "webcam": webcam,
             "H_img_from_world": estimate_homography(marks_m, marks_px).tolist(),
             "width_m": float(np.ptp(marks_m[:, 0])), "height_m": float(np.ptp(marks_m[:, 1])),
@@ -289,22 +301,30 @@ def make_room(report, size, marks_m, marks_px, webcam: int = 0) -> dict:
 
 def read_room(path) -> dict:
     """room.json, checked; ValueError with the reason."""
-    app.read_calibration(path)
+    size = app.read_calibration(path)["image_size"]
     room = json.loads(Path(path).read_text())
     if "H_cam_from_proj" not in room or not room.get("image_size"):
         raise ValueError(f"{path} has no projector calibration: make it with `python -m livewall calibrate`")
-    if not isinstance(room.setdefault("webcam", 0), int):
-        raise ValueError(f"{path}: \"webcam\" must be a camera index")
-    room_at(room, *(round(v) for v in room["image_size"]))
+    try:
+        if not isinstance(room.setdefault("webcam", 0), int):
+            raise ValueError("\"webcam\" must be a camera index")
+        room["image_size"] = size = [round(v) for v in size]
+        room_at(room, *size)
+    except ValueError as e:
+        raise ValueError(f"{path}: {e}") from e
     return room
 
 
 def room_at(room: dict, width: int, height: int):
     """(H_cam_from_proj, WallCamera) for camera pictures of width x height; ValueError if it is not the same view."""
     wall = app.wall_from_calibration({**room, "H": room["H_img_from_world"]}, width, height)
-    H, (w0, h0) = np.asarray(room["H_cam_from_proj"], float), room["image_size"]
+    try:
+        H = np.asarray(room["H_cam_from_proj"], float)
+    except (TypeError, ValueError, OverflowError) as e:
+        raise ValueError(f"H_cam_from_proj must be a 3x3 matrix of numbers: {e}") from e
     if H.shape != (3, 3):
         raise ValueError("H_cam_from_proj must be a 3x3 matrix")
+    w0, h0 = room["image_size"]
     return np.diag([width / w0, height / h0, 1.0]) @ H, wall
 
 
@@ -316,11 +336,27 @@ def projected_size(room: dict) -> tuple[float, float]:
     return float(top + bottom) / 2, float(left + right) / 2
 
 
+def check_writable(path) -> None:
+    """ValueError if this file cannot be written at the end. It is left as it is, or not there."""
+    p = Path(path)
+    if not p.parent.is_dir():
+        raise ValueError(f"cannot write {p}: there is no folder {p.parent}")
+    try:
+        file = p.resolve()                                    # unlink would remove a link, not what it made
+        try:
+            file.open("x").close()
+        except FileExistsError:                               # also if it appeared just now: then it is not ours
+            file.open("a").close()
+        else:
+            file.unlink()
+    except OSError as e:
+        raise ValueError(f"cannot write {p}: {e.strerror}") from e
+
+
 def calibrate_main(a) -> int:
     def run():
         out = Path(a.out)
-        if not out.parent.is_dir():
-            raise ValueError(f"cannot write {out}: there is no folder {out.parent}")
+        check_writable(out)
         w, h = a.marks_m
         if not (w > 0 and h > 0):
             raise ValueError("--marks-m needs a width and a height in metres")
@@ -331,6 +367,8 @@ def calibrate_main(a) -> int:
         try:
             seen: dict = {}
             frames = app.watched(frames, seen)
+            if a.marks_px is not None and (first := next(frames, None)):
+                check_inside(np.reshape(a.marks_px, (4, 2)), first[1].shape[1::-1])
             capture = pattern_capture(frames, a.settle_ms / 1000)
             print("projecting 24 patterns: keep the camera still and stay out of the picture")
             report = calibrate_report(capture)
@@ -502,7 +540,9 @@ class G2GView:
     def close(self) -> None:
         if self._now is not None:
             self._end()
-        if self.log:
+        if self.log and not self.presses:                     # the file may hold the presses of the film just made
+            print(f"no press was answered: nothing is written to {self.log}")
+        elif self.log:
             Path(self.log).write_text(json.dumps({"presses": self.presses}, indent=1))
             print(f"saved {self.log}: give it to `g2g --video` with --log")
 
@@ -565,10 +605,14 @@ def app_main(a) -> int:
             if a.tracker not in REGISTRY:
                 raise ValueError(f"unknown tracker {a.tracker!r}; known: {', '.join(sorted(REGISTRY))}")
             ms = 1000 * MOTION_TO_PHOTON_S if a.motion_to_photon_ms is None else a.motion_to_photon_ms
-            if not ms >= MIN_DELAY_MS:
-                raise ValueError(f"--motion-to-photon-ms {ms:g}: it is in milliseconds, at least {MIN_DELAY_MS}")
+            if not DELAY_MS[0] <= ms < DELAY_MS[1]:
+                raise ValueError(f"--motion-to-photon-ms {ms:g}: it is in milliseconds, at least {DELAY_MS[0]} and "
+                                 f"less than {DELAY_MS[1]}")
             room = read_room(a.projector)
-            view = ProjectorView(room, ms / 1000, a.tracker)
+            try:
+                view = ProjectorView(room, ms / 1000, a.tracker)
+            except ValueError as e:
+                raise ValueError(f"{a.projector}: {e}") from e
             if live:
                 a.webcam = room["webcam"] if a.webcam is None else a.webcam
             print(f"calibration {a.projector}, made {room.get('made', 'at an unknown time')} with webcam "
@@ -585,8 +629,8 @@ def app_main(a) -> int:
                       "and the marker shakes on a slow ball")
             print(f"motion-to-photon {ms:g} ms", *a.notes, sep="\n- ")
         else:
-            if a.log and not Path(a.log).parent.is_dir():
-                raise ValueError(f"cannot write {a.log}: there is no folder {Path(a.log).parent}")
+            if a.log:
+                check_writable(a.log)
             view = G2GView(a.led_roi, a.log) if a.led_roi else None
             if view is None and a.headless:
                 raise ValueError("--headless needs --led-roi x,y,w,h: nothing can be drawn")
@@ -684,6 +728,8 @@ def latency_lines(res: dict, made: int | None = None, log: dict | None = None) -
         if res["reason"] == "capture_rate_unknown":
             out.append("the file does not say how fast it was filmed: give the phone's rate, for example "
                        "--capture-fps 240")
+        if res["reason"] == "led_never_lights_up":
+            out.append("is the LED region right?")
     out += [f"MAY BE TOO GOOD: {w}" for w in s["may_be_too_good"]]
     out += [f"warning: {w}" for w in res["warnings"] if w not in s["may_be_too_good"]]
     return out + ["measured in latency-test mode: no tracker ran, its time per frame comes on top"
