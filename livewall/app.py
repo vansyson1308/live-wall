@@ -503,6 +503,7 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
 #
 # In front of a wall of the ball's colour there is no marker. The ring would cut a disc out of that wall that looks
 # like a ball, and the tracker's memory of that wall takes in our light: with the ball gone, a marker stayed on it.
+# The ball's colour is all that the tracker takes for it, so this holds for yellow paint, wood and an open hand too.
 #
 # Feedback (SPEC 4.3). The camera sees our light. What it sees in the frame taken at t is not the frame we
 # are drawing now but the one that was on the wall at t: a frame drawn from the camera frame of time t0
@@ -598,8 +599,8 @@ class ProjectorRenderer:
                 px = self._centre(np.asarray(det.px, float), camera_frame, lit)
                 if px is None:
                     self.status, self._follows = "no ball", False
-                    problem = ("too much of the ball's colour here: a wall like the ball, or the ball is far in "
-                               "front of the wall")
+                    problem = ("too much of the ball's colour here: a yellow, orange, red or wooden wall, an open hand "
+                               "behind the ball, or the ball is far in front of the wall")
                 else:
                     self.ball_m = self.cam.to_world(px[None])[0]
                     self.predictor.push(t, self.ball_m)

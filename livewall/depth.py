@@ -52,6 +52,24 @@ the ball's distance from the wall varies by less than PLANAR_SD_M (SD over the c
 The camera looks along the wall normal, so the distance from the wall is cam.pos[2] - Z and its SD is
 the SD of the depth Z = f R / r.
 
+  * The clip. A session has no end, so the clip is the last PLANAR_S seconds in which the ball was seen:
+    longer than what the wall's graph shows (3 s) and than every clip of the bench (3.5 s). `t_from`,
+    `t_to` say which frames the answer speaks about.
+      - Only a frame that shows the ball changes the clip. After a throw the answer stays until the ball
+        is seen again; `t_to` says how old it is.
+      - The end of a throw alone varies too little to be found (its last 0.3 s at 0.5 m/s: SD 4 cm). A
+        finished piece of the track (a gap above GAP_S ends it) is therefore kept or dropped as a whole:
+        it goes when the ball has been seen for PLANAR_S after it, not when a glimpse of the ball comes
+        long after it. The piece still going on loses its oldest frames one by one.
+      - A ball not seen for more than PLANAR_S, or a clock that jumps back by more than GAP_S, starts a
+        new clip. A repeated or late time is left out, as for the position.
+    So at most 2 PLANAR_S of frames are stored (8 s x the frame rate). Older frames are forgotten on
+    purpose: once a hand has carried the ball off the wall, "all frames so far" would never be planar
+    again. The price: a steady drift slower than 2.6 cm/s (SD 3 cm within PLANAR_S) is not reported,
+    however far it goes in the end, and just above 3 cm a 4 s clip has less power than a longer one
+    (swing toward the camera, period 2 s, seen for 10 s, depth SD 3.5 / 5 / 6 / 8 cm: called planar in
+    50 / 5 / 0.3 / 0% of 800 runs; with all frames 6 / 0 / 0 / 0%). As in every short clip, the first
+    part of a throw can still look planar: show `detectable_sd_m`, `t_from`, `t_to` with the answer.
   * Radius expected. `radius_px` is the MINOR semi-axis of the ball's image: for a pinhole camera it
     is f R / Z whatever the off-axis angle theta. An area-equivalent (or mean) radius grows off axis
     as 1 / sqrt(cos theta) (+2% at 16 deg, +7.5% at 30 deg) and would read as 7-25 cm of depth change
@@ -108,6 +126,7 @@ wrong "planar".
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -115,6 +134,7 @@ from scipy import special    # distribution functions (scipy.stats is ~100x slow
 
 BALL_RADIUS_M = 0.033   # the kit ball; same value the catalogue lists as ball_diameter / 2
 PLANAR_SD_M = 0.03      # planar <=> distance from the wall varies less than this (SD), ACCEPTANCE §2c
+PLANAR_S = 4.0          # ... over this many seconds of seen ball: what `planarity()` speaks about
 PLANAR_ALPHA = 0.05     # one-sided level of the trend test and of the noise upper bound
 LINEARITY_ALPHA = 0.01  # level of the lack-of-fit check (Bonferroni of two tests) guarding "planar"
 POWER = 0.80            # the reported detectable depth SD is the one found with this probability
@@ -139,7 +159,7 @@ _GL_X, _GL_W = np.polynomial.legendre.leggauss(24)
 
 @dataclass(frozen=True)
 class PlanarityTest:
-    """End-of-clip planarity decision with the numbers behind it (nan where not computed)."""
+    """Planarity decision for one clip with the numbers behind it (nan where not computed)."""
     planar: bool | None       # True planar, False not planar, None cannot tell (see reason)
     reason: str
     n: int                    # frames with a valid radius
@@ -151,14 +171,18 @@ class PlanarityTest:
     linearity_p: float        # lack-of-fit p of the linear trend; < LINEARITY_ALPHA -> not linear
     radius_noise_px: float    # residual SD of the radius fit
     wall_distance_m: float    # mean distance of the ball from the wall (shifted by any radius bias)
+    t_from: float             # times (s) of the first and the last of the n frames: the answer speaks
+    t_to: float               # about this span only
 
 
-def _result(planar, reason, n, **kw) -> PlanarityTest:
+def _result(planar, reason, t, **kw) -> PlanarityTest:
+    """t: times of the valid frames, in order."""
     vals = dict(depth_sd_m=math.nan, depth_se_m=math.nan, p_value=math.nan, detectable_sd_m=math.nan,
                 resolution=math.nan, linearity_p=math.nan, radius_noise_px=math.nan,
-                wall_distance_m=math.nan)
+                wall_distance_m=math.nan, t_from=float(t[0]) if len(t) else math.nan,
+                t_to=float(t[-1]) if len(t) else math.nan)
     vals.update(kw)
-    return PlanarityTest(planar, reason, n, **vals)
+    return PlanarityTest(planar, reason, len(t), **vals)
 
 
 def planarity_test(t, radius_px, f_px: float, cam_distance_m: float, *, ball_radius_m=BALL_RADIUS_M,
@@ -181,10 +205,10 @@ def planarity_test(t, radius_px, f_px: float, cam_distance_m: float, *, ball_rad
     n = len(r)
     nu = n - 2
     if nu < 1:
-        return _result(None, f"too few frames with a valid radius: {n}, need >= 3", n)
+        return _result(None, f"too few frames with a valid radius: {n}, need >= 3", t)
     span = float(np.ptp(t))
     if not span > 0:
-        return _result(None, "no time span: all valid frames share one timestamp", n)
+        return _result(None, "no time span: all valid frames share one timestamp", t)
 
     with np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"):
         fR = np.float64(f_px) * ball_radius_m
@@ -201,7 +225,7 @@ def planarity_test(t, radius_px, f_px: float, cam_distance_m: float, *, ball_rad
         depth_sd = np.std(z_fit) if np.all(r_fit > 0) else np.nan
         wall = cam_distance_m - np.mean(z_fit) if np.all(r_fit > 0) else np.nan
     if not all(np.isfinite(v) for v in (rbar, s2, c[1], b_r, fR)) or not rbar > 0:
-        return _result(None, "radius values outside the numeric range", n)
+        return _result(None, "radius values outside the numeric range", t)
     common = dict(depth_sd_m=float(depth_sd), wall_distance_m=float(wall),
                   radius_noise_px=math.sqrt(s2))
     cm = bound_m * 100
@@ -209,15 +233,15 @@ def planarity_test(t, radius_px, f_px: float, cam_distance_m: float, *, ball_rad
     if not s2 > (ROUNDOFF * rbar) ** 2:      # zero residual: constant, quantised or synthetic radii
         if sd_r > b_r:
             return _result(False, f"radii follow an exact linear trend whose depth SD "
-                                  f"{depth_sd * 100:.1f} cm exceeds {cm:.0f} cm", n,
+                                  f"{depth_sd * 100:.1f} cm exceeds {cm:.0f} cm", t,
                            depth_se_m=0.0, p_value=0.0, **common)
         return _result(None, "zero residual (constant or quantised radii): no noise estimate, "
-                             "cannot tell", n, **common)
+                             "cannot tell", t, **common)
 
     se_r = math.sqrt(s2 / n)
     p = float(special.stdtr(nu, -(sd_r - b_r) / se_r) + special.stdtr(nu, (-sd_r - b_r) / se_r))
     if not 0.0 <= p <= 1.0:
-        return _result(None, "trend statistic not computable", n, **common)
+        return _result(None, "trend statistic not computable", t, **common)
     se_depth = se_r * float(fR / rbar ** 2)
     detectable = bound_m + float(special.stdtrit(nu, 1 - alpha) + special.stdtrit(nu, POWER)) * se_depth
     se_hi_r = math.sqrt(nu * s2 / special.chdtri(nu, 1 - alpha) / n)   # (1 - alpha) upper bound on se_r
@@ -227,20 +251,20 @@ def planarity_test(t, radius_px, f_px: float, cam_distance_m: float, *, ball_rad
                   resolution=resolution, linearity_p=lin_p)
     if p < alpha:
         return _result(False, f"significant linear depth trend above {cm:.0f} cm "
-                              f"(fitted SD {depth_sd * 100:.1f} cm, p={p:.2g})", n, **common)
+                              f"(fitted SD {depth_sd * 100:.1f} cm, p={p:.2g})", t, **common)
     if resolution < 1.0:
         return _result(None, f"radius too noisy to resolve {cm:.0f} cm in this clip "
-                             f"(depth SE up to {se_hi_r * float(fR / rbar ** 2) * 100:.1f} cm)", n, **common)
+                             f"(depth SE up to {se_hi_r * float(fR / rbar ** 2) * 100:.1f} cm)", t, **common)
     if not math.isfinite(lin_p):
-        return _result(None, "linearity of the depth curve not testable (too few frames)", n, **common)
+        return _result(None, "linearity of the depth curve not testable (too few frames)", t, **common)
     if lin_p < linearity_alpha:
         return _result(None, f"depth curve departs from a linear trend or the noise is correlated "
                              f"(lack of fit of the linear trend, p={lin_p:.2g}): planarity not verified",
-                       n, **common)
+                       t, **common)
     return _result(True, f"no significant linear depth trend above {cm:.0f} cm (fitted SD "
                          f"{depth_sd * 100:.1f} cm, p={p:.2g}; an SD of {detectable * 100:.1f} cm would be "
                          f"found {POWER:.0%} of the time) and no significant departure from a linear "
-                         f"trend (quadratic term, residual autocorrelation: p={lin_p:.2g})", n, **common)
+                         f"trend (quadratic term, residual autocorrelation: p={lin_p:.2g})", t, **common)
 
 
 def _linearity_p(e, Q, tau) -> float:
@@ -392,14 +416,14 @@ def depth_posterior(x, r, fR: float, wall_m: float, *, p_wall=P_WALL) -> DepthPo
 
 class OffPlaneEstimator:
     """Live 3D position of the ball from its image centre and radius (one push per camera frame), and
-    the end-of-clip planarity answer. `reason` says why the last push returned None ("" if it did
-    not); `p_wall` is the probability, at the last shown position, that the ball is on the wall."""
+    the planarity answer for the last PLANAR_S seconds of it. `reason` says why the last push returned None
+    ("" if it did not); `p_wall` is the probability, at the last shown position, that the ball is on
+    the wall. Memory and time per push do not grow with the session."""
 
     def __init__(self, cam):
         self.cam = cam              # has f_px, cx, cy, pos (camera centre, world m; looks along -z)
-        self.track = []             # (t, position or None) of every push: what was shown
-        self._t = []                # time and apparent radius of every pushed frame (invalid -> NaN)
-        self._r = []
+        self._runs = deque()        # what `planarity()` speaks about: runs without a gap of (t, radius,
+                                    # seconds the ball was seen until then)
         self._clear()
 
     def _clear(self):
@@ -414,11 +438,28 @@ class OffPlaneEstimator:
     def push(self, t: float, centre_px, radius_px: float):
         """-> (x, y, z) metres in the wall frame, or None (see `reason`). radius_px: minor semi-axis of
         the ball's image (see module). Uses this and earlier frames only."""
-        self._t.append(_finite_or_nan(t))
-        self._r.append(_as_radius(radius_px))
-        p = self._lift(self._t[-1], centre_px, self._r[-1])
-        self.track.append((t, p))
-        return p
+        t, r = _finite_or_nan(t), _as_radius(radius_px)
+        self._remember(t, r)
+        return self._lift(t, centre_px, r)
+
+    def _remember(self, t: float, r: float):
+        """Keep the clip of `planarity()`. Only a frame that shows the ball changes it."""
+        if not (math.isfinite(t) and math.isfinite(r)):
+            return
+        runs = self._runs
+        last = runs[-1][-1][0] if runs else -math.inf
+        if t < last - GAP_S or t > last + PLANAR_S:       # the clock jumped back, or long gone: a new clip
+            runs.clear()
+        elif t <= last:
+            return
+        seen = runs[-1][-1][2] + min(t - last, GAP_S) if runs else 0.0
+        if not runs or t > last + GAP_S:
+            runs.append(deque())
+        runs[-1].append((t, r, seen))
+        while len(runs) > 1 and runs[1][0][2] < seen - PLANAR_S:      # a finished run goes as a whole
+            runs.popleft()
+        while runs[-1][0][2] < seen - PLANAR_S:                       # the current one frame by frame
+            runs[-1].popleft()
 
     def _none(self, reason: str):
         self.reason = reason
@@ -497,11 +538,13 @@ class OffPlaneEstimator:
         return off * off > limit ** 2 * (self._noise ** 2 / m + line.radius_mean_var(x[-m:], fR))
 
     def planarity(self) -> PlanarityTest:
-        """Planarity decision on the frames pushed so far (at the end of a clip: the whole clip)."""
-        return planarity_test(self._t, self._r, self.cam.f_px, self.cam.pos[2])
+        """Planarity decision on the last PLANAR_S seconds in which the ball was seen (at the end of a
+        shorter clip: all of it); see the module docstring."""
+        t, r, _ = zip(*(frame for run in self._runs for frame in run)) if self._runs else ((),) * 3
+        return planarity_test(t, r, self.cam.f_px, self.cam.pos[2])
 
     def planar(self) -> bool | None:
-        """End of clip: does the ball move in a plane parallel to the wall (2D graphs valid)?
+        """Did the ball move in a plane parallel to the wall (2D graphs valid) in the clip?
         None when the radii cannot tell; the reason is in `planarity()`."""
         return self.planarity().planar
 
