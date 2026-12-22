@@ -52,11 +52,20 @@ Update after every merge. A fresh session reads this first and continues from "N
   to 1%, at 4.3 cm p95 (AC-5.3 1.31 → 1.34). Decide after the real motion-to-photon is measured (M6).
 - track: weak clips on main found by qc: S2 pendulum 31005 (AC-2.6 0.405), S2 free_fall 31007 (loses the ball for 22 frames), S2 projectile
   71305 (misses its first 7 frames). `ProjectionModel` recognises a projector mask by object identity: pass a new array every frame.
-- track, left after #25: a disc about 24 % paler than the ball has no `born` date and can still be taken; a size learnt too small (first seen
-  behind bars or partly under our light) can make a part count as the whole ball.
+- track, a second object near the ball, left after #25: a disc about 24 % paler than the ball has no `born` date and is still taken when the
+  ball vanishes (8 of 222 clips, up to 21.9 m/s shown); a held ball beside a larger disc is wrong in 6 of 24 clips (0 with the true radius
+  given); a size learnt too small (first seen behind bars or partly under our light) makes a part count as the whole ball. A track that already
+  sits on a wrong object is protected too: with our own light 22 → 85 and 4 → 74 of 86 frames lost in two clips.
+- track, under our own light: a hand that picks the ball up is measured in 607 frames of 80 clips, false speed in 21; a larger disc sliding
+  over a held ball gives 324 of 2396 frames in a wrong place, false speed in 30 of 40 clips; a ball that comes back cut by the picture's edge
+  is measured in about half of the frames (size learnt 5.85 px instead of 7.1). A wider size limit does not solve this (#28).
+- referee: no suite has a second ball-like object, a net, a hand that takes the ball away, or a return at the picture's edge under our light, so
+  the bench cannot see the points above.
+- track: no half period measured on S1 pendulum seeds 26003, 26006 and 26007 (cause unknown).
 - track: large red posters (BGR 45,45,200): the ball is seen in 0–27 % of frames, the tracker sits on noise in the poster (qc of #26).
   Weak clips on main: S2 58020 (AC-2.6 0.589 incline, 2 wrong frames on the pendulum), S2 73000 (AC-2.6 0.210), S4 47000 (AC-1.10 0.923).
-- app.py: ball radius from the wall calibration (0.033 m × scale) helps the held ball and S3 9040, but only together with wsA/size-under-light.
+- app.py: ball radius from the wall calibration (0.033 m × scale): S3 9040 availability 0.548 → 0.952, held ball beside a larger disc 6 → 0 of
+  24. Measure first: a ball held 0.5–1.5 m in front of the wall, which scale to use under perspective, another ball size.
 - app.py: the wall mapping is built once; after a change of the camera's picture size the metres are off by the scale.
 - glass2glass.py `pair_events`: refuse an event whose response is already high at its onset, and do not pair a refused press with the next answer.
 - glass2glass.py barcode: white is normalised mostly from the left end, so reads drop when the right edge is > 35% darker.
@@ -74,6 +83,5 @@ Update after every merge. A fresh session reads this first and continues from "N
 - E: #26 ProjectorRenderer (AC-5.8/5.9): a ball seen only under our own light must be confirmed in the open; then the hardware
   CLI (calibrate, app --projector, app --g2g, g2g --video; branch wsE/hardware-commands).
 - C: the filming guide docs/LATENCY_MEASUREMENT.md (branch wsC/docs-latency), after the commands are final.
-- A: done for this round. The ball radius from the wall calibration in app.py is left for later; it is also the likely cure for a ball that
-  comes back cut by the picture's edge under our light (measured in about half of the frames, #28).
+- A: done for this round. The best next step is the ball radius from the wall calibration (see the follow-ups).
 - Then: combined bench on seeds 0, 1000 and 2000, docs/HANDOFF.md, stop.
