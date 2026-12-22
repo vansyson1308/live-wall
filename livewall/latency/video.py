@@ -422,7 +422,8 @@ def doubts(out: dict, sig: dict, rises: dict, t, delays: dict, display_hz: float
                      "fps), a film made at half that rate looks the same and has twice this latency. Check phone and webcam")
     elif hz is None:
         yield True, (f"nothing confirms the capture rate of {fps:.0f} fps (from the {clock['source']}): if the film was made at "
-                     f"half of it, the true latency is twice as long. Is the projector's refresh display_hz={display_hz:g}?")
+                     f"half of it, the true latency is twice as long. Does the projector run at {display_hz:g} Hz? If not, "
+                     "give --display-hz")
     if hz is not None and hz < 0.75 * display_hz:
         yield False, (f"the wall lights up on a {hz:.1f} Hz grid, half of the {display_hz:g} Hz refresh: the system answers at "
                       f"that rate, or the film was made at twice {fps:.0f} fps and the true latency is half")
@@ -430,7 +431,7 @@ def doubts(out: dict, sig: dict, rises: dict, t, delays: dict, display_hz: float
         yield True, (f"{silent} of {n} presses got no response or were double: the percentiles leave them out, and if the wall "
                      "fell behind, later answers may be paired with the wrong press")
     if other := sum(e["reason"] not in ("no_response", "led_double_rise", "video_ends_before_response") for e in out["refused"]):
-        yield True, f"{other} of {n} presses could not be timed (see refused_reasons): the percentiles leave them out"
+        yield True, f"{other} of {n} presses could not be timed (each has its reason): the percentiles leave them out"
     lat = [e["latency_ms"] for e in out["events"]]
     if lat and max(lat) > np.median(lat) + MAX_SPREAD_MS:
         at = out["events"][int(np.argmax(lat))]["t_event_s"] * clock["slowed_by"]
@@ -464,7 +465,7 @@ def doubts(out: dict, sig: dict, rises: dict, t, delays: dict, display_hz: float
                      f"{out['rolling_shutter_ms_max']:.1f} ms either way")
     if not tagged:
         yield True, ("no colour tag in the file: grey levels taken as proportional to light; if the video is gamma-encoded, "
-                     "latencies come out up to about 2.5 ms short (if the film is not HDR, pass transfer='bt709')")
+                     "latencies come out up to about 2.5 ms short (if the film is not HDR, give --transfer bt709)")
     if out["exposure_drift"] > MAX_DRIFT:
         yield False, f"the lit patch changes by a factor {out['exposure_drift']:.2f} along the film: lock the phone's exposure"
     if len(t) < 0.98 * sig["expected_frames"]:
@@ -539,7 +540,7 @@ def analyze_video(path: str, led_roi, wall_roi, capture_fps: float | None = None
     if hz is not None and hz > 1.5 * display_hz:
         return finish("clock_contradicts_refresh", f"the wall lights up on a {hz:.1f} Hz grid, twice the {display_hz:g} Hz refresh: "
                       f"the film was probably made at half of {clock['capture_fps']:.0f} fps (if the projector really runs at "
-                      f"{2 * display_hz:g} Hz, pass display_hz)")
+                      f"{2 * display_hz:g} Hz, give --display-hz {2 * display_hz:g})")
     lag, delays = answered_press(press, _times(rises["wall"]))
     if lag > 0:
         return finish("response_slower_than_presses", f"the wall follows an earlier press by {delays[lag][0] * 1000:.0f} ms, longer "
