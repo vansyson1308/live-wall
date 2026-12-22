@@ -198,7 +198,7 @@ A few are normal: they are left out and counted. If many are refused, film again
 | **the capture rate … was typed in** | check the rate set on the phone, and that the webcam really runs at 60 fps (some slow down in dim light) |
 | **nothing confirms the capture rate** | check it; 8 presses or more; give `display_hz` if the projector is not at 60 Hz |
 | **… presses got no response or were double** | see `no_response` and `led_double_rise` |
-| **… presses could not be timed** | see their reasons under `refused`; they are not in p95, and it may have been the slowest ones. Film again if there are many |
+| **… presses could not be timed** | one unanswered press usually gives this entry too: the press after it is refused as `may_answer_an_earlier_press`. For the others see their reasons under `refused`; they are not in p95, and it may have been the slowest ones. Film again if there are many |
 | **the slowest answer took …, the median is …** | more than 100 ms apart: the wall may have fallen behind, or the webcam skipped or slowed down (low light). The message gives the time of that press in the file: look at it there. More light for the webcam, press less often, film again |
 | **… wall rises answer no press** | brighter LED, tighter ROI; nothing else may light the patch |
 | **presses too evenly spaced** | press at uneven intervals |
