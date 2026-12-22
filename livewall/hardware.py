@@ -541,7 +541,9 @@ def latency_lines(res: dict, made: int | None = None, log: dict | None = None) -
                 f"p95 with the {silent} unanswered presses as infinitely late: "
                 + (f"{both:.1f} ms" if np.isfinite(both) else "infinite")]
     if res["reason"]:
-        out.append(f"REFUSED: {res['reason']}: these numbers must not be used")
+        out.append(f"REFUSED: {res['reason']}: no latency can be told from this film")
+        if res["reason"] == "capture_rate_unknown":
+            out.append("the file does not say how fast it was filmed: give the phone's rate, for example --capture-fps 240")
     out += [f"MAY BE TOO GOOD: {w}" for w in s["may_be_too_good"]]
     out += [f"warning: {w}" for w in res["warnings"] if w not in s["may_be_too_good"]]
     return out + ["measured in latency-test mode: no tracker ran, its time per frame comes on top. Delete the film now"]
