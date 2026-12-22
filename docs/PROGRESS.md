@@ -102,4 +102,5 @@ Update after every merge. A fresh session reads this first and continues from "N
   projector-readiness gates AC-3.9–3.12, AC-5.8–5.11 (D-021). MILESTONE → M1 (all M1 gates pass on every seed set), RATCHET = every gate passing now.
 - E: done for this round. The marker jumps stay (Tried and failed; Q-17); the cause is in the tracker.
 - A: done for this round. Next: our own light must not pull the measured centre, then the ball radius from the wall calibration (see the follow-ups).
-- Then: combined bench on seeds 0, 1000 and 2000, docs/HANDOFF.md, stop.
+- Combined bench of main 681c050 on a quiet machine: 62 / 0 / 0 on seeds 0, 2000 and 1000. Table, demo steps, limits and open questions: docs/HANDOFF.md.
+- **Round 2 is finished.** The next round starts with the owner's answers to HANDOFF section 7.
