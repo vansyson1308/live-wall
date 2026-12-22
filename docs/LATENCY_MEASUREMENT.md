@@ -141,13 +141,12 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
 
 14. Give the **median** to the marker, with the projector settings of the film (step 3):
     `python -m livewall app --projector room.json --display 1 --motion-to-photon-ms MEDIAN`.
-    - **An error of 10 ms is visible in either direction** (simulation, PR #26). Set too short, the marker shook by
-      about 5 cm on a slow ball. Set too long, thrown balls had a marker 80 % of the time instead of 96 %.
+    - **An error of 10 ms puts the marker 3 cm off a ball at 3 m/s**, 1 cm at 1 m/s. Set too short, the ring trails behind
+      the ball. Set too long, it runs ahead. From 2.3 cm on it lies on the ball. The app does not notice this by itself: measure.
     - The value is in milliseconds, as `g2g` prints it. Less than 5 is refused, because it was meant in seconds. Without the option
       the app assumes 60 ms and says so.
     - The app takes the webcam from `room.json`. With another webcam, calibrate and measure again. The warning
       `webcam 0 is not the one of the calibration` is harmless only if the same webcam got a new number and nobody moved it.
-    - The app warns `the marker flickers` for **some** wrong delays only. No warning proves nothing: measure.
     - The median is not exactly this delay: a press waits half a webcam frame on average, and no tracker runs in the test. At 60 fps
       the two nearly cancel on average (within about 6 ms), so do not add the tracker's time that `comes on top` in the output of
       `g2g`.
@@ -156,7 +155,7 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
       says `ok`. Are the capture rate and the projector settings right, 60 fps in the window, no slow-computer warning? If one of
       these is in doubt, film again. **Only if all are right**, try up to one refresh (17 ms) more: when webcam and projector run
       exactly in step, the tracker can cost a whole refresh (simulation, PR #30: 14 ms more, error 5.4 → 0.2 cm). If it does not
-      help, or thrown balls lose their marker, go back to the median. This value is for the marker only: the gates are judged by the
+      help, or the ring then runs ahead of the ball, go back to the median. This value is for the marker only: the gates are judged by the
       film. Write both down.
     - **With a slower webcam in good light the median is too long**, up to about 8 ms at 30 fps and 20 ms at 15 fps (simulation,
       PR #30). Nothing warns you: use a webcam that really gives 60 fps.

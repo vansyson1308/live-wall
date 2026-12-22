@@ -365,7 +365,7 @@ class _Nobody:
 
 
 def test_projector_mode_end_to_end(sim, room_file, monkeypatch, capsys):
-    """calibrate's file, a wall that shows our light, a swinging ball: learn the light, then the marker is on it."""
+    """calibrate's file, a wall and a ball that show our light, a swinging ball: the marker is round it."""
     scene, start = default_scenes(11)["pendulum"], 1.0
     wall = [f.image for f in render_clip(_Nobody(), sim.cam, 60.0, CLEAN, 11)]
     ball = [f.image for f in render_clip(scene, sim.cam, 60.0, CLEAN, 11)][:75]
@@ -392,8 +392,8 @@ def test_projector_mode_end_to_end(sim, room_file, monkeypatch, capsys):
             err.append(100 * np.linalg.norm(sim.world_from_proj([centre])[0] - true))
     assert len(err) > 50 and np.median(err) < 1.0 and np.percentile(err, 95) < 2.5
     out = capsys.readouterr().out
-    assert "our light: learnt" in out and "marker on" in out and "no video kept" in out and "Leave some light on" in out
-    assert "measure the delay" in out and "60 ms is assumed" in out and "press l" in out and "once a second" in out
+    assert "marker on" in out and "no video kept" in out and "The marker is a ring round the ball" in out
+    assert "measure the delay" in out and "60 ms is assumed" in out
     assert len(room.laptop) > 30 and shown[-1][1] is not None and room.released == 1
     assert (cv2.CAP_PROP_FRAME_WIDTH, 960) in room.asked                # the size it was calibrated at
 
@@ -404,38 +404,14 @@ def _still(size=(540, 960)):
 
 def test_projector_view_says_what_happens(room_file):
     view = hardware.ProjectorView(hardware.read_room(room_file), MTP, "baseline")
-    for i in range(120):
+    for i in range(20):
         out = view.step(i / 60, _still())
     assert view.size == (960, 540) and not out.any()
-    text = " ".join(view.lines())
-    assert "no marker: no ball" in text and "not seen by the camera" in text
-    assert "no ball in the camera image" in view.summary()
+    assert "no marker: no ball" in " ".join(view.lines())
+    assert view.summary() == "marker on 0 of 20 frames, else: no ball in the camera image (20)"
     view.r.ball_m = np.array([1.234, 0.5])                              # for the ball held at a mark (runbook 2.3)
     assert "x 1.234 m, y 0.500 m" in " ".join(view.lines())
     view.draw(_still())
-    view.key("l")
-    assert view.r.learning and "nobody in front" in view.lines()[0]
-
-
-@pytest.mark.parametrize("period_s, said", [(0.3, True), (1.0, False)])
-def test_a_flickering_marker_is_said(room_file, monkeypatch, capsys, period_s, said):
-    """A delay that is far off shows and hides the marker three times a second; the looks do it once."""
-    view = hardware.ProjectorView(hardware.read_room(room_file), MTP, "baseline")
-    view.r.learning = False
-
-    def render(t, frame):
-        view.r.reason = None if t % period_s > 0.1 else "no ball"
-        return np.zeros((PROJ_H, PROJ_W, 3), np.uint8)
-    monkeypatch.setattr(view.r, "render", render)
-    for i in range(600):
-        view.step(i / 60, _still())
-    out = capsys.readouterr().out
-    assert out.count("the marker flickers") == said == any("flickers" in s for s in view.lines())
-    assert ("flickered" in view.summary()) == said
-    view.r.render = lambda t, frame: render(0.2, frame)                 # steady again: not said now, not forgotten
-    for i in range(600, 960):
-        view.step(i / 60, _still())
-    assert not any("flickers" in s for s in view.lines()) and ("flickered" in view.summary()) == said
 
 
 def test_projector_view_follows_the_size_of_the_picture(room_file, capsys):
@@ -443,7 +419,7 @@ def test_projector_view_follows_the_size_of_the_picture(room_file, capsys):
     view.step(0.0, _still())
     assert not capsys.readouterr().out
     view.step(1 / 60, _still((1080, 1920)))
-    assert view.r.cam.width_px == 1920 and view.r.learning
+    assert view.r.cam.width_px == 1920
     assert "delivers 1920x1080, the calibration was made at 960x540" in capsys.readouterr().out
     with pytest.raises(ValueError, match="another aspect ratio"):
         view.step(2 / 60, _still((480, 640)))
