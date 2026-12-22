@@ -21,6 +21,10 @@ answer is real delay and stays in. `app --g2g --log FILE` writes when each press
 counts; `g2g --log FILE` finds the time shift between the two clocks that fits most presses and leaves out
 the marked ones. A log that does not fit the film leaves nothing out, and the output says so.
 
+Delay for `app --projector`. --motion-to-photon-ms takes the median of `g2g --video`. The two are not the same thing:
+a press waits half a camera frame on average for the camera (8 ms at 60 fps), and no tracker runs in the latency
+test (its time per frame is printed at the end of `app --projector`). The two differences nearly cancel.
+
 Not tested on hardware: the positions of the screens (Windows API, xrandr) and full screen on a second one. The
 screens found are printed; --display-pos X,Y sets the position by hand.
 """
@@ -459,6 +463,10 @@ def app_main(a) -> int:
             view = ProjectorView(read_room(a.projector), ms / 1000, a.tracker)
             if not (a.width or a.height):
                 a.width, a.height = view.size
+            if a.motion_to_photon_ms is None:
+                print(f"WARNING: nobody has measured the delay from the camera to the wall here: {ms:g} ms is assumed. "
+                      "If it is 10 ms off, a thrown ball often loses its marker. Measure it (`app --g2g`, then "
+                      "`g2g --video`) and give the median as --motion-to-photon-ms")
             print(f"motion-to-photon {ms:g} ms. The room needs some light: a projector much brighter "
                   "than the room hides the ball. Keep everybody away from the wall until our light is learnt.\n"
                   "On a slow ball the marker goes off for two frames about once a second: that is the check that the "

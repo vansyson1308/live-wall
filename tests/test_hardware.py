@@ -284,6 +284,7 @@ def test_projector_mode_end_to_end(sim, room_file, monkeypatch, capsys):
     assert len(err) > 50 and np.median(err) < 1.0 and np.percentile(err, 95) < 2.5
     out = capsys.readouterr().out
     assert "our light: learnt" in out and "marker on" in out and "no video kept" in out and "needs some light" in out
+    assert "nobody has measured the delay" in out and "60 ms is assumed" in out
     assert len(room.laptop) > 30 and shown[-1][1] is not None and room.released == 1
     assert (cv2.CAP_PROP_FRAME_WIDTH, 960) in room.asked                # the size it was calibrated at
 
