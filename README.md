@@ -39,3 +39,6 @@ python -m livewall demo --scene projectile --delay-ms 300 --out reports/demo_300
   ra khỏi mặt tường (theo cấu trúc WildTrack3D, arXiv 2612.12963) bằng độ sâu từ kích thước quả bóng.
 - **Bài công bố:** nhắm vào ngưỡng độ trễ và sai số theo vết chấp nhận được với học sinh. Đây là
   khoảng trống chưa có nghiên cứu nào đo.
+
+## Licence
+Apache-2.0, see `LICENSE`. To cite this work, use `CITATION.cff`.

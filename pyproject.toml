@@ -7,6 +7,7 @@ name = "livewall"
 version = "0.1.0"
 description = "LiveWall: camera-tracked, projector-ready embodied physics wall + measurement harness for latency and tracking-error thresholds"
 requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
 dependencies = [
   "numpy>=1.24",
   "scipy>=1.10",
