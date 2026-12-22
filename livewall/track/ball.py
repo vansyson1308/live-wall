@@ -40,7 +40,8 @@ Acquisition, one rule: a track searches its gate with relaxed shape priors (pale
 while it is live, i.e. fewer than `max_coast` misses); whenever its prediction is not shown (see
 below) the strict priors may also (re-)acquire -- inside the gate while the track is live, so a
 ball unseen for a frame is not swapped for another ball-like object, and anywhere once it is not
-(or with no track). When the track is dropped (`max_keep` misses) an auto-learnt size and colour
+(or with no track). A blob that already stood elsewhere when the ball was last measured is another
+object: a live track never goes on with it. When the track is dropped (`max_keep` misses) an auto-learnt size and colour
 are forgotten, so a wrong first lock (another orange object, or the same ball first seen much
 nearer the camera) cannot lock the ball out.
 
@@ -106,10 +107,10 @@ def measure_component(comp: np.ndarray, x0: int, y0: int, sat_roi: np.ndarray, s
     tr, det = mu20 + mu02, mu20 * mu02 - mu11 * mu11
     disc = np.sqrt(max(tr * tr / 4 - det, 0.0))
     lmax, lmin = tr / 2 + disc, max(tr / 2 - disc, 0.0)
-    if abs(mu11) > 1e-9 or abs(mu20 - lmax) > 1e-9:
-        ax = np.array([mu11, lmax - mu20]) if abs(mu11) > 1e-9 else np.array([1.0, 0.0])
-    else:
-        ax = np.array([1.0, 0.0])
+    if abs(mu11) > 1e-9:
+        ax = np.array([mu11, lmax - mu20])
+    else:                               # symmetric: the long side is horizontal or vertical
+        ax = np.array([1.0, 0.0]) if mu20 >= mu02 else np.array([0.0, 1.0])
     ax = ax / max(np.linalg.norm(ax), 1e-9)
     cnts, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     pts = np.vstack(cnts) if cnts else None
@@ -431,6 +432,16 @@ class BallTracker:
             c.born = next((p.born for p in self.prev_all if np.linalg.norm(p.centre - c.centre) < same
                            and abs(p.area - c.area) <= 0.25 * c.area), t)
 
+    def _stood_beside(self, c: Candidate) -> bool:
+        """Was `c` already there, somewhere else, when the ball was last measured? Then it is another
+        object. Only a ball that was not seen whole can have a second part there, within one diameter
+        (behind a pole, a net)."""
+        if self.last is None or self.t_meas is None or c.born is None or c.born > self.t_meas:
+            return False
+        D = self._diam()
+        n = float(np.linalg.norm(c.centre - self.last.centre))
+        return n > D or n >= 0.5 * D and self.last.area >= 0.7 * np.pi * (D / 2) ** 2
+
     def _plausible_when_tracking(self, c: Candidate, max_streak: float) -> bool:
         """Relaxed priors for a gated candidate (partial occlusion, blur, vignette). A streak cannot be
         longer than the distance the ball travels in one frame period (exposure <= frame period)."""
@@ -687,7 +698,8 @@ class BallTracker:
 
         def ok(c):
             d = float(np.linalg.norm(c.centre - p))
-            if d > gate or not self._plausible_when_tracking(c, max_streak) or not self._aligned(c, v, speed_px, D):
+            if d > gate or self._stood_beside(c) or not self._plausible_when_tracking(c, max_streak) \
+                    or not self._aligned(c, v, speed_px, D):
                 return False
             if self.sat_ball is not None and c.sat < self.sat_learned_frac * self.sat_ball:
                 # desaturated (skin, or the ball blurred over the wall): only for a live track, and only
@@ -779,6 +791,8 @@ class BallTracker:
             d = float(np.linalg.norm(r.centre - p))
             if d < bd:
                 best, bd = r, d
+        if best is not None and best.area >= 0.75 * c.area:
+            best.born = c.born               # still the same blob, not the ball split from a larger one
         return best
 
     def _acquire(self, image, hsv, cmask, g, cands, big, near=None):
@@ -787,7 +801,7 @@ class BallTracker:
         gate, where the nearest candidate wins. A candidate recovered from under our own light needs a
         track to be believed."""
         def inside(c):
-            return near is None or np.linalg.norm(c.centre - near[0]) <= near[1]
+            return near is None or np.linalg.norm(c.centre - near[0]) <= near[1] and not self._stood_beside(c)
 
         def close(c):
             return 0.0 if near is None else -float(np.linalg.norm(c.centre - near[0]))
