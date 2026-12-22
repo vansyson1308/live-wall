@@ -1,7 +1,7 @@
 """Commands of the projector session (docs/HARDWARE_RUNBOOK.md, SPEC §4.2). Agent-owned (system side).
 
     python -m livewall calibrate --webcam 0 --display 1 --out room.json
-    python -m livewall app --projector room.json --display 1
+    python -m livewall app --projector room.json --display 1 --log-positions positions.csv
     python -m livewall app --g2g --led-roi x,y,w,h --display 1
     python -m livewall g2g --video phone.mp4 --led-roi x,y,w,h --wall-roi x,y,w,h
 
@@ -26,12 +26,33 @@ thing: a press waits half a camera frame on average for the camera (8 ms at 60 f
 latency test (its time per frame is printed at the end of `app --projector`). The two differences nearly cancel
 (calculated, not measured).
 
+Position log (`app --projector --log-positions FILE`), to compare with manual clicks in a film (AC-6.4). One row per
+camera frame, LOG_COLUMNS, positions in wall metres. An empty cell means that there is none:
+- measured_x_m, measured_y_m: only with status "ball", the ball was seen in this picture. Not while the tracker coasts.
+- marker_x_m, marker_y_m: a prediction. It can also come from the pictures before, when this one shows no ball.
+picture_time_s is when the app got the picture, by the clock of this computer, counted from the first one. It was taken
+earlier, by a camera delay that nobody knows here. The delay is the same for every picture that the app had to wait
+for. While the app was busy for longer, the driver may have kept pictures: until the app has caught up, they are older
+than their time says, by up to some camera intervals. No status shows that, but waited_for_picture_ms is then as small
+as it gets. For a comparison with a film make the computer very busy once, for a second, while the app runs. If the
+smallest wait in the column is then below a quarter of its median, leave out the rows in which it is empty or below
+half of the median. If it is not, late rows cannot be told from good ones: take a smaller picture and repeat.
+A gap in picture_time_s with a long wait: the camera sent nothing, or the whole computer stood still and this row is
+late. A picture sent twice gives two rows with two times.
+marker_time_s = picture_time_s + motion-to-photon is the moment the marker is for: compare marker_x_m with the ball at
+that time, not with measured_x_m of the same row. A film has a clock of its own, so it needs one time offset, which
+takes in the camera delay too.
+The last three columns say what the numbers rest on. They are columns and no comment lines, commas inside a text become
+";" and letters that are not ASCII "?", so pandas.read_csv(f) and numpy.genfromtxt(f, delimiter=",", names=True) need
+no more than that. A spreadsheet with a decimal comma must import it as English numbers, or 1.2345 becomes 12345.
+
 Not tested on hardware: the positions of the screens (Windows API, xrandr) and full screen on a second one. The
 screens found are printed; --display-pos X,Y sets the position by hand.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -70,6 +91,9 @@ LOG_MIN_COST_S = 0.012       # ... and a wrong pairing is off by more than camer
 LIT_FRAMES, LIT_STEP = 1500, 5       # the picture to draw regions on: 6 s of a film at 240 fps
 LIT_RISE = 30                # grey levels between lit and dark; noise of SD 3 gives 18 over 300 pictures
 LEFT_OUT_WARN = 0.1          # more presses than this left out: the set-up is wrong, not the presses
+LOG_COLUMNS = ("frame", "picture_time_s", "waited_for_picture_ms", "status", "measured_x_m", "measured_y_m",
+               "marker_time_s", "marker_x_m", "marker_y_m", "no_marker_reason", "motion_to_photon_ms",
+               "motion_to_photon_source", "calibration")
 
 clock = time.perf_counter
 
@@ -403,20 +427,73 @@ def calibrate_main(a) -> int:
 
 
 # ---------------------------------------------------------------- app --projector, app --g2g
+class PositionLog:
+    """The file of --log-positions (module docstring). ValueError if it is there already or cannot be written. It is
+    made with the first camera frame. A row is one write, without a buffer: a session that is killed keeps them all. A
+    write that fails (disk full, USB stick gone) ends the log: `problem` says why, the projector goes on."""
+
+    def __init__(self, path, motion_to_photon_ms: float, source: str, calibration: str):
+        if os.path.lexists(path):
+            raise ValueError(f"{path} is there already and is not overwritten: give --log-positions another name")
+        check_writable(path)
+        self.path, self.rows, self.problem = path, 0, None
+        self._file, self._t0, self._mtp_s = None, 0.0, motion_to_photon_ms / 1000
+        self._origin = f"{motion_to_photon_ms:g}", source, calibration
+
+    def add(self, t: float, r, waited_s: float | None = None, note: str = "") -> None:
+        """The row of the camera frame of time t, which the ProjectorRenderer r has just answered. waited_s: how long
+        the app waited for it, None if that says nothing. note: what is not as in the calibration."""
+        if self.problem:
+            return
+        try:
+            head = ""
+            if self._file is None:
+                self._file, self._t0, head = open(self.path, "xb", buffering=0), t, ",".join(LOG_COLUMNS) + "\n"
+            at = t - self._t0
+            ball = r.ball_m if r.status == "ball" and r.ball_m is not None else [None] * 2
+            marker = [None] * 3 if r.marker_m is None else [at + self._mtp_s, *r.marker_m]
+            numbers = ["" if v is None else f"{v:.4f}" for v in (*ball, *marker)]
+            cells = [f"{self.rows}", f"{at:.4f}", "" if waited_s is None else f"{1000 * waited_s:.1f}", r.status,
+                     *numbers, r.reason or "", *self._origin]
+            row = ",".join(c.replace(",", ";") for c in cells) + note.replace(",", ";")
+            row = (head + re.sub(r'["#\s]+', " ", row) + "\n").encode("ascii", "replace")
+            end = self._file.tell()
+            if self._file.write(row) < len(row):
+                self._file.truncate(end)                      # half a row could look like a whole one
+                raise OSError("the disk is full")
+            self.rows += 1
+        except OSError as e:
+            self.problem = f"WARNING: the position log {self.path} ends after {self.rows} rows: {e.strerror or e}"
+
+    def close(self) -> None:
+        try:
+            if self._file is not None:
+                self._file.close()
+                if self.rows:
+                    os.stat(self.path)                        # somebody may have moved it away
+                else:                                         # empty: the same command would be refused the next time
+                    os.unlink(self.path)
+        except OSError as e:
+            self.problem = self.problem or f"WARNING: the position log {self.path} may be lost: {e.strerror or e}"
+        print(self.problem or (f"saved {self.path}: {self.rows} rows" if self.rows else
+                               f"no picture came: {self.path} was not made"))
+
+
 class ProjectorView:
     """`app --projector`: a ProjectorRenderer for the picture size the camera delivers, and what to say about it."""
     keys = ""
     slow = ("The latency test does not show this delay: no tracker runs there. Close other programs, or calibrate "
             "again with a smaller picture (--width 960 --height 540)")
 
-    def __init__(self, room: dict, motion_to_photon_s: float, tracker: str):
-        self.room, self.mtp, self.tracker = room, motion_to_photon_s, tracker
+    def __init__(self, room: dict, motion_to_photon_s: float, tracker: str, log: PositionLog | None = None):
+        self.room, self.mtp, self.tracker, self.log = room, motion_to_photon_s, tracker, log
         self.n, self.lit, self.why = 0, 0, Counter()
         self._fit(tuple(round(v) for v in room["image_size"]))
 
     def _fit(self, size) -> None:
         self.size, made = size, tuple(round(v) for v in self.room["image_size"])
-        self.r = ProjectorRenderer(*room_at(self.room, *size), self.mtp, tracker=self.tracker)
+        self.r = ProjectorRenderer(*room_at(self.room, *size), motion_to_photon_s=self.mtp, tracker=self.tracker)
+        self.note = "" if size == made else f"; pictures of {size[0]}x{size[1]} not {made[0]}x{made[1]}"
         if size != made:
             print(f"WARNING: the camera delivers {size[0]}x{size[1]}, the calibration was made at {made[0]}x{made[1]}. "
                   "That is right only if both sizes show the same part of the wall: hold the ball at a measured point")
@@ -430,13 +507,18 @@ class ProjectorView:
             self.why[re.split(r"[:(]", self.r.reason)[0].strip()] += 1
         return out
 
+    def shown(self, t, waited_s) -> None:
+        if self.log:
+            self.log.add(t, self.r, waited_s, self.note)
+
     def key(self, k: str) -> None:
         pass
 
     def lines(self) -> list[str]:
         r = self.r
         at = "" if r.ball_m is None else f" at x {r.ball_m[0]:.3f} m, y {r.ball_m[1]:.3f} m"
-        return [f"{r.status}{at} | " + (f"no marker: {r.reason}" if r.reason else "marker on")]
+        return [f"{r.status}{at} | " + (f"no marker: {r.reason}" if r.reason else "marker on"),
+                *([self.log.problem] if self.log and self.log.problem else [])]
 
     def draw(self, picture) -> None:
         if self.r.ball_m is not None:
@@ -448,7 +530,8 @@ class ProjectorView:
         return f"marker on {self.lit} of {self.n} frames" + (f", else: {why}" if why else "")
 
     def close(self) -> None:
-        pass
+        if self.log:
+            self.log.close()
 
 
 class G2GView:
@@ -474,6 +557,9 @@ class G2GView:
         elif self._now is not None:
             self._end()
         return out
+
+    def shown(self, t, waited_s) -> None:
+        pass
 
     def _end(self) -> None:
         p, self._now = self._now, None
@@ -532,8 +618,9 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
     seen, ms, n, quit_, windows = {}, [], 0, False, set()
     idle, done, slow = deque(maxlen=120), None, False         # waiting times for the camera's next picture
     for t, frame in app.watched(frames, seen):
-        if done is not None:
-            idle.append(t - done)
+        waited = t - done if live and done is not None else None      # a recorded clip has times of its own
+        if waited is not None:
+            idle.append(waited)
         start = t if live else clock()
         out = view.step(t, frame)
         gone = None if headless else closed(windows)
@@ -542,6 +629,7 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
             key = cv2.waitKey(1)
             gone = closed(windows)
         ms.append((clock() - start) * 1000)
+        view.shown(t, waited)                                 # the picture is out: a slow disk cannot hold it back
         n += 1
         if live and not slow and n % idle.maxlen == 1 and n > 1:
             rate = (idle.maxlen - 1) / max(seen["t"][-1] - seen["t"][-idle.maxlen], 1e-9)
@@ -586,15 +674,20 @@ def app_main(a) -> int:
                 raise ValueError(f"--motion-to-photon-ms {ms:g}: it is in milliseconds, at least {DELAY_MS[0]} and "
                                  f"less than {DELAY_MS[1]}")
             room = read_room(a.projector)
-            try:
-                view = ProjectorView(room, ms / 1000, a.tracker)
-            except ValueError as e:
-                raise ValueError(f"{a.projector}: {e}") from e
+            made = room.get("made", "at an unknown time")
             if live:
                 a.webcam = room["webcam"] if a.webcam is None else a.webcam
-            print(f"calibration {a.projector}, made {room.get('made', 'at an unknown time')} with webcam "
-                  f"{room['webcam']}" + (f" | now webcam {a.webcam}" if live else ""))
-            if live and a.webcam != room["webcam"]:
+            other = live and a.webcam != room["webcam"]
+            log = None if a.log_positions is None else PositionLog(
+                a.log_positions, ms, "assumed" if a.motion_to_photon_ms is None else "given",
+                f"{Path(a.projector).name} made {made}" + f"; webcam {a.webcam} not {room['webcam']}" * other)
+            try:
+                view = ProjectorView(room, ms / 1000, a.tracker, log)
+            except ValueError as e:
+                raise ValueError(f"{a.projector}: {e}") from e
+            print(f"calibration {a.projector}, made {made} with webcam {room['webcam']}"
+                  + (f" | now webcam {a.webcam}" if live else ""))
+            if other:
                 print(f"WARNING: webcam {a.webcam} is not the one of the calibration. That is right only if it is the "
                       "same camera with a new number, and it was not moved")
             if not (a.width or a.height):
@@ -769,6 +862,8 @@ def g2g_main(a) -> int:
 
 
 def _exit(cmd: str, run) -> int:
+    if hasattr(sys.stdout, "reconfigure"):                    # a letter that the terminal does not know ends no session
+        sys.stdout.reconfigure(errors="replace")
     try:
         run()
         return 0
