@@ -308,8 +308,11 @@ class ProjectorView:
         self._fit(tuple(round(v) for v in room["image_size"]))
 
     def _fit(self, size) -> None:
-        self.size = size
+        self.size, made = size, tuple(round(v) for v in self.room["image_size"])
         self.r = ProjectorRenderer(*room_at(self.room, *size), self.mtp, tracker=self.tracker)
+        if size != made:
+            print(f"WARNING: the camera delivers {size[0]}x{size[1]}, the calibration was made at {made[0]}x{made[1]}. "
+                  "That is right only if both sizes show the same part of the wall: hold the ball at a measured point")
 
     def step(self, t, frame) -> np.ndarray:
         if (frame.shape[1], frame.shape[0]) != self.size:     # other pixels: the light is learnt again
@@ -457,7 +460,9 @@ def app_main(a) -> int:
             if not (a.width or a.height):
                 a.width, a.height = view.size
             print(f"motion-to-photon {ms:g} ms. The room needs some light: a projector much brighter "
-                  "than the room hides the ball. Keep everybody away from the wall until our light is learnt")
+                  "than the room hides the ball. Keep everybody away from the wall until our light is learnt.\n"
+                  "On a slow ball the marker goes off for two frames about once a second: that is the check that the "
+                  "ball is really there")
         else:
             if a.log and not Path(a.log).parent.is_dir():
                 raise ValueError(f"cannot write {a.log}: there is no folder {Path(a.log).parent}")
@@ -515,8 +520,9 @@ def latency_lines(res: dict, made: int | None = None, log: dict | None = None) -
     s, clock = res["summary"], res["clock"] or {}
     rows = sorted([(e["t_event_s"], e["latency_ms"], None) for e in res["events"]]
                   + [(e["t_event_s"], None, e["reason"]) for e in res["refused"]], key=lambda r: r[0])
-    out = [f"clock: {clock.get('capture_fps')} fps ({clock.get('source')}), wall on a {clock.get('refresh_hz')} Hz "
-           f"grid, {'confirmed' if clock.get('confirmed') else 'NOT confirmed'}"]
+    fps, hz = (f"{v:.1f}" if (v := clock.get(k)) else "?" for k in ("capture_fps", "refresh_hz"))
+    out = [f"clock: {fps} fps ({clock.get('source') or 'not known'}), wall on a {hz} Hz grid, "
+           + ("confirmed" if clock.get("confirmed") else "NOT confirmed")]
     skip, why = left_out(log, [r[0] for r in rows]) if log is not None else ([], None)
     for j, (t, ms, reason) in enumerate(rows):
         out.append(f"press {j + 1} at {t - rows[0][0]:.2f} s: " + (f"{ms:.1f} ms" if ms is not None else reason)
@@ -543,7 +549,8 @@ def latency_lines(res: dict, made: int | None = None, log: dict | None = None) -
     if res["reason"]:
         out.append(f"REFUSED: {res['reason']}: no latency can be told from this film")
         if res["reason"] == "capture_rate_unknown":
-            out.append("the file does not say how fast it was filmed: give the phone's rate, for example --capture-fps 240")
+            out.append("the file does not say how fast it was filmed: give the phone's rate, for example "
+                       "--capture-fps 240")
     out += [f"MAY BE TOO GOOD: {w}" for w in s["may_be_too_good"]]
     out += [f"warning: {w}" for w in res["warnings"] if w not in s["may_be_too_good"]]
     return out + ["measured in latency-test mode: no tracker ran, its time per frame comes on top. Delete the film now"]

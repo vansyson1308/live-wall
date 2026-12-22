@@ -128,7 +128,8 @@ def test_the_runbooks_commands_parse():
     ("app --g2g --led-roi 1,2,3", "needs 4 numbers"), ("app --g2g --led-roi a,b,c,d", "needs 4 numbers"),
     ("app --g2g --led-roi 1,2,-3,4", "needs 4 numbers"), ("app --g2g --projector r.json", "not allowed with"),
     ("app --led-roi 1,2,30,40", "does not go with"), ("app --display 1", "does not go with"),
-    ("app --projector r.json --calib c.json", "does not go with"), ("app --g2g --motion-to-photon-ms 50", "does not go"),
+    ("app --projector r.json --calib c.json", "does not go with"),
+    ("app --g2g --motion-to-photon-ms 50", "does not go"),
     ("calibrate --webcam 0", "--out"), ("g2g --led-roi 1,2,30,40", "--video")])
 def test_argument_errors(args, why, capsys):
     assert _run(*args.split()) == 2 and why in capsys.readouterr().err
@@ -207,7 +208,8 @@ def test_calibrate_checks_before_the_camera_opens(monkeypatch, tmp_path, capsys)
 def test_marks_must_be_upright_unmirrored_and_uncrossed():
     bl, br, tr, tl = (200, 400), (800, 420), (780, 100), (220, 90)
     assert hardware.marks_problem([bl, br, tr, tl]) is None
-    for wrong in ([br, bl, tl, tr], [bl, tr, br, tl], [tl, bl, br, tr], [tr, tl, bl, br], [tl, tr, br, bl], [bl, br, tl, tr]):
+    for wrong in ([br, bl, tl, tr], [bl, tr, br, tl], [tl, bl, br, tr], [tr, tl, bl, br], [tl, tr, br, bl],
+                  [bl, br, tl, tr]):
         assert "mirrored" in hardware.marks_problem(wrong)
     assert "too close" in hardware.marks_problem([(200, 130), (800, 130), (800, 100), (200, 100)])
     assert hardware.marks_problem([bl, br, tr]) and hardware.marks_problem([bl, br, tr, (np.nan, 3)])
@@ -296,7 +298,8 @@ def test_projector_view_says_what_happens(room_file):
         out = view.step(i / 60, _still())
     assert view.size == (960, 540) and not out.any()
     text = " ".join(view.lines())
-    assert "no marker: no ball" in text and "not seen by the camera" in text and "no ball in the camera image" in view.summary()
+    assert "no marker: no ball" in text and "not seen by the camera" in text
+    assert "no ball in the camera image" in view.summary()
     view.r.ball_m = np.array([1.234, 0.5])                              # for the ball held at a mark (runbook 2.3)
     assert "x 1.234 m, y 0.500 m" in " ".join(view.lines())
     view.draw(_still())
@@ -304,11 +307,13 @@ def test_projector_view_says_what_happens(room_file):
     assert view.r.learning and "nobody in front" in view.lines()[0]
 
 
-def test_projector_view_follows_the_size_of_the_picture(room_file):
+def test_projector_view_follows_the_size_of_the_picture(room_file, capsys):
     view = hardware.ProjectorView(hardware.read_room(room_file), MTP, "baseline")
     view.step(0.0, _still())
+    assert not capsys.readouterr().out
     view.step(1 / 60, _still((1080, 1920)))
     assert view.r.cam.width_px == 1920 and view.r.learning
+    assert "delivers 1920x1080, the calibration was made at 960x540" in capsys.readouterr().out
     with pytest.raises(ValueError, match="another aspect ratio"):
         view.step(2 / 60, _still((480, 640)))
 
@@ -355,7 +360,7 @@ def test_g2g_mode_end_to_end(monkeypatch, tmp_path, capsys):
     onsets = [i for (i, a), (_, b) in zip(lit[1:], lit) if a and not b]
     assert onsets == [s - 4 * (k == 2) for k, s in enumerate(start)]    # in the very frame
     out = capsys.readouterr().out
-    assert out.count("press ") >= 6 and "press 3 at" in out and "NOT COUNTED" in out.split("press 3 at")[1].split("\n")[0]
+    assert out.count("press ") >= 6 and "NOT COUNTED" in out.split("press 3 at")[1].split("\n")[0]
     assert "6 presses answered, not to be counted: 3" in out and "Too many" in out and "no tracker runs" in out
     p = json.loads(log.read_text())["presses"]
     assert [q["counts"] for q in p] == [True, True, False, True, True, True]
@@ -440,11 +445,26 @@ def test_latency_report_counts_unanswered_presses_as_infinitely_late():
     text = "\n".join(hardware.latency_lines(res, 33))
     assert "p95 50.0 (AC-6.2)" in text and "the 1 unanswered presses as infinitely late: 58.0 ms" in text
     assert "WARNING: 33 presses were made, the film shows 32" in text and "MAY BE TOO GOOD: too short maybe" in text
-    assert text.count("too short maybe") == 1 and "warning: w1" in text and "no tracker ran" in text and "confirmed" in text
+    assert text.count("too short maybe") == 1 and "warning: w1" in text and "no tracker ran" in text
+    assert "clock: 240.0 fps (tag), wall on a 60.0 Hz grid, confirmed" in text
     text = "\n".join(hardware.latency_lines(_film([50.0] * 10 + [None])[0]))
     assert "as infinitely late: infinite" in text and "--presses N" in text
     text = "\n".join(hardware.latency_lines(_film([50.0] * 10 + [None], {10: "led_double_rise"})[0], 11))
-    assert "the 0 unanswered presses as infinitely late: 50.0 ms" in text and "led_double_rise" in text and "WARNING" not in text
+    assert "the 0 unanswered presses as infinitely late: 50.0 ms" in text and "led_double_rise" in text
+    assert "WARNING" not in text
+
+
+def test_every_doubt_and_the_reason_of_a_refused_film_are_printed():
+    """The lists of analyze_video may grow: they are printed as they come."""
+    res, _ = _film([50.0] * 5)
+    res["warnings"] = [f"doubt {i}" for i in range(7)]
+    res["summary"]["may_be_too_good"] = ["doubt 1", "doubt 3", "doubt 5", "doubt 6"]
+    text = "\n".join(hardware.latency_lines(res, 5))
+    assert all(f"{'MAY BE TOO GOOD' if i in (1, 3, 5, 6) else 'warning'}: doubt {i}" in text for i in range(7))
+    res = {**_film([None] * 5)[0], "reason": "hdr_film", "clock": None, "warnings": ["film again without HDR"]}
+    text = "\n".join(hardware.latency_lines(res, 5))
+    assert "clock: ? fps (not known)" in text and "REFUSED: hdr_film" in text and "film again without HDR" in text
+    assert "latency ms" not in text
 
 
 def test_only_presses_marked_by_the_app_are_left_out():
@@ -521,7 +541,8 @@ def test_g2g_video_argument_errors(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(hardware.video, "analyze_video", lambda *a, **k: (_ for _ in ()).throw(AssertionError()))
     rois = ["--led-roi", "1,2,30,40", "--wall-roi", "5,6,70,80"]
     assert _run("g2g", "--video", str(tmp_path / "no.mp4"), *rois) == 2 and "no file" in capsys.readouterr().err
-    assert _run("g2g", "--video", str(f), *rois, "--log", str(log)) == 2 and "cannot read the log" in capsys.readouterr().err
+    assert _run("g2g", "--video", str(f), *rois, "--log", str(log)) == 2
+    assert "cannot read the log" in capsys.readouterr().err
     assert _run("g2g", "--video", str(f)) == 2                          # no region, and no window to draw one in
     assert "window" in capsys.readouterr().err
 
@@ -529,7 +550,8 @@ def test_g2g_video_argument_errors(tmp_path, monkeypatch, capsys):
 # ---------------------------------------------------------------- screens
 def test_screens_main_one_first_then_left_to_right(monkeypatch):
     text = ("Screen 0: minimum 8 x 8, current 4480 x 1440, maximum 32767 x 32767\n"
-            "HDMI-1 connected 1280x720+0+0 (normal left inverted right x axis y axis) 930mm x 520mm\n   1280x720 60.00*+\n"
+            "HDMI-1 connected 1280x720+0+0 (normal left inverted right x axis y axis) 930mm x 520mm\n"
+            "   1280x720 60.00*+\n"
             "eDP-1 connected primary 1920x1080+1280+0 (normal left inverted) 344mm x 194mm\n   1920x1080 60.02*+\n"
             "DP-1 disconnected (normal left inverted right)\nDP-2 connected (normal left inverted)\n"
             "DP-3 connected 1280x1440+3200+0 (normal) 0mm x 0mm\n")
