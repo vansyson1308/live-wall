@@ -207,3 +207,12 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - AC-5.8/5.9 count about one second per clip, so they do not contain the short dark look of the projector mode (once a second on a
   resting ball, 3–5 % of the markers), and their camera never sees the projected light.
 - Ask: add a suite with a second ball-like object, a net and a hand, and let APP_PROJ's camera see the projected light for 3 s or more?
+
+## Q-16 (2026-12-22) AC-2.3 is MISSING on about 9 % of the seed pairs, whatever the system does
+- Gate: AC-2.3 `S1_clean.phys_rel_err.half_period` (`livewall/metrics/kinematics.py::_estimate`, pendulum branch). It needs 3 zero
+  crossings, not counting the last interval (Q-13). Some S1 pendulum clips have only two in the ground truth itself, because the clip
+  ends too early. Then there is no reference and the clip does not count; if both clips of the pair are like that, the gate is MISSING,
+  which counts as not passed.
+- Evidence: the reference estimate alone (no tracker) on 1000 seed pairs from 100000 on: 402 pairs lose one clip, **94 lose both**.
+  Seen in the bench on the pairs 83016 and 83030. Seeds 0, 1000 and 2000 are not affected (seed 1 has no reference, seed 0 has one).
+- Ask: make the S1 pendulum clip long enough for 3 crossings (about 1.6 periods from any start), or take the half period from 2 crossings.

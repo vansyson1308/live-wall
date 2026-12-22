@@ -62,7 +62,8 @@ Update after every merge. A fresh session reads this first and continues from "N
   is measured in about half of the frames (size learnt 5.85 px instead of 7.1). A wider size limit does not solve this (#28).
 - referee: no suite has a second ball-like object, a net, a hand that takes the ball away, or a return at the picture's edge under our light, so
   the bench cannot see the points above.
-- track: no half period measured on S1 pendulum seeds 26003, 26006 and 26007 (cause unknown).
+- 20 fresh seed pairs (83000–83038) on main 842e4d3, all tracking gates: 16 pass everything, 2 fail AC-2.6 because of one bad frame each
+  (next point), 2 have no AC-2.3 because the ground truth has no reference there (Q-16; also the reason on seeds 26003, 26006, 26007).
 - track, one bad frame fails a whole S2 clip (AC-2.6 allows none in a clip of about 40 scored frames), the same on round 1's main:
   83006 incline: the ball rolls over a hand-coloured patch, at frame 46 the exposure drops and the position jumps 7 cm onto the patch for one
   frame; 83009 projectile: at frame 26 half the ball is over an orange poster, no measurement for one frame.
