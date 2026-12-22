@@ -18,8 +18,8 @@ One frame, the same pipeline as the bench (SPEC §3):
   glass-to-glass (SPEC §7), not here.
 - Frames with no position show none of the motion overlay: no velocity arrow, no line across the
   miss, and the graph keeps scrolling with the current time (Overlay.end_run; AGENTS.md rule 7).
-- `proj_mask` is None: in screen mode the camera never sees what we draw (SPEC §4.1). Projector mode
-  (overlay in projector pixels through livewall.projector) is M6 work and not wired in here.
+- `proj_mask` is None: in screen mode the camera never sees what we draw (SPEC §4.1). In projector mode
+  it does: `ProjectorRenderer` below.
 
 Command line (`python -m livewall app ...`):
     python -m livewall app --webcam 0                  # laptop webcam, window with camera + overlay
@@ -41,6 +41,9 @@ Wall mapping: `--calib FILE.json` holds four or more wall points in metres and t
 camera open; frames of another size are accepted only with the same aspect ratio (pixels rescaled).
 Without it the app is UNCALIBRATED: the frame is taken as a fronto-parallel wall `--wall-width-m` wide
 (default 4.0 m), origin bottom-left, Y up, and a permanent tag on the frame says the scale is assumed.
+
+Projector mode (SPEC §4.2, §4.3): `ProjectorRenderer`, one projector frame per camera frame, a green disc
+where the ball will be when the light lands. See its section below for the timing and the feedback path.
 
 Latency-test mode (docs/HARDWARE_RUNBOOK.md §3): `G2GResponder`, one projector frame per camera frame,
 white patch while the LED in the camera's LED ROI is on. See its section below for how it decides.
@@ -67,11 +70,13 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
+from livewall.depth import BALL_RADIUS_M
 from livewall.geometry import WallCamera, apply_h, estimate_homography
 from livewall.kinematics import LiveKinematics
 from livewall.latency.glass2glass import render_barcode
 from livewall.latency.timing import now_ns
 from livewall.overlay import Overlay
+from livewall.projector import MOTION_TO_PHOTON_S, PROJ_H, PROJ_W, Predictor, proj_from_world
 from livewall.track import REGISTRY
 
 MODES = ("throw", "walk", "off")
@@ -461,6 +466,359 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
     return {"frames": n, "out_frames": out_frames, "frame_ms": frame_ms, "submit_ms": submit_ms,
             "display_fps": None if headless else display_fps(shown_at), "n_shown": n_shown,
             "shown": shown, "mode": st.mode}
+
+
+# ---------------------------------------------------------------- projector mode
+# ProjectorRenderer closes the loop: camera frame -> tracker (camera px) -> wall metres (WallCamera) ->
+# Predictor at t + motion-to-photon -> projector px (proj_from_world) -> green disc.
+#
+# Marker. The disc is the ball's own outline on the wall (BALL_RADIUS_M, mapped point by point, so it is
+# round on the wall whatever the keystone). When the prediction is right the light falls on the ball and
+# nowhere else; what shows beside the ball is the error, at true scale. A larger disc would hide it.
+#
+# Feedback (SPEC 4.3). The camera sees our light. What it sees in the frame taken at t is not the frame we
+# are drawing now but the one that was on the wall at t: a frame drawn from the camera frame of time t0
+# lands at t0 + motion-to-photon and stays until the next one lands. The delay jitters, so everything that may
+# have been on within LIGHT_SLACK_S of t counts. Not more: a marker in the mask that is not on the wall spoils
+# the shape of our light for the tracker's model of it (10 ms, three discs at 60 fps, lost the ball most often
+# when the marker was right).
+#
+# A right marker always covers the ball, so the tracker must see the ball THROUGH our light. Its projection
+# model (track/unproject.py) can, once it has seen our light on the wall without the ball. A right marker never
+# gives it that. Hence learn_light() before the session: marker-sized spots on the empty wall. Only a model made
+# there counts: one that comes up by itself has mostly seen a ball that was lost under its marker.
+# Without such a model, or while the ball's colour is not known (a ball that has only been in front of things of
+# its own colour), the mask would only blank out the ball that is followed: shown, lost, gone, found, shown ...
+# The tracker then gets the image as it is while it follows a ball, and the mask when it does not.
+#
+# Under our light the tracker can be wrong, and then the marker keeps itself alive on an empty wall: the ball has
+# gone and our light is taken for it. Seen when the room got darker after learn_light() (the surplus of our light
+# on a red or dark wall looks like the ball), in front of an orange poster, and with a wrong model. Hence one
+# rule that does not ask for the cause: a ball counts only if its centre was outside our light within the last
+# OPEN_S. A ball under a right marker needs a look for that: the wall goes dark for two frames (three at 120 fps),
+# long enough for one camera picture without our light. Not there: no marker until it is seen in the open.
+# This costs a ball at rest 3 % of its markers at 60 fps, 6 % at 30.
+#
+# Time. Positions are only worth something with the time they were taken. After a stall a camera hands over
+# its buffered frames at once: frames that follow the last one faster than MIN_FRAME_SHARE of the usual
+# interval, or carry the same time, are not used.
+MARKER_BGR = (0, 255, 0)     # pure green; nothing else render() draws may be (SPEC 4.2)
+MARKER_POINTS = 48           # polygon of the disc's outline
+PICTURE = np.float32([[0, 0], [PROJ_W - 1, 0], [PROJ_W - 1, PROJ_H - 1], [0, PROJ_H - 1]])
+LIGHT_SLACK_S = 0.004        # jitter of the delay
+MASK_MARGIN_PX = 1           # camera px, for blur. More rim without light costs the tracker the ball (2: 4-10 %)
+LEARN_DARK_S = 0.20          # learn_light: clean wall seen for this long, then the spots
+LEARN_LIT_S = 0.25
+LEARN_GRID = (6, 4)          # spots across and down: many wall colours, a few percent of the wall
+LEARN_SLACK_S = 0.020        # motion_to_photon_s may be wrong by this while the light is learnt
+OPEN_S = 1.0                 # a ball seen only under our own light for this long must show itself in the dark
+LOOK_SLACK_S = 0.008         # motion_to_photon_s may be wrong by this then
+MIN_FRAME_SHARE = 0.25
+KEEP_LIGHT_S = 1.5           # history of our own light; motion_to_photon_s is below 1 s
+FPS_FRAMES = 15              # the frame rate is the median interval of this many frames
+
+
+class ProjectorRenderer:
+    """Projector mode (contract: SPEC 4.2, gates AC-5.8/5.9; reasons: comment above).
+
+    render(t, camera_frame) -> new 720x1280x3 uint8 projector frame, black except a filled pure-green disc of
+    the ball's size where the ball is predicted to be at t + `motion_to_photon_s`. t: capture time (s,
+    monotonic). A camera_frame of None is a dropped frame. After each call:
+      reason     why there is no marker (None when there is one)
+      status     "ball", "ball (coasting)", "no ball" or "no frame"
+      ball_m     measured wall position in this frame (m) or None; marker_m where the marker is, or None
+      stage_ms   software time of this call: mask (our light in this frame), track, predict, draw
+    learn_light(t, camera_frame) -> projector frame: call it instead of render() until `learning` is False
+    (about 0.8 s), with nobody in front of the wall. `light` says what came of it, and later whether our light was
+    taken for the ball. About once a second the marker of a slow ball is off for two frames (a look, see above).
+    reset() forgets the ball and the light: learn again (the room light changed, somebody stood in the way).
+
+    H_cam_from_proj: from projector.calibrate; cam: the wall camera it was made with. Unusable ones raise
+    ValueError here. A camera frame of another size than `cam` is refused (reason, no marker).
+    motion_to_photon_s: the measured glass-to-glass delay (HARDWARE_RUNBOOK 3), 60 ms until then."""
+
+    def __init__(self, H_cam_from_proj, cam: WallCamera, motion_to_photon_s: float = MOTION_TO_PHOTON_S,
+                 ball_radius_m: float = BALL_RADIUS_M, tracker: str = "baseline"):
+        for name, v, hi in (("motion_to_photon_s", motion_to_photon_s, 1.0), ("ball_radius_m", ball_radius_m, 0.5)):
+            if not 0 < _seconds(v) < hi:
+                raise ValueError(f"{name} must be between 0 and {hi:g}, got {v!r}")
+        if tracker not in REGISTRY:
+            raise ValueError(f"unknown tracker {tracker!r}; known: {', '.join(sorted(REGISTRY))}")
+        self.H = _check_projector(H_cam_from_proj, cam)
+        self.cam, self.motion_to_photon_s, self.ball_radius_m = cam, float(motion_to_photon_s), float(ball_radius_m)
+        # third row of projector <- wall: 1 at the middle of the picture, 0 at the horizon of the projector's plane
+        w = (np.linalg.inv(self.H) @ cam.H_img_from_world)[2]
+        mid = cam.to_world(apply_h(self.H, [[PROJ_W / 2, PROJ_H / 2]]))[0]
+        self._horizon = w / (w @ [*mid, 1.0])
+        self.tracker = REGISTRY[tracker]()
+        self.reset()
+
+    def reset(self) -> None:
+        if hasattr(self.tracker, "reset"):
+            self.tracker.reset()
+        self.predictor = Predictor()
+        self._light = _OwnLight(self.cam.width_px, self.cam.height_px)
+        self._t = None
+        self._dt: deque = deque(maxlen=FPS_FRAMES)
+        self.ball_m = self.marker_m = None
+        self.status, self.reason = "no frame", "no camera frame yet"
+        self.stage_ms = dict.fromkeys(("mask", "track", "predict", "draw"), 0.0)
+        self.learning = True
+        self.light = "not learnt: call learn_light() before the session"
+        self._learnt = False                                  # learn_light() ended with a model of our light
+        self._follows = False                                 # did the tracker report a ball in the last frame?
+        self._open_t = None                                   # last time the ball was seen outside our light
+        self._look_t = None                                   # start of the look in the dark
+        self._long_look = False                               # one more dark frame: motion_to_photon_s is not exact
+        self._learn_t = None                                  # start of the learning phase
+
+    # -- one frame
+    def render(self, t: float, camera_frame) -> np.ndarray:
+        out = np.zeros((PROJ_H, PROJ_W, 3), np.uint8)
+        self.ball_m = self.marker_m = None
+        t = _seconds(t)
+        if math.isnan(t):
+            self.status, self.reason = "no frame", "camera frame without a valid time"
+            return out
+        c0 = time.perf_counter()
+        early = self._tick(t)
+        problem = self._frame_problem(camera_frame) or early
+        if problem is None:
+            mask = self._light.seen_at(t)
+            if self._follows and not self._sees_through_light():
+                mask = np.zeros_like(mask)                    # it would only hide the ball (comment above)
+            c1 = time.perf_counter()
+            det = self.tracker.update(camera_frame, t, mask)
+            c2 = time.perf_counter()
+            self._follows = det is not None
+            if det is not None and not self._is_there(t, det):
+                det, problem = None, "what looked like the ball was not there in the dark: it was our own light"
+            if det is None:
+                self.status = "no ball"
+            elif getattr(det, "predicted", False):
+                self.status = "ball (coasting)"               # made up by the tracker: not evidence
+            else:
+                self.status = "ball"
+                self.ball_m = self.cam.to_world(np.asarray(det.px, float)[None])[0]
+                self.predictor.push(t, self.ball_m)
+        else:
+            c1 = c2 = time.perf_counter()
+            self.status = "no frame"
+        p = self.predictor.predict(t + self.motion_to_photon_s)
+        c3 = time.perf_counter()
+        look = p is not None and self._look(t)
+        lit = None if p is None or look else self._draw_disc(out, p)
+        if lit is not None:
+            self.marker_m, self.reason = p, None
+        elif look:
+            self.reason = "dark for a moment, to see whether the ball is really there"
+        elif p is not None:
+            self.reason = "the ball will be outside the projector picture"
+        else:
+            self.reason = problem or ("no ball in the camera image" if self.status == "no ball"
+                                      else self.predictor.reason)
+        self._light.drawn(t + self.motion_to_photon_s, [] if lit is None else [lit])
+        c4 = time.perf_counter()
+        self.stage_ms = {"mask": (c1 - c0) * 1e3, "track": (c2 - c1) * 1e3, "predict": (c3 - c2) * 1e3,
+                         "draw": (c4 - c3) * 1e3}
+        return out
+
+    def _tick(self, t: float) -> str | None:
+        """Clock of the camera: frame rate, and what a jump of it means. Why this frame's time is no
+        capture time, None when it can be one."""
+        if self._t is not None and t >= self._t:              # else a new clock: starts here
+            if t - self._t <= MIN_FRAME_SHARE * (float(np.median(self._dt)) if self._dt else 0.0):
+                return "camera frames came in a burst or with the same time: not used"
+            self._dt.append(t - self._t)
+        self._t = t
+        gap = max(0.05, 2.5 * self._interval())               # as `run` for screen mode
+        self.predictor.max_gap_s = gap
+        self.predictor.max_horizon_s = self.motion_to_photon_s + gap
+        return None
+
+    def _frame_problem(self, f) -> str | None:
+        if f is None:
+            return "no camera frame"
+        if not isinstance(f, np.ndarray) or f.dtype != np.uint8 or f.ndim != 3 or f.shape[2] != 3:
+            return "unusable camera frame (need uint8 height x width x 3)"
+        if f.shape[:2] != (self.cam.height_px, self.cam.width_px):
+            return (f"camera frame is {f.shape[1]}x{f.shape[0]}, the calibration is for "
+                    f"{self.cam.width_px}x{self.cam.height_px}: calibrate at this size")
+        return None
+
+    def _draw_disc(self, out, xy_m) -> np.ndarray | None:
+        """Draw the marker centred on the wall position. The outline of what is lit in camera px, None if
+        nothing of the disc is inside the projector picture."""
+        a = np.arange(MARKER_POINTS) * (2 * math.pi / MARKER_POINTS)
+        ring = np.asarray(xy_m, float) + self.ball_radius_m * np.c_[np.cos(a), np.sin(a)]
+        if not (np.c_[ring, np.ones(len(ring))] @ self._horizon > 0.01).all():
+            return None                                       # at or beyond the horizon
+        uv = np.float32(proj_from_world(self.H, self.cam, ring))
+        if not ((uv >= 0) & (uv <= (PROJ_W - 1, PROJ_H - 1))).all():
+            uv = cv2.intersectConvexConvex(uv, PICTURE)[1]
+            if uv is None:
+                return None
+            uv = uv[:, 0]
+        cv2.fillPoly(out, [np.round(uv * 16).astype(np.int32)], MARKER_BGR, cv2.LINE_8, 4)
+        return apply_h(self.H, uv)
+
+    # -- our own light
+    def _is_there(self, t: float, det) -> bool:
+        """Does this ball count? Not when it did not show itself in the dark (comment above)."""
+        if getattr(det, "predicted", False):
+            return True                                       # no measurement: nothing to doubt
+        late = -math.inf if self._look_t is None else \
+            t - self._look_t - self.motion_to_photon_s - (self._look_frames() + 0.5) * self._interval()
+        if self._open_t is None or t < self._open_t or not self._light.covers(det.px, t):     # (<: a new clock)
+            if 0 < late < self.motion_to_photon_s + 4 * self._interval():
+                self._long_look = True                        # it was there: our light came at another time than set
+                self.light = "learnt" if self._learnt else self.light
+            self._open_t, self._look_t = t, None
+        elif late > 0:                                        # all pictures of the look are in
+            self.predictor = Predictor()                      # what it made of our light is no motion
+            if self._learnt:
+                self.light = ("was taken for the ball. Has the room light changed? Then learn it again. It also "
+                              "happens in front of things of the ball's colour")
+            return False
+        return True
+
+    def _look(self, t: float) -> bool:
+        """Is this one of the dark frames of a look?"""
+        if self._open_t is None or t - self._open_t < OPEN_S:
+            return False
+        if self._look_t is None:
+            self._look_t = t
+        return t - self._look_t < (self._look_frames() - 0.5) * self._interval()
+
+    def _look_frames(self) -> int:
+        """Dark frames in a row: enough for one camera picture without any of our light in it."""
+        return 1 + math.ceil(2 * LOOK_SLACK_S / self._interval()) + self._long_look
+
+    def _interval(self) -> float:
+        """Usual time between two camera frames."""
+        return float(np.median(self._dt)) if self._dt else 1 / 60
+
+    def _sees_through_light(self) -> bool:
+        """Can the tracker find the ball under our light? (BallTracker: model learnt, ball's colour known.)"""
+        return self._learnt and self.tracker.pm.ready and getattr(self.tracker, "ball_bgr", None) is not None
+
+    def learn_light(self, t: float, camera_frame) -> np.ndarray:
+        """One frame of the learning phase: dark, green spots, dark. The tracker sees every frame of which it
+        is certain what was on the wall."""
+        out = np.zeros((PROJ_H, PROJ_W, 3), np.uint8)
+        t = _seconds(t)
+        if math.isnan(t):
+            return out
+        early = self._tick(t)
+        problem = self._frame_problem(camera_frame) or early
+        lag = self.motion_to_photon_s + 2 * LEARN_SLACK_S
+        if self._learn_t is None or t < self._learn_t:
+            self._learn_t = t
+        u = t - self._learn_t
+        if u >= lag and problem is None and self._light.steady_at(t, LEARN_SLACK_S):
+            self._follows = self.tracker.update(camera_frame, t, self._light.seen_at(t)) is not None
+        lit = []
+        if lag + LEARN_DARK_S <= u < 2 * lag + LEARN_DARK_S + LEARN_LIT_S:
+            nx, ny = LEARN_GRID
+            for v in (np.arange(ny) + 0.5) * PROJ_H / ny:
+                for x in (np.arange(nx) + 0.5) * PROJ_W / nx:
+                    centre = self.cam.to_world(apply_h(self.H, [[x, v]]))[0]
+                    lit.append(self._draw_disc(out, centre))
+        elif u >= 3 * lag + LEARN_DARK_S + LEARN_LIT_S:
+            self.learning = False
+            pm = getattr(self.tracker, "pm", None)
+            self._learnt = getattr(pm, "ready", False) and _is_light(pm.fit)
+            self.light = ("learnt" if self._learnt else
+                          "this tracker cannot learn it" if pm is None else
+                          "not seen by the camera: is the projector on, and the room dim enough?" if not pm.ready else
+                          "not learnt: the camera did not see it when it should have. Is motion_to_photon_s right?")
+        self._light.drawn(t + self.motion_to_photon_s, [q for q in lit if q is not None])
+        return out
+
+
+class _OwnLight:
+    """Where in the camera image our own light is, at a given time: what was drawn, when it landed."""
+
+    def __init__(self, width_px: int, height_px: int):
+        self.shape = height_px, width_px
+        self._on: deque = deque()                             # (time it landed, outlines in camera px), oldest first
+
+    def drawn(self, t_on: float, outlines) -> None:
+        """Remember a projector frame by the outlines of what is lit on it."""
+        while self._on and self._on[-1][0] >= t_on:           # drawn again for the same camera frame
+            self._on.pop()
+        self._on.append((t_on, [np.round(q * 16).astype(np.int32) for q in outlines]))
+        while len(self._on) > 1 and self._on[1][0] < t_on - KEEP_LIGHT_S:
+            self._on.popleft()
+
+    def _around(self, t: float, slack: float = LIGHT_SLACK_S) -> list:
+        """The projector frames that may have been on the wall within `slack` of t."""
+        out = []
+        for i, (on, outlines) in enumerate(self._on):
+            off = self._on[i + 1][0] if i + 1 < len(self._on) else math.inf      # stays until the next
+            if on <= t + slack and off > t - slack:
+                out.append(outlines)
+        return out
+
+    def seen_at(self, t: float) -> np.ndarray:
+        """uint8 camera-size mask, 255 where our light may be in a camera frame taken at t."""
+        m = np.zeros(self.shape, np.uint8)
+        for q in sum(self._around(t), []):
+            cv2.fillPoly(m, [q], 255, cv2.LINE_8, 4)
+        return cv2.dilate(m, np.ones((2 * MASK_MARGIN_PX + 1,) * 2, np.uint8))
+
+    def covers(self, px, t: float) -> bool:
+        """May our light have been on this camera pixel at t? Here for a delay that is wrong by LOOK_SLACK_S."""
+        px = [16.0 * float(v) for v in px]
+        return any(cv2.pointPolygonTest(q, px, True) >= -16 * MASK_MARGIN_PX
+                   for outlines in self._around(t, LOOK_SLACK_S) for q in outlines)
+
+    def steady_at(self, t: float, slack: float) -> bool:
+        """Was the picture on the wall the same all through t +- slack (all dark, or all lit)?"""
+        return len({bool(p) for p in self._around(t, slack)}) <= 1
+
+
+def _is_light(fit) -> bool:
+    """Does the tracker's model (per channel q, p, SD, mean wall, ...: with our light a wall x looks q x + p) say
+    that our light makes the wall clearly brighter? A model of pictures taken at other times than believed does not."""
+    q, p, sd, wall = np.array([f[:4] for f in fit]).T
+    return bool((q * wall + p - wall).max() > 2 * sd.max())
+
+
+def _seconds(t) -> float:
+    """t as a finite float, NaN when it is not a time."""
+    try:
+        t = float(t)
+    except (TypeError, ValueError, OverflowError):
+        return math.nan
+    return t if math.isfinite(t) else math.nan
+
+
+def _check_projector(H, cam) -> np.ndarray:
+    """H_cam_from_proj as a usable 3x3 float array, or ValueError with the reason."""
+    if H is None:
+        raise ValueError("no projector calibration (H_cam_from_proj is None): calibration was refused or not made")
+    try:
+        H = np.array(H, float)
+    except (TypeError, ValueError):
+        H = np.zeros(0)
+    if H.shape != (3, 3) or not np.isfinite(H).all():
+        raise ValueError("H_cam_from_proj must be a 3x3 matrix of finite numbers")
+    H = H / max(np.abs(H).max(), 1e-300)
+    corners = np.array([[0, 0], [PROJ_W, 0], [PROJ_W, PROJ_H], [0, PROJ_H]], float)
+    w = np.c_[corners, np.ones(4)] @ H[2]
+    if np.linalg.cond(H @ np.diag([PROJ_W, PROJ_H, 1.0])) > 1e8 or not (np.all(w > 0) or np.all(w < 0)):
+        raise ValueError("H_cam_from_proj is not a projector on a wall (degenerate, or its horizon is in the picture)")
+    if not isinstance(cam, WallCamera) or not np.isfinite(cam.H_img_from_world).all() \
+            or np.linalg.cond(cam.H_img_from_world) > 1e12:
+        raise ValueError("cam must be the calibrated WallCamera that H_cam_from_proj was made with")
+    q = np.float32(apply_h(H, corners))
+    view = np.float32([[0, 0], [cam.width_px, 0], [cam.width_px, cam.height_px], [0, cam.height_px]])
+    seen = cv2.intersectConvexConvex(cv2.convexHull(q), view)[0] if np.abs(q).max() < 1e6 else 0.0
+    if seen < 0.05 * cam.width_px * cam.height_px:
+        raise ValueError(f"H_cam_from_proj puts the projector picture (nearly) outside the {cam.width_px}x"
+                         f"{cam.height_px} camera image: it belongs to another camera, size or position")
+    return H
 
 
 # ---------------------------------------------------------------- latency-test mode
