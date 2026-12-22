@@ -615,7 +615,7 @@ def _phone_film(path, lit, n=400):
     return str(path)
 
 
-@pytest.mark.parametrize("lit", [range(300, 340), range(0, 40)])        # late, and right from the first frame
+@pytest.mark.parametrize("lit", [range(300, 340), range(-20, 40)])      # late, and both lit in the first frame
 def test_regions_are_drawn_on_a_picture_that_shows_both_lit(tmp_path, monkeypatch, capsys, lit):
     shown = []
 
