@@ -62,7 +62,8 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
    pictures, and answers can then come over 100 ms late. Do not move the webcam, the LED or a lamp after this.
 3. Set up the projector as you will use it later: "Extend", not "Duplicate"; picture mode (game mode), keystone, picture
    processing, input, refresh rate. **The delay belongs to these settings too**: write them down, and measure again after any
-   change. With and without game mode are two films and two medians. Then, LED **off** and no hand near it:
+   change. After a change of keystone or picture size, `calibrate` again first. With and without game mode are two films and two
+   medians. Then, LED **off** and no hand near it:
    ```
    python -m livewall app --g2g --webcam 0 --display 1 --log presses.json
    ```
@@ -150,9 +151,13 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
     - The median is not exactly this delay: a press waits half a webcam frame on average, and no tracker runs in the test. At 60 fps
       the two nearly cancel on average (within about 6 ms), so do not add the tracker's time that `comes on top` in the output of
       `g2g`.
-    - **If the marker trails behind thrown balls although you measured, try up to one refresh (17 ms) more.** When webcam and
-      projector run exactly in step, the tracker can cost a whole refresh. In a simulation of that case (PR #30) 14 ms more brought
-      the error from 5.4 to 0.2 cm. With a webcam that drifts against the projector the measured median was the best of four values.
+    - **If the marker trails behind thrown balls, first look for a wrong measurement: a median that is too short looks the same.**
+      Look at the presses in the film: is a finger near the LED before it lights up? One webcam frame early is 16.7 ms, and the app
+      says `ok`. Are the capture rate and the projector settings right, 60 fps in the window, no slow-computer warning? If one of
+      these is in doubt, film again. **Only if all are right**, try up to one refresh (17 ms) more: when webcam and projector run
+      exactly in step, the tracker can cost a whole refresh (simulation, PR #30: 14 ms more, error 5.4 → 0.2 cm). If it does not
+      help, or thrown balls lose their marker, go back to the median. This value is for the marker only: the gates are judged by the
+      film. Write both down.
     - **With a slower webcam in good light the median is too long**, up to about 8 ms at 30 fps and 20 ms at 15 fps (simulation,
       PR #30). Nothing warns you: use a webcam that really gives 60 fps.
     - `WARNING: this computer is slower than the camera`: the real delay is now longer than the measured one, because no tracker ran
@@ -226,11 +231,11 @@ It knows neither the log nor your count: compare `summary["n_presses"]` with it 
   own rate counts. Else the tool needs the tag that Android writes, or `--capture-fps`: the rate set on the phone, not the
   one the file shows. If two of these disagree it refuses.
 - **Check of the rate.** The wall can only light up on a refresh of the projector. The tool checks this with 11 presses or more
-  (13 if they are 5 s apart). A rate twice too high is refused if the webcam runs at 60 fps. With a **webcam at 30 or 15 fps** the
-  film cannot show the mistake: every latency comes out at half its true value. So a rate given by hand is always
-  `NOT confirmed` and `MAY BE TOO GOOD`: check the phone's setting and the webcam's rate. `wall on a 30.0 Hz grid` with a webcam
-  at 30 fps means that the rate is not too high; at 15 fps it means nothing. A rate twice too low doubles every latency and is only
-  warned about. For a projector that does not run at 60 Hz give `--display-hz`.
+  (13 if they are 5 s apart). A rate twice too high is refused if the webcam runs at 60 fps. With a **webcam at 30 or 15 fps** it
+  is not refused, and every latency comes out at half its true value. So a rate given by hand is always `NOT confirmed` and
+  `MAY BE TOO GOOD`: check the phone's setting and the webcam's rate. With a webcam at 30 fps the output gives a hint: a 30 Hz
+  grid supports the rate, a 60 Hz grid is a reason to doubt it. At 15 fps the grid says nothing. A rate twice too low
+  doubles every latency and is only warned about. For a projector that does not run at 60 Hz give `--display-hz`.
 - **Pairing.** The answer to a press is the only wall rise before the next press, however late it is. If a press may have got the
   answer to an earlier one, it is refused.
 - **Result.** `summary` has n, median, p95, SD, max, the refused presses with their reasons, `unmatched_wall_rises`,
@@ -371,8 +376,10 @@ At 240 fps onset uncertainty is about ±4.2 ms per edge [Warburton 2022, doi:10.
 Gray-coded optical markers reach < 1 ms [Billeter 2016, doi:10.1109/ISMAR-Adjunct.2016.0072].
 Cross-check one session with a second method (photodiode or a second camera), as recommended by
 [Penner 2026, doi:10.1145/3811335]. The analyzer is validated in simulation by AC-3.3/AC-3.4.
-The whole path, `app --g2g` and `g2g --video`, was checked on four simulated films without mistakes (QC of PR #29 and #30): median
-and p95 came out at most about 2 ms from the true ones. A real film can be worse: see *What a bad film costs* and step 13.
+The whole path, `app --g2g` and `g2g --video`, was checked on simulated films (QC of PR #29 and #30). In four films without a mistake
+and one with a few, median and p95 came out at most about 2 ms from the true ones. In a film with several unanswered presses p95 came
+out 8 ms too short, and the output said `NOT A GATE RESULT YET`. An early finger at every press is not noticed (step 1). A real film
+can be worse: see *What a bad film costs* and step 13.
 
 ## Report
 Distribution (P50/P95/SD) per condition, separately for movement onset, steady motion, reversals
