@@ -47,6 +47,10 @@ Predictor (where the ball will be when the light lands):
    and shown again from the 3rd.
 4. Noise. The position noise is measured online (kinematics.robust_sigma on 4-sample extrapolation
    residuals), blended with a prior guess of NOISE_PRIOR_M worth NOISE_PRIOR_N residuals.
+   A position may be off by more than that, in the same way for several samples: our own light on the ball pulls
+   its measured centre by up to 7 mm. With 1 mm of noise that looks like a new motion, whose velocity from 2-3
+   samples is wrong by centimetres after 60 ms. For such a sample the caller gives `doubt_m`: that much more SD
+   in the question whether the fit explains it, and only there. The fit itself follows it as before.
 5. Answer. The weighted mean of the fits at t_target, or None (`reason`):
    - no position yet, or t_target not finite or before the newest sample;
    - the newest sample a fit explains is more than `max_horizon_s` before t_target (60 ms of
@@ -367,7 +371,7 @@ def proj_from_world(H_cam_from_proj, cam, xy_m) -> np.ndarray | None:
 class Predictor:
     """Position of the ball at a near-future time from its past wall positions (module docstring).
 
-    push(t, xy_m): one camera frame's position in wall metres, or None when there is none.
+    push(t, xy_m, doubt_m): one camera frame's position in wall metres, or None when there is none.
     predict(t_target) -> np.ndarray (2,) or None; `reason` says why it is None (None after a value),
     `sd_m` is the SD per axis of the last value (None without one), `beliefs()` the weight of each
     motion type.
@@ -414,10 +418,11 @@ class Predictor:
             return {}
         return {m[0]: float(w) for m, w in zip(MOTIONS, self._w.sum(0))}
 
-    def push(self, t: float, xy_m) -> None:
+    def push(self, t: float, xy_m, doubt_m: float = 0.0) -> None:
         """One camera frame: its time (s) and the MEASURED wall position (m), or None. Do not push positions
         the tracker made up while it coasts (`Detection.predicted`): they would count as evidence that the
-        motion went on, and hide a gap. Invalid values are ignored."""
+        motion went on, and hide a gap. Invalid values are ignored. doubt_m: how much more than the usual noise
+        this position may be off (SD per axis): a change of motion then needs more evidence."""
         try:
             t, p = float(t), np.array(xy_m, float).ravel()           # a copy: the caller may reuse its array
         except (TypeError, ValueError, OverflowError):
@@ -440,7 +445,7 @@ class Predictor:
             self._state, self._cov, self._seen = self._new_fits(t, p, self.noise_sd() ** 2)
             self._kink_t = np.array([t])
         else:
-            self._update(t, p, self._xy[-2], step, self.noise_sd() ** 2)
+            self._update(t, p, self._xy[-2], step, self.noise_sd() ** 2, doubt_m ** 2)
 
     def _new_fits(self, t, p, var):
         """One row of fits that start at this sample: position measured, the rest from the priors."""
@@ -450,7 +455,7 @@ class Predictor:
         cov[0, :, 0, 0], cov[0, :, 1, 1], cov[0, :, 2, 2] = var, KINK_SPEED_MPS ** 2, self._acc_var
         return state, cov, np.full((1, M), t)
 
-    def _update(self, t, p, p_prev, dt, var):
+    def _update(self, t, p, p_prev, dt, var, doubt=0.0):
         F = np.array([[1.0, dt, dt * dt / 2], [0.0, 1.0, dt], [0.0, 0.0, 1.0]])
         Q = np.array([[dt ** 5 / 20, dt ** 4 / 8, dt ** 3 / 6], [dt ** 4 / 8, dt ** 3 / 3, dt * dt / 2],
                       [dt ** 3 / 6, dt * dt / 2, dt]])
@@ -459,8 +464,8 @@ class Predictor:
         # Is the sample explained by the fit (Gaussian, both axes) or false (anywhere on the wall)?
         S = P[..., 0, 0] + var
         e = p - x[..., 0, :]
-        d2 = (e * e).sum(-1) / S
-        hit = (1.0 - FALSE_RATE) * np.exp(-0.5 * d2) / (2 * math.pi * S)
+        d2 = (e * e).sum(-1) / (S + doubt)
+        hit = (1.0 - FALSE_RATE) * np.exp(-0.5 * d2) / (2 * math.pi * (S + doubt))
         false = FALSE_RATE / WALL_AREA_M2
         ok = hit > false
         gain = np.where(ok[..., None], P[..., :, 0] / S[..., None], 0.0)

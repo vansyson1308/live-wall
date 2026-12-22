@@ -516,6 +516,12 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
 # long enough for one camera picture without our light. Not there: no marker until it is seen in the open.
 # This costs a ball at rest 3 % of its markers at 60 fps, 6 % at 30.
 #
+# A marker beside the ball's centre pulls the measured centre towards it, by about half of its offset and up to 7 mm
+# (simulated rooms). The predictor took that for a new motion, the wrong marker pulled the next position elsewhere,
+# and so on: jumps of 2-12 cm on a slow roll or swing. So a position measured with our light within OWN_LIGHT_REACH
+# radii of the ball's centre is pushed with OWN_LIGHT_SD_M of doubt. The price: a ball released from rest is followed
+# one frame later. No help where the tracker is off by centimetres (a projector 3 times as bright as the room).
+#
 # Time. Positions are only worth something with the time they were taken. After a stall a camera hands over
 # its buffered frames at once: frames that follow the last one faster than MIN_FRAME_SHARE of the usual
 # interval, or carry the same time, are not used.
@@ -530,6 +536,8 @@ LEARN_GRID = (6, 4)          # spots across and down: many wall colours, a few p
 LEARN_SLACK_S = 0.020        # motion_to_photon_s may be wrong by this while the light is learnt
 OPEN_S = 1.0                 # a ball seen only under our own light for this long must show itself in the dark
 LOOK_SLACK_S = 0.008         # motion_to_photon_s may be wrong by this then
+OWN_LIGHT_SD_M = 0.0015      # chosen between 0 and 3 mm on simulated rooms, not derived (more: later on a release)
+OWN_LIGHT_REACH = 1.2
 MIN_FRAME_SHARE = 0.25
 KEEP_LIGHT_S = 1.5           # history of our own light; motion_to_photon_s is below 1 s
 FPS_FRAMES = 15              # the frame rate is the median interval of this many frames
@@ -601,9 +609,9 @@ class ProjectorRenderer:
         early = self._tick(t)
         problem = self._frame_problem(camera_frame) or early
         if problem is None:
-            mask = self._light.seen_at(t)
+            mask = light = self._light.seen_at(t)
             if self._follows and not self._sees_through_light():
-                mask = np.zeros_like(mask)                    # it would only hide the ball (comment above)
+                mask = np.zeros_like(light)                   # it would only hide the ball (comment above)
             c1 = time.perf_counter()
             det = self.tracker.update(camera_frame, t, mask)
             c2 = time.perf_counter()
@@ -617,7 +625,7 @@ class ProjectorRenderer:
             else:
                 self.status = "ball"
                 self.ball_m = self.cam.to_world(np.asarray(det.px, float)[None])[0]
-                self.predictor.push(t, self.ball_m)
+                self.predictor.push(t, self.ball_m, OWN_LIGHT_SD_M if self._near_ball(light) else 0.0)
         else:
             c1 = c2 = time.perf_counter()
             self.status = "no frame"
@@ -699,6 +707,12 @@ class ProjectorRenderer:
                               "happens in front of things of the ball's colour")
             return False
         return True
+
+    def _near_ball(self, light) -> bool:
+        """Is any of this camera mask on the ball just measured, or next to it?"""
+        square = OWN_LIGHT_REACH * self.ball_radius_m * np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
+        x, y, w, h = cv2.boundingRect(np.float32(self.cam.to_img(self.ball_m + square)))
+        return bool(light[max(y, 0):max(y + h, 0), max(x, 0):max(x + w, 0)].any())
 
     def _look(self, t: float) -> bool:
         """Is this one of the dark frames of a look?"""
