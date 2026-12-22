@@ -9,9 +9,10 @@ at the START of its rise by glass2glass.analyse_rises: a frame integrates light 
 the partly lit first frame says when inside that exposure the light came on. A press is an LED rise;
 its response is the only wall rise before the next press, however long that takes.
 
-Too good. The hardware gates are judged from `summary`, so a number that may be too SHORT is refused,
-or its cause is listed in `summary["may_be_too_good"]`. A gate counts as passed only if `reason` is
-None and every entry of that list has been checked. `warnings` has these and the harmless ones.
+Too good. The hardware gates are judged from `summary`: what makes a number too SHORT is refused or listed
+in `summary["may_be_too_good"]`, except the shape of the patch's rise (limits below; a DLP's colour wheel: 2-3
+ms), so a pass by less than 4 ms is no proof. A gate counts as passed only if `reason` is None, every entry has
+been checked and `n_presses` is the number really pressed (a press that the film does not show can go unnoticed).
 
 Clock. Slow-motion files often lie: 240 frames per second stored as a 30 fps file. A file that says
 MIN_CAPTURE_FPS or more is in real time: its own times count. A slower one needs the rate it was filmed
@@ -30,19 +31,21 @@ Known limits (240 fps test videos; what is not marked "warned" goes unnoticed):
   the refresh falls on the frames; 1.6 and 0.3 ms if `exposure_s` is given.
 - Light of one region on the other (warned): from a tenth of the step on, the edge fit takes it for the
   foot of the rise. LED on the wall region, 12-20 %: 2-4 ms too SHORT.
-- Step below 50 grey levels, small LED in a large region (warned): p95 error 2-5 ms at usual compression, worst 19.
+- Step below 50 grey levels, small LED in a large region (warned): p95 error 2-10 ms when compressed, worst 19.
 - Over-exposed (warned): up to a frame interval early; LED: latency too long, patch: too SHORT.
 - Rise of the patch: within one frame at a fixed point of the frame (warned) up to 2.7 ms too short.
-  S-shaped 8 / 16 ms: 1 / 2 late; exponential 3 / 6 ms: 1.7 / 2.1 early; colour wheel, 3 steps in 17 ms: 2.7 early.
-- Late answers to two or more presses in a row, the last one merging with the next press's own answer (warned:
-  a press got no response): from the third press on, each gets the answer to the one before, far too SHORT.
-- Pictures stored twice or more (warned): up to one real frame. Blended or now and then repeated: 4-7 ms.
+  Not warned: S-shaped 8 / 16 ms: 1 / 2 too long; exponential 3 / 6 ms: 1.7 / 2.1 too short, 6 ms with a short
+  shutter up to 3.5; DLP colour wheel, 3 steps in 17 ms: 2.6 too short, worst 2.9.
+- Late answers to two or more presses in a row, the last one merging with the next press's own (warned: no
+  response): from the third press on, each gets the answer to the one before, far too SHORT.
+- Pictures stored twice or more (warned from 11 presses on): up to one real frame. Some repeated, blended: 4-7 ms.
 - Strong compression (H.264 CRF 35, as after a messenger): 1-2 ms too long, p95 error 3-4.5, worst 7.
 - Automatic exposure that reacts to the light: p95 error 2 ms, worst 4.6. Slow drift: presses go missing
   (warned). Lamps flickering with the mains, 7-15 % peak to peak: single presses off by 2-3 ms.
 """
 from __future__ import annotations
 
+import math
 import os
 import struct
 
@@ -264,11 +267,12 @@ def hidden_rise(rises: dict, period: float) -> bool:
 
 def repeated_frames(led: dict, t, frame) -> int:
     """How often each picture is stored (up to 4; 1: no sign of it), from the LED rises and the time and number
-    of each frame. If every press first shows on, say, an even frame, the odd ones are copies."""
+    of each frame. Copies: nearly all presses first show a multiple of 2 (3, 4) frames after the one before."""
     c = led["crossings"][np.isfinite(led["crossings"])]
-    first = np.asarray(frame)[np.searchsorted(t, c)]
+    step = np.diff(np.asarray(frame)[np.searchsorted(t, c)])
     for m in (4, 3, 2):
-        if len(set(first % m)) == 1 and float(m) ** (1 - len(first)) < FALSE_ALARM:
+        hits = int((step % m == 0).sum())      # the 2nd condition bounds the probability of so many by chance
+        if hits >= 0.8 * len(step) and math.comb(len(step), hits) * float(m) ** -hits < FALSE_ALARM:
             return m
     return 1
 
@@ -321,11 +325,10 @@ def _times(rises: dict) -> np.ndarray:
 
 
 def pair_presses(t, led: dict, wall: dict, period: float) -> tuple[list, list, int]:
-    """Match LED rises to wall rises (both from analyse_rises on frame times t). Returns events
-    [{"t_event_s", "latency_ms"}], refused [{"t_event_s", "reason"}] and the number of wall rises that
-    answer no press. Refused presses: led_* / wall_* (that edge could not be timed),
-    led_double_rise, frames_dropped_at_led / _at_wall, no_response, video_ends_before_response,
-    response_too_early, two_responses, may_answer_an_earlier_press.
+    """Match LED rises to wall rises (both from analyse_rises on frame times t). Returns events [{"t_event_s",
+    "latency_ms"}], refused [{"t_event_s", "reason"}] and the number of wall rises that answer no press. Reasons:
+    no_response, video_ends_before_response, led_* / wall_* (that edge could not be timed), led_double_rise,
+    frames_dropped_at_led / _at_wall, response_too_early, two_responses, may_answer_an_earlier_press.
 
     The wall has fallen behind when a press gets no answer and a later one gets one too many: everything in
     between may be paired with the answer to the press before it. No surplus (it can merge with
@@ -352,14 +355,14 @@ def pair_presses(t, led: dict, wall: dict, period: float) -> tuple[list, list, i
     events, refused = [], []
     for j, (i, w) in enumerate(zip(new, answers)):
         why = None
-        if led["reasons"][i]:
+        if not len(w):        # first: whatever else is wrong with this press, it has no answer
+            why = "video_ends_before_response" if j == len(new) - 1 and t[-1] - pos[i] < 1.0 else "no_response"
+        elif led["reasons"][i]:
             why = "led_" + led["reasons"][i]
         elif n_led[j] > 1:
             why = "led_double_rise"
         elif dropped(led, i):
             why = "frames_dropped_at_led"
-        elif not len(w):
-            why = "video_ends_before_response" if j == len(new) - 1 and t[-1] - pos[i] < 1.0 else "no_response"
         elif wpos[w[0]] - pos[i] < MIN_LATENCY_S:
             why = "response_too_early"
         elif len(w) > 1:
@@ -413,17 +416,17 @@ def doubts(out: dict, sig: dict, rises: dict, t, delays: dict, display_hz: float
         yield True, (f"the capture rate of {fps:.0f} fps was typed in and the film cannot prove it: with a slow webcam (30 or 15 "
                      "fps), a film made at half that rate looks the same and has twice this latency. Check phone and webcam")
     elif hz is None:
-        yield True, (f"nothing confirms the capture rate of {fps:.0f} fps (from the {clock['source']}): if the film was made "
-                     "at half of it, the true latency is twice as long")
+        yield True, (f"nothing confirms the capture rate of {fps:.0f} fps (from the {clock['source']}): if the film was made at "
+                     f"half of it, the true latency is twice as long. Is the projector's refresh display_hz={display_hz:g}?")
     if hz is not None and hz < 0.75 * display_hz:
         yield False, (f"the wall lights up on a {hz:.1f} Hz grid, half of the {display_hz:g} Hz refresh: the system answers at "
                       f"that rate, or the film was made at twice {fps:.0f} fps and the true latency is half")
-    if silent := sum(e["reason"] == "no_response" for e in out["refused"]):
-        yield True, (f"{silent} of {n} presses got no response: the percentiles leave them out, and if the wall fell behind, "
-                     "later answers may be paired with the wrong press")
+    if silent := sum(e["reason"] in ("no_response", "led_double_rise") for e in out["refused"]):
+        yield True, (f"{silent} of {n} presses got no response or were double: the percentiles leave them out, and if the wall "
+                     "fell behind, later answers may be paired with the wrong press")
     if out["unmatched_wall_rises"]:
         yield True, f"{out['unmatched_wall_rises']} wall rises answer no press: a press was missed, or something else lit the patch"
-    if any(delays[m][1] < 2 * delays[0][1] for m in (-1, 1) if m in delays):
+    if 0 in delays and any(delays[m][1] < 2 * delays[0][1] for m in (-1, 1) if m in delays):
         yield True, ("presses too evenly spaced to prove that the wall answers the press before it: it could be one press late "
                      "or, with the regions swapped, early; press at uneven intervals")
     if hidden_rise(rises["wall"], 1 / fps):

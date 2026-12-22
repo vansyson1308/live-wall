@@ -309,6 +309,10 @@ def test_repeated_frames():
     seen = lambda k, m=40: V.repeated_frames({"crossings": t[k[:m]] - 1e-3}, t, np.arange(4000))          # noqa: E731
     assert [seen(first // m * m) for m in (1, 2, 3, 4)] == [1, 2, 3, 4] and seen(first // 2 * 2 + 1) == 2
     assert seen(first // 2 * 2, 10) == 1 and seen(np.r_[first // 2 * 2, 3999]) == 2       # ten rises: could be chance
+    slip = np.arange(40) > 20                                             # one copy lost, another one too many
+    assert [seen(first // m * m + slip - 2 * (np.arange(40) > 30)) for m in (2, 3, 4)] == [2, 3, 4]
+    rng = np.random.default_rng(1)
+    assert sum(seen(np.sort(rng.choice(3900, 40, replace=False))) > 1 for _ in range(500)) <= 2
     assert V.repeated_frames({"crossings": np.array([np.nan])}, t, np.arange(4000)) == 1
 
 
@@ -362,6 +366,11 @@ def test_no_press_gets_the_answer_to_an_earlier_one():
     assert pair(late) == (4, ["no_response"] + ["may_answer_an_earlier_press"] * 6 + ["two_responses"])
     late[8:] = 0.07
     assert pair(late) == (7, ["no_response"] + ["may_answer_an_earlier_press"] * 3 + ["two_responses"])
+    # a press that is double (or slips, or loses a frame) and unanswered is unanswered all the same, so the film is doubted
+    _, no, _ = V.pair_presses(t, rises([1, 1.05, 1.5, 2, 2.5]), rises([1.53, 2.03, 2.57]), 1 / FPS)
+    assert [e["reason"] for e in no] == ["no_response", "may_answer_an_earlier_press"]
+    keep = np.abs(t - 1.0) > 1e-3
+    assert V.pair_presses(t[keep], rises([1, 1.5]), rises([1.53]), 1 / FPS)[1][0]["reason"] == "no_response"
     # an answer that never comes costs the next press only
     assert pair(np.where(np.arange(12) == 4, -0.43, 0.07)) == (10, ["no_response", "may_answer_an_earlier_press"])
 
@@ -420,12 +429,41 @@ def test_missing_and_late_responses_are_counted(monkeypatch):
     assert r["summary"]["max_ms"] == pytest.approx((onsets_60hz(lat=lat) - PRESS)[7] * 1000, abs=0.6)    # 0.3 s, not dropped
 
 
+@pytest.mark.parametrize("first", ["slips", "loses a frame", "double, one answer"])
+def test_a_wall_that_fell_behind_never_goes_unnoticed(monkeypatch, first):
+    # presses 8-10 are answered late, the last late answer merges with the next one: no wall rise too many
+    press, late, k = PRESS.copy(), LAT.copy(), 8
+    press[k:] += press[k - 1] + 0.5 - press[k]
+    press[k:k + 5] = press[k] + 0.48 * np.arange(5)
+    press[k + 5:] += max(press[k + 4] + 0.5 - press[k + 5], 0)
+    late[k:k + 3] = 0.51
+    wall = onsets_60hz(press, late)
+    n = int((wall[-1] + 0.6) * FPS)
+    led, keep = light(press, 0.0005, n), np.ones(n, bool)
+    if first == "slips":
+        led = np.maximum(led - light([press[k] + 0.03], 0.0005, n, lit=0.02), 0)
+    elif first == "loses a frame":
+        keep[int(press[k] * FPS)] = False
+    else:                                                                # the first of the two is answered at once
+        led = np.maximum(led * (np.abs(np.arange(n) / FPS - press[k] - 0.06) > 0.03), 0)
+        wall = np.r_[press[k] + 0.03, wall]
+    r = fake(monkeypatch, led[keep], light(wall, 0.008, n)[keep], np.flatnonzero(keep) / FPS)()
+    assert r["summary"]["n"] >= N - 4 and doubt(r, "got no response or were double") == (True, True)
+
+
 def test_a_press_the_led_did_not_show_is_told(monkeypatch):
     led, _ = frames(press=np.delete(PRESS, [4, 9]))
     wall = frames()[1]
     r = fake(monkeypatch, led[:len(wall)], wall[:len(led)])()
     assert r["summary"]["unmatched_wall_rises"] == 2 and r["summary"]["refused_reasons"] == {"two_responses": 2}
     assert r["summary"]["n"] == N - 4 and doubt(r, "2 wall rises answer no press") == (True, True)
+
+
+def test_a_short_film_with_nothing_to_compare(monkeypatch):
+    # 8 presses, a wall rise before the first, the last one unanswered: too few pairs to judge the pairing
+    press = PRESS[:8] + 0.5
+    r = fake(monkeypatch, *frames(press=press, wall=np.r_[0.3, onsets_60hz(press, LAT[:8])[:-1]], extra=1.2))()
+    assert r["reason"] is None and r["summary"]["n"] == 7 and doubt(r, "wall rises answer no press") == (True, True)
 
 
 def test_led_on_at_the_start_is_not_a_press(monkeypatch):
