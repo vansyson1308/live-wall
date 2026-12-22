@@ -55,13 +55,15 @@ is re-learnt over the time since the last measurement. A wrong coast is scored a
 `coast_sigma_r` ball radii, also under our own projection by default), for at most `max_coast`
 frames, and only once the track has been seen moving (a diameter from where it was found): a ball
 still since it was found is held or resting, and when it vanishes it was covered or thrown, so its
-place is not known -- unless our own projection hides it, which hides a resting ball as well.
+place is not known -- unless our own projection hides it, which hides a resting ball as well. A ball
+predicted outside the picture has left it: nothing is shown, and the track ends like any lost one.
 Coasted detections are flagged `predicted=True` so the wall does not derive a velocity from them.
 
 System code: sees only camera images, timestamps and the projector mask (never the referee).
 """
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 
 import cv2
@@ -351,6 +353,8 @@ class BallTracker:
         self.prev_cands: list[Candidate] = []
         self.prev_all: list[Candidate] = []   # every colour blob of the previous frame, structures too
         self.now = None
+        self.frame_size = None         # (height, width) the track's pixel coordinates belong to
+        self.wait = 0                  # frames left without a lock after a change of picture size
         self.last = None               # last accepted measurement (Candidate)
         self.t_meas = None             # its time
         self.origin = None             # where the current track was first measured
@@ -359,7 +363,6 @@ class BallTracker:
         self.pm = ProjectionModel()
         self.ball_bgr = None           # learned gain-normalised colour of the ball seen in clean views
         self._proj = None
-        self._shape = (np.inf, np.inf)  # (height, width) of the current frame
 
     # ------------------------------------------------------------------ priors
     def _diam(self):
@@ -403,7 +406,7 @@ class BallTracker:
     def _cut_by_known_edge(self, c: Candidate) -> bool:
         """May an edge the system knows about, the image border or our own projection, hide part of it?"""
         x, y, w, h = c.bbox
-        H, W = self._shape
+        H, W = self.frame_size
         return x <= 1 or y <= 1 or x + w >= W - 1 or y + h >= H - 1 or self._touches_proj(c)
 
     def _moved_like_streak(self, c: Candidate, cands=()) -> bool:
@@ -567,26 +570,31 @@ class BallTracker:
         return (max(0, int(x - pad)), max(0, int(y - pad)),
                 min(shape[1], int(x + w + pad)), min(shape[0], int(y + h + pad)))
 
-    def _ball_zone(self, centre, half, shape):
-        x, y = centre
-        return (max(0, int(x - half)), max(0, int(y - half)), min(shape[1], int(x + half + 1)),
-                min(shape[0], int(y + half + 1)))
+    @staticmethod
+    def _ball_zone(centre, half, shape):
+        """Box (x0, y0, x1, y1) of the picture's pixels within `half` of a point. A predicted point may lie
+        outside the picture; if nothing of the box is in it, the box is empty (x1 == x0 or y1 == y0), never
+        negative: as the end of a slice, a negative number counts from the far side of the picture."""
+        (x, y), (h, w) = centre, shape[:2]
+        x0, y0 = min(max(int(x - half), 0), w), min(max(int(y - half), 0), h)
+        return x0, y0, max(min(int(x + half + 1), w), x0), max(min(int(y + half + 1), h), y0)
 
     def _explain_projection(self, raw, g, box):
         """How the colour detector should read our own projection inside `box` (the gate around the
         prediction): mask pixels our light over the wall explains become neutral grey, pixels it
         cannot explain and that deviate towards the ball's colour take the ball's learnt colour, an
         outer band measured to receive no light stays as captured. Returns (x0, y0, patch BGR), or
-        None (the mask stays blanked) until the projection model and the ball's colour are known."""
+        None (the mask stays blanked) until the projection model and the ball's colour are known, and
+        when no part of the gate is in the picture (the ball is predicted outside it)."""
         pm = self._proj
-        if pm is None or not self._sees_under_projection():
+        x0, y0, x1, y1 = box
+        if pm is None or not self._sees_under_projection() or x1 <= x0 or y1 <= y0:
             return None
         res = self.pm.ball_residual(raw, g, pm, self.ball_bgr, box, fill_sigma=max(self._diam() or 8.0, 4.0) / 2,
                                     looks_like_ball=self._looks_like_ball)
         if res is None:
             return None
         ball, plain = res
-        x0, y0, x1, y1 = box
         patch = raw[y0:y1, x0:x1].copy()
         patch[(pm[y0:y1, x0:x1] > 0) & (plain == 0)] = 128
         patch[ball > 0] = np.clip(self.ball_bgr * g, 0, 255).astype(np.uint8)
@@ -606,8 +614,7 @@ class BallTracker:
         """Median colour of a clean, round, unprojected view of the ball (its central disc)."""
         r = 0.6 * (self.r or c.width / 2)
         x, y = c.centre
-        x0, y0 = int(max(x - r, 0)), int(max(y - r, 0))
-        x1, y1 = int(min(x + r + 1, raw.shape[1])), int(min(y + r + 1, raw.shape[0]))
+        x0, y0, x1, y1 = self._ball_zone(c.centre, r, raw.shape)
         if x1 <= x0 or y1 <= y0:
             return
         yy, xx = np.mgrid[y0:y1, x0:x1]
@@ -619,10 +626,27 @@ class BallTracker:
 
     # ------------------------------------------------------------------ main loop
     def update(self, image, t, proj_mask=None):
+        if not np.isfinite(t):           # no time, no motion model: the frame is ignored
+            warnings.warn(f"frame time {t}: the frame is ignored", stacklevel=2)
+            return None
+        if self.frame_size is not None and self.frame_size != image.shape[:2]:
+            # Another picture size: nothing learnt in pixels holds any more. After a live track the next lock
+            # waits as long as after a lost one, so that it is not taken for the same track going on.
+            wait = max(self.max_coast - self.misses, 0) if self.locked else self.wait
+            self.reset()
+            self.wait = wait
+        self.frame_size = image.shape[:2]
+        if self.wait > 0:
+            self.wait -= 1
+            return None
         self.settle = max(self.settle - 1, 0)
+        if self.use_proj_mask and proj_mask is not None and proj_mask.shape[:2] != self.frame_size:
+            # what we projected is not known: any ball seen may be the one we drew
+            warnings.warn(f"projector mask {proj_mask.shape[:2]} does not fit the picture {self.frame_size}: "
+                          "nothing is measured", stacklevel=2)
+            return self._coast(t)
         self.now = t
         self._proj = proj_mask if self.use_proj_mask else None
-        self._shape = image.shape[:2]
         raw = image
         g = self.bg.gain(raw)
         shape = image.shape
@@ -730,8 +754,7 @@ class BallTracker:
                 near.append(c)
         touching = [b for b in big if b.bbox[0] - gate <= p[0] <= b.bbox[0] + b.bbox[2] + gate
                     and b.bbox[1] - gate <= p[1] <= b.bbox[1] + b.bbox[3] + gate]
-        roi = (max(0, int(p[0] - gate)), max(0, int(p[1] - gate)),
-               min(image.shape[1], int(p[0] + gate + 1)), min(image.shape[0], int(p[1] + gate + 1)))
+        roi = self._ball_zone(p, gate, image.shape)
         for b in touching:
             r = self._refine(b, hsv, cmask, p, D)     # the ball merged with a less saturated blob
             if r is not None and ok(r):
@@ -911,7 +934,9 @@ class BallTracker:
             self.last = None
             self._forget()
             return None
-        if self._shown(self.kf.x, self.kf.P, self.misses, proj_mask):
+        # A ball outside the picture cannot be seen there: its coast runs on, so that nothing else is taken for
+        # the same live track any sooner, but it is not shown.
+        if self._shown(self.kf.x, self.kf.P, self.misses, proj_mask) and self._in_picture(self.kf.x[:2]):
             return Detection(self.kf.x[:2].copy(), conf=0.0, predicted=True)
         return None
 
@@ -932,6 +957,11 @@ class BallTracker:
         return ((self.moved or self._masked(x[:2], proj_mask)) and misses <= self.max_coast
                 and self.kf.pos_sigma(P) <= self._coast_limit(x[:2], proj_mask))
 
+    def _in_picture(self, xy) -> bool:
+        """Is a point (px) in the picture? Pixel centres are whole numbers, so its edges are at -0.5."""
+        h, w = self.frame_size
+        return -0.5 <= xy[0] < w - 0.5 and -0.5 <= xy[1] < h - 0.5
+
     def _coast_shown(self, pred, proj_mask) -> bool:
         """Would this frame show the coasted prediction (if nothing is measured)?"""
         return self._shown(pred[0], pred[1], self.misses + 1, proj_mask)
@@ -939,8 +969,7 @@ class BallTracker:
     @staticmethod
     def _under_mask(mask, c, r) -> float:
         """Share of the disc (c, r) covered by the projector mask."""
-        x0, y0 = int(max(c[0] - r, 0)), int(max(c[1] - r, 0))
-        x1, y1 = int(min(c[0] + r + 1, mask.shape[1])), int(min(c[1] + r + 1, mask.shape[0]))
+        x0, y0, x1, y1 = BallTracker._ball_zone(c, r, mask.shape)
         if x1 <= x0 or y1 <= y0:
             return 0.0
         yy, xx = np.mgrid[y0:y1, x0:x1]
