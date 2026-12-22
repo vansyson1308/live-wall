@@ -34,6 +34,8 @@ Known limits (240 fps test videos; what is not marked "warned" goes unnoticed):
 - Over-exposed (warned): up to a frame interval early; LED: latency too long, patch: too SHORT.
 - Rise of the patch: within one frame at a fixed point of the frame (warned) up to 2.7 ms too short.
   S-shaped 8 / 16 ms: 1 / 2 late; exponential 3 / 6 ms: 1.7 / 2.1 early; colour wheel, 3 steps in 17 ms: 2.7 early.
+- Late answers to two or more presses in a row, the last one merging with the next press's own answer (warned:
+  a press got no response): from the third press on, each gets the answer to the one before, far too SHORT.
 - Pictures stored twice or more (warned): up to one real frame. Blended or now and then repeated: 4-7 ms.
 - Strong compression (H.264 CRF 35, as after a messenger): 1-2 ms too long, p95 error 3-4.5, worst 7.
 - Automatic exposure that reacts to the light: p95 error 2 ms, worst 4.6. Slow drift: presses go missing
