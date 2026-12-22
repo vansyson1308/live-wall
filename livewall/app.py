@@ -25,6 +25,8 @@ Command line (`python -m livewall app ...`):
     python -m livewall app --webcam 0                  # laptop webcam, window with camera + overlay
     python -m livewall app --video clip.mp4            # a recorded clip (read only), paced to its fps
     python -m livewall app --video clip.mp4 --headless --max-frames 300   # smoke run, prints timing
+A webcam is asked for 1280x720 at 60 fps (--width/--height: another size); the last line says what it delivered.
+The projector commands (calibrate, app --projector, app --g2g, g2g --video) are in livewall/hardware.py.
 Keys: q / Esc quit, m cycles the mode (throw -> walk -> off), h toggles the latency HUD (software ms
 and, for a webcam, capture-to-screen ms, p50/p95 over the last 120 frames, and the display rate),
 f toggles full screen (drag the window onto a projector's display first to show it there).
@@ -117,12 +119,17 @@ def gui_problem(build_info: str | None = None, platform: str | None = None, env=
     return None
 
 
-def open_window(name: str = WINDOW, fullscreen: bool = False) -> None:
-    """Create the output window or raise GuiUnavailable with what to do about it."""
+def require_gui() -> None:
+    """Raise GuiUnavailable, with what to do about it, if no window can be opened here."""
     why = gui_problem()
     if why is not None:
         raise GuiUnavailable(f"cannot open a window: {why}.\n"
                              + (NO_DISPLAY_HELP if why.startswith("no display") else NO_GUI_HELP))
+
+
+def open_window(name: str = WINDOW, fullscreen: bool = False) -> None:
+    """Create the output window or raise GuiUnavailable with what to do about it."""
+    require_gui()
     try:
         cv2.namedWindow(name, cv2.WINDOW_NORMAL)
     except cv2.error as e:
@@ -316,6 +323,10 @@ def _tag(img: np.ndarray, text: str) -> None:
     cv2.putText(img, text, (x, 9 + h), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 200, 255), 1, cv2.LINE_AA)
 
 
+def label(img: np.ndarray, text: str, at: tuple[int, int]) -> None:
+    cv2.putText(img, text, at, cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 1, cv2.LINE_AA)
+
+
 def _p50_p95(a) -> str:
     a = np.asarray(a, float)
     return f"p50 {np.percentile(a, 50):.1f} ms  p95 {np.percentile(a, 95):.1f} ms" if a.size else "-"
@@ -396,7 +407,7 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
     recent_submit = deque(maxlen=HUD_FRAMES)
     shown_at = deque(maxlen=HUD_FRAMES)
     n = n_shown = 0
-    pipe = None
+    pipe = size = None
     t_src0 = t_wall0 = None
     seen_visible = False
     if not headless:
@@ -411,7 +422,11 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
             t = float(t)
             if frame.ndim == 2:
                 frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-            if pipe is None:
+            if frame.shape[:2] != size:              # also when the camera changes its picture size: other metres
+                if size is not None and isinstance(wall, WallCamera):
+                    raise ValueError(f"the picture changed size from {size[1]}x{size[0]} to {frame.shape[1]}x"
+                                     f"{frame.shape[0]}: the wall mapping was made for the first one")
+                size = frame.shape[:2]
                 pipe = Pipeline(_resolve_wall(wall, frame, wall_width_m), tracker, max_gap_s, trail_gap_s,
                                 scale_tag)
             t0 = now_ns()
@@ -792,8 +807,9 @@ def _check_projector(H, cam) -> np.ndarray:
 # Late answers. The LED may turn on near the end of a frame's exposure. If the frame shows less than MIN_CONTRAST
 # of it, the answer comes with the next one. That is seen afterwards: the frame before was not quite dark.
 # Early answers. A finger that comes into the ROI with the press lights the wall, and the LED's own onset gets
-# no lighting. That is seen when the LED adds more than MIN_CONTRAST to it later than the second frame. So does
-# our own light when the LED mirrors it: the note names both.
+# no lighting. That is seen when the LED adds more than MIN_CONTRAST to it later than the second frame, or after
+# a lost one. So does our own light when the LED mirrors it: the note names both. An LED caught at the end of an
+# exposure, with the next frame lost, looks the same and is called doubtful too.
 # Light changes. The surround ring (the ROI grown by RING_FRAC, minus the ROI) says how much the light on
 # the wall changed per colour channel: lamps, mains flicker, auto-exposure, white balance, and our own
 # patch. All of them scale the light a surface reflects (a scaling stays one after gamma), so the dark
@@ -826,6 +842,7 @@ OWN_LIGHT_S = 0.25           # longest time our light takes to disappear from th
 STALE_S = 0.1                # the ROI must stay darker this long (2 frames at least) to refute its dark level
 LONG_ON_S = 1.0              # a press this long is reported: a changed scene looks the same
 BRIGHTER = "Use a brighter LED, a closer camera or a darker room"
+DO_NOT_COUNT = "do not count this press"      # in `reason` of a press that must be left out (and of no other)
 COVERED = "the ROI or its surroundings got darker than learnt: something in front of the LED? If not, relearn()"
 
 
@@ -855,8 +872,11 @@ class G2GResponder:
                render_barcode strip, bottom centre, so a video shows which frame each response came from
     Start with the LED off and no hand near it: LEARN_S of steady picture is the dark level. relearn() learns
     it again: after moving the camera, the LED or a lamp near it, after a change of the camera's frame
-    size, and whenever `reason` asks for it. Leave 0.3 s between presses, and keep fingers out of the ROI.
-    The LED's image must be at least 4 px wide: below 3 px a late or missed press may go without a reason.
+    size, and whenever `reason` asks for it. Leave 0.3 s between presses, and keep fingers out of the ROI:
+    one that arrives a single frame before the LED makes that latency one frame too SHORT, without a reason.
+    The LED's image must be at least 4 px wide: at 3 px or less a late or missed press may go without a reason.
+    Nearly dark surroundings teach a wrong level: a wall dimmed from grey level 60 to 10 for 5 s with something
+    bright near the LED, then lit again, lights our patch with no LED until relearn().
 
     `patch` = (x, y, w, h) projector px. By default a square on the side of the wall away from the LED
     (camera and projector both upright and facing the wall). Assumed: the LED is outside the projected
@@ -938,9 +958,9 @@ class G2GResponder:
         self.reason = self._note
         if self.state == "lit":
             self._n_on += 1
-            if self._n_on > 2 and s - before > MIN_CONTRAST:
+            if (self._n_on > 2 or lost) and s - before > MIN_CONTRAST:
                 self._note = ("the ROI got much brighter again during the last press. A finger in it? Then the wall "
-                              "lit before the LED: do not count this press. Our own light on the LED? Move the patch "
+                              f"lit before the LED: {DO_NOT_COUNT}. Our own light on the LED? Move the patch "
                               "away. If the wall stays lit without the LED, relearn()")
             self._peak = max(self._peak, s)
             if self._n_on <= 2:                               # our own light is not back yet
@@ -1143,6 +1163,36 @@ def capture_frames(cap, live: bool = True, fps: float = 30.0, clock=time.perf_co
         i += 1
 
 
+def request_camera(cap, width: int | None = None, height: int | None = None) -> None:
+    """Ask a webcam for `width` x `height`, by default 1280x720, at 60 fps. MJPG first: most USB webcams reach
+    that only compressed. The camera decides, and one that refuses works as it is: see camera_line."""
+    if not (width or height):
+        width, height = 1280, 720
+    for prop, v in ((cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG")), (cv2.CAP_PROP_FRAME_WIDTH, width),
+                    (cv2.CAP_PROP_FRAME_HEIGHT, height), (cv2.CAP_PROP_FPS, 60)):
+        if v:
+            cap.set(prop, v)
+
+
+def watched(frames, seen: dict):
+    """Pass the frames on; `seen` gets their arrival times ("t", the last 600) and picture size ("size")."""
+    seen.setdefault("t", deque(maxlen=600))
+    for t, frame in frames:
+        seen["t"].append(t)
+        seen["size"] = frame.shape[1], frame.shape[0]
+        yield t, frame
+
+
+def camera_line(seen: dict) -> str:
+    """What the camera really delivered, e.g. "camera 1280x720 at 59.9 fps, longest gap 34 ms"."""
+    dt = np.diff(seen.get("t", ()))
+    dt = dt[dt > 0]
+    if not len(dt):
+        return "camera rate unknown"
+    w, h = seen["size"]
+    return f"camera {w}x{h} at {1 / np.mean(dt):.1f} fps, longest gap {1000 * dt.max():.0f} ms"
+
+
 def cli_main(a) -> int:
     """`python -m livewall app` (arguments parsed in livewall/__main__.py). Returns the exit code.
     Everything that can be checked (tracker key, calibration file, window) is checked before the
@@ -1181,17 +1231,18 @@ def _cli_run(a, cal) -> int:
             what = f"webcam {0 if a.webcam is None else a.webcam}" if live else f"video {a.video}"
             print(f"livewall app: cannot open {what}", file=sys.stderr)
             return 2
-        if live and a.width:
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, a.width)
-        if live and a.height:
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, a.height)
+        if live:
+            request_camera(cap, a.width, a.height)
+        seen: dict = {}
         fps = cap.get(cv2.CAP_PROP_FPS)
         fps = float(fps) if np.isfinite(fps) and fps > 1 else 30.0
+        if live:
+            fps = min(fps, 30.0)         # sets the gap that is bridged: a webcam that says 60 may deliver 30
         wall = None if cal is None else (lambda w, h: wall_from_calibration(cal, w, h))
         max_frames = a.max_frames
         if a.headless and max_frames is None:
             max_frames = 300
-        res = run(capture_frames(cap, live=live, fps=fps), headless=a.headless, max_frames=max_frames,
+        res = run(watched(capture_frames(cap, live=live, fps=fps), seen), headless=a.headless, max_frames=max_frames,
                   tracker=a.tracker, wall=wall, wall_width_m=a.wall_width_m, mode=a.mode,
                   hud=not a.no_hud, keep_frames=False, max_gap_s=max(0.05, 2.5 / fps),
                   fullscreen=a.fullscreen, live=live, pace=not live)
@@ -1211,6 +1262,8 @@ def _cli_run(a, cal) -> int:
         timing += f" | capture->screen ms p50 {np.percentile(sm, 50):.2f} p95 {np.percentile(sm, 95):.2f}"
     if res["display_fps"]:
         timing += f" | display {res['display_fps']:.1f} fps"
+    if live:
+        timing += f" | {camera_line(seen)}"
     print(f"livewall app: {res['frames']} frames | {timing} | ball shown on {res['n_shown']} frames "
           f"| no video kept")
     return 0

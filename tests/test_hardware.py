@@ -1,0 +1,536 @@
+"""Unit tests of the projector commands (livewall/hardware.py). No window and no camera: `Room` stands in for both, a
+fake cv2 whose camera sees what the commands show on the projector window, a motion-to-photon delay later."""
+import json
+import sys
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+
+from livewall import app, hardware
+from livewall.__main__ import build_parser, main
+from livewall.projector import calibrate_report
+from livewall.synth.projcam import PROJ_H, PROJ_W, ProjectorCameraSim
+from livewall.synth.render import render_clip
+from livewall.synth.scenes import default_scenes
+from livewall.synth.suites import CLEAN
+
+MTP = 0.06
+MARKS_M = np.array([[0.5, 0.4], [3.5, 0.4], [3.5, 1.9], [0.5, 1.9]])      # 3 x 1.5 m, origin not the camera's
+
+
+class Room:
+    """A camera at 60 fps and a projector. picture(t, projector frame on the wall) -> what the camera sees."""
+
+    def __init__(self, monkeypatch, picture, keys=None, frames=10 ** 9, delay=MTP):
+        self.picture, self.keys, self.left, self.delay = picture, dict(keys or {}), frames, delay
+        self.i, self.wall, self.laptop, self.events = 0, [(-9.0, None)], [], []
+        self.asked, self.released = [], 0
+        monkeypatch.setattr(hardware, "clock", lambda: self.i / 60)
+        monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
+        monkeypatch.setattr(hardware, "displays", lambda: [(0, 0, 1920, 1080), (1920, 0, 1280, 720)])
+        for name, f in {"VideoCapture": self._open, "imshow": self._show, "waitKey": self._key,
+                        "namedWindow": lambda n, *a: self.events.append(("open", n)),
+                        "destroyWindow": lambda n: self.events.append(("close", n)),
+                        "moveWindow": lambda *a: self.events.append(("move", *a)),
+                        "setWindowProperty": lambda *a: self.events.append(("prop", *a)),
+                        "getWindowProperty": lambda *a: 1.0,
+                        "setMouseCallback": lambda n, f, *a: self.events.append(("mouse", f))}.items():
+            monkeypatch.setattr(cv2, name, f)
+
+    def _open(self, index):
+        self.events.append(("camera", index))
+        return self
+
+    def _show(self, name, img):
+        if name == hardware.PROJECTOR:
+            self.wall.append((self.i / 60 + self.delay, img.copy()))
+        else:
+            self.laptop = self.laptop[-49:] + [img.copy()]
+
+    def _key(self, ms):
+        return ord(self.keys.pop(self.i)) if self.i in self.keys else -1
+
+    # the camera
+    def isOpened(self):
+        return True
+
+    def set(self, *a):
+        self.asked.append(a)
+        return False                                                   # a camera that refuses everything
+
+    def get(self, prop):
+        return 60.0
+
+    def grab(self):
+        self.i, self.left = self.i + 1, self.left - 1
+        return self.left >= 0
+
+    def retrieve(self):
+        t = self.i / 60
+        while len(self.wall) > 1 and self.wall[1][0] <= t + 1e-9:
+            self.wall.pop(0)
+        return True, self.picture(t, self.wall[0][1])
+
+    def release(self):
+        self.released += 1
+
+
+def _run(*args):
+    with pytest.raises(SystemExit) as e:
+        main(list(args))
+    return e.value.code
+
+
+@pytest.fixture(scope="module")
+def sim():
+    return ProjectorCameraSim(11)
+
+
+def _patterns(sim, last={}):
+    """The simulator's camera, for a room in which the projector shows patterns."""
+    def picture(t, out):
+        key = b"" if out is None else out.tobytes()
+        if last.get("key") != key:
+            sim.captures = 0
+            grey = np.zeros((PROJ_H, PROJ_W), np.uint8) if out is None else out if out.ndim == 2 else out[..., 0]
+            last.update(key=key, img=cv2.cvtColor(sim.capture(grey), cv2.COLOR_GRAY2BGR))
+        return last["img"].copy()
+    return picture
+
+
+@pytest.fixture(scope="module")
+def room_file(sim, tmp_path_factory):
+    """room.json as `calibrate` writes it."""
+    path = tmp_path_factory.mktemp("room") / "room.json"
+    px = ",".join(f"{v:.2f}" for v in sim.cam.to_img(MARKS_M).ravel())
+    with pytest.MonkeyPatch.context() as mp:
+        Room(mp, _patterns(sim))
+        assert _run("calibrate", "--webcam", "0", "--display", "1", "--out", str(path), "--marks-px", px) == 0
+    return path
+
+
+# ---------------------------------------------------------------- the runbook
+def test_the_runbooks_commands_parse():
+    p = build_parser()
+    a = p.parse_args("calibrate --webcam 0 --display 1 --out room.json".split())
+    assert (a.webcam, a.display, a.out, a.marks_m, a.marks_px) == (0, 1, "room.json", (3.0, 1.5), None)
+    a = p.parse_args("app --g2g --led-roi 610,330,40,40 --display 1".split())
+    assert a.g2g and a.led_roi == (610, 330, 40, 40) and a.display == 1
+    a = p.parse_args("app --projector room.json --display 1".split())
+    assert a.projector == "room.json" and a.motion_to_photon_ms is None
+    a = p.parse_args("g2g --video phone.mp4 --led-roi 1,2,30,40 --wall-roi 5,6,70,80".split())
+    assert a.led_roi == (1, 2, 30, 40) and a.wall_roi == (5, 6, 70, 80)
+
+
+@pytest.mark.parametrize("args, why", [
+    ("app --g2g --led-roi 1,2,3", "needs 4 numbers"), ("app --g2g --led-roi a,b,c,d", "needs 4 numbers"),
+    ("app --g2g --led-roi 1,2,-3,4", "needs 4 numbers"), ("app --g2g --projector r.json", "not allowed with"),
+    ("app --led-roi 1,2,30,40", "does not go with"), ("app --display 1", "does not go with"),
+    ("app --projector r.json --calib c.json", "does not go with"), ("app --g2g --motion-to-photon-ms 50", "does not go"),
+    ("calibrate --webcam 0", "--out"), ("g2g --led-roi 1,2,30,40", "--video")])
+def test_argument_errors(args, why, capsys):
+    assert _run(*args.split()) == 2 and why in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- calibrate
+def test_calibrate_writes_a_room_that_puts_light_where_it_belongs(sim, room_file):
+    room = hardware.read_room(room_file)
+    H, wall = hardware.room_at(room, 960, 540)
+    uv = np.array([[100.0, 100.0], [1200, 80], [640, 360], [90, 650], [1190, 640]])
+    got = wall.to_world(cv2.perspectiveTransform(uv[None], H)[0])
+    assert np.linalg.norm(got - (sim.world_from_proj(uv) - MARKS_M[0]), axis=1).max() < 0.003
+    assert (wall.width_m, wall.height_m) == (3.0, 1.5)
+    assert app.load_wall(room_file, 960, 540).H_img_from_world == pytest.approx(wall.H_img_from_world)    # for --calib
+    big, wall2 = hardware.room_at(room, 1920, 1080)                    # the same view with other pixels
+    assert np.allclose(wall2.to_world(cv2.perspectiveTransform(uv[None], big)[0]), got, atol=1e-6)
+    with pytest.raises(ValueError, match="another aspect ratio"):
+        hardware.room_at(room, 640, 480)
+
+
+def test_calibrate_reports_and_opens_the_right_screen(sim, monkeypatch, tmp_path, capsys):
+    room = Room(monkeypatch, _patterns(sim))
+    px = ",".join(f"{v:.2f}" for v in sim.cam.to_img(MARKS_M).ravel())
+    assert _run("calibrate", "--display", "1", "--out", str(tmp_path / "r.json"), "--marks-px", px) == 0
+    out = capsys.readouterr().out
+    corners = sim.world_from_proj([[0, 0], [PROJ_W, 0], [PROJ_W, PROJ_H], [0, PROJ_H]])
+    top, right, bottom, left = np.linalg.norm(np.roll(corners, -1, 0) - corners, axis=1)
+    said = out.split("projected picture ")[1].split(" m")[0]
+    assert [float(v) for v in said.split(" x ")] == pytest.approx([(top + bottom) / 2, (left + right) / 2], abs=0.011)
+    assert "measure this with the tape" in out and "one or two other measured points" in out and "AC-6.1" in out
+    assert "camera 960x540 at 60.0 fps" in out and "WARNING" not in out
+    assert "1: 1280x720 at 1920,0" in out
+    names = [e[0] for e in room.events]
+    move = room.events[names.index("move")]
+    assert move[1] == hardware.PROJECTOR and move[2] >= 1920 and names.index("prop") > names.index("move")
+    assert names.index("open") < names.index("camera") and room.released == 1
+    assert ("close", hardware.PROJECTOR) in room.events
+    assert room.asked[0][0] == cv2.CAP_PROP_FOURCC                     # before size and rate
+
+
+def test_calibrate_takes_no_picture_of_the_pattern_before(sim, monkeypatch):
+    """A slow projector: the picture of a pattern is taken when that pattern is on the wall."""
+    room = Room(monkeypatch, _patterns(sim), delay=0.15)
+    frames = app.capture_frames(room, True, 60.0, hardware.clock)
+    good = calibrate_report(hardware.pattern_capture(frames, 0.2))
+    assert good.H_cam_from_proj is not None and good.rms_proj_px < 0.5
+    early = calibrate_report(hardware.pattern_capture(frames, 0.0))
+    assert early.H_cam_from_proj is None and early.reason
+
+
+@pytest.mark.parametrize("picture, frames, why", [
+    (lambda t, out: np.full((540, 960, 3), 80, np.uint8), 10 ** 9, "projector light not seen"),
+    (lambda t, out: np.full((540, 960, 3), 80, np.uint8), 40, "the camera stopped")])
+def test_calibrate_refuses_and_writes_nothing(monkeypatch, tmp_path, capsys, picture, frames, why):
+    room = Room(monkeypatch, picture, frames=frames)
+    f = tmp_path / "r.json"
+    f.write_text("the last good one")
+    assert _run("calibrate", "--out", str(f)) == 1
+    assert why in capsys.readouterr().err and f.read_text() == "the last good one" and room.released == 1
+
+
+def test_calibrate_checks_before_the_camera_opens(monkeypatch, tmp_path, capsys):
+    for args, why in ((["--out", str(tmp_path / "no" / "r.json")], "no folder"),
+                      (["--marks-m", "3,0"], "width and a height"),
+                      (["--marks-px", "0,0,9,9,0,9,9,0"], "crossed, mirrored"),
+                      (["--display", "2"], "no screen 2")):
+        room = Room(monkeypatch, None)
+        assert _run("calibrate", *(["--out", str(tmp_path / "r.json")] + args)) == 2
+        assert why in capsys.readouterr().err and not any(e[0] == "camera" for e in room.events)
+    monkeypatch.setattr(app, "gui_problem", lambda *a, **k: "this OpenCV build has no GUI support")
+    monkeypatch.setattr(hardware, "displays", lambda: (_ for _ in ()).throw(AssertionError()))
+    assert _run("calibrate", "--out", str(tmp_path / "r.json")) == 2 and "pip install" in capsys.readouterr().err
+
+
+def test_marks_must_be_upright_unmirrored_and_uncrossed():
+    bl, br, tr, tl = (200, 400), (800, 420), (780, 100), (220, 90)
+    assert hardware.marks_problem([bl, br, tr, tl]) is None
+    for wrong in ([br, bl, tl, tr], [bl, tr, br, tl], [tl, bl, br, tr], [tr, tl, bl, br], [tl, tr, br, bl], [bl, br, tl, tr]):
+        assert "mirrored" in hardware.marks_problem(wrong)
+    assert "too close" in hardware.marks_problem([(200, 130), (800, 130), (800, 100), (200, 100)])
+    assert hardware.marks_problem([bl, br, tr]) and hardware.marks_problem([bl, br, tr, (np.nan, 3)])
+
+
+def test_marks_are_clicked_and_a_click_can_be_redone(monkeypatch):
+    room = Room(monkeypatch, None)
+    good = [(200, 400), (800, 420), (780, 100), (220, 90)]
+    todo = [good[0], good[1], good[2], (500, 300), "\r", "u", good[3], (1, 1), "\r"]     # the 4th click misses
+
+    def key(ms):
+        step = todo.pop(0)
+        if isinstance(step, tuple):
+            next(e[1] for e in room.events if e[0] == "mouse")(cv2.EVENT_LBUTTONDOWN, *step, 0, None)
+            return -1
+        return ord(step)
+    monkeypatch.setattr(cv2, "waitKey", key)
+    picture = np.full((540, 960, 3), 90, np.uint8)
+    assert hardware.click_marks(picture).tolist() == [list(map(float, p)) for p in good]
+    assert not todo and (picture == 90).all()
+    todo[:] = ["q"]
+    with pytest.raises(hardware.Refused):
+        hardware.click_marks(picture)
+
+
+def test_marks_of_another_size_are_noticed(sim, monkeypatch, tmp_path, capsys):
+    Room(monkeypatch, _patterns(sim))
+    px = ",".join(f"{v:.2f}" for v in sim.cam.to_img(MARKS_M).ravel())
+    assert _run("calibrate", "--out", str(tmp_path / "r.json"), "--marks-px", px, "--marks-m", "2,1.5") == 0
+    assert "WARNING: that is far from 16:9" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- app --projector
+def _lit(img, out, sim, k):
+    if out is None or not out.any():
+        return img
+    light = cv2.warpPerspective(out, sim.H_cam_from_proj, (960, 540)).astype(np.float32) / 255
+    cross = 0.9 * np.eye(3, dtype=np.float32) + 0.1 / 3
+    return np.clip(img * (1 + k * (light @ cross.T)), 0, 255).astype(np.uint8)
+
+
+class _Nobody:
+    duration = 1.0
+
+    def pos(self, t):
+        return np.full((np.atleast_1d(t).size, 2), -6.0)
+
+
+def test_projector_mode_end_to_end(sim, room_file, monkeypatch, capsys):
+    """calibrate's file, a wall that shows our light, a swinging ball: learn the light, then the marker is on it."""
+    scene, start = default_scenes(11)["pendulum"], 1.0
+    wall = [f.image for f in render_clip(_Nobody(), sim.cam, 60.0, CLEAN, 11)]
+    ball = [f.image for f in render_clip(scene, sim.cam, 60.0, CLEAN, 11)][:75]
+    i0 = int(start * 60)
+
+    def picture(t, out):
+        i = round(t * 60)
+        return _lit(wall[i % len(wall)] if i < i0 else ball[min(i - i0, len(ball) - 1)], out, sim, 1.5)
+    room = Room(monkeypatch, picture, keys={i0 + 70: "q"})
+    shown = room.wall
+    kept = []
+    monkeypatch.setattr(cv2, "imshow", lambda n, img: (kept.append((room.i, img.copy())) if n == hardware.PROJECTOR
+                                                       else None, room._show(n, img)))
+    assert _run("app", "--projector", str(room_file), "--display", "1") == 0
+    err = []
+    for i, out in kept:
+        green = np.all(out == (0, 255, 0), axis=2)
+        if i >= i0 + 12 and green.any():
+            ys, xs = np.nonzero(green)
+            true = scene.pos(np.array([(i - i0) / 60 + MTP]))[0]
+            err.append(100 * np.linalg.norm(sim.world_from_proj([[xs.mean(), ys.mean()]])[0] - true))
+    assert len(err) > 50 and np.median(err) < 1.0 and np.percentile(err, 95) < 2.5
+    out = capsys.readouterr().out
+    assert "our light: learnt" in out and "marker on" in out and "no video kept" in out and "needs some light" in out
+    assert len(room.laptop) > 30 and shown[-1][1] is not None and room.released == 1
+    assert (cv2.CAP_PROP_FRAME_WIDTH, 960) in room.asked                # the size it was calibrated at
+
+
+def _still(size=(540, 960)):
+    return np.full((*size, 3), 90, np.uint8)
+
+
+def test_projector_view_says_what_happens(room_file):
+    view = hardware.ProjectorView(hardware.read_room(room_file), MTP, "baseline")
+    for i in range(120):
+        out = view.step(i / 60, _still())
+    assert view.size == (960, 540) and not out.any()
+    text = " ".join(view.lines())
+    assert "no marker: no ball" in text and "not seen by the camera" in text and "no ball in the camera image" in view.summary()
+    view.r.ball_m = np.array([1.234, 0.5])                              # for the ball held at a mark (runbook 2.3)
+    assert "x 1.234 m, y 0.500 m" in " ".join(view.lines())
+    view.draw(_still())
+    view.key("l")
+    assert view.r.learning and "nobody in front" in view.lines()[0]
+
+
+def test_projector_view_follows_the_size_of_the_picture(room_file):
+    view = hardware.ProjectorView(hardware.read_room(room_file), MTP, "baseline")
+    view.step(0.0, _still())
+    view.step(1 / 60, _still((1080, 1920)))
+    assert view.r.cam.width_px == 1920 and view.r.learning
+    with pytest.raises(ValueError, match="another aspect ratio"):
+        view.step(2 / 60, _still((480, 640)))
+
+
+def test_projector_mode_checks_before_the_camera_opens(room_file, tmp_path, monkeypatch, capsys):
+    bare = tmp_path / "bare.json"
+    bare.write_text(json.dumps({"H_img_from_world": np.diag([100.0, -100, 1]).tolist(), "image_size": [960, 540]}))
+    broken = tmp_path / "broken.json"
+    broken.write_text(json.dumps({**json.loads(room_file.read_text()), "H_cam_from_proj": np.zeros((3, 3)).tolist()}))
+    for args, why in (([str(bare)], "no projector calibration"), ([str(broken)], "H_cam_from_proj"),
+                      ([str(room_file), "--tracker", "nope"], "unknown tracker"),
+                      ([str(room_file), "--motion-to-photon-ms", "-5"], "motion_to_photon_s"),
+                      ([str(room_file), "--display", "5"], "no screen 5")):
+        room = Room(monkeypatch, None)
+        assert _run("app", "--projector", *args) == 2
+        assert why in capsys.readouterr().err and not any(e[0] == "camera" for e in room.events)
+
+
+# ---------------------------------------------------------------- app --g2g
+ROI = (400, 200, 40, 40)
+
+
+def _led_room(monkeypatch, on, finger=lambda i: False, **k):
+    def picture(t, out):
+        f, i = _still(), round(t * 60)
+        if finger(i):
+            f[200:240, 400:412] = 180
+        if on(i):
+            f[214:226, 414:426] = 250
+        return f
+    return Room(monkeypatch, picture, **k)
+
+
+def test_g2g_mode_end_to_end(monkeypatch, tmp_path, capsys):
+    """Six presses, a finger in the region four frames before the third: it lights the wall and is not counted."""
+    start = [60 + 40 * k for k in range(6)]
+    room = _led_room(monkeypatch, lambda i: any(s <= i < s + 10 for s in start),
+                     lambda i: start[2] - 4 <= i < start[2] + 10, keys={320: "q"})
+    lit = []
+    monkeypatch.setattr(cv2, "imshow", lambda n, img: (lit.append((room.i, img[200:300].any()))
+                                                       if n == hardware.PROJECTOR else None, room._show(n, img)))
+    log = tmp_path / "presses.json"
+    assert _run("app", "--g2g", "--led-roi", "400,200,40,40", "--display", "1", "--log", str(log)) == 0
+    onsets = [i for (i, a), (_, b) in zip(lit[1:], lit) if a and not b]
+    assert onsets == [s - 4 * (k == 2) for k, s in enumerate(start)]    # in the very frame
+    out = capsys.readouterr().out
+    assert out.count("press ") >= 6 and "press 3 at" in out and "NOT COUNTED" in out.split("press 3 at")[1].split("\n")[0]
+    assert "6 presses answered, not to be counted: 3" in out and "Too many" in out and "no tracker runs" in out
+    p = json.loads(log.read_text())["presses"]
+    assert [q["counts"] for q in p] == [True, True, False, True, True, True]
+    assert [q["t"] for q in p] == pytest.approx([s / 60 for s in onsets])
+    assert room.released == 1 and room.laptop
+
+
+def test_g2g_keys_and_the_press_in_progress(capsys):
+    view = hardware.G2GView(ROI)
+    dark, led = _still(), _still()
+    led[214:226, 414:426] = 250
+    seq = [dark] * 40 + [led] * 5 + [dark] * 30 + [led] * 5
+    for i, f in enumerate(seq):
+        view.step(i / 60, f)
+    assert len(view.presses) == 1 and "ready" not in view.lines()[1][:0]
+    view.close()
+    assert len(view.presses) == 2 and "press 2 at 0.58 s" in capsys.readouterr().out
+    view.key("n")
+    assert view.presses == [] and view.summary().startswith("0 presses")
+    view.key("r")
+    assert view.r.state == "learn" and "learning the dark level" not in view.lines()[0]
+
+
+def test_g2g_region_can_be_drawn(monkeypatch, capsys):
+    room = _led_room(monkeypatch, lambda i: 100 <= i < 110, keys={150: "q"})
+    monkeypatch.setattr(cv2, "selectROI", lambda *a: (400, 200, 130, 60))
+    assert _run("app", "--g2g") == 0
+    out = capsys.readouterr().out
+    assert "next time: 400,200,130,60" in out and "wider than 120 px" in out and "1 presses answered" in out
+    monkeypatch.setattr(cv2, "selectROI", lambda *a: (0, 0, 0, 0))
+    assert _run("app", "--g2g") == 2 and "no region drawn" in capsys.readouterr().err and room.released == 2
+
+
+def test_g2g_headless_on_a_recorded_clip(tmp_path, monkeypatch, capsys):
+    f = tmp_path / "clip.avi"
+    vw = cv2.VideoWriter(str(f), cv2.VideoWriter_fourcc(*"MJPG"), 30, (320, 240))
+    for i in range(80):
+        im = np.full((240, 320, 3), 90, np.uint8)
+        if 40 <= i < 46 or 60 <= i < 66:
+            im[112:128, 152:168] = 255
+        vw.write(im)
+    vw.release()
+    for name in ("imshow", "namedWindow", "waitKey"):
+        monkeypatch.setattr(cv2, name, lambda *a: (_ for _ in ()).throw(AssertionError("window in headless mode")))
+    assert _run("app", "--g2g", "--led-roi", "140,100,40,40", "--video", str(f), "--headless") == 0
+    out = capsys.readouterr().out
+    assert "2 presses answered" in out and "80 frames" in out and "at 30.0 fps" in out
+    assert _run("app", "--g2g", "--headless") == 2 and "needs --led-roi" in capsys.readouterr().err
+    assert _run("app", "--g2g", "--led-roi", "300,230,40,40", "--video", str(f), "--headless") == 2
+    assert "is not inside the 320x240 camera frame" in capsys.readouterr().err
+
+
+def test_a_camera_that_stops_is_said(monkeypatch, capsys):
+    room = _led_room(monkeypatch, lambda i: False, frames=50)
+    assert _run("app", "--g2g", "--led-roi", "400,200,40,40") == 0
+    assert "the camera stopped after 50 frames" in capsys.readouterr().out and room.released == 1
+    _led_room(monkeypatch, lambda i: False, frames=0)
+    assert _run("app", "--g2g", "--led-roi", "400,200,40,40") == 1 and "no frame" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- g2g --video
+def _film(lat, reasons=None, t0=3.2, every=0.7, reason=None):
+    """A result of analyze_video (its contract): latencies in ms, None for a press refused with reasons[i]."""
+    t = [t0 + every * i + 0.05 * (i % 3) for i in range(len(lat))]
+    ev = [{"t_event_s": a, "latency_ms": m} for a, m in zip(t, lat) if m is not None]
+    re = [{"t_event_s": a, "reason": (reasons or {}).get(i, "no_response")} for i, (a, m) in enumerate(zip(t, lat)) if m is None]
+    return {"events": ev, "refused": re, "unmatched_wall_rises": 0, "reason": reason, "warnings": ["w1", "too short maybe"],
+            "clock": {"capture_fps": 240.0, "source": "tag", "refresh_hz": 60.0, "confirmed": True},
+            "summary": {"n_presses": len(lat), "n": len(ev), "may_be_too_good": ["too short maybe"]}}, t
+
+
+def _log(t, bad=(), clock=-1.7, lead=0.0):
+    return {"presses": [{"t": x + clock - (lead if i in bad else 0), "lit_s": 0.2 + lead, "counts": i not in bad}
+                        for i, x in enumerate(t)]}
+
+
+def test_latency_report_counts_unanswered_presses_as_infinitely_late():
+    res, _ = _film([50.0] * 30 + [58.0, None])
+    text = "\n".join(hardware.latency_lines(res, 33))
+    assert "p95 50.0 (AC-6.2)" in text and "the 1 unanswered presses as infinitely late: 58.0 ms" in text
+    assert "WARNING: 33 presses were made, the film shows 32" in text and "MAY BE TOO GOOD: too short maybe" in text
+    assert text.count("too short maybe") == 1 and "warning: w1" in text and "no tracker ran" in text and "confirmed" in text
+    text = "\n".join(hardware.latency_lines(_film([50.0] * 10 + [None])[0]))
+    assert "as infinitely late: infinite" in text and "--presses N" in text
+    text = "\n".join(hardware.latency_lines(_film([50.0] * 10 + [None], {10: "led_double_rise"})[0], 11))
+    assert "the 0 unanswered presses as infinitely late: 50.0 ms" in text and "led_double_rise" in text and "WARNING" not in text
+
+
+def test_only_presses_marked_by_the_app_are_left_out():
+    """A finger 0.1 s ahead made one latency too short. A late press (90 ms) is real delay and stays."""
+    lat = [50.0] * 40
+    lat[7], lat[20] = 12.0, 90.0
+    res, t = _film(lat)
+    skip, why = hardware.left_out(_log(t, bad={7}, lead=0.1), t)
+    assert skip == [7] and why is None
+    text = "\n".join(hardware.latency_lines(res, 40, _log(t, bad={7}, lead=0.1)))
+    assert "39 timed, 0 refused, 1 left out" in text and "max 90.0" in text and "press 8 at" in text
+    assert text.split("press 8 at")[1].split("\n")[0].endswith("left out: the app said do not count this press")
+    jitter = np.random.default_rng(0).uniform(-0.02, 0.02, 40)
+    assert hardware.left_out(_log(np.array(t) + jitter, bad={3, 30}), t)[0] == [3, 30]
+    late = _log(t[5:], bad={2})                                        # five presses before the app counted
+    assert hardware.left_out(late, t)[0] == [7]
+    many = "\n".join(hardware.latency_lines(res, 40, _log(t, bad=set(range(6)))))
+    assert "too many presses left out" in many
+
+
+def test_a_log_of_another_film_leaves_nothing_out():
+    res, t = _film([50.0] * 40)
+    other = np.cumsum(np.random.default_rng(1).uniform(0.4, 1.2, 40))
+    skip, why = hardware.left_out(_log(other, bad={1, 2}), t)
+    assert skip == [] and "found in the film" in why
+    text = "\n".join(hardware.latency_lines(res, 40, _log(other, bad={1, 2})))
+    assert "WARNING: the log does not fit" in text and "40 timed" in text
+    assert hardware.left_out({"presses": []}, t)[1]
+
+
+def test_g2g_video_command(tmp_path, monkeypatch, capsys):
+    f, log = tmp_path / "phone.mp4", tmp_path / "log.json"
+    f.write_bytes(b"film")
+    res, t = _film([50.0, 52.0, 54.0, 56.0])
+    log.write_text(json.dumps(_log(t)))
+    asked = {}
+
+    def analyze(path, led, wall, **k):
+        asked.update(k, path=path, led=led, wall=wall)
+        return res
+    monkeypatch.setattr(hardware.video, "analyze_video", analyze)
+    base = ["g2g", "--video", str(f), "--led-roi", "1,2,30,40", "--wall-roi", "5,6,70,80"]
+    assert _run(*base, "--presses", "4", "--log", str(log), "--capture-fps", "240", "--exposure-ms", "2") == 0
+    assert asked == {"path": str(f), "led": (1, 2, 30, 40), "wall": (5, 6, 70, 80), "capture_fps": 240.0,
+                     "exposure_s": 0.002, "transfer": None, "display_hz": 60.0}
+    assert "max 56.0" in capsys.readouterr().out
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr("builtins.input", lambda q: "5")
+    assert _run(*base) == 0 and "5 presses were made, the film shows 4" in capsys.readouterr().out
+    res["reason"] = "unknown_capture_rate"
+    res["events"] = []
+    assert _run(*base, "--presses", "4") == 1
+    got = capsys.readouterr()
+    assert "REFUSED: unknown_capture_rate" in got.out and "refused: unknown_capture_rate" in got.err
+
+
+def test_g2g_video_argument_errors(tmp_path, monkeypatch, capsys):
+    f, log = tmp_path / "phone.mp4", tmp_path / "log.json"
+    f.write_bytes(b"film")
+    log.write_text('{"presses": [{"t": 1}]}')
+    monkeypatch.setattr(hardware.video, "analyze_video", lambda *a, **k: (_ for _ in ()).throw(AssertionError()))
+    rois = ["--led-roi", "1,2,30,40", "--wall-roi", "5,6,70,80"]
+    assert _run("g2g", "--video", str(tmp_path / "no.mp4"), *rois) == 2 and "no file" in capsys.readouterr().err
+    assert _run("g2g", "--video", str(f), *rois, "--log", str(log)) == 2 and "cannot read the log" in capsys.readouterr().err
+    assert _run("g2g", "--video", str(f)) == 2                          # no region, and no window to draw one in
+    assert "window" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- screens
+def test_screens_main_one_first_then_left_to_right(monkeypatch):
+    text = ("Screen 0: minimum 8 x 8, current 4480 x 1440, maximum 32767 x 32767\n"
+            "HDMI-1 connected 1280x720+0+0 (normal left inverted right x axis y axis) 930mm x 520mm\n   1280x720 60.00*+\n"
+            "eDP-1 connected primary 1920x1080+1280+0 (normal left inverted) 344mm x 194mm\n   1920x1080 60.02*+\n"
+            "DP-1 disconnected (normal left inverted right)\nDP-2 connected (normal left inverted)\n"
+            "DP-3 connected 1280x1440+3200+0 (normal) 0mm x 0mm\n")
+    monkeypatch.setattr(hardware.sys, "platform", "linux")
+    monkeypatch.setattr(hardware.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=text))
+    assert hardware.displays() == [(1280, 0, 1920, 1080), (0, 0, 1280, 720), (3200, 0, 1280, 1440)]
+    assert hardware.projector_position(1) == hardware.projector_position(None) == (0, 0)
+
+
+def test_screen_not_found_says_what_to_do(monkeypatch, capsys):
+    monkeypatch.setattr(hardware, "displays", lambda: [(0, 0, 1920, 1080)])
+    with pytest.raises(ValueError, match="Extend"):
+        hardware.projector_position(None)
+    assert "0: 1920x1080 at 0,0" in capsys.readouterr().out
+    assert hardware.projector_position(None, (-1280, 0)) == (-1280, 0)
+    assert build_parser().parse_args(["app", "--g2g", "--display-pos=-1280,0"]).display_pos == (-1280, 0)
+    monkeypatch.undo()
+    monkeypatch.setattr(hardware.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("xrandr")))
+    monkeypatch.setattr(hardware.sys, "platform", "linux")
+    with pytest.raises(ValueError, match="--display-pos"):
+        hardware.displays()

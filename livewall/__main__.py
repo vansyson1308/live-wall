@@ -1,7 +1,36 @@
-"""CLI: python -m livewall {bench,demo,app,feasibility,protect} ..."""
+"""CLI: python -m livewall {bench,demo,app,calibrate,g2g,feasibility,protect} ..."""
 import argparse
 
 APP_MODES = ("throw", "walk", "off")   # = livewall.app.MODES (kept here so parsing imports no cv2)
+
+
+def _numbers(n: int, kind=float, least=None):
+    """Argument type: `n` numbers separated by commas, e.g. x,y,w,h."""
+    def parse(text: str):
+        try:
+            v = tuple(kind(p) for p in text.split(","))
+        except ValueError:
+            v = ()
+        if len(v) != n or (least is not None and min(v) < least):
+            raise argparse.ArgumentTypeError(f"needs {n} numbers separated by commas, got {text!r}")
+        return v
+    return parse
+
+
+_roi = _numbers(4, int, 0)
+
+
+def _projector_screen(p) -> None:
+    p.add_argument("--display", type=int, default=None, metavar="N",
+                   help="screen of the projector: 0 is the main screen, 1 the next one (default 1)")
+    p.add_argument("--display-pos", type=_numbers(2, int), default=None, metavar="X,Y",
+                   help="instead of --display: top-left corner of the projector's screen on the desktop, "
+                        "--display-pos=-1280,0 for one on the left")
+
+
+def _camera_size(p) -> None:
+    p.add_argument("--width", type=int, default=None, help="requested webcam width, px (default 1280)")
+    p.add_argument("--height", type=int, default=None, help="requested webcam height, px (default 720)")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,15 +61,50 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=APP_MODES, default="throw", help="start mode (key m cycles)")
     p.add_argument("--no-hud", action="store_true", help="start with the latency HUD hidden (key h)")
     p.add_argument("--fullscreen", action="store_true", help="start full screen (key f)")
-    p.add_argument("--width", type=int, default=None, help="requested webcam width, px")
-    p.add_argument("--height", type=int, default=None, help="requested webcam height, px")
+    _camera_size(p)
+    hw = p.add_argument_group("projector (docs/HARDWARE_RUNBOOK.md)")
+    which = hw.add_mutually_exclusive_group()
+    which.add_argument("--projector", default=None, metavar="ROOM.JSON",
+                       help="show the marker on the ball with the projector, calibrated with `calibrate`. The room "
+                            "needs some light: a projector much brighter than the room hides the ball from the camera")
+    which.add_argument("--g2g", action="store_true",
+                       help="latency test: the wall lights up when the camera sees the LED. No tracker runs")
+    _projector_screen(hw)
+    hw.add_argument("--motion-to-photon-ms", type=float, default=None, metavar="MS",
+                    help="--projector: measured delay from camera to wall (default 60)")
+    hw.add_argument("--led-roi", type=_roi, default=None, metavar="X,Y,W,H",
+                    help="--g2g: region round the LED in the camera picture, at most 120 px wide; its image must be at "
+                         "least 4 px wide (default: draw it)")
+    hw.add_argument("--log", default=None, metavar="JSON", help="--g2g: write the presses here, for `g2g --log`")
+    c = sub.add_parser("calibrate", help="find where the projector's picture is in the camera's and on the wall")
+    c.add_argument("--webcam", type=int, default=0, metavar="INDEX", help="camera index (default 0)")
+    c.add_argument("--out", required=True, metavar="ROOM.JSON", help="file to write; nothing is written if refused")
+    _projector_screen(c)
+    _camera_size(c)
+    c.add_argument("--marks-m", type=_numbers(2), default=(3.0, 1.5), metavar="W,H",
+                   help="size of the rectangle of the 4 tape marks, metres (default 3,1.5)")
+    c.add_argument("--marks-px", type=_numbers(8), default=None, metavar="U,V,...",
+                   help="camera pixels of the marks instead of clicks: bottom left, bottom right, top right, top left")
+    c.add_argument("--settle-ms", type=float, default=200.0, help="wait after each pattern (default 200)")
+    g = sub.add_parser("g2g", help="latency from a slow-motion film of the LED and the wall patch (app --g2g)")
+    g.add_argument("--video", required=True, metavar="FILE", help="the phone's film")
+    g.add_argument("--led-roi", type=_roi, default=None, metavar="X,Y,W,H", help="LED in the film (default: draw it)")
+    g.add_argument("--wall-roi", type=_roi, default=None, metavar="X,Y,W,H",
+                   help="the wall patch in the film (default: draw it)")
+    g.add_argument("--presses", type=int, default=None, metavar="N", help="how many presses were really made")
+    g.add_argument("--log", default=None, metavar="JSON", help="file written by `app --g2g --log`")
+    g.add_argument("--capture-fps", type=float, default=None, help="rate the phone filmed at, if the file does not say")
+    g.add_argument("--exposure-ms", type=float, default=None, help="shutter time of the phone, if known")
+    g.add_argument("--transfer", default=None, help="colour curve of the film, if the file does not say (bt709, srgb)")
+    g.add_argument("--display-hz", type=float, default=60.0, help="refresh rate of the projector (default 60)")
     sub.add_parser("feasibility", help="reference implementations vs gate values -> reports/FEASIBILITY.md")
     sub.add_parser("protect", help="OWNER/QC ONLY: rewrite PROTECTED.sha256")
     return ap
 
 
 def main(argv=None):
-    a = build_parser().parse_args(argv)
+    ap = build_parser()
+    a = ap.parse_args(argv)
     if a.cmd == "bench":
         from livewall.bench import main as bench_main
         bench_main(a.tracker, a.quiet, tuple(range(a.seed_start, a.seed_start + a.seeds)),
@@ -55,8 +119,18 @@ def main(argv=None):
         from livewall.demo import render_demo
         render_demo(a.scene, a.suite_nuisance, a.delay_ms, a.out)
     elif a.cmd == "app":
-        from livewall.app import cli_main
+        for flag, ok in (("display", a.projector or a.g2g), ("display_pos", a.projector or a.g2g), ("led_roi", a.g2g),
+                         ("log", a.g2g), ("motion_to_photon_ms", a.projector), ("calib", not (a.projector or a.g2g))):
+            if getattr(a, flag) is not None and not ok:
+                ap.error(f"--{flag.replace('_', '-')} does not go with this mode: see `python -m livewall app --help`")
+        if a.projector or a.g2g:
+            from livewall.hardware import app_main as cli_main
+        else:
+            from livewall.app import cli_main
         raise SystemExit(cli_main(a))
+    elif a.cmd in ("calibrate", "g2g"):
+        from livewall import hardware
+        raise SystemExit(hardware.calibrate_main(a) if a.cmd == "calibrate" else hardware.g2g_main(a))
 
 
 if __name__ == "__main__":
