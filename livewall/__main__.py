@@ -1,5 +1,6 @@
 """CLI: python -m livewall {bench,demo,app,calibrate,scale-check,g2g,feasibility,protect} ..."""
 import argparse
+import math
 
 APP_MODES = ("throw", "walk", "off")   # = livewall.app.MODES (kept here so parsing imports no cv2)
 PROJECTOR_NOTES = (                    # in the help and at the start of `app --projector`
@@ -10,17 +11,23 @@ PROJECTOR_NOTES = (                    # in the help and at the start of `app --
     "A ball lying still in our light loses its marker for two or three frames about once a second. That is the check "
     "that it is still there.")
 
+SHEETS = (                             # in the help and at the start of `scale-check`
+    "plain white A4, 4 or more, flat on the wall, one near each tape mark, half of them lying and half upright. Bare "
+    "paper: no sleeve or frame, tape only at the corners, nothing printed near the edges. The edges of the paper are "
+    "measured, and what covers them is measured with them.")
 
-def _numbers(n: int, kind=float, least=None, times=False):
-    """Argument type: `n` numbers separated by commas, e.g. x,y,w,h. times: or 2n, 3n, ..."""
+
+def _numbers(n: int, kind=float, least=None, each=None):
+    """Argument type: `n` numbers separated by commas, e.g. x,y,w,h; with `each` (the name of a thing) n for each."""
     def parse(text: str):
         try:
             v = tuple(kind(p) for p in text.split(","))
         except ValueError:
             v = ()
-        if not v or (len(v) % n if times else len(v) != n) or (least is not None and min(v) < least):
-            raise argparse.ArgumentTypeError(f"needs {n} numbers{' for each' * times} separated by commas, got "
-                                             f"{text!r}")
+        if (not v or (len(v) % n if each else len(v) != n) or not all(map(math.isfinite, v))
+                or (least is not None and min(v) < least)):
+            raise argparse.ArgumentTypeError(f"needs {n} numbers{f' for each {each}' if each else ''} separated by "
+                                             f"commas, got {text!r}")
         return v
     return parse
 
@@ -95,12 +102,14 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--marks-px", type=_numbers(8), default=None, metavar="U,V,...",
                    help="camera pixels of the marks instead of clicks: bottom left, bottom right, top right, top left")
     c.add_argument("--settle-ms", type=float, default=400.0, help="wait after each pattern (default 400)")
-    k = sub.add_parser("scale-check", help="are the metres of a calibration right? Compare them with A4 sheets")
+    k = sub.add_parser("scale-check", help="are the metres of a calibration right? Compare them with A4 sheets",
+                       epilog="Sheets: " + SHEETS)
+    k.set_defaults(sheets=SHEETS)
     k.add_argument("--calib", required=True, metavar="ROOM.JSON", help="file written by `calibrate`; it is not changed")
     k.add_argument("--webcam", type=int, default=None, metavar="INDEX", help="camera index (default: as calibrated)")
     k.add_argument("--image", default=None, metavar="FILE",
                    help="a still from the camera of the calibration, not moved, instead of the camera")
-    k.add_argument("--sheets-px", type=_numbers(8, times=True), default=None, metavar="U,V,...",
+    k.add_argument("--sheets-px", type=_numbers(8, each="sheet"), default=None, metavar="U,V,...",
                    help="camera pixels of the sheets' corners instead of clicks, 4 corners for each sheet")
     _projector_screen(k)
     _camera_size(k)

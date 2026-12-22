@@ -64,13 +64,22 @@ def _picture(sheets_px, paper=175.0, wall=150.0, noise=1.5, blur=0.8, seed=0):
 BLANK = np.full((H, W), 128, np.uint8)
 
 
+def _paper(*sheets_px):
+    """A picture good enough to see that there is paper, not for its edges: use it with corners that are given."""
+    grey = BLANK.copy()
+    for px in sheets_px:
+        cv2.fillConvexPoly(grey, np.round(sc.in_order(px)).astype(np.int32), 160)
+    return grey
+
+
 def _read(wall, places=NEAR_MARKS, clicks=0.0, edges=True, seed=0, monkeypatch=None, zoom=1.0, **kw):
     """The sheets as read_sheet returns them, from the true corners. edges: as if found, else as clicks."""
     rng, out = np.random.default_rng(seed), []
     for x, y, lying in places:
-        px = _px(x, y, lying, **kw) + rng.normal(0, clicks, (4, 2)) if clicks else _px(x, y, lying, **kw)
+        true = _px(x, y, lying, **kw)
+        px = true + rng.normal(0, clicks, (4, 2)) if clicks else true
         monkeypatch.setattr(sc, "find_edges", (lambda g, p, r: (p, sc.EDGE_SD_PX)) if edges else (lambda g, p, r: None))
-        out.append(sc.read_sheet(BLANK, px, wall, zoom, out))
+        out.append(sc.read_sheet(_paper(true), px, wall, zoom, out))
     return out
 
 
@@ -80,21 +89,23 @@ def _check(monkeypatch, marks=RECT, places=NEAR_MARKS, **kw):
 
 
 # ---------------------------------------------------------------- one sheet
-def test_corners_in_any_order_give_the_same_sheet():
-    px = _px(1.0, 0.6)
-    want = sc.read_sheet(BLANK, px, _wall())
+def test_corners_in_any_order_give_the_same_sheet(monkeypatch):
+    monkeypatch.setattr(sc, "find_edges", lambda *a: None)
+    px, up_px = _px(1.0, 0.6), _px(1.0, 0.6, lying=False)
+    want = sc.read_sheet(_paper(px), px, _wall())
     assert want.size == pytest.approx(sc.A4_M, abs=1e-6) and want.at == pytest.approx([1.0, 0.6], abs=1e-3)
     assert want.lying and not want.found and abs(want.skew) < 1e-6 and want.loop_px < 1e-6
     rng = np.random.default_rng(3)
     for _ in range(20):
-        s = sc.read_sheet(BLANK, px[rng.permutation(4)], _wall())
+        s = sc.read_sheet(_paper(px), px[rng.permutation(4)], _wall())
         assert s.size == pytest.approx(want.size) and s.lying
-    up = sc.read_sheet(BLANK, _px(1.0, 0.6, lying=False), _wall())
+    up = sc.read_sheet(_paper(up_px), up_px, _wall())
     assert up.size == pytest.approx(sc.A4_M, abs=1e-6) and not up.lying
 
 
-def test_clicks_that_are_no_sheet_are_refused_with_the_reason():
+def test_clicks_that_are_no_sheet_are_refused_with_the_reason(monkeypatch):
     px, wall = _px(1.0, 0.6), _wall()
+    monkeypatch.setattr(sc, "find_edges", lambda *a: None)
     same = px.copy()
     same[1] = px[0] + 2
     dent = px.copy()
@@ -107,11 +118,18 @@ def test_clicks_that_are_no_sheet_are_refused_with_the_reason():
                      (px + [2000, 0], "edge of the camera picture"), (px * [np.nan, 1], "not the corners"),
                      (_px(1.0, 0.6, turn=30), "askew"), ((px - px.mean(0)) / 3 + px.mean(0), "px wide in the picture")):
         with pytest.raises(Refused, match=why):
-            sc.read_sheet(BLANK, bad, wall)
-    first = sc.read_sheet(BLANK, px, wall)
+            sc.read_sheet(_paper(bad if np.isfinite(bad).all() else px), bad, wall)
+    grey, nothing = _paper(px, _px(1.4, 0.6)), "not brighter between these corners"
+    first = sc.read_sheet(grey, px, wall)
     with pytest.raises(Refused, match="this is sheet 1 again"):
-        sc.read_sheet(BLANK, px + 3, wall, others=[first])
-    assert sc.read_sheet(BLANK, _px(1.4, 0.6), wall, others=[first])
+        sc.read_sheet(grey, px + 3, wall, others=[first])
+    assert sc.read_sheet(grey, _px(1.4, 0.6), wall, others=[first])
+    monkeypatch.undo()
+    rng = np.random.default_rng(0)
+    slope = np.clip(np.linspace(60, 200, W) + rng.normal(0, 2, (H, W)), 0, 255).astype(np.uint8)         # an empty wall
+    for empty in (BLANK, 0 * BLANK, slope, 255 - _paper(px)):
+        with pytest.raises(Refused, match=nothing):
+            sc.read_sheet(empty, px, wall)
 
 
 # ---------------------------------------------------------------- edges
@@ -151,12 +169,39 @@ def test_an_edge_that_is_not_clear_leaves_the_clicks_alone():
     a, b = px[:2]
     cv2.line(half, tuple(int(v) for v in a), tuple(int(v) for v in (a + b) / 2), 128, 12)
     assert sc.find_edges(half, px, 4.0) is None
-    bar = grey.copy()                                                  # a dark bar printed 3 px from the upper side
-    cv2.fillConvexPoly(bar, np.round(px[[0, 1, 1, 0]] + [[3, 3], [-3, 3], [-3, 12], [3, 12]]).astype(int), 100)
-    assert sc.find_edges(bar, px, 4.0) is None
+    def paint(t0, t1, y0, y1, v):                                      # a strip along the upper side of the paper
+        g = grey.copy()
+        strip = [a + t * (b - a) + [0, y] for t, y in ((t0, y0), (t1, y0), (t1, y1), (t0, y1))]
+        cv2.fillConvexPoly(g, np.round(strip).astype(int), v)
+        return g
+    assert sc.find_edges(paint(-0.1, 1.1, -3, -1, 163), px, 4.0) is None   # two steps: a lighter strip above it
+    assert sc.find_edges(paint(0.35, 0.65, -2, 14, 150), px, 4.0) is None  # a third of the side is not paper
+    assert sc.find_edges(paint(0.03, 0.97, 3, 12, 100), px, 4.0) is None   # a dark bar printed 3 px from the edge
     assert sc.find_edges(_picture([px], paper=125), px, 4.0) is None       # darker than the wall: no white paper
     s = sc.read_sheet(line, px, _wall())
     assert not s.found and np.allclose(sc.in_order(s.px), px)
+
+
+def test_overexposed_paper_is_refused():
+    """Its edges move into the wall on all four sides: too large, and nothing else shows it."""
+    px = sc.in_order(_px(1.0, 0.6))
+    assert (sc.along_sides(_paper(px), px, 0.8) == 160).all() and (sc.along_sides(_paper(px), px, 1.3) == 128).all()
+    bright = _picture([px], wall=140, paper=330)
+    q = sc.find_edges(bright, px, 4.0)[0]
+    grown = np.linalg.norm(np.roll(q, -1, 0) - q, axis=1) / np.linalg.norm(np.roll(px, -1, 0) - px, axis=1)
+    assert grown.min() > 1.008 and np.ptp(grown) < 0.005
+    colour = cv2.cvtColor(_picture([px], wall=140, paper=210), cv2.COLOR_GRAY2BGR)
+    assert sc.read_sheet(colour, px, _wall()).found
+    colour[..., 2] = bright                                            # only the red is
+    assert cv2.cvtColor(colour, cv2.COLOR_BGR2GRAY).max() < sc.WHITE
+    glare = _picture([px], wall=140, paper=210)                        # only the upper fifth of the sheet is
+    a, b, c, d = px
+    cv2.fillConvexPoly(glare, np.round([a, b, b + 0.2 * (c - b), a + 0.2 * (d - a)]).astype(int), 255)
+    nearly, all_white = _picture([px], wall=140, paper=sc.WHITE + 4), np.full((H, W), 255, np.uint8)
+    for picture in (bright, colour, glare, nearly, all_white):
+        with pytest.raises(Refused, match="overexposed.*less light"):
+            sc.read_sheet(picture, px, _wall())
+    assert sc.read_sheet(_picture([px], wall=140, paper=sc.WHITE - 4), px, _wall()).found
 
 
 def test_edges_never_move_a_corner_far():
@@ -190,6 +235,9 @@ def test_a_right_calibration_is_ok(monkeypatch):
 
 
 def test_ok_needs_a_sheet_near_every_mark(monkeypatch):
+    middle = [(1.5 + x, 0.75 + y, lying) for x, y, lying in ((-.27, -.24, True), (.27, .24, True), (-.27, .24, False),
+                                                             (.27, -.24, False))]
+    assert _check(monkeypatch, places=middle).empty == sc.MARKS        # in the right quarters, but far from the marks
     c = _check(monkeypatch, places=NEAR_MARKS[:2])
     assert all(s.verdict == "within 2 %" for s in c.scales.values())
     assert c.verdict == "CANNOT TELL" and c.empty == ("bottom right", "top left")
@@ -212,6 +260,10 @@ def test_marks_that_are_not_where_the_calibration_says_show_up(monkeypatch):
             c = _check(monkeypatch, marks)
             assert c.verdict in ("CHECK THE MARKS", "NOT OK") and c.uneven, (mark, by)
     assert _check(monkeypatch, RECT - [[0, 0], [0, 0], [0, 0.05], [0, 0]]).uneven == sc.NOT_THE_SAME
+    c = _check(monkeypatch, RECT + [[0, 0], [0, 0], [0.03, 0], [0.03, 0]])               # the rectangle leans
+    assert c.verdict == "CHECK THE MARKS" and "not at right angles" in c.uneven
+    c = _check(monkeypatch, RECT * [0.99, 1])                          # as much as marks clicked a few px off do
+    assert c.verdict == "OK" and c.uneven is None
 
 
 def test_the_sheets_scale_does_not_know_the_metres_of_the_marks(monkeypatch):
@@ -323,6 +375,12 @@ def test_the_command_from_a_still(files, tmp_path, capsys):
     out = " ".join(capsys.readouterr().out.split())
     assert "RESULT: CHECK THE MARKS. Left to right and up and down do not have the same scale" in out
     assert "is about 2.94 x 1.50 m, by the calibration 3.00 x 1.50 m" in out and "both diagonals" in out
+    args, clicks = files(RECT * [0.7, 1])                              # refused at the end: the corners are not lost
+    assert _run([*args, "--sheets-px", _text(clicks)]) == 1
+    text = capsys.readouterr()
+    assert "not the shape of A4" in text.err
+    again = [line for line in text.out.splitlines() if "without clicking: --sheets-px " in line][0].split("-px ")[1]
+    assert _run([*args, "--sheets-px", again]) == 1 and capsys.readouterr().err == text.err
     args, clicks = files(RECT * 0.95, NEAR_MARKS[:2])
     assert _run([*args, "--sheets-px", _text(clicks)]) == 0
     assert "RESULT: NOT OK. By the sheets" in capsys.readouterr().out
@@ -337,24 +395,58 @@ def test_the_result_says_what_to_do_next(monkeypatch):
     faint = text(places=NEAR_MARKS[:2], edges=False)
     assert "RESULT: CANNOT TELL. An interval reaches over 2 %." in faint and "more light" in faint
     assert "the edges of sheet 1, 2 were not found" in faint
+    clicked = text(RECT * 0.99, edges=False)
+    assert "What to do: put more light on the sheets, so" in clicked and "add more sheets" not in clicked
     two = text(places=NEAR_MARKS[:2])
-    assert "RESULT: CANNOT TELL. No sheet hangs near these marks: bottom right, top left." in two
-    assert "4 or more sheets" in two and "more light" not in two
+    assert "RESULT: CANNOT TELL. No sheet hangs near these marks, within a third of the sides: bottom right," in two
+    assert "4 or more sheets" in two and "more light" not in two and "both diagonals" not in two
+    edge = text(RECT * 0.98)                                           # nothing wrong with the four sheets
+    assert "RESULT: CANNOT TELL. An interval reaches over 2 %. What to do: add more sheets like these 4, or " in edge
+    assert "both diagonals" in edge and "hang 4 or more" not in edge
     uneven = text(RECT - [[0, 0], [0, 0], [0, 0.05], [0, 0]])
     assert "not the same everywhere" in uneven and "By the sheets the rectangle" not in uneven
 
 
+def test_what_estimate_scale_says_is_printed(monkeypatch):
+    def lines(marks):
+        wall = _wall(marks)
+        s = _read(wall, monkeypatch=monkeypatch)
+        return sc.report(s, sc.assess(s, wall), wall)
+    assert not any("rulers" in line for line in lines(RECT))           # nothing refused, dropped or widened
+    out = lines(RECT + [[0, 0], [0, 0], [0.08, 0], [0, 0]])
+    row, = [line for line in out if line.startswith("up and down  ")]
+    why, = [line for line in out if line.startswith("up and down: ")]
+    assert row.endswith("cannot tell") and "rulers disagree (a4_short vs a4_long)" in why
+    made = sc.estimate_scale
+    monkeypatch.setattr(sc, "estimate_scale", lambda r, c: made([*r, sc.SimpleNamespace(category="a4_long",
+                                                                                        length_px=9e3)], c))
+    assert sum("; dropped 1 ruler(s)" in line for line in lines(RECT)) == 3
+
+
+def test_sheets_of_another_size_of_the_same_shape_are_named(monkeypatch):
+    for f, name in ((2 ** 0.5, "A3 (420 x 297 mm)"), (2 ** -0.5, "A5 (210 x 148 mm)"), (1.0, None), (1.05, None)):
+        wall = _wall()
+        s = _read(wall, monkeypatch=monkeypatch, size=np.array(sc.A4_M) * f)
+        c = sc.assess(s, wall)
+        text = " ".join(sc.report(s, c, wall))
+        assert ("the numbers fit" in text) == bool(name) and (name or "") in text
+        assert c.verdict == ("OK" if f == 1 else "NOT OK") and ("--marks-m W,H" in text) == (f != 1)
+
+
 def test_a_scale_that_estimate_scale_refuses_is_shown_as_unknown():
-    s = sc.Scale(3.2, None, None)
+    s = sc.Scale(3.2, None, None, "95% interval +-6.2% is wider than +-5%")
     assert s.verdict == "cannot tell"
     c = sc.Check(dict.fromkeys(sc.GROUPS, s), 0.3, None)
     assert c.verdict == "CANNOT TELL"
-    assert "all edges (AC-6.6)        3.200 mm             -   -  " in "\n".join(sc.report([], c, _wall()))
+    out = "\n".join(sc.report([], c, _wall()))
+    assert "all edges (AC-6.6)        3.200 mm             -   -  " in out
+    assert "\nleft to right: 95% interval +-6.2% is wider" in out
 
 
 @pytest.mark.parametrize("change, code, why", [
     (lambda a, c: a + ["--sheets-px", _text([c[0], c[1][::-1], c[0] + 2])], 1, "sheet 3: this is sheet 1 again"),
-    (lambda a, c: a + ["--sheets-px", _text(c)[:-6]], 2, "needs 8 numbers for each"),
+    (lambda a, c: a + ["--sheets-px", _text(c)[:-6]], 2, "needs 8 numbers for each sheet separated by commas"),
+    (lambda a, c: a + ["--sheets-px", "inf," + _text(c).split(",", 1)[1]], 2, "needs 8 numbers for each sheet"),
     (lambda a, c: a[:3] + ["--image", "nothing.png", "--sheets-px", _text(c)], 2, "cannot read the picture"),
     (lambda a, c: a[:2] + ["nothing.json"] + a[3:], 2, "cannot read calibration"),
     (lambda a, c: a, 2, "or give the corners with --sheets-px")])
@@ -364,6 +456,19 @@ def test_the_command_says_why_not(files, capsys, monkeypatch, change, code, why)
     assert _run(change(args, clicks)) == code
     err = capsys.readouterr().err
     assert why.lower() in err.lower() and "Traceback" not in err
+
+
+@pytest.mark.parametrize("damaged", ["x", [[1, 2], [3, 4]], [[1, 2]] * 3 + [[1, None]], {"a": 1}, [[1, 2], [3]]])
+def test_damaged_marks_are_refused_before_anything_else(files, tmp_path, capsys, monkeypatch, damaged):
+    args, clicks = files()
+    room = json.loads((tmp_path / "room.json").read_text())
+    desk = Desk(monkeypatch)
+    for marks, code in ((damaged, 2), (None, 0)):                                # not there: no crosses, no more
+        (tmp_path / "room.json").write_text(json.dumps({**room, "marks_px": marks}))
+        assert _run([*args, "--sheets-px", _text(clicks)]) == code
+        assert ('"marks_px" in the calibration must be 4 points' in capsys.readouterr().err) == bool(code)
+    (tmp_path / "room.json").write_text(json.dumps({**room, "marks_px": damaged}))
+    assert _run(args[:3]) == 2 and not desk.opened and not desk.shown            # with a window and a camera
 
 
 # ---------------------------------------------------------------- with a window and a camera
@@ -449,6 +554,13 @@ def test_the_command_with_the_camera(files, monkeypatch, capsys):
     assert "RESULT: OK." in out and desk.opened == [3] and desk.released == 1    # the calibration's camera and size
     assert (desk.asked[cv2.CAP_PROP_FRAME_WIDTH], desk.asked[cv2.CAP_PROP_FRAME_HEIGHT]) == (W, H)
     assert (desk.shown[hardware.PROJECTOR] == 255).all()                         # plain light, not the desktop
+    assert 0 <= out.find("Sheets: plain white A4") < out.find("taking the picture") and "no sleeve" in out
+    big = cv2.resize(picture, None, fx=1.25, fy=1.25)                            # a still of another size
+    cv2.imwrite(args[-1], big)
+    desk = Desk(monkeypatch, [p if isinstance(p, str) else (1.25 * p[0], 1.25 * p[1]) for p in todo])
+    assert _run(args) == 0 and "RESULT: OK." in capsys.readouterr().out
+    for u, v in np.round(1.25 * apply_h(P, RECT)).astype(int):                   # the crosses are where the marks are
+        assert tuple(desk.shown[hardware.LAPTOP][v, u]) == (0, 255, 255)
     desk = Desk(monkeypatch, todo, picture, screens=[(0, 0, 1920, 1080)])        # no projector: the room's light
     assert _run([*args[:3], "--webcam", "1"]) == 0 and desk.opened == [1] and hardware.PROJECTOR not in desk.shown
     assert "without the projector's light: there is no screen 1" in capsys.readouterr().out

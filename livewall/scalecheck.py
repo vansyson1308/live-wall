@@ -13,7 +13,7 @@ A wrong mapping of the marks does not make everything too large by one factor. A
 3 m stretches only left to right (2 %, and 1 % on average); one mark 5 cm off is up to 3 % too long on one side of the
 wall, 3 % too short on the other and 0 on average. So there are three scales (all edges, left to right, up and down),
 and a test that all sides and right angles of all sheets fit one scale. OK needs all of it, and a sheet near every
-mark.
+mark (NEAR).
 
 Corners. A click is off by a pixel or two (CLICK_SD_PX). With 1280 px across 4 m of wall that gives +-2.8 % (95 %) for
 one sheet and +-1.5 % for four: hardly enough to judge 2 %. So the four edges of the paper are looked for near the
@@ -23,6 +23,12 @@ matter. An edge can move by EDGE_REACH_PX at most, and if one of the four is wea
 line on the wall, another sheet), the clicks of that sheet stay as they are. Two opposite sides must match, whatever
 the calibration says: what is left between them gives the real noise, and the intervals follow it if it is larger than
 assumed.
+
+What the interval does not contain: errors that all sheets have in common. Tape or a clear sleeve along all edges
+makes every sheet look larger, a lens that bends straight lines stretches the outer part of the picture, and
+overexposed paper grows into the wall on all four sides. The last one is seen in the picture and refused
+(overexposed); the clicks would not help, because the eye sees the same edge. The others are for the user to avoid
+(SHEETS in __main__.py). The thin shadow that a sheet throws on the wall is worth 0.2 to 0.5 %.
 """
 from __future__ import annotations
 
@@ -39,7 +45,7 @@ from scipy import stats
 from livewall import app, hardware
 from livewall.hardware import LAPTOP, MARKS, PROJECTOR, Refused
 from livewall.projector import PROJ_H, PROJ_W
-from livewall.scale import estimate_scale, load_catalogue
+from livewall.scale import FIX_HINT, estimate_scale, load_catalogue
 
 A4_M = 0.297, 0.210
 LIMIT = 0.02                 # AC-6.6
@@ -49,21 +55,25 @@ CLEAR_EDGE = 10.0            # ... if the paper is this many grey levels brighte
                              # fainter one noise and a thin shadow count for more: the SD grows by the same factor
 EDGE_REACH_PX = 4            # an edge is looked for this far on both sides of the clicked one, px of the window
 EDGE_PART = 0.12, 0.88       # the part of an edge that is used
-MIN_EDGE = 3.0               # with less there is no edge
+MIN_EDGE = 3.0               # with less there is no edge, and no paper
 MIN_SIDE_PX = 25             # short side of a sheet
+WHITE = 235                  # brighter paper, in any colour, is refused as overexposed. A camera that compresses bright
+                             # tones shows it too large before it is all white: 0.5 % at 235, 0.9 % at 245
 BORDER_PX = 2                # a corner nearer to the border of the picture may be cut off
 SLIP = 3.7                   # opposite sides differ by this many SD: 1 in 1000 by chance
 MAX_TILT = 0.35              # a sheet turned by more than 20 degrees says little about left to right
 SHAPE_TOL = 0.04             # a sheet this far from 297 : 210 is not A4, or not flat. US Letter: 9 %
+NEAR = 1 / 3                 # near a mark: the centre of the sheet at most this share of the rectangle's sides away
 UNEVEN_P = 0.01              # chance of each of the three reasons in _uneven when nothing is wrong ...
 MARK_SD = 0.004              # ... but a mark clicked a pixel or two off: that far from one scale is no reason
 SETTLE_FRAMES = 60           # the camera's exposure settles ...
 AVERAGE = 15                 # ... and the picture is the mean of the last of them: less noise, faint edges are found
-TEXT_PX = 100                # a strip for the text below the picture: a sheet may hang in every corner of it
+TEXT_PX = 122                # a strip for the text below the picture: a sheet may hang in every corner of it
 GROUPS = "all edges", "left to right", "up and down"
 MEASURE = ("measure the four sides and both diagonals of the marks' rectangle with the tape (the diagonals must be "
-           "equal)")
+           "equal, or a mark must move)")
 NOT_THE_SAME = "the scale is not the same everywhere on the wall, compare the sheets above: one mark may be wrong"
+LIGHT = "put more light on the sheets, so that their edges are found, with nothing printed near them"
 HANG = "hang 4 or more sheets flat on the wall, one near each mark, half of them lying and half upright"
 
 
@@ -120,8 +130,25 @@ def find_edges(grey, px, reach: float):
     return x[:, :2] / x[:, 2:], EDGE_SD_PX * max(1.0, CLEAR_EDGE / weakest)
 
 
-def read_sheet(grey, px, wall, zoom: float = 1.0, others=()) -> Sheet:
-    """One sheet from its four clicks, or Refused with the reason. zoom: camera px in one px of the window."""
+def along_sides(img, px, size: float) -> np.ndarray:
+    """Brightness along the four sides (columns) of the clicked corners, drawn `size` times as large."""
+    a = px.mean(0) + size * (px - px.mean(0))
+    at = a + np.linspace(0.1, 0.9, 33)[:, None, None] * (np.roll(a, -1, 0) - a)
+    u, v = np.clip(at, 0, np.array(img.shape[::-1]) - 1).astype(int).transpose(2, 0, 1)
+    return img[v, u]
+
+
+def overexposed(picture, px) -> bool:
+    """Is the paper white without detail along one of its sides, in any colour? Its blurred edge then lies further out
+    than the paper ends, for the eye too: up to 5 % too large, and opposite sides still match."""
+    brightest = picture if picture.ndim == 2 else picture.max(2)
+    return bool(np.median(along_sides(brightest, px, 0.8), axis=0).max() >= WHITE)
+
+
+def read_sheet(picture, px, wall, zoom: float = 1.0, others=()) -> Sheet:
+    """One sheet from its four clicks in the picture (BGR or grey), or Refused with the reason. zoom: camera px in one
+    px of the window."""
+    grey = picture if picture.ndim == 2 else cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY)
     px, size = in_order(px), np.array(grey.shape[::-1])
     after = np.roll(px, -1, 0) - px
     if np.linalg.norm(px[:, None] - px[None], axis=-1)[np.triu_indices(4, 1)].min() < MIN_SIDE_PX / 2:
@@ -131,27 +158,29 @@ def read_sheet(grey, px, wall, zoom: float = 1.0, others=()) -> Sheet:
         raise Refused("these four points are not the corners of a sheet")
     if (px < BORDER_PX).any() or (px > size - 1 - BORDER_PX).any():
         raise Refused("a corner is at the edge of the camera picture: the sheet must be in it completely")
-    tries = [(px, CLICK_SD_PX * zoom, False)]
-    if edges := find_edges(grey, px, EDGE_REACH_PX * zoom):
-        tries.insert(0, (*edges, True))
-    for corners, sd, found in tries:
-        q = wall.to_world(corners)
-        side, side_px = np.roll(q, -1, 0) - q, np.linalg.norm(np.roll(corners, -1, 0) - corners, axis=1)
-        length = np.linalg.norm(side, axis=1)
-        if length[0] + length[2] < length[1] + length[3]:     # start with a long side
-            corners, q, side, side_px, length = (np.roll(v, -1, 0) for v in (corners, q, side, side_px, length))
-        loop_px = np.linalg.norm(q[0] - q[1] + q[2] - q[3]) * side_px.sum() / length.sum()
-        if loop_px <= SLIP * 2 * sd:
-            break
-    else:
-        raise Refused("opposite sides differ: one corner was not hit, or the sheet is not flat")
+    if overexposed(picture, px):
+        raise Refused("the paper is overexposed, its edges look too far out: less light on it (cover the projector's "
+                      "lens and light the whole room), or a shorter exposure of the camera")
+    edges = find_edges(grey, px, EDGE_REACH_PX * zoom)
+    if edges is None and along_sides(grey, px, 0.8).mean() - along_sides(grey, px, 1.3).mean() < MIN_EDGE:
+        raise Refused("no white paper here: the picture is not brighter between these corners than around them")
+    corners, sd = edges or (px, CLICK_SD_PX * zoom)
+    q = wall.to_world(corners)
+    side, side_px = np.roll(q, -1, 0) - q, np.linalg.norm(np.roll(corners, -1, 0) - corners, axis=1)
+    length = np.linalg.norm(side, axis=1)
+    if length[0] + length[2] < length[1] + length[3]:         # start with a long side
+        corners, q, side, side_px, length = (np.roll(v, -1, 0) for v in (corners, q, side, side_px, length))
+    loop_px = np.linalg.norm(q[0] - q[1] + q[2] - q[3]) * side_px.sum() / length.sum()
+    if loop_px > SLIP * 2 * sd:
+        raise Refused("opposite sides differ: one corner was not hit, the sheet is not flat, or a line next to it was "
+                      "taken for its edge")
     long, short = side[0] - side[2], side[1] - side[3]
     long, short = long / np.linalg.norm(long), short / np.linalg.norm(short)
     if side_px.min() < MIN_SIDE_PX:
         raise Refused(f"the sheet is only {side_px.min():.0f} px wide in the picture: too small, put the camera nearer")
     if min(abs(long)) > MAX_TILT:
         raise Refused("the sheet hangs askew: hang it straight, lying or upright")
-    s = Sheet(corners, found, sd, q.mean(0), (length[:2] + length[2:]) / 2, (side_px[:2] + side_px[2:]) / 2,
+    s = Sheet(corners, edges is not None, sd, q.mean(0), (length[:2] + length[2:]) / 2, (side_px[:2] + side_px[2:]) / 2,
               bool(abs(long[0]) > abs(long[1])), float(long @ short), float(loop_px))
     for i, o in enumerate(others):
         if np.linalg.norm(px.mean(0) - o.px.mean(0)) < o.size_px[1] / 2:
@@ -183,6 +212,7 @@ class Scale:
     mm_px: float
     ratio: float | None      # length by the sheets / length by the calibration
     ci: tuple | None
+    reason: str = ""         # what estimate_scale says
 
     @property
     def verdict(self) -> str:
@@ -197,7 +227,7 @@ class Check:
     scales: dict             # one Scale for each of GROUPS
     sd_px: float             # noise of a corner
     uneven: str | None       # why one scale does not fit all sheets
-    empty: tuple = ()        # marks without a sheet in their quarter of the rectangle: one that is off goes unnoticed
+    empty: tuple = ()        # marks without a sheet near them: one that is off goes unnoticed
 
     @property
     def verdict(self) -> str:
@@ -220,16 +250,19 @@ def assess(sheets, wall) -> Check:
         e = [x for x in edges if across in (None, x[1])]
         px_m = np.exp(np.mean([np.log(n / m) for _, _, m, n in e]))
         # Lengths in units of the noise: estimate_scale takes the end of a ruler to be right to 1 px. Every side is
-        # there twice, both times with the mean of the two.
+        # there twice, both times with the mean of the two. So the 1 % for wall and lens shrinks with 2 n and not n
+        # sheets: fine for errors that differ from side to side, none for what all sheets have in common.
         rulers = [SimpleNamespace(category=("a4_long", "a4_short")[k], length_px=m * px_m / sd) for k, _, m, _ in e]
         r = estimate_scale(2 * rulers, catalogue)
         f = px_m / sd
         scales[group] = Scale(1000 / px_m, None if r.scale is None else r.scale * f,
-                              None if r.scale is None else tuple(v * f for v in r.ci95))
-    quarters = {(bool(x > wall.width_m / 2), bool(y > wall.height_m / 2)) for x, y in (s.at for s in sheets)}
+                              None if r.scale is None else tuple(v * f for v in r.ci95),
+                              r.reason.removesuffix(f": {FIX_HINT}"))
+    rect = np.array([wall.width_m, wall.height_m])
+    away = {m: [abs(s.at / rect - ("right" in m, "top" in m)).max() for s in sheets] for m in MARKS}
     rel_sd = np.hypot(MARK_SD, catalogue["known_defaults"]["lambda0"])
     return Check(scales, float(sd), _uneven(sheets, edges, sd, rel_sd),
-                 tuple(m for m in MARKS if ("right" in m, "top" in m) not in quarters))
+                 tuple(m for m, d in away.items() if min(d) > NEAR))
 
 
 def _uneven(sheets, edges, sd: float, rel_sd: float) -> str | None:
@@ -269,30 +302,40 @@ def report(sheets, c: Check, wall, made: str = "?") -> list[str]:
         by = "-" if s.ratio is None else f"{s.mm_px * s.ratio:.3f} mm"
         name += " (AC-6.6)" * (name == GROUPS[0])
         out.append(f"{name:20}{s.mm_px:11.3f} mm{by:>14}   {percent(s):26}{s.verdict}")
+    out += [f"{name}: {s.reason}" for name, s in c.scales.items() if s.ratio is None or ";" in s.reason]
+    whole = c.scales[GROUPS[0]].ratio
+    k = 2 * np.log2(whole or 1)                               # A3, A4 and A5 have one shape, sqrt(2) apart
+    other = {-1: "A3 (420 x 297 mm)", 1: "A5 (210 x 148 mm)"}.get(round(k)) if abs(k - round(k)) < 0.15 else None
     x, y = (c.scales[g].ratio for g in GROUPS[1:])
     size = "" if x is None or y is None or c.uneven == NOT_THE_SAME else (
         f"By the sheets the rectangle of the marks is about {x * wall.width_m:.2f} x {y * wall.height_m:.2f} m, "
         f"by the calibration {wall.width_m:.2f} x {wall.height_m:.2f} m. ")
-    wrong = ((f"{c.uneven[0].upper()}{c.uneven[1:]}. " if c.uneven else "") + size + "What to do: " + MEASURE
-             + ". Then calibrate again and click the marks exactly. If they are right: does every sheet hang flat, has "
-               "the camera moved, does the lens bend straight lines (wide angle)?")
+    wrong = ((f"{c.uneven[0].upper()}{c.uneven[1:]}. " if c.uneven else "") + size + "What to do: "
+             + f"look at the paper first, the numbers fit {other} and not A4. If it is A4: " * bool(other) + MEASURE
+             + ". Then calibrate again with the measured size (--marks-m W,H) and click the marks exactly. If they are "
+               "right: does every sheet hang flat, has the camera moved, does the lens bend straight lines?")
+    steps = [HANG] * bool(c.empty) + [LIGHT] * (not all(s.found for s in sheets))
+    steps = steps or [f"add more sheets like these {len(sheets)}, or {MEASURE}"]
     todo = {"OK": f"The metres of the calibration are right within 2 % (AC-6.6: {percent(c.scales[GROUPS[0]])}).",
             "CANNOT TELL": "An interval reaches over 2 %. " * ("cannot tell" in [s.verdict for s in c.scales.values()])
-            + (f"No sheet hangs near these marks: {', '.join(c.empty)}. If one of them is off, nothing here shows it. "
-               if c.empty else "") + "What to do: " + HANG + (
-                "" if all(s.found for s in sheets) else ", with more light on them, so that the edges of the paper are "
-                "found. Nothing may be printed near the edges") + ". Then run this again.",
+            + (f"No sheet hangs near these marks, within a third of the sides: {', '.join(c.empty)}. If one of them is "
+               "off, nothing here shows it. " if c.empty else "")
+            + f"What to do: {'; '.join(steps)}. Then run this again.",
             "CHECK THE MARKS": wrong, "NOT OK": wrong}[c.verdict]
-    px = ",".join(f"{v:.1f}" for s in sheets for v in s.px.ravel())
     return out + ["", *textwrap.wrap(f"RESULT: {c.verdict}. {todo}", 110), "", "For reports/HW_<date>.md: "
                   f"scale-check {time.strftime('%Y-%m-%d %H:%M')}, calibration made {made}, sheets: {len(sheets)}, "
                   f"corners +-{c.sd_px:.1f} px: " + "; ".join(f"{k} {percent(s)}" for k, s in c.scales.items())
-                  + f"; {c.verdict}; --sheets-px {px}"]
+                  + f"; {c.verdict}; {corners_again(sheets)}"]
+
+
+def corners_again(sheets) -> str:
+    """The argument that gives the same corners without clicking."""
+    return "--sheets-px " + ",".join(f"{v:.1f}" for s in sheets for v in s.px.ravel())
 
 
 def click_sheets(picture, wall, marks_px, zoom: float = 1.0) -> list[Sheet]:
     """The sheets clicked in the laptop window. u takes the last click or sheet back, Enter ends, q gives up."""
-    grey, pts, sheets, seen, why = cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), [], [], set(), None
+    pts, sheets, seen, why = [], [], set(), None
     hardware.enlarge(picture.shape[1], picture.shape[0] + TEXT_PX)
 
     def on_mouse(event, x, y, *_):
@@ -302,7 +345,7 @@ def click_sheets(picture, wall, marks_px, zoom: float = 1.0) -> list[Sheet]:
     while True:
         if len(pts) == 4 and why is None:
             try:
-                sheets.append(read_sheet(grey, pts, wall, zoom, sheets))
+                sheets.append(read_sheet(picture, pts, wall, zoom, sheets))
                 pts.clear()
             except Refused as e:
                 why = str(e)
@@ -316,6 +359,7 @@ def click_sheets(picture, wall, marks_px, zoom: float = 1.0) -> list[Sheet]:
                  f"click its 4 corners, in any order ({len(pts)} of 4)")]
         if sheets and not sheets[-1].found:
             lines.append(f"sheet {len(sheets)}: edges not found, the clicks count (less exact). u to click it again")
+        lines[:1] = textwrap.wrap(lines[0], picture.shape[1] // 9)
         app.draw_hud(img, lines + ["yellow crosses not on the tape marks: the camera has moved, calibrate again",
                                    "u take back  q give up" + "  Enter: that was the last sheet" * bool(sheets)])
         cv2.imshow(LAPTOP, img)
@@ -356,9 +400,23 @@ def camera_picture(a, room: dict) -> np.ndarray:
     return np.mean(last, 0).round().astype(np.uint8)
 
 
+def marks_of(room: dict) -> np.ndarray:
+    """Where the marks were clicked, camera px, for the crosses in the window; ValueError if that is damaged."""
+    try:
+        px = np.array(room.get("marks_px") or [], float).reshape(-1, 2)
+    except (TypeError, ValueError, OverflowError):
+        px = np.full((1, 2), np.nan)
+    if len(px) not in (0, 4) or not np.isfinite(px).all():
+        raise ValueError("\"marks_px\" in the calibration must be 4 points of the camera picture: calibrate again")
+    return px
+
+
 def main(a) -> int:
     def run():
         room = hardware.read_room(a.calib)
+        marks = marks_of(room)
+        if a.sheets_px is None:
+            print(f"Sheets: {a.sheets}")
         if a.image is None:
             picture = camera_picture(a, room)
         elif (picture := cv2.imread(a.image)) is None:
@@ -370,14 +428,17 @@ def main(a) -> int:
             if a.image is not None:
                 app.open_window(LAPTOP, instead="give the corners with --sheets-px")
             print(f"click the 4 corners of every A4 sheet in the window \"{LAPTOP}\", then press Enter")
-            scale = np.array([w, h]) / room["image_size"]
-            sheets = click_sheets(picture, wall, np.reshape(room.get("marks_px") or [], (-1, 2)) * scale, zoom)
+            sheets = click_sheets(picture, wall, marks * [w, h] / room["image_size"], zoom)
         else:
             sheets = []
             for i, px in enumerate(np.reshape(a.sheets_px, (-1, 4, 2))):
                 try:
-                    sheets.append(read_sheet(cv2.cvtColor(picture, cv2.COLOR_BGR2GRAY), px, wall, zoom, sheets))
+                    sheets.append(read_sheet(picture, px, wall, zoom, sheets))
                 except Refused as e:
                     raise Refused(f"sheet {i + 1}: {e}") from e
-        print("\n".join(report(sheets, assess(sheets, wall), wall, room.get("made", "?"))))
+        try:
+            print("\n".join(report(sheets, assess(sheets, wall), wall, room.get("made", "?"))))
+        except Refused:
+            print(f"the corners, to try again without clicking: {corners_again(sheets)}")
+            raise
     return hardware._exit("scale-check", run)
