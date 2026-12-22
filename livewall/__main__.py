@@ -1,21 +1,29 @@
-"""CLI: python -m livewall {bench,demo,app,calibrate,g2g,feasibility,protect} ..."""
+"""CLI: python -m livewall {bench,demo,app,calibrate,scale-check,g2g,feasibility,protect} ..."""
 import argparse
+import math
 
 APP_MODES = ("throw", "walk", "off")   # = livewall.app.MODES (kept here so parsing imports no cv2)
 PROJECTOR_NOTES = (                    # in the help and at the start of `app --projector`
     "The marker is a ring round the ball. The ball inside it stays unlit: our light on it would change its colour.",
     "If the ring trails behind the moving ball or runs ahead of it, --motion-to-photon-ms is wrong: measure it.")
 
+SHEETS = (                             # in the help and at the start of `scale-check`
+    "plain white A4, 4 or more, flat on the wall, one near each tape mark, half of them lying and half upright. Bare "
+    "paper: no sleeve or frame, tape only at the corners, nothing printed near the edges. The edges of the paper are "
+    "measured, and what covers them is measured with them.")
 
-def _numbers(n: int, kind=float, least=None):
-    """Argument type: `n` numbers separated by commas, e.g. x,y,w,h."""
+
+def _numbers(n: int, kind=float, least=None, each=None):
+    """Argument type: `n` numbers separated by commas, e.g. x,y,w,h; with `each` (the name of a thing) n for each."""
     def parse(text: str):
         try:
             v = tuple(kind(p) for p in text.split(","))
         except ValueError:
             v = ()
-        if len(v) != n or (least is not None and min(v) < least):
-            raise argparse.ArgumentTypeError(f"needs {n} numbers separated by commas, got {text!r}")
+        if (not v or (len(v) % n if each else len(v) != n) or not all(map(math.isfinite, v))
+                or (least is not None and min(v) < least)):
+            raise argparse.ArgumentTypeError(f"needs {n} numbers{f' for each {each}' if each else ''} separated by "
+                                             f"commas, got {text!r}")
         return v
     return parse
 
@@ -93,6 +101,17 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--marks-px", type=_numbers(8), default=None, metavar="U,V,...",
                    help="camera pixels of the marks instead of clicks: bottom left, bottom right, top right, top left")
     c.add_argument("--settle-ms", type=float, default=400.0, help="wait after each pattern (default 400)")
+    k = sub.add_parser("scale-check", help="are the metres of a calibration right? Compare them with A4 sheets",
+                       epilog="Sheets: " + SHEETS)
+    k.set_defaults(sheets=SHEETS)
+    k.add_argument("--calib", required=True, metavar="ROOM.JSON", help="file written by `calibrate`; it is not changed")
+    k.add_argument("--webcam", type=int, default=None, metavar="INDEX", help="camera index (default: as calibrated)")
+    k.add_argument("--image", default=None, metavar="FILE",
+                   help="a still from the camera of the calibration, not moved, instead of the camera")
+    k.add_argument("--sheets-px", type=_numbers(8, each="sheet"), default=None, metavar="U,V,...",
+                   help="camera pixels of the sheets' corners instead of clicks, 4 corners for each sheet")
+    _projector_screen(k)
+    _camera_size(k)
     g = sub.add_parser("g2g", help="latency from a slow-motion film of the LED and the wall patch (app --g2g)")
     g.add_argument("--video", required=True, metavar="FILE", help="the phone's film")
     g.add_argument("--led-roi", type=_roi, default=None, metavar="X,Y,W,H", help="LED in the film (default: draw it)")
@@ -136,6 +155,9 @@ def main(argv=None):
         else:
             from livewall.app import cli_main
         raise SystemExit(cli_main(a))
+    elif a.cmd == "scale-check":
+        from livewall import scalecheck
+        raise SystemExit(scalecheck.main(a))
     elif a.cmd in ("calibrate", "g2g"):
         from livewall import hardware
         raise SystemExit(hardware.calibrate_main(a) if a.cmd == "calibrate" else hardware.g2g_main(a))
