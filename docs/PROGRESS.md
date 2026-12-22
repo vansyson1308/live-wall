@@ -3,16 +3,22 @@
 Update after every merge. A fresh session reads this first and continues from "Next".
 
 ## Status (main)
-- main df0d635 (2026-12-20): the owner squash-merged every round of the autonomous run (#1–#14).
-  Checked by the lead on this run machine at load < 1: PROTECTED OK, unit suite 571 passed, bench
-  50 pass / 4 fail / 0 missing / 3 skip-machine(PASS) / 8 pending hw on seed 0 and on --seed-start 2000
-  (AC-3.1 8.0 / 9.2 ms, AC-3.2 1.7 / 2.0 ms); every non-timing value equals the final table in
-  docs/HANDOFF.md. CI on main green. `reports/` on main still held #14's branch run (20 pass); the
-  lead's docs PR after the merges commits a fresh seed-0 run of main (2026-12-20 04:07, load 0.2).
-- Before the run (db58a7f): 20 pass / 30 fail / 5 missing / 2 skip-machine / 8 pending hw.
-- Open software gates: AC-2.16–2.18 (Q-2) and AC-5.3 (Q-1), both blocked by the referee. M6 is
-  hardware.
-## Rounds
+- **Round 2** (from main 9d98c74, 2026-12-21; machine: 4-core Xeon 2.3 GHz VM). Baseline seed 0 and
+  --seed-start 2000: 50 pass / 5 fail / 7 missing / 3 skip-machine(PASS) / 8 pending hw. Open at the start: AC-2.16–2.18,
+  3.9, 5.3 (FAIL); 3.10–3.12, 5.8–5.11 (MISSING).
+- Main now (cd77e0e): **55 pass / 0 fail / 7 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000. Missing: AC-3.10–3.12
+  (#23 in review), AC-5.10/5.11 (#21 in review), AC-5.8/5.9 (being written).
+- Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
+  answered in D-020).
+
+## Rounds — round 2
+| Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
+|---|---|---|---|---|---|
+| 2026-12-21 | B | #17 | Depth from the ball's known radius: causal Bayesian average of "on the wall" and "off the wall, distance linear in time"; the shown depth glides | AC-2.16 48.49 → 4.175 / 47.8 → 4.406; AC-2.17 0.3373 → 0.07395 / 0.452 → 0.09388; AC-2.18 0.2815 → 0.06788 / 0.3519 → 0.07938, all PASS; totals 53/2/7 both | reviewer APPROVE (independent of feasibility.py), qc PASS, CI green, **merged** 0586789. Worst-clip gates: about 6% of hidden runs miss one of AC-2.16–2.23 (qc, 1200 groups); AC-2.23 misses 1.9% (main 0.9%), AC-2.20 0.25% (main 0). Only the bench uses the estimator so far |
+| 2026-12-21 | E | #18 | A bank of three Kalman motion types (free fall, constant acceleration, swing) predicts the ball over 60 ms; None when the state or the precision is not enough | AC-5.3 18.40 → 1.398 / 18.47 → 1.079 PASS; totals 54/1/7 both | reviewer APPROVE, qc PASS (600 fresh triplets: max 1.72 cm), CI green (seed 1000: 1.119), **merged** 5b31e67. Limits: ~10% of shown frames > 5 cm off on clips with throws and bounces; the marker disappears on vigorous motion at 80 ms / 3 mm noise; below 20 fps raise `max_gap_s` |
+| 2026-12-22 | C | #20 | One dark and one white orientation cell make a mirrored or turned strip recognisable (`REVERSED`) | AC-3.9 0.4917 → 1 / 0.4917 → 1 PASS; totals 55/0/7 both | reviewer APPROVE, qc PASS (60 fresh seeds: 0 of 7200 reversed strips accepted, before 3575), CI green, **merged** cd77e0e. 16-bit counter, wraps after 18.2 min at 60 fps. Limit: a strip mirrored and turned at once reads normally |
+
+## Rounds — round 1
 | Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
 |---|---|---|---|---|---|
 | 2026-12-18 | C | #1 | Staircase error is run-to-run noise: use the whole 80-trial budget (hard cap) and average every final-step reversal (even count) | AC-3.5 0.107 → 0.0797 PASS (bench uses a fixed seed; off-bench seeds 1–10, 2000–2004: 0 of 16 over 0.10, main 9 of 16); AC-3.6 59 → 80 (at cap, Q-5); AC-3.8 0.010 → 0.022 | reviewer APPROVE, qc PASS, CI green; ready, awaiting owner merge |
@@ -31,13 +37,18 @@ Update after every merge. A fresh session reads this first and continues from "N
 
 ## Tried and failed (do not repeat without new evidence)
 
-## Blocked by the referee (evidence in QUESTIONS.md)
-- AC-5.3 (Q-1): protected test_baseline_predictor_shows_the_full_lag runs the live Predictor and needs
-  lag > 15 cm; a quadratic predictor gives 2.71 cm (gate ≤ 5). Mutually exclusive.
-- AC-2.16–2.18 (Q-2): protected test_plane_only_estimator_fails_offplane runs the live
-  OffPlaneEstimator and needs O12 g error > 0.15 on seed 0; AC-2.17 needs ≤ 0.10 on seeds 0–3.
-- D-013 ±5% refusal on R3 (Q-3): protected test_r3_is_actually_biased divides `.scale` without a None
-  check, so any R3 refusal crashes the unit suite.
+## Follow-ups found in round 2 (not started; each is its own hypothesis)
+- depth.py: before the app uses it, bound the memory (`track`, `_t`, `_r` keep every frame, ~55 MB/h at 60 fps; main had
+  this before #17), measure the real radius bias (a +3% bias shows a ball rolling on the wall 7 cm off it) and expose
+  an uncertainty.
+- projector.Predictor: a 4th motion type (jerk 25 m/s³) cuts refusals on a 60° swing at 100 ms / 1.5 mm noise from 95%
+  to 1%, at 4.3 cm p95 (AC-5.3 1.31 → 1.34). Decide after the real motion-to-photon is measured (M6).
+- track: weak clips on main found by qc: S2 pendulum 31005 (AC-2.6 0.405), S2 free_fall 31007 (loses the ball for 22 frames), S2 projectile
+  71305 (misses its first 7 frames). `ProjectionModel` recognises a projector mask by object identity: pass a new array every frame.
+- glass2glass.py `pair_events`: refuse an event whose response is already high at its onset, and do not pair a refused press with the next answer.
+- glass2glass.py barcode: white is normalised mostly from the left end, so reads drop when the right edge is > 35% darker.
+  Interpolating white and dark between both ends read 72 of 72 such strips (now 11), but a naive version breaks three
+  guard-refusal tests.
 
 ## Process notes (lead)
 - Bench queue: a flock wrapper with two slots; builders and qc run `python -m` from their worktree root;
@@ -47,7 +58,8 @@ Update after every merge. A fresh session reads this first and continues from "N
 ## Next (round 2, see AGENTS.md › Backlog)
 - Owner QC 2026-12-20 (D-020): referee fixes for Q-1, Q-2, Q-3, Q-8, Q-9, Q-10, Q-13; new
   projector-readiness gates AC-3.9–3.12, AC-5.8–5.11 (D-021). MILESTONE → M1 (all M1 gates pass on every seed set), RATCHET = every gate passing now.
-- E first: AC-5.3, 5.8–5.11 and the hardware CLI (calibrate, app --projector, app --g2g, g2g --video).
-- C: AC-3.9 orientation-proof strip; AC-3.10–3.12 phone-video tool.
-- B: AC-2.16–2.18 depth from ball size.
-- A: robustness items (no gate moves).
+- E: finish #21 (latency-test mode, AC-5.10/5.11), then ProjectorRenderer (AC-5.8/5.9, branch wsE/projector-renderer), then the hardware
+  CLI (calibrate, app --projector, app --g2g, g2g --video).
+- C: finish #23 (phone-video tool, AC-3.10–3.12), then the filming guide in docs/LATENCY_MEASUREMENT.md (branch wsC/docs-latency).
+- A: finish #22 (no crash when the ball leaves the picture while projecting; merge first), then #19 (ball size from a partial first view).
+- Then: combined bench on seeds 0, 1000 and 2000, docs/HANDOFF.md, stop.
