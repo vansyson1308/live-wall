@@ -216,3 +216,13 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Evidence: the reference estimate alone (no tracker) on 1000 seed pairs from 100000 on: 402 pairs lose one clip, **94 lose both**.
   Seen in the bench on the pairs 83016 and 83030. Seeds 0, 1000 and 2000 are not affected (seed 1 has no reference, seed 0 has one).
 - Ask: make the S1 pendulum clip long enough for 3 crossings (about 1.6 periods from any start), or take the half period from 2 crossings.
+
+## Q-17 (2026-12-22) No gate sees what our own marker does to the camera picture
+- Gate: AC-5.8 / AC-5.9 (`PROJECTOR_LOOP`) feed the tracker with pictures in which the drawn marker does not appear. In a room the marker lies partly on
+  the ball, shifts the measured centre by 3–6 mm, and the predictor takes that for a new motion: the next marker is wrong, which shifts the
+  centre again.
+- Evidence (qc of #29 in its own simulated room, then builder-E): on a slow roll or swing 19 of 215 and 37 of 276 markers were more than 1.5 cm
+  off, up to 9 cm. With a marker that the camera cannot see: 0 and 0. In the repository's own scenes with the marker put back into the picture
+  (seeds 61004–61009, light 1.5 times the room): 20 of 2321 markers, all in one seed; none with the light hidden. AC-5.9 says 0.38 cm throughout.
+- Ask: a closed-loop suite, in which `ProjectorRenderer`'s picture is added to the next camera picture after the delay, at 1 and 1.5 times the room
+  light, with a slow roll and a swing; score the share of markers more than 2 cm off.
