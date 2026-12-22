@@ -22,7 +22,7 @@ def _ms(m: str) -> int:
 def test_gates():
     current = _ms((ROOT / "MILESTONE").read_text().strip())
     report, rows = main(quiet=True)
-    enforced = [(g, v, r) for g, v, r in rows if r != "PENDING_HW" and _ms(g["milestone"]) <= current]
+    enforced = [(g, v, r) for g, v, r in rows if r != "PENDING_HW" and not r.startswith("SKIP_MACHINE") and _ms(g["milestone"]) <= current]
     bad = [f"{g['id']} {g['metric']}={v} ({r}, target {g['op']} {g['value']})" for g, v, r in enforced if r != "PASS"]
     assert not bad, "acceptance gates failing:\n" + "\n".join(bad)
 

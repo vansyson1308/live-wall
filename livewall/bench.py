@@ -357,6 +357,41 @@ def bench_app_projector(seeds=(0, 1)):
             "marker_err_cm_median": float(np.median(errs)) if errs else float("inf")}
 
 
+def bench_closed_loop(seeds=(0, 1), renderer=None):
+    """Projector mode with our own light in the camera picture (Q-17, D-022): synth/closedloop.py.
+    Each seed: the resting ball at all three light levels, the other scenes at one level each."""
+    from livewall.synth.closedloop import LIGHTS, SCENES, TAKEN_AT_S, run_loop
+    from livewall.synth.projcam import ProjectorCameraSim
+    app, proj = _system("livewall.app"), _system("livewall.projector")
+    if app is None or proj is None or not hasattr(app, "ProjectorRenderer"):
+        return None
+    make = renderer or app.ProjectorRenderer
+    shown = off = n = ghosts = gap = 0
+    worst = 0.0
+    for s in seeds:
+        sim = ProjectorCameraSim(s)
+        H = proj.calibrate(sim.capture)
+        jobs = [("rest", k) for k in LIGHTS] + [(c, LIGHTS[(s + i) % 3]) for i, c in enumerate(SCENES[1:])]
+        for scene, k in jobs:
+            run = 0
+            for t, ball, out in run_loop(make(H, sim.cam), sim, scene, s, k):
+                c = _green_marker(out)
+                if ball is None:                                  # the hand has taken the ball away
+                    ghosts += c is not None and t > TAKEN_AT_S + 0.3
+                    continue
+                if t < 0.3 or (scene == "taken" and t > TAKEN_AT_S - 0.5):    # start-up; the hand arrives
+                    continue
+                n += 1
+                run = 0 if c is not None else run + 1
+                gap = max(gap, run)
+                if c is not None:
+                    shown += 1
+                    e = float(np.linalg.norm(sim.world_from_proj(c[None])[0] - ball) * 100)
+                    worst, off = max(worst, e), off + (e > 2.0)
+    return {"marker_present_rate": shown / n, "off_rate": off / max(shown, 1) if shown else 1.0,
+            "max_gap_frames": int(gap), "ghost_frames": int(ghosts), "worst_err_cm": worst}
+
+
 def bench_g2g_video(seed=0):
     """The owner's actual tool: latency from a 240 fps phone video (synthetic, known truth)."""
     import tempfile
@@ -576,6 +611,7 @@ def main(tracker="baseline", quiet=False, seeds=(0, 1), write=True):
     report["APP"] = bench_app()
     report["APP_PROJ"] = bench_app_projector(seeds=tuple(seeds[0] * 1000 + k for k in range(2)) if seeds[0] else (0, 1))
     report["G2G"] = bench_g2g()
+    report["LOOP"] = bench_closed_loop(seeds=tuple(seeds[0] * 1000 + k for k in range(2)) if seeds[0] else (0, 1))
     report["G2G_VIDEO"] = bench_g2g_video(seed=seeds[0])
     report["APP_G2G"] = bench_app_g2g_mode(seed=seeds[0])
     report["STAIR"] = bench_staircase()

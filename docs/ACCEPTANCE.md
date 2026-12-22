@@ -113,6 +113,12 @@ reaches it; values are ≥ 1.1× the reference where the reference is simple.
   the TRUE projector→wall homography and compared with the ball's true position at t + 60 ms. Scored on
   visible frames after 0.15 s whose motion is smooth from 210 ms before to 8 ms after t + 60 ms; no
   marker = 100 cm.
+- **LOOP.\*** (D-022, `synth/closedloop.py`): the renderer's picture is added to the camera picture 60 ms
+  later (surface colour × light, 0.5/1/1.5 × the room light), 3 s per scene: ball at rest, slow roll,
+  swing, and a ball that a hand takes away at 1.5 s. `learn_light` is called first if it exists.
+  `off_rate` = shown markers > 2 cm from the ball when the light lands; `marker_present_rate`;
+  `max_gap_frames` = longest run without a marker; `ghost_frames` = markers later than 0.3 s after
+  the ball has gone. Start-up (0.3 s) is not scored.
 - **APP_G2G.same_frame_rate / false_on_frames** (D-021): `app.G2GResponder(led_roi).render(t, frame)`
   gets 600 camera frames with an LED toggling; the projector frame must be lit (mean > 20) on every
   frame where the LED first appears and never while it is off.

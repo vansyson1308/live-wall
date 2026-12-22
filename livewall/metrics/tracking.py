@@ -93,13 +93,14 @@ def pool(ms: list[TrackingMetrics]) -> dict:
     makes the suite NaN (= MISSING = not passed)."""
     if not ms or any(m.visible_frames == 0 for m in ms):
         nan = float("nan")
-        return {"median_err_cm": nan, "p95_err_cm": nan, "availability": nan, "false_lock_rate": nan,
+        return {"median_err_cm": nan, "p95_err_cm": nan, "availability": nan, "availability_pooled": nan, "false_lock_rate": nan,
                 "max_loss_run": nan, "max_reacquire_frames": nan}
     e = np.concatenate([np.asarray(m.errors_cm, float) for m in ms])
     return {
         "median_err_cm": float(np.median(e)),
         "p95_err_cm": float(np.percentile(e, 95, method="higher")),
         "availability": float(min(m.availability for m in ms)),
+        "availability_pooled": float(np.mean(e <= HIT_RADIUS_M * 100)),      # share of all visible frames (Q-18)
         "false_lock_rate": float(max(m.false_lock_rate for m in ms)),
         "max_loss_run": int(max(m.max_loss_run for m in ms)),
         "max_reacquire_frames": int(max(m.max_reacquire_frames for m in ms)),

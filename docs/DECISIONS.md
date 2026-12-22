@@ -105,3 +105,25 @@
   the frame the LED is first seen and never otherwise; AC-3.10–3.12 the glass-to-glass tool works on
   a 240 fps phone video with partial-frame exposure (reference 0.75–1.1 ms p95); AC-3.9 a mirrored or
   rotated barcode strip is refused. Every value is reached by a reference (reports/FEASIBILITY.md).
+- **D-022 (2026-12-22) Owner QC of round 2; answers to Q-15…Q-18 and HANDOFF §7.** Main 6ab22b4:
+  protected files untouched, unit suite green, 62 pass / 0 fail on seed 0 and on the unseen set 11000;
+  on 12000 AC-1.6 (0.77: one ball resting 22 frames before it is first seen, nothing wrong shown) and
+  AC-2.18 (0.135) fail.
+  - **The marker is a ring, not a disc (Q-17, §7.1).** Cause of the jumps: our light falls on the ball
+    and pulls the measured centre. A ring of 1.7–2.3 ball radii leaves the ball unlit, so there is
+    nothing to separate and no dark look (blink) is needed. New closed-loop simulation (4 rooms ×
+    light 0.5/1/1.5 × 3 s): disc 6.8% (rest), 0.6% (roll), 0.7% (swing) of the markers > 2 cm off,
+    worst 18.6 cm; ring 0%, worst 1.4 cm, present in 100% of the frames, no ghost after a hand takes
+    the ball. It also stands a measured delay that is wrong by −10 to +15 ms (≤ 0.3% off); at −20/+30 ms the
+    light reaches a fast ball again, so the delay must still be measured. A blinking marker would be
+    a confound in the latency study: refused. Gates AC-5.12…5.15 (`LOOP`).
+  - **Q-18**: AC-1.10 = share of all visible S4 frames ≥ 0.97; new AC-1.15 = worst clip ≥ 0.70.
+  - **Q-16**: S1/S2 pendulum clips last 3.5 s, so every clip has 3 crossings.
+  - **Q-15**: no suite with a second ball-like object. The room is ours to control: the runbook
+    allows one ball and nothing else ball-coloured. The hand that takes the ball cannot be avoided,
+    so it is in the closed-loop suite (AC-5.15).
+  - **Hidden seeds**: worst-clip gates fail now and then for any system (the off-plane reference
+    itself fails AC-2.18 on 8 of 30 sets, the shipped code on 0 of those 30). Sign-off rule: a gate
+    holds if it passes on seed 0 and on at least 9 of 10 unseen sets; AC-1.9 and AC-5.15 (something
+    false shown) must hold on every set.
+  - CI runs on pull requests and on main only. Runbook changed as proposed. MILESTONE → M4.
