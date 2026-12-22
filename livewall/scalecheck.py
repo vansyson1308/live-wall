@@ -159,11 +159,12 @@ def read_sheet(picture, px, wall, zoom: float = 1.0, others=()) -> Sheet:
     if (px < BORDER_PX).any() or (px > size - 1 - BORDER_PX).any():
         raise Refused("a corner is at the edge of the camera picture: the sheet must be in it completely")
     if overexposed(picture, px):
-        raise Refused("the paper is overexposed, its edges look too far out: less light on it (cover the projector's "
-                      "lens and light the whole room), or a shorter exposure of the camera")
+        raise Refused("the paper is overexposed, its edges look too far out. Take a new picture with less light on it "
+                      "(cover the projector's lens and light the whole room), or with a shorter exposure of the camera")
     edges = find_edges(grey, px, EDGE_REACH_PX * zoom)
     if edges is None and along_sides(grey, px, 0.8).mean() - along_sides(grey, px, 1.3).mean() < MIN_EDGE:
-        raise Refused("no white paper here: the picture is not brighter between these corners than around them")
+        raise Refused("no white paper here: the picture is not brighter between these corners than around them. If "
+                      "there is a sheet, give it more light or another place on the wall")
     corners, sd = edges or (px, CLICK_SD_PX * zoom)
     q = wall.to_world(corners)
     side, side_px = np.roll(q, -1, 0) - q, np.linalg.norm(np.roll(corners, -1, 0) - corners, axis=1)
