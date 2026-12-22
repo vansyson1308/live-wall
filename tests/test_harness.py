@@ -322,3 +322,30 @@ def test_green_marker_detector():
     cv2.circle(img, (300, 200), 10, (0, 255, 0), -1)
     cv2.circle(img, (900, 500), 10, (0, 200, 255), -1)      # other colours are ignored
     assert np.allclose(_green_marker(img), [300, 200], atol=0.5)
+
+
+# ---------- D-022 ----------
+def test_every_pendulum_clip_has_a_reference_half_period():
+    for s in range(300):
+        sc = default_scenes(s)["pendulum"]
+        t = np.arange(0, sc.duration, 1 / 60)
+        x = sc.pos(t)[:, 0] - sc.px
+        zc = np.where(np.diff(np.sign(x)) != 0)[0]
+        assert (zc < len(x) - 2).sum() >= 3, s
+
+
+def test_closed_loop_light_reaches_the_camera_and_the_ball_leaves():
+    from livewall.synth.closedloop import TAKEN_AT_S, camera_picture, run_loop
+    from livewall.synth.projcam import ProjectorCameraSim
+    sim = ProjectorCameraSim(0)
+    grey = np.full((540, 960, 3), 100, np.uint8)
+    out = np.zeros((720, 1280, 3), np.uint8)
+    out[300:400, 600:700] = (0, 255, 0)
+    p = camera_picture(sim, grey, out, 1.0)
+    assert p[..., 1].max() == 200 and (p != grey).any(2).mean() < 0.05 and (grey == 100).all()
+
+    class Dark:
+        def render(self, t, f):
+            return np.zeros((720, 1280, 3), np.uint8)
+    last = [(t, b) for t, b, _ in run_loop(Dark(), sim, "taken", 0, 1.0)]
+    assert all((b is None) == (t >= TAKEN_AT_S) for t, b in last)

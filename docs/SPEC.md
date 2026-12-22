@@ -52,8 +52,9 @@ capture-arrival. Camera exposure, USB and projector scan-out are measured glass-
 drawn in projector pixels through `H_proj_from_world`, estimated by projecting patterns and detecting
 them with the camera. Contracts (D-021):
 - `livewall.app.ProjectorRenderer(H_cam_from_proj, cam)`: `.render(t, camera_frame)` → 720×1280 BGR
-  projector frame, black except what we draw; the ball marker is a filled pure-green (0,255,0) disc
-  at the position predicted for t + motion-to-photon; nothing else on the frame is pure green. The
+  projector frame, black except what we draw; the ball marker is a pure-green (0,255,0) RING centred
+  on the position predicted for t + motion-to-photon, inner radius ≥ 1.6 ball radii: our light must
+  not fall on the ball (D-022); nothing else on the frame is pure green. The
   projector feedback path (§4.3) receives what it drew, mapped into camera pixels.
 - `livewall.app.G2GResponder(led_roi)`: `.render(t, camera_frame)` → projector frame, a white response
   patch (or full white) on every frame where the LED in `led_roi` is on, black otherwise.

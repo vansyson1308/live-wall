@@ -764,6 +764,34 @@ def app_g2g_reference():
     return {"same_frame_rate": min(r["same_frame_rate"] for r in rs), "false_on_frames": max(r["false_on_frames"] for r in rs)}
 
 
+# ---- closed loop: a ring round the ball, the ball itself stays unlit (D-022) ----
+from livewall import projector as P
+from livewall.track import REGISTRY as _REG
+
+
+class RefRingRenderer:
+    """Ring around the ball; the ball itself stays unlit. No light model, no dark looks."""
+    inner, outer = 1.7, 2.3
+    def __init__(s,H,cam): s.H,s.cam,s.tr,s.p,s.n=H,cam,_REG["baseline"](),P.Predictor(),0
+    def render(s,t,fr):
+        out=np.zeros((720,1280,3),np.uint8); d=s.tr.update(fr,t,None)
+        if d is None: s.p=P.Predictor(); return out
+        if not getattr(d,"predicted",False): s.p.push(t,s.cam.to_world(np.asarray(d.px,float)[None])[0])
+        q=s.p.predict(t+0.06)
+        if q is None: return out
+        a=np.linspace(0,2*np.pi,48,endpoint=False); c=np.c_[np.cos(a),np.sin(a)]
+        for r,col in ((s.outer,(0,255,0)),(s.inner,(0,0,0))):
+            uv=P.proj_from_world(s.H,s.cam,np.asarray(q)+0.033*r*c)
+            cv2.fillPoly(out,[np.round(uv).astype(np.int32)],col)
+        return out
+
+
+def closed_loop_reference():
+    from livewall import bench
+    rs = [bench.bench_closed_loop(s, renderer=RefRingRenderer) for s in ((0, 1), (2000, 2001))]
+    return {k: (min if k == "marker_present_rate" else max)(r[k] for r in rs) for k in rs[0]}
+
+
 def main():
     rows = [
         ("AC-2.5", "S1 speed rel RMSE", 0.05, speed_reference("S1_clean", 0.001, window=9), "quad w9, 1 mm noise (baseline tracker: 0.035)"),
@@ -822,6 +850,11 @@ def main():
     ag = app_g2g_reference()
     rows += [("AC-5.10", "APP latency mode same-frame rate", 1, ag["same_frame_rate"], "ROI brightness over a running baseline"),
              ("AC-5.11", "APP latency mode false frames", 0, ag["false_on_frames"], "same")]
+    cl = closed_loop_reference()
+    rows += [("AC-5.12", "LOOP markers > 2 cm off", 0.005, cl["off_rate"], "ring 1.7-2.3 ball radii, shipped tracker, no light model"),
+             ("AC-5.13", "LOOP marker present", 0.97, cl["marker_present_rate"], "same"),
+             ("AC-5.14", "LOOP longest gap, frames", 1, cl["max_gap_frames"], "same"),
+             ("AC-5.15", "LOOP ghost frames", 0, cl["ghost_frames"], "same")]
     lines = ["# Gate feasibility (reference implementations, not shipped to the agent)", "",
              "| Gate | Metric | Gate value | Reference reaches | Reference |", "|---|---|---|---|---|"]
     for gid, name, gv, ref, how in rows:

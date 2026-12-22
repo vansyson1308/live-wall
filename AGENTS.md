@@ -83,34 +83,25 @@ QUESTIONS.md (what was tried, numbers, why the gate may be wrong) and switch wor
 protected file to get unstuck. When done: write `docs/HANDOFF.md` (gate table, how to run the demo
 on a webcam and on a projector, known limits) and stop.
 
-## Backlog — round 2 (owner QC 2026-12-20, D-020/D-021)
-Round 1 (PRs #1–#14) is merged. Referee questions Q-1…Q-14 are answered in D-020; the three tests
-that pinned live modules now use frozen controls, so the blocked gates are open. Open gates:
+## Backlog — round 3 (owner QC 2026-12-22, D-022)
+Round 2 is merged. Q-15…Q-18 are answered in D-022. In this order:
 
-**E projector & app (priority: the owner connects a projector after this round)**
-- AC-5.3 (18.4 cm): `projector.Predictor` = last value. Causal prediction over the 60 ms
-  motion-to-photon (the round-1 lead prepared a quadratic predictor: 2.71 cm).
-- AC-5.8/5.9 (missing): `app.ProjectorRenderer` (SPEC §4.2 contract): tracker → wall metres →
-  predictor → `proj_from_world` → pure-green marker on a black 720×1280 frame; also feed what was drawn
-  back as the tracker's `proj_mask`.
-- AC-5.10/5.11 (missing): `app.G2GResponder` (latency-test mode).
-- CLI, not gated but required by docs/HARDWARE_RUNBOOK.md: `python -m livewall calibrate`,
-  `app --projector room.json --display K`, `app --g2g`, and `python -m livewall g2g --video`. Fullscreen
-  output on a chosen display; calibrate() wired to a real capture (show pattern, wait ≥ 2 camera
-  frames, return frame); refuse a bad fit with a reason. Unit-test them with fakes (no hardware).
+**E1 ring marker** (AC-5.12, 5.14 fail; 5.13, 5.15 pass and must stay): `ProjectorRenderer` draws a ring
+that leaves the ball unlit (SPEC §4.2) instead of a disc on it. Then nothing has to be learnt or
+looked at in the dark: remove what the ring makes unnecessary (dark looks; `learn_light` if the LOOP
+gates and your own tests hold without it) instead of keeping both. Thrown balls with bounces are the
+case where the ring does touch the ball: test it. Update the runbook's wording in a QUESTIONS entry.
+**E2 position log** (needed for AC-6.4): `app --projector … --log-positions FILE.csv`: time, measured
+wall position, predicted marker position, status. Numbers only, no pictures.
+**E3 scale check on the wall** (needed for AC-6.6): `python -m livewall scale-check --calib room.json`:
+the user clicks the corners of the A4 sheets in one camera picture; print the scale from
+`scale.estimate_scale` with its interval next to the calibration's scale.
+**A1 radius from the calibration**: give the tracker the ball's radius in camera pixels; aim at the
+late first sighting (S2 12001: a resting ball unseen for 22 frames) and the half-hidden start (S3
+4000–4038). No false lock may appear (AC-1.9, 1.13).
+**B1** `OffPlaneEstimator`: bounded memory.
 
-**C instrument**
-- AC-3.9 (0.49): the barcode strip reads mirrored/rotated as another code. Make it orientation-proof
-  (e.g. asymmetric guards or fixed sentinel payload bits) without breaking AC-3.4/3.7.
-- AC-3.10–3.12 (missing): `latency/video.py: analyze_video` for 240 fps phone videos; the LED rises
-  within one frame, so use the partly lit first frame; the wall response rises over ~2 frames.
-
-**B kinematics & geometry**
-- AC-2.16–2.18 (O12 pos 48 cm, g 34%, speed 28%): depth from the known ball radius in
-  `depth.OffPlaneEstimator` (feasibility reference: 3.8 cm / 9.1% / 8.7%), keep O3 exact (AC-2.20/2.23).
-
-**A tracking (robustness, no gate moves)**: do not learn the ball's size from a partial first view
-(S3 9040); in-gate `born` rule for a second ball-like object; `_refit` cost on S4 frames.
+Not now: second ball-like objects, nets, photo input, pose model.
 
 ## Done means
 Gate table in `reports/BENCH.md` shows PASS for every gate of the milestone, the unit tests are green,

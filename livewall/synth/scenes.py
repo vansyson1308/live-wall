@@ -169,7 +169,7 @@ def default_scenes(seed: int | None = None) -> dict[str, Scene]:
         "free_fall": FreeFall("free_fall", duration=1.0, x0=u(0.6, 1.6), y0=u(1.7, 2.05), hold=u(0.2, 0.4)),
         "projectile": Projectile("projectile", duration=1.3, x0=u(0.3, 0.8), y0=u(0.4, 0.9),
                                  vx=u(2.0, 3.0), vy=u(3.4, 4.4), t0=u(0.1, 0.3)),
-        "pendulum": Pendulum("pendulum", duration=3.0, px=u(1.2, 2.8), py=u(2.0, 2.15), length=u(1.0, 1.5),
+        "pendulum": Pendulum("pendulum", duration=3.5, px=u(1.2, 2.8), py=u(2.0, 2.15), length=u(1.0, 1.5),
                              theta0_deg=u(20, 35), damping=u(0.02, 0.1)),
         "incline": InclineRoll("incline", duration=1.6, x0=u(0.3, 0.8), y0=u(1.4, 1.8), angle_deg=u(12, 28),
                                t0=u(0.2, 0.4)),
