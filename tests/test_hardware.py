@@ -26,7 +26,8 @@ class Room:
     """A camera at 60 fps and a projector. picture(t, projector frame on the wall) -> what the camera sees."""
 
     def __init__(self, monkeypatch, picture, keys=None, frames=3000, delay=MTP, close=None):
-        """It ends after `frames`, whatever the app does. close: {frame: window that is closed with the mouse}."""
+        """It ends after `frames`, whatever the app does. close: {frame: window that is closed with the mouse}, in
+        waitKey, or between two frames for a negative frame number."""
         self.picture, self.keys, self.left, self.delay = picture, dict(keys or {}), frames, delay
         self.i, self.wall, self.laptop, self.events = 0, [(-9.0, None)], [], []
         self.asked, self.released, self.close, self.gone = [], 0, dict(close or {}), set()
@@ -72,6 +73,8 @@ class Room:
 
     def grab(self):
         self.i, self.left = self.i + 1, self.left - 1
+        if -self.i in self.close:
+            self.gone.add(self.close.pop(-self.i))
         return self.left >= 0
 
     def retrieve(self):
@@ -166,7 +169,9 @@ def test_calibrate_reports_and_opens_the_right_screen(sim, monkeypatch, tmp_path
         room.i += 40                                                   # the fit takes time: not the camera's fault
         return report
     monkeypatch.setattr(hardware, "calibrate_report", fit)
-    assert _run("calibrate", "--display", "1", "--out", str(tmp_path / "r.json"), "--marks-px", px) == 0
+    assert _run("calibrate", "--webcam", "2", "--display", "1", "--out", str(tmp_path / "r.json"),
+                "--marks-px", px) == 0
+    assert ("camera", 2) in room.events and json.loads((tmp_path / "r.json").read_text())["webcam"] == 2
     out = capsys.readouterr().out
     corners = sim.world_from_proj([[0, 0], [PROJ_W, 0], [PROJ_W, PROJ_H], [0, PROJ_H]])
     top, right, bottom, left = np.linalg.norm(np.roll(corners, -1, 0) - corners, axis=1)
@@ -423,10 +428,10 @@ def test_projector_mode_uses_the_calibrated_camera(room_file, tmp_path, monkeypa
 @pytest.mark.parametrize("window", [hardware.PROJECTOR, hardware.LAPTOP])
 def test_a_closed_window_ends_the_session(room_file, monkeypatch, capsys, window):
     """Whatever frame it is closed in: the next imshow would open it again, and nobody would know."""
-    for i in (40, 41, 42):
+    for i in (40, 41, 42, -40):
         room = Room(monkeypatch, lambda t, out: _still(), close={i: window})
         assert _run("app", "--projector", str(room_file)) == 0
-        assert f'"{window}" was closed' in capsys.readouterr().out and room.i == i
+        assert f'"{window}" was closed' in capsys.readouterr().out and room.i == abs(i)
 
 
 def test_a_window_that_never_says_it_is_there_does_not_end_the_session(room_file, monkeypatch, capsys):

@@ -395,9 +395,11 @@ class _Webcam:
 def test_cli_asks_the_webcam_and_says_what_it_delivers(clip, monkeypatch, capsys, size, want):
     cap = _Webcam(clip[1][:20])
     monkeypatch.setattr(app.cv2, "VideoCapture", lambda *a, **k: cap)
+    run, gaps = app.run, []
+    monkeypatch.setattr(app, "run", lambda *a, **k: gaps.append(k["max_gap_s"]) or run(*a, **k))
     with pytest.raises(SystemExit) as e:
         main(["app", "--webcam", "0", "--headless", "--max-frames", "20", *size])
-    assert e.value.code == 0
+    assert e.value.code == 0 and gaps == [0.05]                        # what a camera of 60 fps gets
     assert cap.asked[0] == (cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))       # first: it limits the sizes
     assert cap.asked[1:] == [(cv2.CAP_PROP_FRAME_WIDTH, want[0]), (cv2.CAP_PROP_FRAME_HEIGHT, want[1]),
                              (cv2.CAP_PROP_FPS, 60), (cv2.CAP_PROP_BUFFERSIZE, 1)]

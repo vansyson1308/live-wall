@@ -163,9 +163,9 @@ def enlarge(width: int, height: int) -> None:
 
 
 def closed(seen: set, names=(PROJECTOR, LAPTOP)) -> str | None:
-    """The name of a window that was closed with the mouse. To be asked right after waitKey: the next imshow opens the
-    window again, the projector's not in full screen. `seen` collects the windows that were there: some desktops
-    never say so, and there a window that is not there means nothing."""
+    """The name of a window that was closed with the mouse. To be asked before every imshow that follows a waitKey: it
+    opens the window again, the projector's not in full screen. `seen` collects the windows that were there: some
+    desktops never say so, and there a window that is not there means nothing."""
     for name in names:
         try:
             there = cv2.getWindowProperty(name, cv2.WND_PROP_VISIBLE) >= 1
@@ -516,9 +516,11 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
             idle.append(t - done)
         start = t if live else clock()
         out = view.step(t, frame)
-        if not headless:
+        gone = None if headless else closed(windows)
+        if not headless and not gone:
             cv2.imshow(PROJECTOR, out)
             key = cv2.waitKey(1)
+            gone = closed(windows)
         ms.append((clock() - start) * 1000)
         n += 1
         if live and not slow and n % idle.maxlen == 1 and n > 1:
@@ -527,8 +529,8 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
             if slow:
                 print("WARNING: this computer is slower than the camera: the next picture is already waiting when one "
                       f"is done, so they are old when they are used. {view.slow}")
-        if not headless and (name := closed(windows)):
-            print(f"the window \"{name}\" was closed")
+        if gone:
+            print(f"the window \"{gone}\" was closed")
             quit_ = True
         elif not headless:
             k = chr(key & 0xFF).lower() if key >= 0 else ""
