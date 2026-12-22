@@ -70,10 +70,6 @@ LOG_MIN_COST_S = 0.012       # ... and a wrong pairing is off by more than camer
 LIT_FRAMES, LIT_STEP = 1500, 5       # the picture to draw regions on: 6 s of a film at 240 fps
 LIT_RISE = 30                # grey levels between lit and dark; noise of SD 3 gives 18 over 300 pictures
 LEFT_OUT_WARN = 0.1          # more presses than this left out: the set-up is wrong, not the presses
-FLICKER = 15, 5.0            # the marker came on so often in so many seconds: more than the looks (one a second). A
-                             # delay that is far off does this mostly on dark or coloured walls: silence proves nothing
-FLICKERS = ("the marker flickers: --motion-to-photon-ms is probably wrong, or the projector too bright for the room, "
-            "or the room light has changed (press l)")
 
 clock = time.perf_counter
 
@@ -409,14 +405,13 @@ def calibrate_main(a) -> int:
 # ---------------------------------------------------------------- app --projector, app --g2g
 class ProjectorView:
     """`app --projector`: a ProjectorRenderer for the picture size the camera delivers, and what to say about it."""
-    keys = "l learn our light again (nobody in front of the wall)"
+    keys = ""
     slow = ("The latency test does not show this delay: no tracker runs there. Close other programs, or calibrate "
             "again with a smaller picture (--width 960 --height 540)")
 
     def __init__(self, room: dict, motion_to_photon_s: float, tracker: str):
         self.room, self.mtp, self.tracker = room, motion_to_photon_s, tracker
         self.n, self.lit, self.why = 0, 0, Counter()
-        self.on, self.came_on, self.flickers, self.flickered = False, deque(maxlen=FLICKER[0]), False, False
         self._fit(tuple(round(v) for v in room["image_size"]))
 
     def _fit(self, size) -> None:
@@ -427,38 +422,21 @@ class ProjectorView:
                   "That is right only if both sizes show the same part of the wall: hold the ball at a measured point")
 
     def step(self, t, frame) -> np.ndarray:
-        if (frame.shape[1], frame.shape[0]) != self.size:     # other pixels: the light is learnt again
+        if (frame.shape[1], frame.shape[0]) != self.size:
             self._fit((frame.shape[1], frame.shape[0]))
-        if self.r.learning:
-            out = self.r.learn_light(t, frame)
-            if not self.r.learning:
-                print(f"our light: {self.r.light}")
-            return out
         out = self.r.render(t, frame)
-        on = self.r.reason is None
-        self.n, self.lit = self.n + 1, self.lit + on
-        if on and not self.on:
-            self.came_on.append(t)
-        self.on = on
-        self.flickers = len(self.came_on) == FLICKER[0] and t - self.came_on[0] < FLICKER[1]
-        if self.flickers and not self.flickered:
-            print(f"WARNING: {FLICKERS}")
-        self.flickered |= self.flickers
+        self.n, self.lit = self.n + 1, self.lit + (self.r.reason is None)
         if self.r.reason:
             self.why[re.split(r"[:(]", self.r.reason)[0].strip()] += 1
         return out
 
     def key(self, k: str) -> None:
-        if k == "l":
-            self.r.reset()
+        pass
 
     def lines(self) -> list[str]:
         r = self.r
-        if r.learning:
-            return ["learning our light: nobody in front of the wall"]
         at = "" if r.ball_m is None else f" at x {r.ball_m[0]:.3f} m, y {r.ball_m[1]:.3f} m"
-        return [f"{r.status}{at} | " + (f"no marker: {r.reason}" if r.reason else "marker on"),
-                f"our light: {r.light}"] + [FLICKERS] * self.flickers
+        return [f"{r.status}{at} | " + (f"no marker: {r.reason}" if r.reason else "marker on")]
 
     def draw(self, picture) -> None:
         if self.r.ball_m is not None:
@@ -467,8 +445,7 @@ class ProjectorView:
 
     def summary(self) -> str:
         why = "; ".join(f"{k} ({n})" for k, n in self.why.most_common(3))
-        return (f"marker on {self.lit} of {self.n} frames{f', else: {why}' if why else ''} | our light: {self.r.light}"
-                + (" | the marker flickered" if self.flickered else ""))
+        return f"marker on {self.lit} of {self.n} frames" + (f", else: {why}" if why else "")
 
     def close(self) -> None:
         pass
@@ -625,8 +602,7 @@ def app_main(a) -> int:
             if a.motion_to_photon_ms is None:
                 print("WARNING: measure the delay from the camera to the wall first (`app --g2g`, then "
                       f"`g2g --video`) and give its median as --motion-to-photon-ms. Now {ms:g} ms is assumed. An "
-                      "error of 10 ms shows in either direction: too long and thrown balls lose markers, too short "
-                      "and the marker shakes on a slow ball")
+                      "error of 10 ms puts the marker 3 cm off a ball at 3 m/s")
             print(f"motion-to-photon {ms:g} ms", *a.notes, sep="\n- ")
         else:
             if a.log:
