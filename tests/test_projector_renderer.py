@@ -126,6 +126,17 @@ def test_marker_at_the_edge_of_the_picture_is_cut_and_beyond_it_missing(scripted
         assert n or "outside the projector picture" in rend.reason
 
 
+def test_marker_that_misses_the_corner_of_the_picture_is_not_reported(scripted, cam, H):
+    """Its box still touches the picture, the disc does not: no pixel lit, so a reason and no marker."""
+    corner = cam.to_world(apply_h(H, [[0.0, 0.0]]))[0]
+    r = app.BALL_RADIUS_M
+    for d, lit in ((0.6 * r, True), (0.8 * r, False)):               # along both axes: 0.85 and 1.13 radii away
+        rend, _ = scripted(lambda t: (corner[0] - d, corner[1] + d))
+        for i in range(20):
+            out = rend.render(i / 60, FRAME)
+        assert out.any() == lit and (rend.marker_m is not None) == lit and (rend.reason is None) == lit
+
+
 def test_marker_behind_the_projectors_horizon_is_not_folded_back(scripted):
     rend, _ = scripted(_roll)
     a, b, c = rend._horizon
@@ -226,7 +237,10 @@ def test_frames_without_a_capture_time_of_their_own_are_not_used(scripted):
     """The same time twice, or a stalled camera's buffer handed over at once: a position with a wrong time
     makes a wrong velocity. The marker is bridged as over a lost frame, and right again afterwards."""
     rend, tr = scripted(_roll)
-    for i in range(30):
+    for t in (0.0, 0.0):                                              # also before the frame rate is known
+        rend.render(t, FRAME)
+    assert len(tr.times) == 1
+    for i in range(1, 30):
         rend.render(i / 60, FRAME)
     n = len(tr.times)
     assert _marker(rend.render(29 / 60, FRAME)).any()
@@ -294,6 +308,23 @@ def test_a_light_model_that_came_up_by_itself_is_not_trusted(scripted):
     tr.pm.ready = True
     lit = [_marker(rend.render(i / 60, FRAME)).any() for i in range(30)]
     assert all(lit[5:]) and not any(m.any() for m in tr.masks)
+    rend, tr = scripted(_roll, ready=True)
+    tr.pm.ready = False                                               # and one the tracker gave up is gone
+    for i in range(30):
+        rend.render(i / 60, FRAME)
+    assert not any(m.any() for m in tr.masks)
+
+
+def test_mask_is_withheld_until_the_balls_colour_is_known(scripted):
+    """The tracker looks for that colour under our light; without it the mask blanks a ball just found."""
+    rend, tr = scripted(_roll, ready=True)
+    tr.ball_bgr = None
+    for i in range(30):
+        rend.render(i / 60, FRAME)
+    assert not any(m.any() for m in tr.masks)
+    tr.ball_bgr = np.array([20, 110, 230.0])
+    rend.render(30 / 60, FRAME)
+    assert tr.masks[-1].any()
 
 
 def test_light_that_may_or_may_not_be_on_counts(cam, H):
@@ -349,7 +380,9 @@ def test_learn_light_shows_spots_on_the_empty_wall_and_ends(scripted, fps):
     k = np.flatnonzero(lit)
     assert not lit[0] and not lit[-1] and lit[k[0]:k[-1] + 1].all()
     assert cv2.connectedComponents(_marker(outs[k[0]]).astype(np.uint8))[0] - 1 == np.prod(app.LEARN_GRID)
-    # the tracker saw a clean wall first, then the spots with a mask, and no frame of which it is not known
+    # the tracker saw no frame of a time before our first dark picture landed (the desktop may be on the wall),
+    assert tr.times[0] >= MTP + app.LIGHT_SLACK_S
+    # then a clean wall, then the spots with a mask, and no frame of which it is not known
     seen = np.array([m.any() for m in tr.masks])
     assert not seen[0] and seen.sum() * 1.0 / fps > 0.15 and (~seen).sum() / fps > 0.15
     for m, tt in zip(tr.masks, tr.times):

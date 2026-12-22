@@ -533,10 +533,10 @@ class ProjectorRenderer:
             raise ValueError(f"unknown tracker {tracker!r}; known: {', '.join(sorted(REGISTRY))}")
         self.H = _check_projector(H_cam_from_proj, cam)
         self.cam, self.motion_to_photon_s, self.ball_radius_m = cam, float(motion_to_photon_s), float(ball_radius_m)
-        # third row of projector <- wall, signed so that it is positive on the side of the horizon we use
+        # third row of projector <- wall: 1 at the middle of the picture, 0 at the horizon of the projector's plane
         w = (np.linalg.inv(self.H) @ cam.H_img_from_world)[2]
         mid = cam.to_world(apply_h(self.H, [[PROJ_W / 2, PROJ_H / 2]]))[0]
-        self._horizon = w * np.sign(w @ [*mid, 1.0])
+        self._horizon = w / (w @ [*mid, 1.0])
         self.tracker = REGISTRY[tracker]()
         self.reset()
 
@@ -608,7 +608,7 @@ class ProjectorRenderer:
         if self._t is not None:
             if t < self._t:
                 self._light.clear()                           # its times are on the old clock
-            elif t - self._t < MIN_FRAME_SHARE * (float(np.median(self._dt)) if self._dt else 0.0) or t == self._t:
+            elif t - self._t <= MIN_FRAME_SHARE * (float(np.median(self._dt)) if self._dt else 0.0):
                 return "camera frames came in a burst or with the same time: not used"
             else:
                 self._dt.append(t - self._t)
@@ -633,14 +633,13 @@ class ProjectorRenderer:
         is inside the projector picture."""
         a = np.arange(MARKER_POINTS) * (2 * math.pi / MARKER_POINTS)
         ring = np.asarray(xy_m, float) + self.ball_radius_m * np.c_[np.cos(a), np.sin(a)]
-        if not (np.c_[ring, np.ones(len(ring))] @ self._horizon > 1e-9).all():
-            return None                                       # beyond the horizon of the projector's plane
+        if not (np.c_[ring, np.ones(len(ring))] @ self._horizon > 0.01).all():
+            return None                                       # at or beyond the horizon
         uv = proj_from_world(self.H, self.cam, ring)
         x0, y0 = np.floor(uv.min(0))
         x1, y1 = np.ceil(uv.max(0)) + 1
         if not (x1 > 0 and y1 > 0 and x0 < PROJ_W and y0 < PROJ_H):
             return None
-        uv = np.clip(uv, -4 * PROJ_W, 5 * PROJ_W)             # far enough not to change what is visible
         cv2.fillPoly(out, [np.round(uv * 16).astype(np.int32)], MARKER_BGR, cv2.LINE_8, 4)
         x0, y0, x1, y1 = max(int(x0), 0), max(int(y0), 0), min(int(x1), PROJ_W), min(int(y1), PROJ_H)
         return (x0, y0, x1, y1) if out[y0:y1, x0:x1].any() else None
