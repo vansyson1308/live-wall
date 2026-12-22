@@ -1,5 +1,6 @@
 """Unit tests of the projector commands (livewall/hardware.py). No window and no camera: `Room` stands in for both, a
 fake cv2 whose camera sees what the commands show on the projector window, a motion-to-photon delay later."""
+import copy
 import json
 import sys
 from types import SimpleNamespace
@@ -385,7 +386,9 @@ def test_g2g_mode_end_to_end(monkeypatch, tmp_path, capsys):
     onsets = [i for (i, a), (_, b) in zip(lit[1:], lit) if a and not b]
     assert onsets == [s - 4 * (k == 2) for k, s in enumerate(start)]    # in the very frame
     out = capsys.readouterr().out
-    assert out.count("press ") >= 6 and "NOT COUNTED" in out.split("press 3 at")[1].split("\n")[0]
+    third = out.split("press 3 at")[1].split("\n")[0]
+    assert out.count("press ") >= 6 and "NOT COUNTED" in third and "press r" in third and "relearn()" not in out
+    assert "0.5 s apart" in out
     assert "6 presses answered, not to be counted: 3" in out and "Too many" in out and "no tracker runs" in out
     p = json.loads(log.read_text())["presses"]
     assert [q["counts"] for q in p] == [True, True, False, True, True, True]
@@ -409,12 +412,43 @@ def test_g2g_keys_and_the_press_in_progress(capsys):
     assert view.r.state == "learn"
 
 
+def test_ready_is_said_exactly_when_a_press_would_be_answered():
+    """If the window says so, the next press is answered in its first frame and without a remark. If it does not, that
+    is so for one frame at most (as it gets ready), or a hand is there. A remark on the last press stands apart."""
+    def led(level):
+        f = _still()
+        f[214:226, 414:426] = level
+        return f
+    dark, hand = _still(), _still()
+    hand[190:250, 390:450] = 40
+    seq = ([dark] * 40 + [led(250)] * 6 + [dark] * 30 + [led(135)] * 6 + [dark] * 30 + [hand] * 20 + [dark] * 10
+           + [led(250)] * 90 + [dark] * 30 + [None] * 3 + [dark] * 5)
+    view, seen, unsaid = hardware.G2GView(ROI), set(), 0
+    for i, f in enumerate(seq):
+        view.step(i / 60, f)
+        text = view.lines()
+        assert "relearn()" not in " ".join(text)
+        if view.r.led_on:
+            assert text[1] == "the LED is on"
+        else:
+            r = copy.deepcopy(view.r)
+            r.render((i + 1) / 60, led(250))
+            clean, said = r.led_on is True and r.reason is None, text[1] == "ready for a press"
+            unsaid = unsaid + 1 if clean and not said and f is dark else 0
+            assert (clean or not said) and unsaid < 2, (i, text, r.reason)
+        seen.add(tuple(s.split(":")[0] for s in text[1:]))
+        if i == 100:
+            assert text[1] == "ready for a press" and text[2].startswith("last press: the LED is only")
+    assert {("not ready",), ("wait",), ("ready for a press",), ("the LED is on", "this press")} <= seen
+
+
 def test_g2g_region_can_be_drawn(monkeypatch, capsys):
     room = _led_room(monkeypatch, lambda i: 100 <= i < 110, keys={150: "q"})
     monkeypatch.setattr(cv2, "selectROI", lambda *a: (400, 200, 130, 60))
     assert _run("app", "--g2g") == 0
     out = capsys.readouterr().out
-    assert "next time: 400,200,130,60" in out and "wider than 120 px" in out and "1 presses answered" in out
+    assert "switch the LED off before you press Enter" in out and "next time: 400,200,130,60" in out
+    assert "wider than 120 px" in out and "1 presses answered" in out
     monkeypatch.setattr(cv2, "selectROI", lambda *a: (0, 0, 0, 0))
     assert _run("app", "--g2g") == 2 and "no region drawn" in capsys.readouterr().err and room.released == 2
 
@@ -474,10 +508,14 @@ def test_latency_report_counts_unanswered_presses_as_infinitely_late():
     assert "clock: 240.0 fps (tag), wall on a 60.0 Hz grid, confirmed" in text
     text = "\n".join(hardware.latency_lines(_film([50.0] * 10 + [None])[0]))
     assert "as infinitely late: infinite" in text and "--presses N" in text and "NOT A GATE RESULT YET" in text
-    for made, doubt, final in ((10, [], True), (9, [], False), (10, ["d"], False)):
+    for made, doubt, log, final in ((10, [], None, True), (9, [], None, False), (None, [], None, False),
+                                    (10, ["d"], None, False), (10, [], _log([1, 2]), False)):
         res, _ = _film([50.0] * 10)
         res["summary"]["may_be_too_good"] = doubt
-        assert ("NOT A GATE" not in "\n".join(hardware.latency_lines(res, made))) == final
+        text = "\n".join(hardware.latency_lines(res, made, log))
+        assert ("NOT A GATE" not in text) == ("Delete the film when" in text) == final
+    text = "\n".join(hardware.latency_lines(_film([None] * 4)[0], 4))
+    assert "NOT A GATE RESULT YET: no press was timed" in text and "Delete" not in text
     text = "\n".join(hardware.latency_lines(_film([50.0] * 10 + [None], {10: "led_double_rise"})[0], 11))
     assert "the 0 unanswered presses as infinitely late: 50.0 ms" in text and "led_double_rise" in text
     assert "WARNING" not in text
@@ -554,13 +592,56 @@ def test_g2g_video_command(tmp_path, monkeypatch, capsys):
                      "exposure_s": 0.002, "transfer": None, "display_hz": 60.0}
     assert "max 56.0" in capsys.readouterr().out
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: True))
-    monkeypatch.setattr("builtins.input", lambda q: "5")
+    monkeypatch.setattr("builtins.input", lambda q: "5" if "How many times did you press" in q else "")
     assert _run(*base) == 0 and "5 presses were made, the film shows 4" in capsys.readouterr().out
     res["reason"] = "unknown_capture_rate"
     res["events"] = []
     assert _run(*base, "--presses", "4") == 1
     got = capsys.readouterr()
     assert "REFUSED: unknown_capture_rate" in got.out and "refused: unknown_capture_rate" in got.err
+    assert "Delete" not in got.out and "NOT A GATE" not in got.out
+
+
+def _phone_film(path, lit, n=400):
+    """A film of an LED and, 14 frames later, the wall patch; both are dark in all other frames."""
+    vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 240, (160, 90))
+    rng = np.random.default_rng(0)
+    for i in range(n):
+        f = np.full((90, 160, 3), 57.0) + rng.normal(0, 2, (90, 160, 1))
+        f[24:54, 70:110] = 216 if i - 14 in lit else 46
+        f[30:46, 10:26] = 218 if i in lit else 50
+        vw.write(np.clip(f, 0, 255).astype(np.uint8))
+    vw.release()
+    return str(path)
+
+
+@pytest.mark.parametrize("lit", [range(300, 340), range(0, 40)])        # late, and right from the first frame
+def test_regions_are_drawn_on_a_picture_that_shows_both_lit(tmp_path, monkeypatch, capsys, lit):
+    shown = []
+
+    def draw(name, picture, *a):
+        shown.append(picture)
+        return (10, 30, 16, 16) if len(shown) == 1 else (70, 24, 40, 30)
+    monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
+    for name in ("namedWindow", "setWindowProperty", "destroyWindow"):
+        monkeypatch.setattr(cv2, name, lambda *a: None)
+    monkeypatch.setattr(cv2, "selectROI", draw)
+    asked = []
+    monkeypatch.setattr(hardware.video, "analyze_video", lambda p, *r, **k: asked.append(r) or _film([50.0])[0])
+    assert _run("g2g", "--video", _phone_film(tmp_path / "a.mp4", lit), "--presses", "1") == 0
+    assert asked == [((10, 30, 16, 16), (70, 24, 40, 30))] and "looking for the lit patch" in capsys.readouterr().out
+    for p in shown:
+        assert p[34:42, 14:22].min() > 180 and p[30:48, 76:104].min() > 180 and p[60:85, 20:150].max() < 90
+
+
+def test_no_region_is_drawn_blindly(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
+    for name in ("namedWindow", "setWindowProperty", "destroyWindow"):
+        monkeypatch.setattr(cv2, name, lambda *a: None)
+    monkeypatch.setattr(cv2, "selectROI", lambda *a: (_ for _ in ()).throw(AssertionError("nothing to draw round")))
+    assert _run("g2g", "--video", _phone_film(tmp_path / "a.mp4", ())) == 1
+    err = capsys.readouterr().err
+    assert "no press was found in the first seconds" in err and "--led-roi and --wall-roi" in err
 
 
 def test_g2g_video_argument_errors(tmp_path, monkeypatch, capsys):
@@ -573,7 +654,10 @@ def test_g2g_video_argument_errors(tmp_path, monkeypatch, capsys):
     assert _run("g2g", "--video", str(f), *rois, "--log", str(log)) == 2
     assert "cannot read the log" in capsys.readouterr().err
     assert _run("g2g", "--video", str(f)) == 2                          # no region, and no window to draw one in
-    assert "window" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "window" in err and "Or give --led-roi and --wall-roi." in err and "--headless" not in err
+    assert _run("calibrate", "--out", str(tmp_path / "r.json")) == 2    # no way without a window
+    assert "--headless" not in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------- screens

@@ -92,9 +92,9 @@ WALK_PLACEHOLDER = ('walk the graph: not in the app yet - needs the pose model '
 NO_GUI_HELP = ("The window needs the GUI build of OpenCV instead of opencv-python-headless:\n"
                "    pip uninstall -y opencv-python-headless\n"
                "    pip install opencv-python\n"
-               "(both provide the same cv2 module; pip may warn that livewall lists the headless build). "
-               "Or run with --headless.")
-NO_DISPLAY_HELP = "Run it from a desktop session with a display, or use --headless."
+               "(both provide the same cv2 module; pip may warn that livewall lists the headless build).")
+NO_DISPLAY_HELP = "Run it from a desktop session with a display."
+NO_WINDOW = "run with --headless"     # what to do instead of opening a window; other commands have other ways
 
 
 class GuiUnavailable(RuntimeError):
@@ -119,22 +119,24 @@ def gui_problem(build_info: str | None = None, platform: str | None = None, env=
     return None
 
 
-def require_gui() -> None:
-    """Raise GuiUnavailable, with what to do about it, if no window can be opened here."""
-    why = gui_problem()
+def require_gui(instead: str = NO_WINDOW, why: str | None = None) -> None:
+    """Raise GuiUnavailable, with what to do about it, if no window can be opened here (or for the reason `why`).
+    `instead`: how to do without a window, "" if there is no way."""
+    why = why or gui_problem()
     if why is not None:
         raise GuiUnavailable(f"cannot open a window: {why}.\n"
-                             + (NO_DISPLAY_HELP if why.startswith("no display") else NO_GUI_HELP))
+                             + (NO_DISPLAY_HELP if why.startswith("no display") else NO_GUI_HELP)
+                             + (f" Or {instead}." if instead else ""))
 
 
-def open_window(name: str = WINDOW, fullscreen: bool = False) -> None:
+def open_window(name: str = WINDOW, fullscreen: bool = False, instead: str = NO_WINDOW) -> None:
     """Create the output window or raise GuiUnavailable with what to do about it."""
-    require_gui()
+    require_gui(instead)
     try:
         cv2.namedWindow(name, cv2.WINDOW_NORMAL)
     except cv2.error as e:
         msg = (str(e).strip().splitlines() or ["cv2 error"])[-1][:200]
-        raise GuiUnavailable(f"cannot open a window: cv2.namedWindow failed ({msg}).\n{NO_GUI_HELP}") from e
+        require_gui(instead, f"cv2.namedWindow failed ({msg})")
     set_fullscreen(name, fullscreen)
 
 

@@ -60,6 +60,8 @@ MAX_ROI_SIDE = 120           # px; a larger LED region costs time and takes in h
 LOG_TOL_S = 0.05             # a press in the film and in the log are the same one within this ...
 LOG_MIN_SHARE = 0.8          # ... if this share of the presses in the log is found in the film ...
 LOG_MIN_COST_S = 0.012       # ... and a wrong pairing is off by more than camera frames alone explain (30 fps)
+LIT_FRAMES, LIT_STEP = 1500, 5       # the picture to draw regions on: 6 s of a film at 240 fps
+LIT_RISE = 30                # grey levels between lit and dark; noise of SD 3 gives 18 over 300 pictures
 LEFT_OUT_WARN = 0.1          # more presses than this left out: the set-up is wrong, not the presses
 FLICKER = 15, 5.0            # the marker came on so often in so many seconds: more than the looks (one a second). A
                              # delay that is far off does this mostly on dark or coloured walls: silence proves nothing
@@ -128,19 +130,20 @@ def projector_position(display: int | None, pos=None) -> tuple[int, int]:
 
 def open_windows(a) -> None:
     """The laptop's window, and the projector's: black, full screen on the screen of --display or --display-pos."""
-    app.require_gui()
+    instead = app.NO_WINDOW if hasattr(a, "headless") else ""
+    app.require_gui(instead)
     position = projector_position(a.display, a.display_pos)
-    app.open_window(LAPTOP)
-    app.open_window(PROJECTOR)
+    app.open_window(LAPTOP, instead=instead)
+    app.open_window(PROJECTOR, instead=instead)
     cv2.moveWindow(PROJECTOR, position[0] + 40, position[1] + 40)       # full screen fills the screen it is on
     cv2.imshow(PROJECTOR, np.zeros((PROJ_H, PROJ_W, 3), np.uint8))
     cv2.waitKey(50)
     app.set_fullscreen(PROJECTOR, True)
 
 
-def draw_region(picture, what: str) -> tuple[int, int, int, int]:
+def draw_region(picture, what: str, then: str = "then press Enter") -> tuple[int, int, int, int]:
     """Let the user draw a rectangle round `what` in the laptop window."""
-    print(f"draw a rectangle round {what} in the window \"{LAPTOP}\", then press Enter")
+    print(f"draw a rectangle round {what} in the window \"{LAPTOP}\", {then}")
     r = tuple(int(v) for v in cv2.selectROI(LAPTOP, picture, True, False))
     if min(r[2:]) <= 0:
         raise ValueError(f"no region drawn round {what}")
@@ -397,7 +400,13 @@ class G2GView:
         self.presses.append(p)
         note = "ok" if not (p["first"] or p["later"]) else ("" if p["counts"] else "NOT COUNTED: ") + (
             p["later"] if not p["counts"] or not p["first"] else p["first"])
-        print(f"press {len(self.presses)} at {p['t'] - self.presses[0]['t']:.2f} s (camera frame {p['frame']}): {note}")
+        print(f"press {len(self.presses)} at {p['t'] - self.presses[0]['t']:.2f} s (camera frame {p['frame']}): "
+              + self._words(note))
+
+    @staticmethod
+    def _words(reason: str) -> str:
+        """The responder's text for somebody at the keyboard."""
+        return reason.replace("relearn()", "press r")
 
     def key(self, k: str) -> None:
         if k == "r":
@@ -406,10 +415,13 @@ class G2GView:
             self.presses, self._now = [], None
 
     def lines(self) -> list[str]:
-        r = self.r
+        r, why = self.r, self._words(self.r.reason or "")
         out = sum(not p["counts"] for p in self.presses)
-        return [f"latency test: {r.state} | {len(self.presses)} presses, {out} not counted | no tracker runs",
-                r.reason or "ready for a press"]
+        text = [f"latency test: {len(self.presses)} presses, {out} not counted | no tracker runs"]
+        if r.led_on is None:                                  # this frame could not be judged: why
+            return text + [f"not ready: {why}"]
+        now = "the LED is on" if r.led_on else "ready for a press" if r.state == "ready" else "wait"
+        return text + [now] + ([f"{'this' if r.led_on else 'last'} press: {why}"] if why else [])
 
     def draw(self, picture) -> None:
         x, y, w, h = self.r.led_roi
@@ -495,10 +507,11 @@ def app_main(a) -> int:
             if view is None:
                 for _, picture in zip(range(30), (f for _, f in frames)):       # the exposure settles
                     pass
-                view = G2GView(draw_region(picture, "the LED (LED off or on, no hand near it)"), a.log)
+                view = G2GView(draw_region(picture, "the LED (on or off, no hand near it)",
+                                           "and switch the LED off before you press Enter"), a.log)
             if a.g2g:
                 print("no tracker runs in this mode. LED off and hands away until it says \"ready for a press\"; then "
-                      "press at uneven intervals, 0.4 s apart or more")
+                      "press at uneven intervals, 0.5 s apart or more")
                 if max(view.r.led_roi[2:]) > MAX_ROI_SIDE:
                     print(f"WARNING: the LED region is wider than {MAX_ROI_SIDE} px: draw it closer round the LED")
             try:
@@ -565,9 +578,11 @@ def latency_lines(res: dict, made: int | None = None, log: dict | None = None) -
                 f"SD {ms.std(ddof=1) if len(ms) > 1 else float('nan'):.1f} (AC-6.3), max {ms.max():.1f}",
                 f"p95 with the {silent} unanswered presses as infinitely late: "
                 + (f"{both:.1f} ms" if np.isfinite(both) else "infinite")]
-        if made != s["n_presses"] or s["may_be_too_good"]:
-            out.append("NOT A GATE RESULT YET: AC-6.2 and AC-6.3 need the number of presses really made, the same "
-                       "number in the film, and a check of every \"may be too good\" below")
+    final = len(ms) and made == s["n_presses"] and not (why or s["may_be_too_good"] or res["reason"])
+    if not final and not res["reason"]:
+        out.append("NOT A GATE RESULT YET: " + ("AC-6.2 and AC-6.3 need the number of presses really made, the same "
+                   "number in the film, a log that fits the film (if there is one), and a check of every \"may be too "
+                   "good\" below" if len(ms) else "no press was timed. Are the two regions right, and not swapped?"))
     if res["reason"]:
         out.append(f"REFUSED: {res['reason']}: no latency can be told from this film")
         if res["reason"] == "capture_rate_unknown":
@@ -575,7 +590,33 @@ def latency_lines(res: dict, made: int | None = None, log: dict | None = None) -
                        "--capture-fps 240")
     out += [f"MAY BE TOO GOOD: {w}" for w in s["may_be_too_good"]]
     out += [f"warning: {w}" for w in res["warnings"] if w not in s["may_be_too_good"]]
-    return out + ["measured in latency-test mode: no tracker ran, its time per frame comes on top. Delete the film now"]
+    return out + ["measured in latency-test mode: no tracker ran, its time per frame comes on top"
+                  + (". Delete the film when you have noted these numbers" if final else "")]
+
+
+def lit_picture(path) -> np.ndarray:
+    """What the start of the film shows with LED and wall patch lit, to draw on: the brightest value of every pixel.
+    In a single frame one of them is usually dark. Refused if nothing lights up: that would be drawn blindly."""
+    cap = cv2.VideoCapture(str(path))
+    try:
+        ok, first = cap.read()
+        if not ok:
+            raise ValueError(f"cannot read {path}")
+        high, low = first, first
+        for i in range(1, LIT_FRAMES):
+            if not cap.grab():
+                break
+            if i % LIT_STEP == 0:
+                ok, frame = cap.retrieve()
+                if ok and frame.shape == first.shape:
+                    high, low = cv2.max(high, frame), cv2.min(low, frame)
+    finally:
+        cap.release()
+    rise = cv2.blur(cv2.subtract(high, low), (5, 5)).max()    # low, not the first frame: it may show a press already
+    if rise < LIT_RISE:
+        raise Refused("no press was found in the first seconds of the film: nothing in it lights up there. Film again "
+                      "with a press in the first 3 seconds, or give both regions with --led-roi and --wall-roi")
+    return high
 
 
 def g2g_main(a) -> int:
@@ -591,16 +632,13 @@ def g2g_main(a) -> int:
                 raise ValueError(f"cannot read the log {a.log}: {e!r}") from e
         rois = {"LED": a.led_roi, "wall patch": a.wall_roi}
         if None in rois.values():
-            app.open_window(LAPTOP)
-            cap = cv2.VideoCapture(str(a.video))
-            ok, picture = cap.read()
-            cap.release()
-            if not ok:
-                raise ValueError(f"cannot read {a.video}")
+            app.open_window(LAPTOP, instead="give --led-roi and --wall-roi")
+            print("looking for the lit patch ...")
+            picture = lit_picture(a.video)
             rois = {k: v or draw_region(picture, f"the {k}") for k, v in rois.items()}
         made = a.presses
         if made is None and sys.stdin is not None and sys.stdin.isatty():
-            reply = input("How many presses did you make? (Enter: not counted) ").strip()
+            reply = input("How many times did you press the button while filming? (Enter: I do not know) ").strip()
             made = int(reply) if reply.isdigit() else None
         res = video.analyze_video(str(a.video), rois["LED"], rois["wall patch"], capture_fps=a.capture_fps,
                                   exposure_s=None if a.exposure_ms is None else a.exposure_ms / 1000,
