@@ -68,7 +68,7 @@ MAX_STRAY = 0.05           # the other light's share of a region's step; from 0.
 MAX_DRIFT = 1.25           # change of the lit patch (highest / lowest) above which the phone's exposure was not locked
 MIN_PRESS_GAP_S = 0.2      # LED rises closer than this are one press: a bouncing contact or a double press
 MIN_LATENCY_S = 0.005      # no camera + projector answers faster; the LED shining on the wall region does
-MAX_SPREAD_MS = 100.0      # an answer this much over the median is suspect: a 15 fps webcam and the refresh explain 67 + 17
+MAX_SPREAD_MS = 100.0      # an answer this much over the median is suspect: a steady 15 fps webcam and the refresh explain 83
 CLIP_GREY, CLIP_FRACTION = 250, 0.1   # over-exposed: more than this share of the LIT pixels at or above this level
 MIN_LAG_PRESSES = 8        # presses needed to compare "answers its own press" with "answers an earlier one"
 FALSE_ALARM = 1e-3         # chance of seeing a refresh grid, or repeated frames, where there are none
@@ -433,8 +433,10 @@ def doubts(out: dict, sig: dict, rises: dict, t, delays: dict, display_hz: float
         yield True, f"{other} of {n} presses could not be timed (see refused_reasons): the percentiles leave them out"
     lat = [e["latency_ms"] for e in out["events"]]
     if lat and max(lat) > np.median(lat) + MAX_SPREAD_MS:
-        yield True, (f"the slowest answer took {max(lat):.0f} ms, the median is {np.median(lat):.0f} ms: the wall may have fallen "
-                     "behind, and later answers may be paired with the wrong press")
+        at = out["events"][int(np.argmax(lat))]["t_event_s"] * clock["slowed_by"]
+        yield True, (f"the slowest answer took {max(lat):.0f} ms, the median is {np.median(lat):.0f} ms (press at {at:.1f} s of the "
+                     "file): the wall may have fallen behind, and later answers may be paired with the wrong press; or the "
+                     "webcam skipped or slowed down (low light)")
     if out["unmatched_wall_rises"]:
         yield True, f"{out['unmatched_wall_rises']} wall rises answer no press: a press was missed, or something else lit the patch"
     if 0 in delays and any(delays[m][1] < 2 * delays[0][1] for m in (-1, 1) if m in delays):
@@ -462,7 +464,7 @@ def doubts(out: dict, sig: dict, rises: dict, t, delays: dict, display_hz: float
                      f"{out['rolling_shutter_ms_max']:.1f} ms either way")
     if not tagged:
         yield True, ("no colour tag in the file: grey levels taken as proportional to light; if the video is gamma-encoded, "
-                     "latencies come out up to about 2.5 ms short (pass transfer='bt709')")
+                     "latencies come out up to about 2.5 ms short (if the film is not HDR, pass transfer='bt709')")
     if out["exposure_drift"] > MAX_DRIFT:
         yield False, f"the lit patch changes by a factor {out['exposure_drift']:.2f} along the film: lock the phone's exposure"
     if len(t) < 0.98 * sig["expected_frames"]:
@@ -496,7 +498,8 @@ def analyze_video(path: str, led_roi, wall_roi, capture_fps: float | None = None
 
     tags = container_info(path)
     if tags["transfer"] == "hdr":
-        return finish("hdr_video", "the file is HDR (HLG or PQ), and what OpenCV makes of that depends on its version: film in SDR")
+        return finish("hdr_video", "the file is HDR (HLG or PQ), and what OpenCV makes of that depends on its version: switch HDR "
+                      "off in the phone's camera settings and film again; converting the file does not help")
     out["transfer"] = transfer or tags["transfer"] or "linear"
     try:
         table = light_table(out["transfer"])
