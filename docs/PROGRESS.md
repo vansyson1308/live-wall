@@ -6,7 +6,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 - **Round 2** (from main 9d98c74, 2026-12-21; machine: 4-core Xeon 2.3 GHz VM). Baseline seed 0 and
   --seed-start 2000: 50 pass / 5 fail / 7 missing / 3 skip-machine(PASS) / 8 pending hw. Open at the start: AC-2.16–2.18,
   3.9, 5.3 (FAIL); 3.10–3.12, 5.8–5.11 (MISSING).
-- Main now (f8e5598): **60 pass / 0 fail / 2 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000. Missing: AC-5.8/5.9
+- Main now (f4b7a92): **60 pass / 0 fail / 2 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000. Missing: AC-5.8/5.9
   (#26: both pass there on every seed tried, but a marker could keep itself alive on an empty wall; being fixed).
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
@@ -22,6 +22,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 | 2026-12-22 | A | #19 | The learnt ball size stays open until one whole view agrees with it, so a partial first view does not fix a size that is too small | No gate moves; totals 55/0/7 both | qc PASS on the gates, reviewer CHANGES twice, **closed**. Gain: a wedge as first lock loses 3.4 frames instead of 18.7. Cost: the first right speed comes 9 frames later in 35 of 60 releases from the hand, false speed up to 4 m/s when a larger disc leaves. Simpler: main with `ball_radius_px` from the wall calibration gives the same 0.952 on S3 9040 and takes no disc (0 of 24 clips) |
 | 2026-12-22 | C | #23 | Edge times of LED and patch fitted below one frame, on the film's real clock, time every press of a 240 fps phone film; a press that cannot be timed gets a reason, and what may make the numbers too good is listed | AC-3.10 MISSING → 0.062 / 0.081; AC-3.11 MISSING → 1 / 1; AC-3.12 MISSING → 0 / 0, all PASS; totals 60/0/2 both | reviewer APPROVE (third look: five ways to a latency far too short without a word were found and closed), qc PASS (480 of 480 presses on 12 unused seeds, max 0.13 ms), CI green, **merged** c42b3f9. All synthetic, no real film yet. Limits: HLG films, DLP colour wheels (2–3 ms too short), unanswered or refused presses are not in the percentiles: compare `n_presses` with the presses really made |
 | 2026-12-22 | C | #27 | What the final reviews of #23 found can be told to the user: presses that could not be timed and an answer more than 100 ms over the median are listed, HDR films are refused | No gate moves; totals 60/0/2 both | reviewer APPROVE (2997 films with a wall that falls behind: the only silent ones hide a press), qc PASS (25 good films as before, 18 faulty ones all listed), CI green, **merged** f8e5598. An HDR film without a colour tag in the file is not recognised |
+| 2026-12-22 | A | #25 | A blob that was already there, somewhere else, when the ball was last measured is another object; only a ball not seen whole can have a second part within one diameter | No gate moves; totals 60/0/2 both. A disc beside a vanishing ball is taken in 8 of 222 clips (129 before) | reviewer APPROVE (after one round: the first version refused the ball behind crossed bars), qc PASS (308 paired clips identical, 280 own clips: 105 → 6 taken), CI green, **merged** f4b7a92. Price: a track that sits on a wrong object comes back about 6 frames later; a half-hidden ball beside a disc that almost touches it is still taken (11 of 33) |
 
 ## Rounds — round 1
 | Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
@@ -50,9 +51,8 @@ Update after every merge. A fresh session reads this first and continues from "N
   to 1%, at 4.3 cm p95 (AC-5.3 1.31 → 1.34). Decide after the real motion-to-photon is measured (M6).
 - track: weak clips on main found by qc: S2 pendulum 31005 (AC-2.6 0.405), S2 free_fall 31007 (loses the ball for 22 frames), S2 projectile
   71305 (misses its first 7 frames). `ProjectionModel` recognises a projector mask by object identity: pass a new array every frame.
-- track: a ball at rest since it was found is taken away by a paler disc beside it, with a false 16.6 m/s (320x240, ball r 7 at (100,100) for
-  20 frames, disc BGR (85,140,235) at (130,100)). An object close to the ball's colour near the exit is taken over 1–2 frames after the ball
-  leaves, with a false speed of up to 8.5 m/s for about 8 frames. Both are older than #22.
+- track, left after #25: a disc about 24 % paler than the ball has no `born` date and can still be taken; a size learnt too small (first seen
+  behind bars or partly under our light) can make a part count as the whole ball.
 - track: large red posters (BGR 45,45,200): the ball is seen in 0–27 % of frames, the tracker sits on noise in the poster (qc of #26).
   Weak clips on main: S2 58020 (AC-2.6 0.589 incline, 2 wrong frames on the pendulum), S2 73000 (AC-2.6 0.210), S4 47000 (AC-1.10 0.923).
 - app.py: ball radius from the wall calibration (0.033 m × scale) helps the held ball and S3 9040, but only together with wsA/size-under-light.
@@ -73,6 +73,6 @@ Update after every merge. A fresh session reads this first and continues from "N
 - E: #26 ProjectorRenderer (AC-5.8/5.9): a ball seen only under our own light must be confirmed in the open; then the hardware
   CLI (calibrate, app --projector, app --g2g, g2g --video; branch wsE/hardware-commands).
 - C: the filming guide docs/LATENCY_MEASUREMENT.md (branch wsC/docs-latency), after the commands are final.
-- A: #25 a disc that stood beside the ball does not take over its track (a ball behind crossed bars must not be refused), then the ring
-  of our own light round the ball (branch wsA/size-under-light). The ball radius from the wall calibration in app.py is left for later.
+- A: the ring of our own light round the ball (branch wsA/size-under-light). The ball radius from the wall calibration in app.py is left
+  for later.
 - Then: combined bench on seeds 0, 1000 and 2000, docs/HANDOFF.md, stop.
