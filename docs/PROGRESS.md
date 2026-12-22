@@ -6,8 +6,8 @@ Update after every merge. A fresh session reads this first and continues from "N
 - **Round 2** (from main 9d98c74, 2026-12-21; machine: 4-core Xeon 2.3 GHz VM). Baseline seed 0 and
   --seed-start 2000: 50 pass / 5 fail / 7 missing / 3 skip-machine(PASS) / 8 pending hw. Open at the start: AC-2.16–2.18,
   3.9, 5.3 (FAIL); 3.10–3.12, 5.8–5.11 (MISSING).
-- Main now (d3ebce8): **57 pass / 0 fail / 5 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000. Missing: AC-3.10–3.12
-  (#23, changes asked for), AC-5.8/5.9 (being written).
+- Main now (c42b3f9): **60 pass / 0 fail / 2 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000. Missing: AC-5.8/5.9
+  (#26: both pass there on every seed tried, but a marker could keep itself alive on an empty wall; being fixed).
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
 
@@ -20,6 +20,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 | 2026-12-22 | A | #22 | Every search box is clipped to the picture and nothing is shown outside it, so the tracker survives a ball that leaves while projecting | No gate moves; totals 55/0/7 both | reviewer APPROVE (after one round: the first version let a paler disc take over the track), qc PASS (60 leaving balls: 44 crashes → 0, 238 frames shown outside → 0, returning ball found 12/40 → 40/40), CI green, **merged** 2d09f32 |
 | 2026-12-22 | E | #21 | `app.G2GResponder` learns the dark level of a small region, answers the LED in the same camera frame and gives a reason for every press it may have spoiled | AC-5.10 MISSING → 1, AC-5.11 MISSING → 0 PASS on both; totals 57/0/5 both | reviewer APPROVE (third look: small LED, leftover brightness, finger with the press), qc PASS (7380 presses with an LED image ≥ 4 px: 131 late, 3 missed, all with a reason), CI green, **merged** d3ebce8. Limits: LED image ≥ 4 px; a finger one frame ahead of the LED makes the latency one frame too short; this mode runs no tracker |
 | 2026-12-22 | A | #19 | The learnt ball size stays open until one whole view agrees with it, so a partial first view does not fix a size that is too small | No gate moves; totals 55/0/7 both | qc PASS on the gates, reviewer CHANGES twice, **closed**. Gain: a wedge as first lock loses 3.4 frames instead of 18.7. Cost: the first right speed comes 9 frames later in 35 of 60 releases from the hand, false speed up to 4 m/s when a larger disc leaves. Simpler: main with `ball_radius_px` from the wall calibration gives the same 0.952 on S3 9040 and takes no disc (0 of 24 clips) |
+| 2026-12-22 | C | #23 | Edge times of LED and patch fitted below one frame, on the film's real clock, time every press of a 240 fps phone film; a press that cannot be timed gets a reason, and what may make the numbers too good is listed | AC-3.10 MISSING → 0.062 / 0.081; AC-3.11 MISSING → 1 / 1; AC-3.12 MISSING → 0 / 0, all PASS; totals 60/0/2 both | reviewer APPROVE (third look: five ways to a latency far too short without a word were found and closed), qc PASS (480 of 480 presses on 12 unused seeds, max 0.13 ms), CI green, **merged** c42b3f9. All synthetic, no real film yet. Limits: HLG films, DLP colour wheels (2–3 ms too short), unanswered or refused presses are not in the percentiles: compare `n_presses` with the presses really made |
 
 ## Rounds — round 1
 | Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
@@ -51,6 +52,9 @@ Update after every merge. A fresh session reads this first and continues from "N
 - track: a ball at rest since it was found is taken away by a paler disc beside it, with a false 16.6 m/s (320x240, ball r 7 at (100,100) for
   20 frames, disc BGR (85,140,235) at (130,100)). An object close to the ball's colour near the exit is taken over 1–2 frames after the ball
   leaves, with a false speed of up to 8.5 m/s for about 8 frames. Both are older than #22.
+- track: large red posters (BGR 45,45,200): the ball is seen in 0–27 % of frames, the tracker sits on noise in the poster (qc of #26).
+  Weak clips on main: S2 58020 (AC-2.6 0.589 incline, 2 wrong frames on the pendulum), S2 73000 (AC-2.6 0.210), S4 47000 (AC-1.10 0.923).
+- app.py: ball radius from the wall calibration (0.033 m × scale) helps the held ball and S3 9040, but only together with wsA/size-under-light.
 - app.py: the wall mapping is built once; after a change of the camera's picture size the metres are off by the scale.
 - glass2glass.py `pair_events`: refuse an event whose response is already high at its onset, and do not pair a refused press with the next answer.
 - glass2glass.py barcode: white is normalised mostly from the left end, so reads drop when the right edge is > 35% darker.
@@ -65,8 +69,9 @@ Update after every merge. A fresh session reads this first and continues from "N
 ## Next (round 2, see AGENTS.md › Backlog)
 - Owner QC 2026-12-20 (D-020): referee fixes for Q-1, Q-2, Q-3, Q-8, Q-9, Q-10, Q-13; new
   projector-readiness gates AC-3.9–3.12, AC-5.8–5.11 (D-021). MILESTONE → M1 (all M1 gates pass on every seed set), RATCHET = every gate passing now.
-- E: ProjectorRenderer (AC-5.8/5.9, branch wsE/projector-renderer), then the hardware
-  CLI (calibrate, app --projector, app --g2g, g2g --video).
-- C: finish #23 (phone-video tool, AC-3.10–3.12), then the filming guide in docs/LATENCY_MEASUREMENT.md (branch wsC/docs-latency).
-- A: the false takeover of a ball at rest and near the exit (branch wsA/still-ball), then the ball radius from the wall calibration in app.py.
+- E: #26 ProjectorRenderer (AC-5.8/5.9): a ball seen only under our own light must be confirmed in the open; then the hardware
+  CLI (calibrate, app --projector, app --g2g, g2g --video; branch wsE/hardware-commands).
+- C: two more warnings in video.py, HDR films, and the filming guide docs/LATENCY_MEASUREMENT.md (branch wsC/docs-latency).
+- A: #25 a disc that stood beside the ball does not take over its track (a ball behind crossed bars must not be refused), then the ring
+  of our own light round the ball (branch wsA/size-under-light). The ball radius from the wall calibration in app.py is left for later.
 - Then: combined bench on seeds 0, 1000 and 2000, docs/HANDOFF.md, stop.
