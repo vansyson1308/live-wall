@@ -599,7 +599,7 @@ def test_position_log_changes_nothing_and_holds_what_the_renderer_said(sim, room
 def test_position_log_reads_as_numbers(tmp_path):
     """No text may split a cell or a line, or need an encoding. No ball and no marker do not read as 0."""
     f = tmp_path / "p.csv"
-    log = hardware.PositionLog(f, 62.5, "given", 'phòng "học", #2\nroom.json')
+    log = hardware.PositionLog(f, 62.5, "given", 'phòng "học", #2\nroom\udcf2.json')         # \udcf2: no UTF-8 name
     for i, r in ((0, _state(reason="a yellow, orange or red wall")), (1, _state("ball", (1.0, 2.0), (1.5, -0.25))),
                  (2, _state("ball (coasting)", (7.0, 7.0), (1.6, 2.5))),              # not seen, whatever ball_m says
                  (5, _state("ball (half hidden, 12 px)", None, None, "no usable position"))):
@@ -616,7 +616,7 @@ def test_position_log_reads_as_numbers(tmp_path):
     rows = _rows(f)
     assert rows[0]["no_marker_reason"] == "a yellow; orange or red wall" and rows[1]["no_marker_reason"] == ""
     assert rows[3]["status"] == "ball (half hidden; 12 px)"
-    assert {r["calibration"] for r in rows} == {"ph?ng h?c ; 2 room.json; webcam 1; not 0"}
+    assert {r["calibration"] for r in rows} == {"ph?ng h?c ; 2 room?.json; webcam 1; not 0"}
 
 
 def test_the_log_says_when_the_camera_is_not_as_calibrated(room_file, tmp_path, monkeypatch):
@@ -743,6 +743,17 @@ def test_a_full_disk_ends_the_log_and_not_the_projector(room_file, tmp_path, mon
     why = f"WARNING: the position log {f} ends after {len(rows)} rows: the disk is full"
     assert why in out and "saved" not in out and "marker on 0 of 60 frames" in out
     assert why in said[-1] and why not in said[0]                          # in the laptop's window, from then on
+
+
+def test_a_disk_that_is_full_from_the_start_leaves_no_file(tmp_path, monkeypatch, capsys):
+    """An empty one would be in the way of the same command later."""
+    monkeypatch.setattr(hardware, "open", lambda *a, **k: _FullDisk(open(*a, **k), 100), raising=False)
+    for _ in range(2):
+        log = hardware.PositionLog(tmp_path / "p.csv", 60, "given", "room.json")
+        for i in range(3):
+            log.add(i / 60, _state())
+        log.close()
+        assert "ends after 0 rows: the disk is full" in capsys.readouterr().out and not any(tmp_path.iterdir())
 
 
 @pytest.mark.parametrize("gone, why", [

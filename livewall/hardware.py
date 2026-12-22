@@ -467,7 +467,10 @@ class PositionLog:
         try:
             if self._file is not None:
                 self._file.close()
-                os.stat(self.path)                            # somebody may have moved it away
+                if self.rows:
+                    os.stat(self.path)                        # somebody may have moved it away
+                else:                                         # empty: the same command would be refused the next time
+                    os.unlink(self.path)
         except OSError as e:
             self.problem = self.problem or f"WARNING: the position log {self.path} may be lost: {e.strerror or e}"
         print(self.problem or (f"saved {self.path}: {self.rows} rows" if self.rows else
