@@ -777,13 +777,16 @@ def _check_projector(H, cam) -> np.ndarray:
 #   lit    until the LED goes off.
 #   wait   until the ROI is dark again and our own light is gone from the camera (OWN_LIGHT_S). A ROI that
 #          stays bright (something new in it, the camera was bumped) keeps the wall dark until relearn().
-#   stale  the ROI got darker than its dark level before any complete press: the LED was on, or something
+#   stale  the ROI was darker than its dark level for STALE_S before any complete press: the LED was on, or something
 #          stood in front, while it was learnt. Nothing can be told from that level: relearn().
 # Signal. How far the LED_PX-th brightest pixel of the ROI (3x3 smoothed, largest channel, so coloured LEDs
 # count) is above its dark level, less what noise alone gives. A number of pixels, not a share of the ROI:
 # an LED image of 2 x 2 px counts the same however large the ROI was drawn. On above MIN_CONTRAST.
 # Late answers. The LED may turn on near the end of a frame's exposure. If the frame shows less than MIN_CONTRAST
 # of it, the answer comes with the next one. That is seen afterwards: the frame before was not quite dark.
+# Early answers. A finger that comes into the ROI with the press lights the wall, and the LED's own onset gets
+# no lighting. That is seen when the LED adds more than MIN_CONTRAST to it later than the second frame. So does
+# our own light when the LED mirrors it: the note names both.
 # Light changes. The surround ring (the ROI grown by RING_FRAC, minus the ROI) says how much the light on
 # the wall changed per colour channel: lamps, mains flicker, auto-exposure, white balance, and our own
 # patch. All of them scale the light a surface reflects (a scaling stays one after gamma), so the dark
@@ -813,8 +816,10 @@ DARK_OFFSET = 8.0            # grey levels added before taking ratios: noise in 
 LEARN_S, LEARN_FRAMES = 0.25, 5      # the dark level is the mean of at least this
 REF_TAU_S = 2.0              # while ready, it follows slow changes this fast
 OWN_LIGHT_S = 0.25           # longest time our light takes to disappear from the camera image
+STALE_S = 0.1                # the ROI must stay darker this long (2 frames at least) to refute its dark level
 LONG_ON_S = 1.0              # a press this long is reported: a changed scene looks the same
 BRIGHTER = "Use a brighter LED, a closer camera or a darker room"
+COVERED = "the ROI or its surroundings got darker than learnt: something in front of the LED? If not, relearn()"
 
 
 class _Look(NamedTuple):
@@ -843,7 +848,8 @@ class G2GResponder:
                render_barcode strip, bottom centre, so a video shows which frame each response came from
     Start with the LED off and no hand near it: LEARN_S of steady picture is the dark level. relearn() learns
     it again: after moving the camera, the LED or a lamp near it, after a change of the camera's frame
-    size, and whenever `reason` asks for it. Leave 0.3 s between presses.
+    size, and whenever `reason` asks for it. Leave 0.3 s between presses, and keep fingers out of the ROI.
+    The LED's image must be at least 4 px wide: below 3 px a late or missed press may go without a reason.
 
     `patch` = (x, y, w, h) projector px. By default a square on the side of the wall away from the LED
     (camera and projector both upright and facing the wall). Assumed: the LED is outside the projected
@@ -869,6 +875,8 @@ class G2GResponder:
         self._ref = None                                      # dark level: (ROI, ring samples)
         self._noise, self._n = 0.0, 0                         # excess that noise alone gives; frames learnt
         self._before = math.inf                               # signal of the frame before; inf: it was lost
+        self._dts: deque = deque(maxlen=9)                    # the last frame intervals (s)
+        self._dark_s = 0.0                                    # how long the ROI has been darker than its dark level
         self._complete = False                                # a whole press was seen: the dark level is right
         self._note: str | None = None                         # what may be wrong with the last press
         self._enter("learn")
@@ -905,6 +913,8 @@ class G2GResponder:
     # -- decision
     def _judge(self, dt: float, frame) -> bool | None:
         self._state_s += dt
+        lost = len(self._dts) > 2 and dt > 1.5 * float(np.median(self._dts))     # by the camera: only t tells
+        self._dts.append(dt)
         self.signal = None
         self.reason = self._unusable(frame)
         if self.reason:
@@ -921,6 +931,10 @@ class G2GResponder:
         self.reason = self._note
         if self.state == "lit":
             self._n_on += 1
+            if self._n_on > 2 and s - before > MIN_CONTRAST:
+                self._note = ("the ROI got much brighter again during the last press. A finger in it? Then the wall "
+                              "lit before the LED: do not count this press. Our own light on the LED? Move the patch "
+                              "away. If the wall stays lit without the LED, relearn()")
             self._peak = max(self._peak, s)
             if self._n_on <= 2:                               # our own light is not back yet
                 self._contrast = self._peak
@@ -930,15 +944,18 @@ class G2GResponder:
         if self.state == "wait":
             if self._state_s <= OWN_LIGHT_S:
                 if before <= self._off_level() < s and s > MIN_CONTRAST:
-                    return self._light(s, "the last press came less than 0.3 s after the one before: it may be "
-                                          "answered late. Leave more time between presses")
+                    return self._light(s, "the LED came on again less than 0.3 s after it went off. A new press may be "
+                                          "answered late: leave more time. The same press? Our own light spoils the "
+                                          "picture: move the patch away, or lower the exposure")
             elif before < DARK_MAX:
                 self._complete = True
                 self._enter("ready")
         if self.state == "ready":
-            return self._ready(look, s, before, dt)
+            return self._ready(look, s, math.inf if lost else before, dt)
         if self.state == "stale":
             self.reason = "the ROI is darker now than when its dark level was learnt (LED on, or a hand?): relearn()"
+        elif s < DARK_MAX and (not look.calm or look.below - self._noise > MIN_CONTRAST):
+            self.reason = COVERED                             # so soon after a press an LED would not be answered
         elif s < DARK_MAX:
             return False
         elif self._state_s <= OWN_LIGHT_S:
@@ -962,17 +979,19 @@ class G2GResponder:
                         "relearn()")
             return self._light(s, note)
         above, below = look.above - self._noise, look.below - self._noise
+        self._dark_s = self._dark_s + min(dt, STALE_S / 2) if below > MIN_CONTRAST else 0.0
         if below > MIN_CONTRAST:
-            if look.calm and not self._complete:
+            if look.calm and not self._complete and self._dark_s >= STALE_S:
                 self._enter("stale")
-            self.reason = "the ROI is darker than its dark level: something in front of the LED? If not, relearn()"
+            self.reason = COVERED
         elif np.median(look.roi_dark[::3, ::3].min(2)) > 255.0 - MIN_CONTRAST:
             self.reason = "the ROI is nearly white already: an LED cannot be told there, lower the exposure"
         elif max(s, above) >= DARK_MAX:
             self.reason = (f"the ROI is {max(s, above):.0f} levels brighter than its surroundings explain, not enough "
                            f"to call the LED on. {BRIGHTER}. If the LED is off, relearn()")
         else:
-            self._follow(look, 1.0 - math.exp(-dt / REF_TAU_S))
+            if np.median(look.ring) > DARK_OFFSET:            # a black picture (lights off) teaches nothing
+                self._follow(look, 1.0 - math.exp(-dt / REF_TAU_S))
             return False
         return None
 
@@ -997,8 +1016,9 @@ class G2GResponder:
 
     # -- dark level
     def _learn(self, look: _Look) -> None:
-        self.reason = f"learning the dark level: keep the LED off and the picture still for {LEARN_S:g} s"
-        if self._n == 0 or not look.calm or max(look.above, look.below) > MIN_CONTRAST:
+        self.reason = (f"learning the dark level: keep the LED off and the picture still for {LEARN_S:g} s. If nothing "
+                       "moves and this stays, the picture is too noisy: more light")
+        if self._n == 0 or max(look.above, look.below) > MIN_CONTRAST:
             self._ref, self._noise, self._n = (look.roi, look.ring), 0.0, 1      # does not fit: start from this frame
             self._enter("learn")
             return

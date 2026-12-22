@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
+from livewall.kinematics import LiveKinematics
 from livewall.track import REGISTRY
 from livewall.track.ball import BallTracker, Candidate, KalmanCA, _LocalBackground, measure_component
 from livewall.track.base import BaselineColorTracker
@@ -452,6 +453,37 @@ def test_nothing_is_shown_outside_the_picture(v):
         if inside:
             assert det is not None and np.linalg.norm(det.px - c) < 0.6 * R
     assert outside > 8
+
+
+@pytest.mark.parametrize("v, dx, dy", [(8, 20, 30), (8, 40, 20), (12, 20, 45), (16, 20, 30), (16, 60, 20)])
+def test_another_ball_like_disc_near_the_exit_is_not_the_ball_going_on(v, dx, dy):
+    """The ball leaves over the right border, past a paler disc that lies there. The coast is not shown
+    outside the picture, but it still keeps the disc from being taken for the same live track: that
+    waits as long as for any lost ball, or the wall would compute a speed from the jump."""
+    h, w = 240, 320
+    tr, live, last = BallTracker(), LiveKinematics(), None
+    for i in range(60):
+        c = (60.0 + v * i, 120.0)
+        img = _ball(_wall(h, w), (w - dx, 120 + dy), colour=(85, 140, 235))
+        det = tr.update(_ball(img, c), i / 60)
+        if c[0] < w - 0.5:
+            assert det is not None and np.linalg.norm(det.px - c) < R
+        elif det is not None:
+            assert i - last > tr.max_coast and np.linalg.norm(det.px - (w - dx, 120 + dy)) < 1.0
+        if det is not None and not det.predicted:
+            speed = live.push(i / 60, det.px / 80)
+            assert speed is None or np.linalg.norm(speed) < 1.2 * v * 60 / 80
+            last = i if c[0] < w - 0.5 else last
+    assert det is not None                                        # in the end the disc is found
+
+
+def test_the_picture_ends_half_a_pixel_beyond_its_outer_pixel_centres():
+    tr = BallTracker()
+    tr.update(_wall(100, 200), 0.0)
+    for xy in ((-0.4, 50.0), (199.4, 50.0), (100.0, -0.4), (100.0, 99.4)):
+        assert tr._in_picture(xy)
+    for xy in ((-0.6, 50.0), (199.6, 50.0), (100.0, -0.6), (100.0, 99.6)):
+        assert not tr._in_picture(xy)
 
 
 def test_a_frame_without_a_valid_time_is_ignored():

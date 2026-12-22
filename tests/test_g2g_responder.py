@@ -196,6 +196,55 @@ def test_g2g_press_right_after_the_last_is_said(gap, said):
     assert ("less than 0.3 s" in (resp.reason or "")) == said
 
 
+def _finger(led=None, thing=None):
+    """The LED's 12 px in the middle of the ROI, a thing over its left third."""
+    f = _frame()
+    if thing is not None:
+        f[24:48, 36:44] = thing
+    if led is not None:
+        f[30:42, 44:56] = led
+    return f
+
+
+@pytest.mark.parametrize("thing", [95, 130, 200])
+def test_g2g_finger_that_comes_and_goes_with_the_press_is_said(thing):
+    """It lights the wall before the LED does; the phone would time a press that has no onset on the wall."""
+    resp, t = _learnt()
+    seq = [_finger(None, thing)] * 6 + [_finger(250, thing)] * 8 + [_frame()] * 30
+    log = []
+    for i, f in enumerate(seq):
+        lit = _lit(resp.render(t + i / 60, f))
+        log.append((lit, resp.reason or ""))
+    assert all(lit for lit, _ in log[:14]) and not any(lit for lit, _ in log[14:])
+    assert all("do not count this press" in m for _, m in log[6:14] + log[35:])      # it stands until the next one
+    for i in range(44, 47):
+        assert _lit(resp.render(t + i / 60, _finger(250))) and resp.reason is None
+
+
+def test_g2g_press_alone_is_not_called_a_finger():
+    """The LED's own rise over its first two frames, our light on the wall and the LED's noise are no finger."""
+    for k in ({"first": 0.08}, {"leak": 3.0}, {"glare": 0.08}, {"noise": 8.0}, {"halo": 0.2, "leak": 1.0}):
+        log = []
+        _simulate(app.G2GResponder(ROI), _presses(260, np.random.default_rng(6)), log=log, **k)
+        assert not any("do not count" in m for _, _, m in log), k
+
+
+@pytest.mark.parametrize("fps", [15, 30, 60, 120])
+def test_g2g_frame_dropped_by_the_camera_is_said(fps):
+    """Nobody hands over a None: the time jumps, and the LED may have been on in the frame that is missing."""
+    r = np.random.default_rng(fps)
+    jitter = r.uniform(-0.15, 0.15, 400) / fps                       # frames never come quite evenly
+    for lost in (0, 1, 3):
+        resp, t = app.G2GResponder(ROI), 0
+        while not resp.led_on:
+            on = resp.state == "ready" and t > 40
+            t += 1 + (lost if on else 0)
+            resp.render(t / fps + jitter[t], _frame(250 if on else None))
+            assert on or resp.reason is None or resp.led_on is None
+        assert (resp.reason is not None) == (lost > 0)
+        assert not lost or "the camera frame before the last press was lost" in resp.reason
+
+
 def test_g2g_weak_led_is_said():
     resp, t = _learnt()
     for i in range(3):
@@ -272,6 +321,62 @@ def test_g2g_dimmed_light_at_the_very_press_is_refused_then_followed():
     assert resp.reason is None and _lit(resp.render(t + 10 / 60, _frame(low + 40, v=low)))
 
 
+def test_g2g_lights_off_and_on_again():
+    """The dark level is not re-learnt from a black picture: a holder brighter than the wall is no LED when the
+    lights come back."""
+    room = _frame(110)
+    resp, t = _learnt(f=room)
+    for i, f in enumerate([room] * 30 + [_frame(0, v=0)] * 300 + [room] * 60):
+        assert not _lit(resp.render(t + i / 60, f)) and resp.state == "ready", i
+    assert resp.reason is None
+    assert _lit(resp.render(t + 390 / 60, _frame(250))) and resp.reason is None
+
+
+def test_g2g_slow_rise_in_the_roi_is_not_swallowed():
+    """The dark level follows slowly: what brightens the ROI alone within a second is told, not learnt."""
+    resp, t = _learnt()
+    seen = []
+    for i in range(60):
+        resp.render(t + i / 60, _frame(60 + i))
+        seen.append(resp.led_on is not False)
+    assert any(seen) and seen[-1]
+
+
+def test_g2g_led_on_during_the_first_frames_is_not_learnt():
+    on = _presses(200, np.random.default_rng(8), first=60)
+    on[:8] = True
+    log = []
+    lit = _simulate(app.G2GResponder(ROI), on, log=log)
+    _assert_exact(lit, on, skip=8)
+    assert not lit[:8].any() and not any(m for _, _, m in log[35:])
+
+
+@pytest.mark.parametrize("fps", [10, 30, 60])
+def test_g2g_one_dark_frame_does_not_refute_the_dark_level(fps):
+    """A dropout over a few pixels is reported and forgotten; an ROI that stays darker is not."""
+    resp, t = _learnt()
+    spot = _frame()
+    spot[30:36, 44:50] = 10
+    for i, f in enumerate([_frame(), spot, _frame(), _frame()]):
+        resp.render(t + i / fps, f)
+        assert (resp.reason is None) == (i != 1) and resp.state == "ready"
+    for i in range(4, 64):                                           # and dropouts do not add up
+        resp.render(t + i / fps, spot if i % 3 == 0 else _frame())
+        assert resp.state == "ready"
+    for i in range(64, 64 + int(0.1 * fps) + 3):
+        resp.render(t + i / fps, spot)
+        assert resp.reason
+    assert resp.state == "stale"
+
+
+def test_g2g_noise_that_prevents_learning_is_said():
+    resp, r = app.G2GResponder(ROI), np.random.default_rng(1)
+    for i in range(200):
+        f = np.clip(60 + r.normal(0, 40, (H, W, 3)), 0, 255).astype(np.uint8)
+        assert not _lit(resp.render(i / 60, f))
+    assert resp.state == "learn" and "too noisy: more light" in resp.reason
+
+
 def test_g2g_pitch_black_surroundings():
     """A dark room that the camera clips to 0: no ratio of light can be taken there."""
     resp, t = _learnt(f=_frame(30, v=0))
@@ -309,7 +414,8 @@ def test_g2g_hand_near_the_led(a, b, where):
     log = []
     lit = _simulate(app.G2GResponder(ROI), on, hand=lambda i: where if a <= i < b else None, log=log)
     _assert_exact(lit, on)
-    assert all(m for _, _, m in log[a + 1:b - 1]) or b < 25 or a == 150          # a covered LED is reported
+    first = max(a + 1, 25)                                           # 25: learnt
+    assert all(m for _, _, m in log[first:b - 1])                    # a covered LED is reported
 
 
 @pytest.mark.parametrize("where", [np.s_[:, :44], np.s_[:, :54]])
