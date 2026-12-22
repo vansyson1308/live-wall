@@ -23,7 +23,7 @@ MARKS_M = np.array([[0.5, 0.4], [3.5, 0.4], [3.5, 1.9], [0.5, 1.9]])      # 3 x 
 class Room:
     """A camera at 60 fps and a projector. picture(t, projector frame on the wall) -> what the camera sees."""
 
-    def __init__(self, monkeypatch, picture, keys=None, frames=10 ** 9, delay=MTP):
+    def __init__(self, monkeypatch, picture, keys=None, frames=3000, delay=MTP):       # it ends, whatever the app does
         self.picture, self.keys, self.left, self.delay = picture, dict(keys or {}), frames, delay
         self.i, self.wall, self.laptop, self.events = 0, [(-9.0, None)], [], []
         self.asked, self.released = [], 0
@@ -270,21 +270,24 @@ def test_projector_mode_end_to_end(sim, room_file, monkeypatch, capsys):
         return _lit(wall[i % len(wall)] if i < i0 else ball[min(i - i0, len(ball) - 1)], out, sim, 1.5)
     room = Room(monkeypatch, picture, keys={i0 + 70: "q"})
     shown = room.wall
-    kept = []
-    monkeypatch.setattr(cv2, "imshow", lambda n, img: (kept.append((room.i, img.copy())) if n == hardware.PROJECTOR
-                                                       else None, room._show(n, img)))
+    kept = []                                                          # (camera frame, centre of the marker)
+
+    def show(name, img):
+        green = cv2.inRange(img, (0, 255, 0), (0, 255, 0)) if name == hardware.PROJECTOR else np.zeros(1)
+        if green.any():
+            kept.append((room.i, np.argwhere(green).mean(axis=0)[::-1]))
+        room._show(name, img)
+    monkeypatch.setattr(cv2, "imshow", show)
     assert _run("app", "--projector", str(room_file), "--display", "1") == 0
     err = []
-    for i, out in kept:
-        green = np.all(out == (0, 255, 0), axis=2)
-        if i >= i0 + 12 and green.any():
-            ys, xs = np.nonzero(green)
+    for i, centre in kept:
+        if i >= i0 + 12:
             true = scene.pos(np.array([(i - i0) / 60 + MTP]))[0]
-            err.append(100 * np.linalg.norm(sim.world_from_proj([[xs.mean(), ys.mean()]])[0] - true))
+            err.append(100 * np.linalg.norm(sim.world_from_proj([centre])[0] - true))
     assert len(err) > 50 and np.median(err) < 1.0 and np.percentile(err, 95) < 2.5
     out = capsys.readouterr().out
-    assert "our light: learnt" in out and "marker on" in out and "no video kept" in out and "needs some light" in out
-    assert "nobody has measured the delay" in out and "60 ms is assumed" in out
+    assert "our light: learnt" in out and "marker on" in out and "no video kept" in out and "Leave some light on" in out
+    assert "measure the delay" in out and "60 ms is assumed" in out and "press l" in out and "once a second" in out
     assert len(room.laptop) > 30 and shown[-1][1] is not None and room.released == 1
     assert (cv2.CAP_PROP_FRAME_WIDTH, 960) in room.asked                # the size it was calibrated at
 
@@ -306,6 +309,27 @@ def test_projector_view_says_what_happens(room_file):
     view.draw(_still())
     view.key("l")
     assert view.r.learning and "nobody in front" in view.lines()[0]
+
+
+@pytest.mark.parametrize("period_s, said", [(0.3, True), (1.0, False)])
+def test_a_flickering_marker_is_said(room_file, monkeypatch, capsys, period_s, said):
+    """A delay that is far off shows and hides the marker three times a second; the looks do it once."""
+    view = hardware.ProjectorView(hardware.read_room(room_file), MTP, "baseline")
+    view.r.learning = False
+
+    def render(t, frame):
+        view.r.reason = None if t % period_s > 0.1 else "no ball"
+        return np.zeros((PROJ_H, PROJ_W, 3), np.uint8)
+    monkeypatch.setattr(view.r, "render", render)
+    for i in range(600):
+        view.step(i / 60, _still())
+    out = capsys.readouterr().out
+    assert out.count("the marker flickers") == said == any("flickers" in s for s in view.lines())
+    assert ("flickered" in view.summary()) == said
+    view.r.render = lambda t, frame: render(0.2, frame)                 # steady again: not said now, not forgotten
+    for i in range(600, 960):
+        view.step(i / 60, _still())
+    assert not any("flickers" in s for s in view.lines()) and ("flickered" in view.summary()) == said
 
 
 def test_projector_view_follows_the_size_of_the_picture(room_file, capsys):

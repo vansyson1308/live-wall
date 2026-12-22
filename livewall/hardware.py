@@ -37,7 +37,7 @@ import subprocess
 import sys
 import textwrap
 import time
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 
 import cv2
@@ -61,7 +61,10 @@ LOG_TOL_S = 0.05             # a press in the film and in the log are the same o
 LOG_MIN_SHARE = 0.8          # ... if this share of the presses in the log is found in the film ...
 LOG_MIN_COST_S = 0.012       # ... and a wrong pairing is off by more than camera frames alone explain (30 fps)
 LEFT_OUT_WARN = 0.1          # more presses than this left out: the set-up is wrong, not the presses
-
+FLICKER = 15, 5.0            # the marker came on so often in so many seconds: more than the looks (one a second). A
+                             # delay that is far off does this mostly on dark or coloured walls: silence proves nothing
+FLICKERS = ("the marker flickers: --motion-to-photon-ms is probably wrong, or the projector too bright for the room, "
+            "or the room light has changed (press l)")
 
 clock = time.perf_counter
 
@@ -308,6 +311,7 @@ class ProjectorView:
     def __init__(self, room: dict, motion_to_photon_s: float, tracker: str):
         self.room, self.mtp, self.tracker = room, motion_to_photon_s, tracker
         self.n, self.lit, self.why = 0, 0, Counter()
+        self.on, self.came_on, self.flickers, self.flickered = False, deque(maxlen=FLICKER[0]), False, False
         self._fit(tuple(round(v) for v in room["image_size"]))
 
     def _fit(self, size) -> None:
@@ -326,7 +330,15 @@ class ProjectorView:
                 print(f"our light: {self.r.light}")
             return out
         out = self.r.render(t, frame)
-        self.n, self.lit = self.n + 1, self.lit + (self.r.reason is None)
+        on = self.r.reason is None
+        self.n, self.lit = self.n + 1, self.lit + on
+        if on and not self.on:
+            self.came_on.append(t)
+        self.on = on
+        self.flickers = len(self.came_on) == FLICKER[0] and t - self.came_on[0] < FLICKER[1]
+        if self.flickers and not self.flickered:
+            print(f"WARNING: {FLICKERS}")
+        self.flickered |= self.flickers
         if self.r.reason:
             self.why[re.split(r"[:(]", self.r.reason)[0].strip()] += 1
         return out
@@ -340,7 +352,8 @@ class ProjectorView:
         if r.learning:
             return ["learning our light: nobody in front of the wall"]
         at = "" if r.ball_m is None else f" at x {r.ball_m[0]:.3f} m, y {r.ball_m[1]:.3f} m"
-        return [f"{r.status}{at} | " + (f"no marker: {r.reason}" if r.reason else "marker on"), f"our light: {r.light}"]
+        return [f"{r.status}{at} | " + (f"no marker: {r.reason}" if r.reason else "marker on"),
+                f"our light: {r.light}"] + [FLICKERS] * self.flickers
 
     def draw(self, picture) -> None:
         if self.r.ball_m is not None:
@@ -349,7 +362,8 @@ class ProjectorView:
 
     def summary(self) -> str:
         why = "; ".join(f"{k} ({n})" for k, n in self.why.most_common(3))
-        return f"marker on {self.lit} of {self.n} frames{f', else: {why}' if why else ''} | our light: {self.r.light}"
+        return (f"marker on {self.lit} of {self.n} frames{f', else: {why}' if why else ''} | our light: {self.r.light}"
+                + (" | the marker flickered" if self.flickered else ""))
 
     def close(self) -> None:
         pass
@@ -463,13 +477,11 @@ def app_main(a) -> int:
             if not (a.width or a.height):
                 a.width, a.height = view.size
             if a.motion_to_photon_ms is None:
-                print(f"WARNING: nobody has measured the delay from the camera to the wall here: {ms:g} ms is assumed. "
-                      "If it is 10 ms off, a thrown ball often loses its marker. Measure it (`app --g2g`, then "
-                      "`g2g --video`) and give the median as --motion-to-photon-ms")
-            print(f"motion-to-photon {ms:g} ms. The room needs some light: a projector much brighter "
-                  "than the room hides the ball. Keep everybody away from the wall until our light is learnt.\n"
-                  "On a slow ball the marker goes off for two frames about once a second: that is the check that the "
-                  "ball is really there")
+                print("WARNING: measure the delay from the camera to the wall first (`app --g2g`, then "
+                      f"`g2g --video`) and give its median as --motion-to-photon-ms. Now {ms:g} ms is assumed. An "
+                      "error of 10 ms shows in either direction: too long and thrown balls lose markers, too short "
+                      "and the marker shakes on a slow ball")
+            print(f"motion-to-photon {ms:g} ms", *a.notes, sep="\n- ")
         else:
             if a.log and not Path(a.log).parent.is_dir():
                 raise ValueError(f"cannot write {a.log}: there is no folder {Path(a.log).parent}")

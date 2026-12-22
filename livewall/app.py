@@ -606,7 +606,7 @@ class ProjectorRenderer:
             det = self.tracker.update(camera_frame, t, mask)
             c2 = time.perf_counter()
             self._follows = det is not None
-            if det is not None and not self._is_there(t, det):
+            if det is not None and not self._note_and_judge(t, det):
                 det, problem = None, "what looked like the ball was not there in the dark: it was our own light"
             if det is None:
                 self.status = "no ball"
@@ -678,8 +678,9 @@ class ProjectorRenderer:
         return apply_h(self.H, uv)
 
     # -- our own light
-    def _is_there(self, t: float, det) -> bool:
-        """Does this ball count? Not when it did not show itself in the dark (comment above)."""
+    def _note_and_judge(self, t: float, det) -> bool:
+        """Note what this measurement says about the look (period, length, `light`; a refusal also resets the
+        predictor). Does the ball count? Not when it did not show itself in the dark (comment above)."""
         if getattr(det, "predicted", False):
             return True                                       # no measurement: nothing to doubt
         late = -math.inf if self._look_t is None else \

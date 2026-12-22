@@ -2,6 +2,13 @@
 import argparse
 
 APP_MODES = ("throw", "walk", "off")   # = livewall.app.MODES (kept here so parsing imports no cv2)
+PROJECTOR_NOTES = (                    # in the help and at the start of `app --projector`
+    'Learning our light takes about a second: nobody in front of the wall until it says "our light: learnt".',
+    "When the room light changes, empty the wall and press l: the light is learnt again.",
+    "Leave some light on in the room. If the projector is twice as bright as that or more, a ball at rest is lost "
+    "now and then.",
+    "A ball lying still in our light loses its marker for two or three frames about once a second. That is the check "
+    "that it is still there.")
 
 
 def _numbers(n: int, kind=float, least=None):
@@ -47,7 +54,8 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--delay-ms", type=float, default=0.0, help="injected display latency")
     d.add_argument("--out", default="reports/demo.mp4")
     p = sub.add_parser("app", help="live screen demo: webcam (or a recorded clip) -> tracker -> overlay; "
-                                   "keeps no video")
+                                   "keeps no video", epilog=" ".join(("With --projector:", *PROJECTOR_NOTES)))
+    p.set_defaults(notes=PROJECTOR_NOTES)
     src = p.add_mutually_exclusive_group()
     src.add_argument("--webcam", type=int, default=None, metavar="INDEX", help="camera index (default 0)")
     src.add_argument("--video", default=None, metavar="FILE", help="recorded clip instead of a webcam (read only)")
@@ -65,13 +73,13 @@ def build_parser() -> argparse.ArgumentParser:
     hw = p.add_argument_group("projector (docs/HARDWARE_RUNBOOK.md)")
     which = hw.add_mutually_exclusive_group()
     which.add_argument("--projector", default=None, metavar="ROOM.JSON",
-                       help="show the marker on the ball with the projector, calibrated with `calibrate`. The room "
-                            "needs some light: a projector much brighter than the room hides the ball from the camera")
+                       help="show the marker on the ball with the projector, calibrated with `calibrate`")
     which.add_argument("--g2g", action="store_true",
                        help="latency test: the wall lights up when the camera sees the LED. No tracker runs")
     _projector_screen(hw)
     hw.add_argument("--motion-to-photon-ms", type=float, default=None, metavar="MS",
-                    help="--projector: measured delay from camera to wall (default 60)")
+                    help="--projector: delay from camera to wall, the median of `g2g --video`. Measure it first: an "
+                         "error of 10 ms shows in either direction (default 60, assumed)")
     hw.add_argument("--led-roi", type=_roi, default=None, metavar="X,Y,W,H",
                     help="--g2g: region round the LED in the camera picture, at most 120 px wide; its image must be at "
                          "least 4 px wide (default: draw it)")
