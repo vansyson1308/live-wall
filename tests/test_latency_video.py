@@ -185,7 +185,7 @@ def test_container_tags(tmp_path, iso):
 def test_hdr_is_refused_whatever_curve_is_given(monkeypatch):
     analyse = fake(monkeypatch, *frames(), tags=(None, "hdr"))
     for r in (analyse(), analyse(transfer="bt709")):
-        assert r["reason"] == "hdr_video" and r["events"] == [] and r["summary"]["n"] == 0 and doubt(r, "film in SDR") == (True, False)
+        assert r["reason"] == "hdr_video" and r["events"] == [] and r["summary"]["n"] == 0 and doubt(r, "switch HDR off") == (True, False)
 
 
 def test_container_tags_missing_or_damaged(tmp_path):
@@ -487,6 +487,16 @@ def test_an_answer_far_slower_than_the_others_is_told(monkeypatch):
         r = fake(monkeypatch, *frames(wall=PRESS + lat))()
         assert r["summary"]["n"] == N and doubt(r, "the slowest answer took") == (told, told)
     assert doubt(r, "took 170 ms, the median is 60 ms") == (True, True)
+    lat[:] = 0.03                                                         # a fast system: three times the median is still fine
+    for some, slowest, told in ((0.03, 0.1, False), (0.1, 0.14, True)):
+        lat[:7], lat[7] = some, slowest                                   # the last film: the mean is far above the median
+        r = fake(monkeypatch, *frames(wall=PRESS + lat))()
+        assert r["summary"]["median_ms"] == pytest.approx(30, abs=0.5) and doubt(r, "the slowest answer took") == (told, told)
+    at = r["events"][7]["t_event_s"]
+    assert doubt(r, f"(press at {at:.1f} s of the file)") == (True, True)
+    led, wall = frames(wall=PRESS + lat)
+    r = fake(monkeypatch, led, wall, np.arange(len(led)) / 30, tags=(240.0, "bt709"))()     # stored as 30 fps: plays 8 x slower
+    assert doubt(r, f"(press at {8 * at:.1f} s of the file)") == (True, True)
 
 
 def test_a_short_film_with_nothing_to_compare(monkeypatch):
