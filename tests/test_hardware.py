@@ -1,6 +1,7 @@
 """Unit tests of the projector commands (livewall/hardware.py). No window and no camera: `Room` stands in for both, a
 fake cv2 whose camera sees what the commands show on the projector window, a motion-to-photon delay later."""
 import copy
+import csv
 import ctypes
 import json
 import sys
@@ -130,7 +131,7 @@ def test_the_runbooks_commands_parse():
     a = p.parse_args("app --g2g --led-roi 610,330,40,40 --display 1".split())
     assert a.g2g and a.led_roi == (610, 330, 40, 40) and a.display == 1
     a = p.parse_args("app --projector room.json --display 1".split())
-    assert a.projector == "room.json" and a.motion_to_photon_ms is None
+    assert a.projector == "room.json" and a.motion_to_photon_ms is None and a.log_positions is None
     a = p.parse_args("g2g --video phone.mp4 --led-roi 1,2,30,40 --wall-roi 5,6,70,80".split())
     assert a.led_roi == (1, 2, 30, 40) and a.wall_roi == (5, 6, 70, 80)
 
@@ -141,6 +142,7 @@ def test_the_runbooks_commands_parse():
     ("app --led-roi 1,2,30,40", "does not go with"), ("app --display 1", "does not go with"),
     ("app --projector r.json --calib c.json", "does not go with"),
     ("app --g2g --motion-to-photon-ms 50", "does not go"),
+    ("app --log-positions p.csv", "--log-positions does not go"), ("app --g2g --log-positions p.csv", "does not go"),
     ("calibrate --webcam 0", "--out"), ("g2g --led-roi 1,2,30,40", "--video")])
 def test_argument_errors(args, why, capsys):
     assert _run(*args.split()) == 2 and why in capsys.readouterr().err
@@ -527,6 +529,162 @@ def test_a_driver_that_waits_after_the_time_was_taken_is_not_called_slow(monkeyp
     monkeypatch.setattr(hardware, "clock", lambda: now[0])
     hardware.session(((now[0], _still((54, 96))) for _ in range(400)), _View(now, 1 / 30), True, rated_fps=30)
     assert "slower" not in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- app --projector --log-positions
+def _rows(path):
+    with open(path, newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def _seen(i, status="no ball", ball=None, marker=None, reason=None):
+    """Time and state of a renderer after camera frame i."""
+    xy = [None if p is None else np.array(p) for p in (ball, marker)]
+    return 100 + i / 60, SimpleNamespace(status=status, ball_m=xy[0], marker_m=xy[1], reason=reason)
+
+
+def test_position_log_changes_nothing_and_holds_what_the_renderer_said(sim, room_file, tmp_path, monkeypatch, capsys):
+    """The same session with and without it: the same light on the wall and the same positions, bit for bit."""
+    wall = [next(iter(render_clip(_Nobody(), sim.cam, 60.0, CLEAN, 11))).image]
+    pictures = render_clip(default_scenes(11)["pendulum"], sim.cam, 60.0, CLEAN, 11)
+    pictures = wall * 10 + [f.image for f, _ in zip(pictures, range(35))] + wall * 20
+    render, sessions, log = app.ProjectorRenderer.render, [], tmp_path / "positions.csv"
+
+    def kept(r, t, frame):
+        out = render(r, t, frame)
+        sessions[-1].append((t, out.tobytes(), r.status, r.reason, *(None if p is None else tuple(p)
+                                                                    for p in (r.ball_m, r.marker_m))))
+        return out
+    monkeypatch.setattr(app.ProjectorRenderer, "render", kept)
+    for extra in ([], ["--log-positions", str(log)]):
+        sessions.append([])
+        Room(monkeypatch, lambda t, out: _lit(pictures[round(t * 60)], out, sim, 1.5), keys={60: "q"})
+        assert _run("app", "--projector", str(room_file), "--motion-to-photon-ms", "60", *extra) == 0
+    assert sessions[0] == sessions[1] and f"saved {log}: 60 rows" in capsys.readouterr().out
+    rows = _rows(log)
+    assert len(rows) == 60 and tuple(rows[0]) == hardware.LOG_COLUMNS
+    assert {r["status"] for r in rows} == {"no ball", "ball", "ball (coasting)"}
+
+    def near(text, v):
+        return abs(float(text) - v) < 0.6e-4
+    for i, (row, (t, _, status, reason, at, marker)) in enumerate(zip(rows, sessions[1])):
+        time_s = t - sessions[1][0][0]
+        assert int(row["frame"]) == i and near(row["picture_time_s"], time_s) and row["status"] == status
+        assert (status == "ball") == (at is not None) and (marker is None) == bool(row["no_marker_reason"])
+        for keys, p in ((("measured_x_m", "measured_y_m"), at),
+                        (("marker_time_s", "marker_x_m", "marker_y_m"), marker and (time_s + 0.06, *marker))):
+            cells = [row[k] for k in keys]
+            assert not any(cells) if p is None else all(map(near, cells, p))
+        assert (row["motion_to_photon_ms"], row["motion_to_photon_source"]) == ("60", "given")
+        assert row["calibration"].startswith("room.json made 2")
+    assert sum(r["marker_x_m"] != "" and r["measured_x_m"] == "" for r in rows) > 0      # predicted, not measured
+
+
+def test_position_log_reads_as_numbers(tmp_path):
+    """No text may split a cell or a line for a reader that knows no quotes. No ball and no marker do not read as 0."""
+    f = tmp_path / "p.csv"
+    log = hardware.PositionLog(f, 62.5, "given", 'my "new", #2\nroom.json')
+    for args in ((0, "no ball", None, None, "a yellow, orange or red wall"), (1, "ball", (1.0, 2.0), (1.5, -0.25)),
+                 (2, "ball (coasting)", None, (1.6, 2.5)), (5, "no frame", None, None, "no usable position")):
+        log.add(*_seen(*args))
+    log.close()
+    a = np.genfromtxt(f, delimiter=",", names=True, encoding="utf-8")
+    assert a.dtype.names == hardware.LOG_COLUMNS and len(a) == 4
+    np.testing.assert_allclose(a["picture_time_s"], np.array([0, 1, 2, 5]) / 60, atol=1e-4)
+    np.testing.assert_array_equal(a["measured_x_m"], [np.nan, 1, np.nan, np.nan])
+    np.testing.assert_array_equal(a["marker_y_m"], [np.nan, -0.25, 2.5, np.nan])
+    np.testing.assert_allclose(a["marker_time_s"] - a["picture_time_s"], [np.nan, 0.0625, 0.0625, np.nan], atol=1e-4)
+    rows = _rows(f)
+    assert rows[0]["no_marker_reason"] == "a yellow; orange or red wall" and rows[1]["no_marker_reason"] == ""
+    assert {r["calibration"] for r in rows} == {"my new ; 2 room.json"}
+
+
+def test_an_assumed_delay_is_called_assumed_in_the_log(room_file, tmp_path, monkeypatch):
+    Room(monkeypatch, lambda t, out: _still(), keys={5: "q"})
+    assert _run("app", "--projector", str(room_file), "--log-positions", str(tmp_path / "p.csv")) == 0
+    assert {(r["motion_to_photon_ms"], r["motion_to_photon_source"]) for r in _rows(tmp_path / "p.csv")} == {
+        ("60", "assumed")}
+
+
+@pytest.mark.parametrize("end, code", [("q", 0), ("window", 0), ("ctrl+c", 130), ("camera", 1), ("crash", None)])
+def test_position_log_is_complete_however_the_session_ends(room_file, tmp_path, monkeypatch, capsys, end, code):
+    """And before it ends: a program that is killed closes nothing."""
+    f, on_disk = tmp_path / "p.csv", []
+    room = Room(monkeypatch, lambda t, out: _still(), keys={40: "q"} if end == "q" else {},
+                frames=40 if end == "camera" else 3000, close={40: hardware.LAPTOP} if end == "window" else None)
+    key = room._key
+
+    def wait(ms):
+        on_disk.append((room.i, len(_rows(f)) if f.exists() else 0))
+        if room.i == 40 and end in ("ctrl+c", "crash"):
+            raise KeyboardInterrupt if end == "ctrl+c" else RuntimeError("a bug")
+        return key(ms)
+    monkeypatch.setattr(cv2, "waitKey", wait)
+    if end == "crash":
+        with pytest.raises(RuntimeError, match="a bug"):
+            main(["app", "--projector", str(room_file), "--log-positions", str(f)])
+    else:
+        assert _run("app", "--projector", str(room_file), "--log-positions", str(f)) == code
+    assert all(n == i for i, n in on_disk) and len(_rows(f)) == 40
+    assert f"saved {f}: 40 rows" in capsys.readouterr().out
+
+
+def test_position_log_is_checked_before_the_camera_opens(room_file, tmp_path, monkeypatch, capsys):
+    """A session without its log is lost, so it does not start. A start that fails for another reason leaves no file:
+    the same command would be refused the next time."""
+    old, new, link = tmp_path / "old.csv", tmp_path / "new.csv", tmp_path / "link.csv"
+    old.write_text("the last session")
+    link.symlink_to(tmp_path / "gone.csv")
+    for f, extra, why in ((old, [], "is there already and is not overwritten"), (link, [], "is there already"),
+                          (tmp_path / "no" / "p.csv", [], "there is no folder"), ("", [], "cannot write"),
+                          (new, ["--display", "5"], "no screen 5")):
+        room = Room(monkeypatch, None)
+        assert _run("app", "--projector", str(room_file), "--log-positions", str(f), *extra) == 2
+        assert why in capsys.readouterr().err and not any(e[0] == "camera" for e in room.events)
+    room = Room(monkeypatch, None, frames=0)
+    assert _run("app", "--projector", str(room_file), "--log-positions", str(new)) == 1
+    assert f"no picture came: {new} was not made" in capsys.readouterr().out
+    assert old.read_text() == "the last session" and not new.exists() and room.released == 1
+
+
+class _FullDisk:
+    """A file on a disk with room for `left` bytes more: as real ones do, it takes a part of the last write."""
+    def __init__(self, file, left):
+        self.file, self.left = file, left
+
+    def write(self, data):
+        n = self.file.write(data[:self.left])
+        self.left -= n
+        return n
+
+    def __getattr__(self, name):
+        return getattr(self.file, name)
+
+
+def test_a_full_disk_ends_the_log_and_not_the_projector(room_file, tmp_path, monkeypatch, capsys):
+    f = tmp_path / "p.csv"
+    monkeypatch.setattr(hardware, "open", lambda *a, **k: _FullDisk(open(*a, **k), 3000), raising=False)
+    room = Room(monkeypatch, lambda t, out: _still(), keys={60: "q"})
+    said = []
+    lines = hardware.ProjectorView.lines
+    monkeypatch.setattr(hardware.ProjectorView, "lines", lambda v: said.append(lines(v)) or said[-1])
+    assert _run("app", "--projector", str(room_file), "--log-positions", str(f)) == 0 and room.i == 60
+    rows, out = _rows(f), capsys.readouterr().out
+    assert 5 < len(rows) < 60 and f.read_bytes().endswith(b"\n") and None not in rows[-1].values()
+    why = f"the position log {f} ends after {len(rows)} rows: the disk is full"
+    assert out.count("WARNING: " + why) == 2 and "saved" not in out and "marker on 0 of 60 frames" in out
+    assert why in said[-1] and why not in said[0]
+
+
+def test_a_folder_that_goes_away_ends_the_log_and_not_the_projector(tmp_path, capsys):
+    (tmp_path / "stick").mkdir()
+    log = hardware.PositionLog(tmp_path / "stick" / "p.csv", 60, "given", "room.json")
+    (tmp_path / "stick").rmdir()
+    for i in range(3):
+        log.add(*_seen(i))
+    log.close()
+    out = capsys.readouterr().out
+    assert out.count("ends after 0 rows") == 2 and "No such file" in out
 
 
 # ---------------------------------------------------------------- app --g2g

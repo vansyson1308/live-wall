@@ -76,6 +76,9 @@ def build_parser() -> argparse.ArgumentParser:
     hw.add_argument("--motion-to-photon-ms", type=float, default=None, metavar="MS",
                     help="--projector: delay from camera to wall, the median of `g2g --video`. Measure it first: an "
                          "error of 10 ms puts the marker 3 cm off a ball at 3 m/s (default 60, assumed)")
+    hw.add_argument("--log-positions", default=None, metavar="CSV",
+                    help="--projector: write a new file with one row per camera frame: time, measured position of the "
+                         "ball, position of the marker, status. Numbers and words, no pictures")
     hw.add_argument("--led-roi", type=_roi, default=None, metavar="X,Y,W,H",
                     help="--g2g: region round the LED in the camera picture, at most 120 px wide; its image must be at "
                          "least 4 px wide (default: draw it)")
@@ -124,7 +127,8 @@ def main(argv=None):
         render_demo(a.scene, a.suite_nuisance, a.delay_ms, a.out)
     elif a.cmd == "app":
         for flag, ok in (("display", a.projector or a.g2g), ("display_pos", a.projector or a.g2g), ("led_roi", a.g2g),
-                         ("log", a.g2g), ("motion_to_photon_ms", a.projector), ("calib", not (a.projector or a.g2g))):
+                         ("log", a.g2g), ("motion_to_photon_ms", a.projector), ("log_positions", a.projector),
+                         ("calib", not (a.projector or a.g2g))):
             if getattr(a, flag) is not None and not ok:
                 ap.error(f"--{flag.replace('_', '-')} does not go with this mode: see `python -m livewall app --help`")
         if a.projector or a.g2g:
