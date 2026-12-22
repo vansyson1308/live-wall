@@ -62,6 +62,7 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
    ```
    python -m livewall app --g2g --webcam 0 --display 1 --log presses.json
    ```
+   - Use the webcam that `calibrate` used (`--webcam 0`, `1`, …): the delay belongs to that webcam.
    - It prints the screens it found. If the picture is on the wrong one: `--display N`, or `--display-pos X,Y`.
    - It asks you to draw a rectangle round the LED in the window "LiveWall camera". You may switch the LED on to find it, but
      switch it **off again before you press Enter**. Draw it close: more than 120 px is too wide. It prints `next time: x,y,w,h`; with `--led-roi x,y,w,h` you need not draw again as long as
@@ -128,10 +129,14 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
 14. Give the **median** to the marker: `python -m livewall app --projector room.json --display 1 --motion-to-photon-ms MEDIAN`.
     - **An error of 10 ms is visible in either direction** (simulation, PR #26). Set too short, the marker shook by
       about 5 cm on a slow ball. Set too long, thrown balls had a marker 80 % of the time instead of 96 %.
-    - Without the option the app assumes 60 ms and says so.
+    - The value is in milliseconds, as `g2g` prints it. Seconds (0.06) are refused. Without the option the app assumes 60 ms and
+      says so.
+    - `app --projector` takes the webcam from `room.json`. With another webcam, measure again.
     - The app warns `the marker flickers` for **some** wrong delays only. No warning proves nothing: measure.
     - The median is not exactly this delay: a press waits half a webcam frame on average, and no tracker runs in the test. The
-      two nearly cancel (calculated, not measured).
+      two nearly cancel (calculated, not measured), but only while the computer keeps up with the webcam.
+    - If the app warns that the computer is slower than the camera, pictures wait in a queue and the real delay is longer than the
+      measured one. The latency test cannot show this, because it runs no tracker. Close other programs until the warning is gone.
 
 ### Example of the output
 From a film and a webcam clip made by a computer, 50 presses. **The numbers are no measurement.** The app, during the test (each
@@ -183,7 +188,7 @@ measured in latency-test mode: no tracker ran, its time per frame comes on top
 | Code | Meaning |
 |---|---|
 | 0 | the command finished. **Not** "gate passed": see step 12 |
-| 1 | refused, or stopped with a reason: `livewall g2g: refused: …` |
+| 1 | refused, or stopped with a reason: `livewall g2g: refused: …`; also when the webcam stops during the test |
 | 2 | cannot start: wrong option, no file, no webcam, no such screen, no window |
 | 130 | you stopped it with Ctrl+C |
 
