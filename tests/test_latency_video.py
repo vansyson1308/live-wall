@@ -38,16 +38,22 @@ def frames(press=PRESS, wall=None, fps=FPS, extra=0.5, **kw):
     return light(press, 0.0005, n, fps, **kw), light(wall, 0.008, n, fps, **kw)
 
 
-def fake(monkeypatch, led, wall, pts=None, tags=(None, "bt709"), size=(160, 90), expected=None, background=0.05, clip=0.0):
+def fake(monkeypatch, led, wall, pts=None, tags=(None, "bt709"), size=(160, 90), expected=None, clip=(0.0, 0.0)):
     """analyze_video on given light curves instead of a file (grey level = 40 + 200 * light)."""
     n = len(led)
-    sig = {"pts": np.arange(n) / FPS if pts is None else np.asarray(pts), "size": size, "expected_frames": expected or n,
-           "background": np.broadcast_to(np.asarray(background, float), n).copy()}
-    for k, s in (("led", led), ("wall", wall)):
-        sig[k] = {"light": 0.05 + 0.6 * s, "grey": 40 + 200 * s, "clip": np.where(s > 0.5, clip, 0.0)}
+    sig = {"pts": np.arange(n) / FPS if pts is None else np.asarray(pts), "size": size, "expected_frames": expected or n}
+    for k, s, c in (("led", led, clip[0]), ("wall", wall, clip[1])):
+        sig[k] = {"light": 0.05 + 0.6 * s, "grey": 40 + 200 * s, "clip": np.where(s > 0.5, c, 0.0)}
     monkeypatch.setattr(V, "container_info", lambda path: {"capture_fps": tags[0], "transfer": tags[1]})
     monkeypatch.setattr(V, "read_signals", lambda path, rois, table: (sig, None))
     return lambda **kw: V.analyze_video("fake.mp4", LED, WALL, **kw)
+
+
+def doubt(r, text):
+    """Is this doubt told, and is it on the list of those that can make a latency too short?"""
+    told, listed = ([w for w in x if text in w] for x in (r["warnings"], r["summary"]["may_be_too_good"]))
+    assert r["summary"]["n_warnings"] == len(r["warnings"]) and set(listed) <= set(told)
+    return bool(told), bool(listed)
 
 
 def write_video(path, led, wall, fps=FPS, size=(160, 90), noise=2.0):
@@ -78,7 +84,7 @@ def test_latencies_from_a_video_file(tmp_path):
     c = r["clock"]
     assert c["source"] == "file" and abs(c["capture_fps"] - 240) < 0.01 and c["confirmed"]
     assert c["refresh_hz"] == pytest.approx(60, rel=0.01)
-    assert r["transfer"] == "linear" and any("no colour tag" in w for w in r["warnings"])
+    assert r["transfer"] == "linear" and doubt(r, "no colour tag") == (True, True) and s["n_warnings"] == 1 and s["clock_confirmed"]
 
 
 def test_slow_motion_file_needs_the_capture_rate(tmp_path):
@@ -87,7 +93,8 @@ def test_slow_motion_file_needs_the_capture_rate(tmp_path):
     assert r["events"] == [] and r["reason"] == "capture_rate_unknown" and r["clock"]["file_fps"] == pytest.approx(30)
     r = V.analyze_video(path, LED, WALL, capture_fps=240)
     assert np.allclose([e["latency_ms"] for e in r["events"]], (onsets_60hz() - PRESS) * 1000, atol=0.6)
-    assert r["clock"]["slowed_by"] == pytest.approx(8) and r["clock"]["source"] == "argument" and r["clock"]["confirmed"]
+    assert r["clock"]["slowed_by"] == pytest.approx(8) and r["clock"]["source"] == "argument"
+    assert not r["clock"]["confirmed"] and not r["summary"]["clock_confirmed"] and doubt(r, "was typed in") == (True, True)
     # the same file with the tag Android writes
     data = open(path, "rb").read()
     at = data.rfind(b"moov") - 4
@@ -97,7 +104,7 @@ def test_slow_motion_file_needs_the_capture_rate(tmp_path):
     open(path, "wb").write(data[:at] + struct.pack(">I", size + len(meta)) + data[at + 4:] + meta)
     assert V.container_info(path)["capture_fps"] == 240.0
     tagged = V.analyze_video(path, LED, WALL)
-    assert tagged["events"] == r["events"] and tagged["clock"]["source"] == "tag"
+    assert tagged["events"] == r["events"] and tagged["clock"]["source"] == "tag" and tagged["summary"]["clock_confirmed"]
     assert V.analyze_video(path, LED, WALL, capture_fps=120)["reason"] == "capture_fps_contradicts_tag"
 
 
@@ -118,11 +125,28 @@ def test_only_scalars_per_frame_are_kept(tmp_path):
     path = write_video(tmp_path / "v.mp4", led, wall)
     sig, why = V.read_signals(path, {"led": LED, "wall": WALL}, V.light_table("linear"))
     assert why is None and sig["size"] == (160, 90) and sig["expected_frames"] == 50
-    for a in (sig["pts"], sig["background"], *sig["led"].values(), *sig["wall"].values()):
+    for a in (sig["pts"], *sig["led"].values(), *sig["wall"].values()):
         assert a.shape == (50,)
     assert np.allclose(sig["pts"], np.arange(50) / FPS, atol=1e-4)            # a frame's time is its start
-    assert np.allclose(sig["wall"]["grey"][[10, 40]], [60, 180], atol=4) and np.allclose(sig["background"] * 255, 40, atol=4)
+    assert np.allclose(sig["wall"]["grey"][[10, 40]], [60, 180], atol=4)
     assert V.read_signals(path, {"led": (0, 0, 500, 5)}, V.light_table("linear")) == (None, "led_roi_outside_picture")
+
+
+def test_over_exposure_is_judged_on_the_lit_pixels(tmp_path):
+    # a small bright LED in a large region: only 14 % of the region is clipped, but all of the LED; then a third of the LED
+    y, x = np.mgrid[0:90, 0:160]
+    led = (abs(x - 18) < 3) & (abs(y - 38) < 3)
+    for name, lit, share in (("all", led, 1.0), ("some", led & (x > 18), 0.4), ("none", led & False, 0.0)):
+        path = str(tmp_path / f"{name}.avi")
+        vw = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"FFV1"), FPS, (160, 90))
+        for k in range(20):
+            img = np.full((90, 160, 3), 30, np.uint8)
+            img[led] = 200
+            img[lit] = 255
+            vw.write(img if k >= 10 else np.full_like(img, 30))
+        vw.release()
+        sig, why = V.read_signals(path, {"led": LED, "wall": WALL}, V.light_table("linear"))
+        assert why is None and sig["led"]["clip"][15] == pytest.approx(share, abs=0.01) and sig["led"]["clip"][5] == 0
 
 
 def test_check_roi():
@@ -137,7 +161,7 @@ def box(kind, body):
 
 
 def android_meta(fps, kind=23, iso=False):
-    raw = {23: struct.pack(">f", fps), 24: struct.pack(">d", fps), 1: str(fps).encode(), 21: struct.pack(">i", int(np.nan_to_num(fps)))}[kind]
+    raw = str(fps).encode() if kind == 1 else struct.pack(">f", fps)
     names = [b"com.android.version", b"com.android.capture.fps"]
     keys = struct.pack(">II", 0, 2) + b"".join(struct.pack(">I4s", 8 + len(k), b"mdta") + k for k in names)
     item = [box(struct.pack(">I", 1), box(b"data", struct.pack(">II", 1, 0) + b"14")),
@@ -150,11 +174,10 @@ def colour_track(code):
     return box(b"trak", box(b"mdia", box(b"minf", box(b"stbl", box(b"stsd", struct.pack(">II", 0, 1) + entry)))))
 
 
-@pytest.mark.parametrize("kind", [23, 24, 1, 21])
 @pytest.mark.parametrize("iso", [False, True])
-def test_container_tags(tmp_path, kind, iso):
+def test_container_tags(tmp_path, iso):
     f = tmp_path / "t.mp4"
-    f.write_bytes(box(b"ftyp", b"isom") + box(b"mdat", b"x" * 100) + box(b"moov", colour_track(18) + android_meta(240.0, kind, iso)))
+    f.write_bytes(box(b"ftyp", b"isom") + box(b"mdat", b"x" * 100) + box(b"moov", colour_track(18) + android_meta(240.0, iso=iso)))
     assert V.container_info(str(f)) == {"capture_fps": 240.0, "transfer": "hlg"}
 
 
@@ -165,18 +188,18 @@ def test_container_tags_missing_or_damaged(tmp_path):
     assert V.container_info(str(f)) == none
     f.write_bytes(good)
     assert V.container_info(str(f)) == {"capture_fps": 240.0, "transfer": "bt709"}
-    f.write_bytes(box(b"ftyp", b"isom") + box(b"moov", colour_track(2) + android_meta(float("nan"))))
-    assert V.container_info(str(f)) == none                               # curve "unspecified", tag not a number
+    f.write_bytes(box(b"ftyp", b"isom") + box(b"moov", colour_track(2) + android_meta(240.0, kind=1)))
+    assert V.container_info(str(f)) == none                               # curve "unspecified", rate not a float
     f.write_bytes(struct.pack(">I4sQ", 1, b"mdat", 20) + b"abcd" + good)     # 64-bit box size
     assert V.container_info(str(f))["capture_fps"] == 240.0
     for cut in range(0, len(good), 7):                                    # never raises on a truncated file
         f.write_bytes(good[:cut])
         assert set(V.container_info(str(f))) == set(none)
-    assert list(V._boxes(b"\0\0\0\x04abcd", 0, 8)) == [] and [k for k, _, _ in V._boxes(b"\0\0\0\0abcdefgh", 0, 12)] == [b"abcd"]
+    assert list(V._boxes(b"\0\0\0\x04abcd", 0, 8)) == [] and [k for k, _, _ in V._boxes(box(b"abcd", b"efgh") + b"\0", 0, 13)] == [b"abcd"]
 
 
 def test_light_tables():
-    for name in ("linear", "bt709", "srgb", "gamma22", "gamma28", "hlg"):
+    for name in ("linear", "bt709", "srgb", "hlg"):
         t = V.light_table(name)
         assert t.shape == (256,) and t[0] == pytest.approx(0, abs=1e-6) and t[255] == pytest.approx(1, abs=2e-3)
         assert (np.diff(t) > 0).all()
@@ -207,13 +230,16 @@ def test_clock_sources_and_refusals():
     for kw, source in ((dict(capture_fps=240), "argument"), (dict(tag_fps=240.0), "tag")):
         t, c = V.frame_clock(slow, **kw)
         assert np.allclose(t, real) and c["source"] == source and c["slowed_by"] == pytest.approx(8)
-    # a real-time file keeps its own, finer rate
-    t, c = V.frame_clock(np.arange(1000) / 239.6, capture_fps=240)
-    assert c["capture_fps"] == pytest.approx(239.6) and np.allclose(t, np.arange(1000) / 239.6)
+    # a real-time file keeps its own, finer rate, and says so
+    for kw in (dict(capture_fps=240), dict(tag_fps=240.0)):
+        t, c = V.frame_clock(np.arange(1000) / 239.6, **kw)
+        assert c["capture_fps"] == pytest.approx(239.6) and np.allclose(t, np.arange(1000) / 239.6) and c["source"] == "file"
     for pts, kw, why in ((slow, {}, "capture_rate_unknown"), (slow, dict(capture_fps=60), "capture_rate_too_low"),
-                         (real, dict(capture_fps=120), "file_faster_than_capture_fps"),
+                         (real, dict(capture_fps=120), "capture_fps_contradicts_file"),
+                         (real, dict(capture_fps=480), "capture_fps_contradicts_file"), (real, dict(tag_fps=30.0), "capture_fps_contradicts_file"),
                          (slow, dict(capture_fps=240, tag_fps=120.0), "capture_fps_contradicts_tag"),
                          (slow, dict(capture_fps=float("nan")), "bad_capture_fps"), (slow, dict(capture_fps=0), "bad_capture_fps"),
+                         (slow, dict(tag_fps=float("inf")), "bad_capture_fps"),
                          (np.zeros(100), {}, "bad_frame_times"), (real[:3], {}, "bad_frame_times"),
                          (np.r_[real[:50], np.nan, real[51:]], {}, "bad_frame_times")):
         t, c = V.frame_clock(pts, **kw)
@@ -249,23 +275,38 @@ def test_refresh_grid():
 
 
 def test_wrong_capture_rate_does_not_pass(monkeypatch):
-    # filmed at 120 fps, stored as 30, given as 240: the clock runs at double speed and halves every latency
+    # filmed at 120 fps, stored as 30, given as 240: the clock runs at half speed and halves every latency
     n = int((PRESS[-1] + 0.6) * 120)
     led, wall = light(PRESS, 0.0005, n, 120), light(onsets_60hz(), 0.008, n, 120)
     r = fake(monkeypatch, led, wall, np.arange(n) / 30)(capture_fps=240)
     assert r["reason"] == "clock_contradicts_refresh" and r["events"] == [] and "120.0 Hz grid" in r["warnings"][-1]
+    assert not r["clock"]["confirmed"]
     s = r["summary"]                                                     # no number from a wrong clock survives
     assert s["n"] == 0 and s["median_ms"] is s["p95_ms"] is None
     assert s["refused_reasons"]["clock_contradicts_refresh"] >= N - 2
-    # a projector that really runs at 120 Hz is told so by the argument
-    r = fake(monkeypatch, led, wall, np.arange(n) / 30)(capture_fps=120)
+    # a 30 fps webcam answers every other refresh: on that clock it looks like 60 Hz. Only the owner can know
+    slow = np.ceil((PRESS + LAT) * 30) / 30 + 0.0011
+    r = fake(monkeypatch, light(PRESS, 0.0005, n, 120), light(slow, 0.008, n, 120), np.arange(n) / 30)(capture_fps=240)
+    assert np.median([e["latency_ms"] for e in r["events"]]) == pytest.approx(np.median(slow - PRESS) * 500, abs=2)
+    assert not r["summary"]["clock_confirmed"] and doubt(r, "was typed in") == (True, True)
+    # the right rate, from the tag: nothing to doubt
+    r = fake(monkeypatch, led, wall, np.arange(n) / 30, tags=(120.0, "bt709"))()
     assert r["clock"]["confirmed"] and np.allclose([e["latency_ms"] for e in r["events"]], (onsets_60hz() - PRESS) * 1000, atol=1.5)
-    # the other way round the latency doubles; the app may also draw at 30 Hz: warned, not refused
+    # the other way round the latency doubles; the app may also draw at 30 Hz: told, but no reason to think it too good
     r = fake(monkeypatch, *frames(), np.arange(len(frames()[0])) / 30)(capture_fps=120)
-    assert r["reason"] is None and not r["clock"]["confirmed"] and any("half of the 60 Hz refresh" in w for w in r["warnings"])
-    # no grid at all: the numbers stand, with the warning
+    assert r["reason"] is None and not r["clock"]["confirmed"] and doubt(r, "half of the 60 Hz refresh") == (True, False)
+    # no grid at all: the numbers stand, with the doubt
     r = fake(monkeypatch, *frames(wall=PRESS + 0.06 + np.random.default_rng(1).uniform(0, 0.02, N)))()
-    assert len(r["events"]) == N and not r["clock"]["confirmed"] and any("not confirmed" in w for w in r["warnings"])
+    assert len(r["events"]) == N and not r["clock"]["confirmed"] and doubt(r, "nothing confirms the capture rate") == (True, True)
+
+
+def test_repeated_frames():
+    t = np.arange(4000) / FPS
+    first = np.sort(np.random.default_rng(0).choice(3900, 40, replace=False)) + 5
+    seen = lambda k, m=40: V.repeated_frames({"crossings": t[k[:m]] - 1e-3}, t, np.arange(4000))          # noqa: E731
+    assert [seen(first // m * m) for m in (1, 2, 3, 4)] == [1, 2, 3, 4] and seen(first // 2 * 2 + 1) == 2
+    assert seen(first // 2 * 2, 10) == 1 and seen(np.r_[first // 2 * 2, 3999]) == 2       # ten rises: could be chance
+    assert V.repeated_frames({"crossings": np.array([np.nan])}, t, np.arange(4000)) == 1
 
 
 # ---------- presses and responses ----------
@@ -283,20 +324,43 @@ def test_pairing_reasons():
     # a late response is reported as it is, not cut off by a window
     ev, no, _ = V.pair_presses(t, rises(press), rises(press + [0.07, 0.07, 0.9, 0.07, 0.07, 0.07]), 1 / FPS)
     assert ev[2]["latency_ms"] == pytest.approx(900) and no == []
-    # one that comes after the next press leaves both presses open
-    ev, no, extra = V.pair_presses(t, rises(press), rises(np.sort(press + [0.07, 0.07, 1.03, 0.07, 0.07, 0.07])), 1 / FPS)
-    assert [(e["t_event_s"], e["reason"]) for e in no] == [(3.0, "no_response"), (4.0, "two_responses_after_unanswered_press")]
-    assert len(ev) == 4 and extra == 1
-    # wall rises that answer nothing: before the first press, a second one after a press
-    ev, no, extra = V.pair_presses(t, rises(press), rises(np.sort(np.r_[0.2, press + 0.07, 2.5])), 1 / FPS)
-    assert len(ev) == 6 and extra == 2
+    # wall rises that answer nothing: before the first press; a second one after a press leaves its answer open
+    ev, no, extra = V.pair_presses(t, rises(press), rises(np.sort(np.r_[0.2, press + 0.07, 2.02])), 1 / FPS)
+    assert [(e["t_event_s"], e["reason"]) for e in no] == [(2.0, "two_responses")] and len(ev) == 5 and extra == 2
     # the LED itself lighting the wall region, just before or after the LED's own onset
     ev, no, _ = V.pair_presses(t, rises(press), rises(press + [0.07, 0.001, -0.001, 0.07, 0.07, 0.07]), 1 / FPS)
     assert [e["reason"] for e in no] == ["response_too_early"] * 2 and len(ev) == 4
     # bounce / double press: one refused press, its response not given to anybody else
     ev, no, extra = V.pair_presses(t, rises([1.0, 1.02, 2.0]), rises([1.07, 2.07]), 1 / FPS)
     assert [(e["t_event_s"], e["reason"]) for e in no] == [(1.0, "led_double_rise")] and len(ev) == 1 and extra == 0
+    ev, no, _ = V.pair_presses(t, rises([1.0, 1.15, 2.0]), rises([1.07, 2.07]), 1 / FPS)
+    assert [(e["t_event_s"], e["reason"]) for e in no] == [(1.0, "led_double_rise")] and len(ev) == 1
+    ev, no, _ = V.pair_presses(t, rises([1.0, 1.25]), rises([1.07, 1.32]), 1 / FPS)       # a fast finger, not a bounce
+    assert len(ev) == 2 and no == []
     assert V.pair_presses(t, rises([]), rises([]), 1 / FPS) == ([], [], 0)
+
+
+def test_no_press_gets_the_answer_to_an_earlier_one():
+    t = np.arange(4800) / FPS
+    press = 1.0 + 0.5 * np.arange(12)
+
+    def pair(delay, led=press):
+        ev, no, _ = V.pair_presses(t, rises(led), rises(np.unique(np.round(press + delay, 6))), 1 / FPS)
+        assert all(e["latency_ms"] == pytest.approx(70) for e in ev)          # a wrong pairing gives 30 ms
+        return len(ev), [e["reason"] for e in no]
+
+    late = np.full(12, 0.07)
+    late[4] = 0.53                                                           # comes 30 ms after the next press
+    assert pair(late) == (10, ["no_response", "two_responses"])
+    late[5] = 0.03                                                           # ... and merges with the next answer
+    assert pair(late) == (10, ["no_response", "may_answer_an_earlier_press"])
+    # the wall falls behind for good, and catches up again: everything in between is open
+    late = np.where(np.arange(12) < 4, 0.07, 0.53)
+    assert pair(late) == (4, ["no_response"] + ["may_answer_an_earlier_press"] * 6 + ["two_responses"])
+    late[8:] = 0.07
+    assert pair(late) == (7, ["no_response"] + ["may_answer_an_earlier_press"] * 3 + ["two_responses"])
+    # an answer that never comes costs the next press only
+    assert pair(np.where(np.arange(12) == 4, -0.43, 0.07)) == (10, ["no_response", "may_answer_an_earlier_press"])
 
 
 def test_pairing_untimed_edges_gaps_and_end_of_video():
@@ -333,13 +397,13 @@ def test_answered_press():
 def test_response_slower_than_the_presses_is_said_not_hidden(monkeypatch):
     r = fake(monkeypatch, *frames(wall=onsets_60hz(lat=0.65)))()
     assert r["events"] == [] and r["reason"] == "response_slower_than_presses"
-    assert len(r["refused"]) == N and r["summary"]["refused_reasons"]["response_slower_than_presses"] == N - 1    # first: no_response
+    assert len(r["refused"]) == N and r["summary"]["n"] == 0
     assert 645 < float(re.search(r"by (\d+) ms", r["warnings"][-1]).group(1)) < 670
     r = fake(monkeypatch, *frames(press=onsets_60hz(), wall=PRESS))()         # regions swapped
     assert r["events"] == [] and r["reason"] == "wall_before_led"
     even = 0.4 + np.arange(12) * 0.5                                       # a metronome: cannot tell one press from the next
     r = fake(monkeypatch, *frames(press=even, wall=onsets_60hz(even, 0.07)))()
-    assert len(r["events"]) == 12 and any("too evenly spaced" in w for w in r["warnings"])
+    assert len(r["events"]) == 12 and doubt(r, "too evenly spaced") == (True, True)
 
 
 # ---------- signals ----------
@@ -347,10 +411,18 @@ def test_missing_and_late_responses_are_counted(monkeypatch):
     lat = LAT.copy()
     lat[7] = 0.3
     r = fake(monkeypatch, *frames(wall=np.delete(onsets_60hz(lat=lat), 3)))()
-    assert r["refused"] == [{"t_event_s": pytest.approx(PRESS[3], abs=1e-3), "reason": "no_response"}]
-    assert r["summary"]["n_presses"] == N and r["summary"]["n"] == N - 1
-    assert r["summary"]["refused_reasons"] == {"no_response": 1} and any("got no response" in w for w in r["warnings"])
+    assert [(e["t_event_s"], e["reason"]) for e in r["refused"]] == [
+        (pytest.approx(PRESS[3], abs=1e-3), "no_response"), (pytest.approx(PRESS[4], abs=1e-3), "may_answer_an_earlier_press")]
+    assert r["summary"]["n_presses"] == N and r["summary"]["n"] == N - 2 and doubt(r, "got no response") == (True, True)
     assert r["summary"]["max_ms"] == pytest.approx((onsets_60hz(lat=lat) - PRESS)[7] * 1000, abs=0.6)    # 0.3 s, not dropped
+
+
+def test_a_press_the_led_did_not_show_is_told(monkeypatch):
+    led, _ = frames(press=np.delete(PRESS, [4, 9]))
+    wall = frames()[1]
+    r = fake(monkeypatch, led[:len(wall)], wall[:len(led)])()
+    assert r["summary"]["unmatched_wall_rises"] == 2 and r["summary"]["refused_reasons"] == {"two_responses": 2}
+    assert r["summary"]["n"] == N - 4 and doubt(r, "2 wall rises answer no press") == (True, True)
 
 
 def test_led_on_at_the_start_is_not_a_press(monkeypatch):
@@ -374,40 +446,66 @@ def test_short_exposure_is_unbiased_and_bounded(monkeypatch, expo):
     assert fake(monkeypatch, led, w)(exposure_s=0.1)["reason"] == "bad_exposure"
 
 
-def test_slow_exposure_drift_is_followed(monkeypatch):
-    led, wall = frames()
-    n = len(led)
-    drift = 1 + 0.3 * np.sin(2 * np.pi * np.arange(n) / n)
-    gain = V.exposure_gain(0.05 * drift, 1 / FPS)
-    assert np.abs(gain / np.median(gain) / (drift / np.median(drift)) - 1).max() < 0.12
-    room = 0.05 * (1 + 0.5 * wall)                                          # the patch lights the room: not a drift
-    assert np.ptp(V.exposure_gain(room, 1 / FPS)) < 0.02
-    assert (V.exposure_gain(np.zeros(50), 1 / FPS) == 1).all() and len(V.exposure_gain([], 1 / FPS)) == 0
-    run = fake(monkeypatch, led, wall, background=0.05 * drift)
+def test_exposure_that_drifts_is_told_and_one_that_does_not_changes_nothing(monkeypatch):
+    led, wall = frames(lit=0.3)                          # the patch is lit most of the time: no drift
+    r = fake(monkeypatch, led, wall)()
+    assert r["exposure_drift"] == pytest.approx(1, abs=0.01) and r["warnings"] == []
+    assert np.allclose([e["latency_ms"] for e in r["events"]], (onsets_60hz() - PRESS) * 1000, atol=0.3)
+    drift = 1 + 0.3 * np.sin(2 * np.pi * np.arange(len(led)) / len(led))
+    run = fake(monkeypatch, led, wall)
     sig = V.read_signals("", {}, None)[0]
     for k in ("led", "wall"):
-        sig[k]["light"] = (0.25 + 0.3 * (led if k == "led" else wall)) * drift    # bright room: the drift is as large as the step
+        sig[k]["light"] = sig[k]["light"] * drift
     r = run()
-    assert r["summary"]["n"] == N and r["exposure_drift"] > 1.4 and any("lock it" in w for w in r["warnings"])
-    sig["background"][:] = 0.05                                             # without the correction responses go missing
-    assert run()["summary"]["n"] < N
+    assert 1.4 < r["exposure_drift"] < 1.9 and doubt(r, "lock the phone's exposure") == (True, False)
+    true = dict(zip(np.round(PRESS, 2), (onsets_60hz() - PRESS) * 1000))
+    assert all(e["latency_ms"] == pytest.approx(true[round(e["t_event_s"], 2)], abs=0.5) for e in r["events"])
+
+
+@pytest.mark.parametrize("region", ["led", "wall"])
+def test_light_of_one_region_on_the_other(monkeypatch, region):
+    # the edge fit takes such light for the foot of the rise. From a tenth of the step on it must be told
+    true = (onsets_60hz() - PRESS) * 1000
+    for share in (0.0, 0.03, 0.15, 0.3):
+        led, wall = frames(lit=0.25)
+        led, wall = (led + share * wall, wall) if region == "led" else (led, wall + share * led)
+        r = fake(monkeypatch, led, wall)()
+        err = np.array([e["latency_ms"] for e in r["events"]]) - true
+        assert doubt(r, f"of the {region} region's step is light of the") == (share > 0.1,) * 2
+        assert (np.abs(err).max() < 0.3) == (share < 0.1) and (region == "led" or err.max() < 0.1)       # wall: too short
+    assert V.stray_light([], np.arange(9.0), {"led": np.ones(9), "wall": np.ones(9)}) == {"led": 0.0, "wall": 0.0}
+
+
+def test_weak_steps_are_told(monkeypatch):
+    for k, how in (("led", "round the LED"), ("wall", "inside the patch")):
+        for step, weak in ((60, False), (20, True)):
+            run = fake(monkeypatch, *frames())
+            sig = V.read_signals("", {}, None)[0]
+            sig[k]["grey"] = 40 + (sig[k]["grey"] - 40) * step / 200
+            assert doubt(run(), f"the {k} region changes by only") == (weak,) * 2 == doubt(run(), how)
 
 
 def test_warnings_about_what_the_video_cannot_show(monkeypatch):
     led, wall = frames()
     assert fake(monkeypatch, led, wall)()["warnings"] == []
-    r = fake(monkeypatch, led, wall, clip=0.5)()
-    assert sum("over-exposed" in w for w in r["warnings"]) == 2
+    for clip, led_told, wall_told in (((0.3, 0.0), True, False), ((0.0, 0.3), False, True), ((0.05, 0.05), False, False)):
+        r = fake(monkeypatch, led, wall, clip=clip)()
+        assert doubt(r, "led region over-exposed") == (led_told, False) and doubt(r, "wall region over-exposed") == (wall_told,) * 2
     r = fake(monkeypatch, led, wall, expected=2 * len(led))()
-    assert any("frames could be read" in w for w in r["warnings"])
+    assert doubt(r, "frames were read") == (True, False)
+    twice = [np.repeat(s[::2], 2) for s in (led, wall)]                       # filmed at 120, every picture stored twice
+    assert doubt(fake(monkeypatch, *twice)(), "on every 2. picture") == (True, True)
     # LED at the top, patch at the bottom of the picture: rolling shutter
     fake(monkeypatch, led, wall)
     r = V.analyze_video("fake.mp4", (10, 0, 16, 10), (70, 70, 40, 20))
-    assert r["rolling_shutter_ms_max"] == pytest.approx(75 / 90 / FPS * 1000) and any("rolling shutter" in w for w in r["warnings"])
+    assert r["rolling_shutter_ms_max"] == pytest.approx(75 / 90 / FPS * 1000) and doubt(r, "rolling shutter") == (True, True)
+    fake(monkeypatch, led, wall, size=(160, 200))                             # held upright: rows run along the width
+    r = V.analyze_video("fake.mp4", (10, 0, 16, 10), (90, 150, 40, 20))
+    assert r["rolling_shutter_ms_max"] == pytest.approx(92 / 160 / FPS * 1000)
     # a wall that steps within one frame at a fixed point of the frame
     step = light(onsets_60hz(phase=0.0021), 1e-9, len(led))
     r = fake(monkeypatch, led, step)()
-    assert any("within one frame" in w for w in r["warnings"])
+    assert doubt(r, "within one frame") == (True, True)
     err = np.array([e["latency_ms"] for e in r["events"]]) - (onsets_60hz(phase=0.0021) - PRESS) * 1000
     assert err.min() > -0.7 / FPS * 1000 and err.max() < 0.3           # the bound the warning states
 

@@ -1,52 +1,43 @@
 """Glass-to-glass latency from a slow-motion phone video (M3 tool used in M6). Agent-owned.
 
 analyze_video(path, led_roi, wall_roi) -> {"events": [{"t_event_s": float, "latency_ms": float}], ...}
-led_roi / wall_roi = (x, y, w, h) in video pixels (as the video is displayed): the LED the system
-watches and the wall patch the projector lights in response. Gates AC-3.10-3.12
-(docs/ACCEPTANCE.md section 3), procedure in docs/HARDWARE_RUNBOOK.md.
+led_roi / wall_roi = (x, y, w, h) in pixels of the video as displayed: the LED the system watches and the
+wall patch the projector lights in response. Gates AC-3.10-3.12, procedure in docs/HARDWARE_RUNBOOK.md.
 
-Method. The video is read once, one frame at a time; only the mean light of the two regions is kept
-per frame. Every dark -> bright edge is timed at the START of its rise by glass2glass.analyse_rises:
-a frame integrates light over its exposure, so the partly lit first frame says when inside that
-exposure the light came on. A press is an LED rise; its response is the first wall rise before the
-next press, however long that takes. Latency = start of wall rise - start of LED rise.
+Method. One pass over the video, a few numbers per region and frame. Every dark -> bright edge is timed
+at the START of its rise by glass2glass.analyse_rises: a frame integrates light over its exposure, so
+the partly lit first frame says when inside that exposure the light came on. A press is an LED rise;
+its response is the only wall rise before the next press, however long that takes.
 
-Clock. Latency is only as good as the video's clock, and slow-motion files often lie: 240 frames per
-second stored as a 30 fps file. The capture rate comes from, in this order: the `capture_fps`
-argument; the com.android.capture.fps tag that Android writes; the file's own frame times, if they
-say MIN_CAPTURE_FPS or more (real time). Anything else is refused ("capture_rate_unknown"), and so
-is a contradiction between these sources. As an independent check, the wall can only light up on
-the projector's refresh: if its onsets fall on a grid of twice `display_hz`, the clock runs at half
-speed (e.g. filmed at 120, given as 240) and the video is refused. `clock` in the result says which
-source was used and whether the refresh confirmed it. A frame's time is the START of its exposure;
-`t_event_s` counts from the start of the first frame, on the capture clock.
+Too good. The hardware gates are judged from `summary`, so a number that may be too SHORT is refused,
+or its cause is listed in `summary["may_be_too_good"]`. A gate counts as passed only if `reason` is
+None and every entry of that list has been checked. `warnings` has these and the harmless ones.
 
-Light. The fit needs levels proportional to light; phones store gamma-encoded ones. The file's
-colour tag (colr box) says which curve; without a tag the levels are taken as they are, with a
-warning (latencies then came out 0.4 ms short on average, up to 0.9 ms, in test videos). Slow drift of
-the phone's exposure is divided out with the picture around the two regions.
+Clock. Slow-motion files often lie: 240 frames per second stored as a 30 fps file. A file that says
+MIN_CAPTURE_FPS or more is in real time: its own times count. A slower one needs the rate it was filmed
+at: Android's com.android.capture.fps tag or the `capture_fps` argument. No rate, or any contradiction
+between these: refused. The projector's refresh is a second check: responses on a grid of twice
+`display_hz` mean a clock at half speed (filmed at 120, given as 240): refused. That cannot prove a
+rate typed in by hand: a 30 fps webcam, filmed at 120 and given as 240, shows a 60 Hz grid too. So only
+a rate from the file can be `clock_confirmed`. `t_event_s` counts from the first frame, on the capture clock.
 
-Refusals. Nothing is guessed: a press that cannot be timed goes to `refused` with its time and reason and
-is counted in `summary`; a video that cannot be used gives no events and a `reason`. Limits that
-the video cannot show are in `warnings`. Known limits (errors measured on 240 fps test videos):
-- Exposure shorter than the frame interval (normal in good light): light that comes on while the
-  shutter is closed is placed in the middle of the gap. Hardly any bias in the latency (< 0.6 ms), but each
-  fast edge is off by up to +-(frame interval - exposure) / 2 = 2 ms. If `exposure_s` is not given, `t_event_s` is
-  also late, on average by 1.6 ms (shutter open half the frame) to 2.6 ms (a tenth); LED and wall alike, so
-  the latency is not affected.
-- Rolling shutter: rows are read one after the other, so a height difference between LED and
-  patch in the picture shifts every latency by up to `rolling_shutter_ms_max`. Film them level.
-- Over-exposed region: its partly lit frame saturates and the edge is timed up to a frame interval
-  early. An over-exposed LED makes latencies too long, an over-exposed patch too SHORT. Warned.
-- A patch that lights up within one frame (DLP) at a fixed point of the phone's frame: the start
-  inside that frame cannot be told from a slower rise; latencies up to 2.7 ms too short. Warned.
-- A patch that lights up along a curve and not a straight line: S-shaped rises of 8 / 16 ms are timed
-  1 / 2 ms late, an exponential one (time constant 1-3 ms) 0.2-1.7 ms early. Not detected.
-- Strong compression (H.264 at CRF 35, as after a messenger): 1-2 ms too long on average, p95 error
-  3-4.5 ms, single presses 7 ms. Not detected: use the phone's original file.
-- Automatic exposure that reacts to the LED or the patch: p95 error 2 ms, single presses 4.6 ms. Only slow
-  or large changes are warned about: lock the exposure.
-- Lamps that flicker with the mains can make the video unusable (refused).
+Light. The fit needs levels proportional to light. The file's colour tag (colr box) says how the phone
+encoded them; without one they are taken as they are, which makes latencies too short (warned).
+
+Known limits (240 fps test videos; what is not marked "warned" goes unnoticed):
+- Short exposure (normal in good light): an edge that falls into the gap between two exposures is put in
+  its middle. Shutter open a tenth of the frame: up to 2.6 ms off, the mean up to 1.2 ms, depending on how
+  the refresh falls on the frames; 1.6 and 0.3 ms if `exposure_s` is given.
+- Light of one region on the other (warned): from a tenth of the step on, the edge fit takes it for the
+  foot of the rise. LED on the wall region, 12-20 %: 2-4 ms too SHORT.
+- Weak step or small LED in a large region (warned): p95 error 2-5 ms at ordinary compression, worst 19.
+- Over-exposed (warned): up to a frame interval early; LED: latency too long, patch: too SHORT.
+- Rise of the patch: within one frame at a fixed point of the frame (warned) up to 2.7 ms too short.
+  S-shaped 8 / 16 ms: 1 / 2 late; exponential 3 / 6 ms: 1.7 / 2.1 early; colour wheel, 3 steps in 17 ms: 2.7 early.
+- Pictures stored twice or more (warned): up to one real frame. Blended or now and then repeated: 4-7 ms.
+- Strong compression (H.264 CRF 35, as after a messenger): 1-2 ms too long, p95 error 3-4.5, worst 7.
+- Automatic exposure that reacts to the light: p95 error 2 ms, worst 4.6. Slow drift: presses go missing
+  (warned). Lamps flickering with the mains, 7-15 % peak to peak: single presses off by 2-3 ms.
 """
 from __future__ import annotations
 
@@ -60,53 +51,35 @@ from livewall.latency.glass2glass import analyse_rises, two_levels
 
 MIN_CAPTURE_FPS = 100.0    # slower video cannot time an edge to a few ms, and 25-60 fps files are usually slowed down
 RATE_TOL = 0.02            # capture rates closer than this are the same rate
-MIN_NOISE = 0.01           # level error the fit allows for (fraction of the step): ~1 grey level in 100; codecs
-                           # quantise and repeat still regions, so frame differences do not show it
-MIN_STEP_GREY = 5.0        # smallest dark -> bright step (grey levels of 255) that counts as a light going on
-GAIN_WINDOW_S = 2.0        # exposure drift is followed over this long; shorter changes (the patch lighting the room) are not
-MIN_BACKGROUND = 0.002     # mean light (0..1) of the rest of the picture below which it says nothing about the exposure
-MAX_DRIFT = 1.25           # exposure drift (highest / lowest gain) above which the phone's exposure was not locked
+MIN_NOISE = 0.01           # level error the fit allows for (share of the step): codecs quantise and repeat still regions
+MIN_STEP_GREY = 5.0        # smallest dark -> bright step (grey levels of 255) that counts as a light going on ...
+WEAK_STEP_GREY = 40.0      # ... and that a phone's codec keeps well enough to time (mean over the region)
+MAX_STRAY = 0.05           # the other light's share of a region's step; from 0.1 on the edge fit takes it for the rise
+MAX_DRIFT = 1.25           # change of the lit patch (highest / lowest) above which the phone's exposure was not locked
 MIN_PRESS_GAP_S = 0.2      # LED rises closer than this are one press: a bouncing contact or a double press
 MIN_LATENCY_S = 0.005      # no camera + projector answers faster; the LED shining on the wall region does
-CLIP_GREY, CLIP_FRACTION = 250, 0.1   # over-exposed: more than this share of the lit region at or above this level
+CLIP_GREY, CLIP_FRACTION = 250, 0.1   # over-exposed: more than this share of the LIT pixels at or above this level
 MIN_LAG_PRESSES = 8        # presses needed to compare "answers its own press" with "answers an earlier one"
-GRID_FALSE_ALARM = 1e-3    # chance of seeing a refresh grid in onsets that have none
+FALSE_ALARM = 1e-3         # chance of seeing a refresh grid, or repeated frames, where there are none
 
 
 # ---------- what the file says about itself ----------
-_TRANSFER_CODES = {1: "bt709", 6: "bt709", 14: "bt709", 15: "bt709", 13: "srgb", 8: "linear", 4: "gamma22",
-                   5: "gamma28", 18: "hlg"}   # ITU-T H.273 transfer characteristics
+_TRANSFER_CODES = {1: "bt709", 6: "bt709", 14: "bt709", 15: "bt709", 13: "srgb", 8: "linear", 18: "hlg"}   # ITU-T H.273
 
 
 def _boxes(buf: bytes, lo: int, hi: int):
     """(type, body start, body end) of the MP4 boxes in buf[lo:hi]; stops at the first malformed one."""
     while lo + 8 <= hi:
         size, kind = struct.unpack_from(">I4s", buf, lo)
-        head = 8
-        if size == 1 and lo + 16 <= hi:
-            size, head = struct.unpack_from(">Q", buf, lo + 8)[0], 16
-        elif size == 0:
-            size = hi - lo
-        if size < head or lo + size > hi:
+        if size < 8 or lo + size > hi:
             return
-        yield kind, lo + head, lo + size
+        yield kind, lo + 8, lo + size
         lo += size
 
 
-def _tag_value(buf: bytes, lo: int, hi: int) -> float | None:
-    """Number in a metadata `data` box body: type indicator (4 bytes), locale (4), value."""
-    kind, raw = struct.unpack_from(">I", buf, lo)[0] & 0xFFFFFF, buf[lo + 8:hi]
-    if kind == 23 and len(raw) == 4:
-        return float(struct.unpack(">f", raw)[0])
-    if kind == 24 and len(raw) == 8:
-        return float(struct.unpack(">d", raw)[0])
-    if kind in (21, 22) and raw:
-        return float(int.from_bytes(raw, "big", signed=kind == 21))
-    return float(raw.decode("utf-8")) if kind == 1 else None
-
-
 def _meta_capture_fps(buf: bytes, lo: int, hi: int) -> float | None:
-    """com.android.capture.fps in a `meta` box (keys + ilst); the box may start with version/flags or not."""
+    """com.android.capture.fps in a `meta` box (keys + ilst); the box may start with version/flags or not.
+    Android writes a 32-bit float (type 23); any other type counts as no tag."""
     first = next(_boxes(buf, lo, hi), None)
     kids = {k: (a, b) for k, a, b in _boxes(buf, lo if first and first[0] == b"hdlr" else lo + 4, hi)}
     if b"keys" not in kids or b"ilst" not in kids:
@@ -123,8 +96,8 @@ def _meta_capture_fps(buf: bytes, lo: int, hi: int) -> float | None:
     for kind, a, b in _boxes(buf, *kids[b"ilst"]):
         if want is not None and struct.unpack(">I", kind)[0] == want:
             for k, c, d in _boxes(buf, a, b):
-                if k == b"data" and d - c > 8:
-                    return _tag_value(buf, c, d)
+                if k == b"data" and d - c == 12 and struct.unpack_from(">I", buf, c)[0] == 23:
+                    return struct.unpack_from(">f", buf, c + 8)[0]
     return None
 
 
@@ -165,14 +138,11 @@ def container_info(path: str) -> dict:
                 pos += size
     except (OSError, struct.error, ValueError, StopIteration):
         pass
-    fps = info["capture_fps"]
-    if fps is not None and not (np.isfinite(fps) and fps > 0):
-        info["capture_fps"] = None
     return info
 
 
 def light_table(transfer: str) -> np.ndarray:
-    """Light (0..1) for each 8-bit level under a camera curve: linear, bt709, srgb, gamma22, gamma28, hlg."""
+    """Light (0..1) for each 8-bit level under a camera curve: linear, bt709, srgb, hlg."""
     v = np.arange(256) / 255.0
     if transfer == "linear":
         out = v
@@ -180,8 +150,6 @@ def light_table(transfer: str) -> np.ndarray:
         out = np.where(v < 0.081, v / 4.5, ((v + 0.099) / 1.099) ** (1 / 0.45))
     elif transfer == "srgb":
         out = np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
-    elif transfer in ("gamma22", "gamma28"):
-        out = v ** (float(transfer[-2:]) / 10)
     elif transfer == "hlg":
         a, b, c = 0.17883277, 0.28466892, 0.55991073
         out = np.where(v <= 0.5, v * v / 3, (np.exp((v - c) / a) + b) / 12)
@@ -201,8 +169,8 @@ def _check_roi(roi, w: int, h: int) -> tuple[int, int, int, int] | None:
 
 
 def read_signals(path: str, rois: dict, table: np.ndarray) -> tuple[dict | None, str | None]:
-    """Per-frame file times (s), mean light of the rest of the picture and, per named region, mean light,
-    mean grey level and share of clipped pixels: ({"pts", "size", "expected_frames", "background",
+    """Per-frame file times (s) and, per named region, mean light, mean grey level and share of clipped
+    pixels among the lit ones (the brighter half of the region's range): ({"pts", "size", "expected_frames",
     name: {"light", "grey", "clip"}}, None) or (None, reason). One frame is in memory at a time."""
     if not os.path.isfile(path):
         return None, "file_not_found"
@@ -210,51 +178,41 @@ def read_signals(path: str, rois: dict, table: np.ndarray) -> tuple[dict | None,
     try:
         if not cap.isOpened():
             return None, "unreadable_file"
-        out: dict = {"pts": [], "background": [], "size": None, "expected_frames": int(max(cap.get(cv2.CAP_PROP_FRAME_COUNT), 0))}
+        out: dict = {"pts": [], "size": None, "expected_frames": int(max(cap.get(cv2.CAP_PROP_FRAME_COUNT), 0))}
         rows: dict = {k: [] for k in rois}
-        boxes: dict = {}
         while True:
             ok, img = cap.read()
             if not ok:
                 break
             if out["size"] is None:
-                h, w = img.shape[:2]
-                out["size"] = (w, h)
-                for k, roi in rois.items():
-                    boxes[k] = _check_roi(roi, w, h)
-                    if boxes[k] is None:
-                        return None, f"{k}_roi_outside_picture"
-                step = max(min(w, h) // 60, 1)              # every step-th pixel, regions and a margin round them left out
-                rest = np.ones((h, w), bool)
-                for x, y, rw, rh in boxes.values():
-                    rest[max(y - rh // 2, 0):y + rh + rh // 2, max(x - rw // 2, 0):x + rw + rw // 2] = False
-                rest = rest[::step, ::step]
-            elif img.shape[:2] != (out["size"][1], out["size"][0]):
+                out["size"] = img.shape[1::-1]
+                boxes = {k: _check_roi(roi, *out["size"]) for k, roi in rois.items()}
+                for k in [k for k, b in boxes.items() if b is None]:
+                    return None, f"{k}_roi_outside_picture"
+            elif img.shape[1::-1] != out["size"]:
                 return None, "picture_size_changes"
             out["pts"].append(cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0)
-            out["background"].append(float(table[img[::step, ::step][rest]].mean()) if rest.any() else 0.0)
             for k, (x, y, rw, rh) in boxes.items():
                 p = img[y:y + rh, x:x + rw]
-                rows[k].append((float(table[p].mean()), float(p.mean()), float((p.max(-1) >= CLIP_GREY).mean())))
+                top = p.max(-1)
+                lit = top[top >= (float(top.min()) + float(top.max())) / 2]
+                rows[k].append((float(table[p].mean()), float(p.mean()), float((lit >= CLIP_GREY).mean())))
     finally:
         cap.release()
     if not out["pts"]:
         return None, "unreadable_file"
-    out["pts"], out["background"] = np.array(out["pts"]), np.array(out["background"])
+    out["pts"] = np.array(out["pts"])
     for k, r in rows.items():
         out[k] = dict(zip(("light", "grey", "clip"), np.array(r).T))
     return out, None
 
 
 def frame_clock(pts, capture_fps: float | None = None, tag_fps: float | None = None) -> tuple[np.ndarray | None, dict]:
-    """Start-of-exposure time (s, from the first frame) of every frame on the CAPTURE clock, and how
-    it was obtained: {"capture_fps", "file_fps", "source": "argument" | "tag" | "file", "slowed_by",
-    "dropped_frames", "reason"}; times None when refused (reason).
+    """Start-of-exposure time (s, from the first frame) of every frame on the CAPTURE clock (None when refused),
+    and {"capture_fps", "file_fps", "source": "argument" | "tag" | "file", "slowed_by", "dropped_frames", "reason"}.
 
-    File times are used as they are when the file is in real time. A camera's frames are evenly spaced, so
-    times that only jitter round an even grid (file ticks of 1/600 s) are put back on it; gaps of
-    whole frames are dropped frames. In a slowed-down file only an even grid can be scaled: uneven
-    times there mean mixed speeds and are refused."""
+    Times that only jitter round an even grid (file ticks of 1/600 s) are put back on it; gaps of whole
+    frames are dropped frames. A slowed-down file with uneven times has mixed speeds and is refused."""
     info = {"capture_fps": None, "file_fps": None, "source": None, "slowed_by": None, "dropped_frames": 0, "reason": None}
 
     def refuse(why):
@@ -272,53 +230,45 @@ def frame_clock(pts, capture_fps: float | None = None, tag_fps: float | None = N
     even = np.abs(pts - (start + period * n)).max() < 0.4 * period
     info["file_fps"] = float(1 / period if even else 1 / np.median(d))
     info["dropped_frames"] = int((steps - 1).sum())
-    for v in (capture_fps, tag_fps):
-        if v is not None and not (np.isfinite(v) and v > 0):
-            return refuse("bad_capture_fps")
-    if capture_fps is not None and tag_fps is not None and abs(capture_fps / tag_fps - 1) > RATE_TOL:
+    given = [v for v in (capture_fps, tag_fps) if v is not None]
+    if not all(np.isfinite(v) and v > 0 for v in given):
+        return refuse("bad_capture_fps")
+    if len(given) == 2 and abs(capture_fps / tag_fps - 1) > RATE_TOL:
         return refuse("capture_fps_contradicts_tag")
-    rate, info["source"] = ((capture_fps, "argument") if capture_fps is not None else (tag_fps, "tag")
-                            if tag_fps is not None else (info["file_fps"], "file"))
-    if rate < MIN_CAPTURE_FPS:
-        return refuse("capture_rate_unknown" if info["source"] == "file" else "capture_rate_too_low")
-    slowed = rate / info["file_fps"]
-    if slowed < 1 - RATE_TOL:
-        return refuse("file_faster_than_capture_fps")
-    if slowed <= 1 + RATE_TOL:
-        info["capture_fps"], info["slowed_by"] = info["file_fps"], 1.0       # the file's own rate is the finer number
+    if info["file_fps"] >= MIN_CAPTURE_FPS:
+        if given and abs(given[0] / info["file_fps"] - 1) > RATE_TOL:
+            return refuse("capture_fps_contradicts_file")
+        info.update(capture_fps=info["file_fps"], source="file", slowed_by=1.0)
         return ((n * period) if even else pts - pts[0]), info
+    if not given:
+        return refuse("capture_rate_unknown")
+    rate = float(given[-1])
+    if rate < MIN_CAPTURE_FPS:
+        return refuse("capture_rate_too_low")
     if not even:
         return refuse("uneven_frame_times_in_slowed_file")
-    info["capture_fps"], info["slowed_by"] = float(rate), float(slowed)
+    info.update(capture_fps=rate, source="argument" if tag_fps is None else "tag", slowed_by=rate / info["file_fps"])
     return n / rate, info
 
 
 def hidden_rise(rises: dict, period: float) -> bool:
-    """True if the edges rise within about one frame and always at the same point of the frame (a refresh
-    rate that divides the frame rate). Every edge then shows the same single partly lit frame, which a
-    later step and an earlier, slower rise explain equally well; the fit answers in between."""
+    """True if the edges rise within about one frame and always at the same point of the frame. Each then shows
+    the same single partly lit frame, which a later step and an earlier, slower rise explain equally well."""
     on = rises["onsets"][np.isfinite(rises["onsets"])]
     if len(on) < 2 or rises["rise_s"] is None or rises["rise_s"] > 1.3 * period:
         return False
     return bool(np.abs(np.exp(2j * np.pi * on / period).mean()) > 0.8)
 
 
-def exposure_gain(background, period: float) -> np.ndarray:
-    """Slow drift of the phone's exposure (1 = median) from the picture outside the two regions: a centred
-    running median over GAIN_WINDOW_S (shorter towards the ends, so that it does not lag there). The
-    patch lighting up the room for less than half of the time does not count. All ones if the rest of
-    the picture is black."""
-    b = np.asarray(background, float)
-    if not len(b) or np.median(b) < MIN_BACKGROUND:
-        return np.ones(len(b))
-    half = max(int(round(GAIN_WINDOW_S / 2 / period)), 1)
-    knots = np.unique(np.r_[np.arange(0, len(b), max(half // 8, 1)), len(b) - 1])
-    level = []
-    for k in knots:
-        m = min(half, max(k, 2), max(len(b) - 1 - k, 2))
-        level.append(np.median(b[max(k - m, 0):k + m + 1]))
-    gain = np.interp(np.arange(len(b)), knots, level)
-    return np.maximum(gain / np.median(gain), 1e-3)
+def repeated_frames(led: dict, t, frame) -> int:
+    """How often each picture is stored (up to 4; 1: no sign of it), from the LED rises and the time and number
+    of each frame. If every press first shows on, say, an even frame, the odd ones are copies."""
+    c = led["crossings"][np.isfinite(led["crossings"])]
+    first = np.asarray(frame)[np.searchsorted(t, c)]
+    for m in (4, 3, 2):
+        if len(set(first % m)) == 1 and float(m) ** (1 - len(first)) < FALSE_ALARM:
+            return m
+    return 1
 
 
 def refresh_grid(onsets, display_hz: float, capture_fps: float) -> float | None:
@@ -336,18 +286,17 @@ def refresh_grid(onsets, display_hz: float, capture_fps: float) -> float | None:
         grid = np.arange(0.99 * f, 1.01 * f, min(0.1 / span, 0.001 * f))
         agree = np.abs(np.exp(2j * np.pi * grid[:, None] * (r - r.min())).mean(1))
         k = int(agree.argmax())
-        if trials * np.exp(-len(r) * agree[k] ** 2) < GRID_FALSE_ALARM:
+        if trials * np.exp(-len(r) * agree[k] ** 2) < FALSE_ALARM:
             return float(grid[k])
     return None
 
 
 # ---------- presses and responses ----------
 def answered_press(press, wall) -> tuple[int, dict]:
-    """Which press the wall answers: 0 = the last one before it, 1 = the one before that (the delay is
-    longer than the time between presses), -1 = the next one (the wall comes first: regions
-    swapped). The right pairing gives similar delays, a wrong one adds the spread of the press
-    intervals. Returns (lag, {lag: (median delay, spread)}); lag 0 unless another one has less than
-    half its spread."""
+    """Which press the wall answers: 0 = the last one before it, 1 = the one before that (the delay is longer than
+    the time between presses), -1 = the next one (regions swapped). The right pairing gives similar delays, a
+    wrong one adds the spread of the press intervals. Returns (lag, {lag: (median delay, spread)}); lag 0
+    unless another one has less than half its spread."""
     e, r = np.asarray(press, float), np.asarray(wall, float)
     k = np.searchsorted(e - MIN_LATENCY_S, r, side="right") - 1     # as in pair_presses
     first = np.r_[True, np.diff(k) > 0] if len(k) else np.zeros(0, bool)
@@ -364,53 +313,66 @@ def answered_press(press, wall) -> tuple[int, dict]:
     return (best if 0 in out and out[best][1] < 0.5 * out[0][1] else 0), out
 
 
+def _times(rises: dict) -> np.ndarray:
+    """Time of each rise: its onset, or where it crosses half height if it could not be timed."""
+    return np.where(np.isfinite(rises["onsets"]), rises["onsets"], rises["crossings"])
+
+
 def pair_presses(t, led: dict, wall: dict, period: float) -> tuple[list, list, int]:
     """Match LED rises to wall rises (both from analyse_rises on frame times t). Returns events
     [{"t_event_s", "latency_ms"}], refused [{"t_event_s", "reason"}] and the number of wall rises that
     answer no press. Refused presses: led_* / wall_* (that edge could not be timed),
     led_double_rise, frames_dropped_at_led / _at_wall, no_response, video_ends_before_response,
-    response_too_early, two_responses_after_unanswered_press."""
-    def where(x):   # time of each rise: its onset, or where it crosses half height if it could not be timed
-        return np.where(np.isfinite(x["onsets"]), x["onsets"], x["crossings"])
+    response_too_early, two_responses, may_answer_an_earlier_press.
 
+    The wall has fallen behind when a press gets no answer and a later one gets one too many: everything in
+    between may be paired with the answer to the press before it. No surplus (it can merge with
+    another flash): at least the next press."""
     t = np.asarray(t, float)
     gap = np.flatnonzero(np.diff(t) > 1.5 * period)
 
     def dropped(rises, k):
-        a, b = where(rises)[k] - period, rises["crossings"][k] + period
+        a, b = _times(rises)[k] - period, rises["crossings"][k] + period
         return bool(np.any((t[gap] < b) & (t[gap + 1] > a)))
 
-    pos, wpos = where(led), where(wall)
+    pos, wpos = _times(led), _times(wall)
     new = np.flatnonzero(np.r_[True, np.diff(pos) >= MIN_PRESS_GAP_S]) if len(pos) else np.zeros(0, int)
     ends = np.r_[pos[new[1:]], np.inf] if len(new) else np.zeros(0)
-    events, refused, used, unanswered = [], [], 0, False
-    for j, i in enumerate(new):
-        rises = (new[j + 1] if j + 1 < len(new) else len(pos)) - i
-        w = np.flatnonzero((wpos >= pos[i] - MIN_LATENCY_S) & (wpos < ends[j] - MIN_LATENCY_S))
-        used += min(len(w), 1)
+    n_led = np.diff(np.r_[new, len(pos)])
+    after = wpos + MIN_LATENCY_S
+    answers = [np.flatnonzero((after >= pos[i]) & (after < end)) for i, end in zip(new, ends)]
+    n_wall = np.array([len(w) for w in answers], int)
+    behind = np.zeros(len(new) + 1, bool)
+    for j in np.flatnonzero(n_wall == 0):
+        surplus = np.flatnonzero(n_wall[j + 1:] > n_led[j + 1:])
+        behind[j + 1:j + 2 + (surplus[0] if len(surplus) else 0)] = True
+
+    events, refused = [], []
+    for j, (i, w) in enumerate(zip(new, answers)):
         why = None
         if led["reasons"][i]:
             why = "led_" + led["reasons"][i]
-        elif rises > 1:
+        elif n_led[j] > 1:
             why = "led_double_rise"
         elif dropped(led, i):
             why = "frames_dropped_at_led"
         elif not len(w):
             why = "video_ends_before_response" if j == len(new) - 1 and t[-1] - pos[i] < 1.0 else "no_response"
-        elif unanswered and len(w) > 1:
-            why = "two_responses_after_unanswered_press"      # the first may be the late answer to the previous press
+        elif wpos[w[0]] - pos[i] < MIN_LATENCY_S:
+            why = "response_too_early"
+        elif len(w) > 1:
+            why = "two_responses"
+        elif behind[j]:
+            why = "may_answer_an_earlier_press"
         elif wall["reasons"][w[0]]:
             why = "wall_" + wall["reasons"][w[0]]
         elif dropped(wall, w[0]):
             why = "frames_dropped_at_wall"
-        elif wpos[w[0]] - pos[i] < MIN_LATENCY_S:
-            why = "response_too_early"
-        unanswered = not len(w)
         if why:
             refused.append({"t_event_s": float(pos[i]), "reason": why})
         else:
             events.append({"t_event_s": float(pos[i]), "latency_ms": float((wpos[w[0]] - pos[i]) * 1000)})
-    return events, refused, len(wpos) - used
+    return events, refused, len(wpos) - int((n_wall > 0).sum())
 
 
 def summarise(events: list, refused: list) -> dict:
@@ -428,29 +390,92 @@ def summarise(events: list, refused: list) -> dict:
             "n_refused": len(refused), "refused_reasons": why}
 
 
-def _step_grey(grey: np.ndarray) -> float:
-    low, high = two_levels(grey)
-    return high - low
+def stray_light(events: list, t, light: dict) -> dict:
+    """How much of each region's step is the other's light (median over the presses): how far the wall moves when
+    the LED lights up, before its own rise, and the LED when the wall does. t: middle of each frame."""
+    moved: dict = {"led": [], "wall": []}
+    for e in events:
+        a, b = np.searchsorted(t, [e["t_event_s"], e["t_event_s"] + e["latency_ms"] / 1000])
+        if b - a >= 5 and a >= 6:
+            moved["wall"].append(np.median(light["wall"][a + 2:b - 2]) - np.median(light["wall"][a - 6:a - 2]))
+            moved["led"].append(np.median(light["led"][b + 3:b + 7]) - np.median(light["led"][a + 2:b - 2]))
+    return {k: float(np.median(m) / np.ptp(two_levels(light[k]))) if m else 0.0 for k, m in moved.items()}
+
+
+def doubts(out: dict, sig: dict, rises: dict, t, delays: dict, display_hz: float, tagged: bool):
+    """What can make the numbers of a video wrong that is not refused, one rule each: yields (a latency may
+    come out too SHORT, what to tell the owner). `out` as analyze_video returns it, t: middle of each frame."""
+    clock, hz, fps = out["clock"], out["clock"]["refresh_hz"], out["clock"]["capture_fps"]
+    frame_ms, n = 1000 / fps, len(out["events"]) + len(out["refused"])
+    if hz is None:
+        yield True, (f"nothing confirms the capture rate of {fps:.0f} fps (from the {clock['source']}): if the film was made "
+                     "at half of it, the true latency is twice as long")
+    elif hz < 0.75 * display_hz:
+        yield False, (f"the wall lights up on a {hz:.1f} Hz grid, half of the {display_hz:g} Hz refresh: the system answers at "
+                      f"that rate, or the film was made at twice {fps:.0f} fps and the true latency is half")
+    elif clock["source"] == "argument":
+        yield True, (f"the capture rate of {fps:.0f} fps was typed in and the film cannot prove it: a 30 fps webcam, filmed at "
+                     "half that rate, looks the same and has twice this latency. Check the phone's setting and the webcam")
+    if silent := sum(e["reason"] == "no_response" for e in out["refused"]):
+        yield True, (f"{silent} of {n} presses got no response: the percentiles leave them out, and if the wall fell behind, "
+                     "later answers may be paired with the wrong press")
+    if out["unmatched_wall_rises"]:
+        yield True, f"{out['unmatched_wall_rises']} wall rises answer no press: a press was missed, or something else lit the patch"
+    if any(delays[m][1] < 2 * delays[0][1] for m in (-1, 1) if m in delays):
+        yield True, ("presses too evenly spaced to prove that the wall answers the press before it: it could be one press late "
+                     "or, with the regions swapped, early; press at uneven intervals")
+    if hidden_rise(rises["wall"], 1 / fps):
+        yield True, ("the wall lights up within one frame and always at the same point of it: latencies may be off by up to "
+                     f"about {0.7 * frame_ms:.1f} ms, mostly too short")
+    if (copies := repeated_frames(rises["led"], t, np.round((t - t[0]) * fps))) > 1:
+        yield True, (f"the LED only ever lights up on every {copies}. picture: the film probably stores each one {copies} times "
+                     f"(really {fps / copies:.0f} fps), and latencies are off by up to {copies * frame_ms:.0f} ms either way")
+    stray = stray_light(out["events"], t, {k: sig[k]["light"] for k in ("led", "wall")})
+    for k, other in (("led", "wall"), ("wall", "LED")):
+        if stray[k] > MAX_STRAY:
+            yield True, (f"{stray[k]:.0%} of the {k} region's step is light of the {other}: latencies may be off by a few ms, "
+                         "mostly too short; shade one from the other")
+        low, high = two_levels(sig[k]["grey"])
+        if high - low < WEAK_STEP_GREY:
+            yield True, (f"the {k} region changes by only {high - low:.0f} grey levels: latencies may be off by several ms; draw "
+                         f"the region tightly {'round the LED' if k == 'led' else 'inside the patch'}")
+        if np.median(sig[k]["clip"][sig[k]["grey"] > (low + high) / 2]) > CLIP_FRACTION:
+            yield k == "wall", f"{k} region over-exposed: latencies up to {frame_ms:.1f} ms too {'long' if k == 'led' else 'short'}"
+    if out["rolling_shutter_ms_max"] > 1.0:
+        yield True, ("LED and patch sit at different heights: rolling shutter may shift every latency by up to "
+                     f"{out['rolling_shutter_ms_max']:.1f} ms either way")
+    if not tagged:
+        yield True, ("no colour tag in the file: grey levels taken as proportional to light; if the video is gamma-encoded, "
+                     "latencies come out up to about 2.5 ms short (pass transfer='bt709')")
+    if out["exposure_drift"] > MAX_DRIFT:
+        yield False, f"the lit patch changes by a factor {out['exposure_drift']:.2f} along the film: lock the phone's exposure"
+    if len(t) < 0.98 * sig["expected_frames"]:
+        yield False, f"{len(t)} of {sig['expected_frames']} frames were read: a trimmed film, or its end is missing"
 
 
 def analyze_video(path: str, led_roi, wall_roi, capture_fps: float | None = None, exposure_s: float | None = None,
                   transfer: str | None = None, display_hz: float = 60.0) -> dict:
-    """Latency of every LED press in the video (module docstring). capture_fps: rate the phone filmed at,
-    needed when the file does not tell; exposure_s: shutter time if known (default: the whole frame
-    interval); transfer: camera curve (see light_table) if the file has no or a wrong colour tag;
-    display_hz: refresh rate of the projector.
+    """Latency of every LED press in the video (module docstring). capture_fps: rate the phone filmed at, needed when
+    the file does not tell; exposure_s: shutter time if known (default: the whole frame interval); transfer: camera
+    curve (light_table) if the file has no or a wrong colour tag; display_hz: refresh rate of the projector.
 
-    Returns {"events", "refused", "summary" (summarise), "unmatched_wall_rises", "clock" (frame_clock
-    plus "refresh_hz", "confirmed"), "transfer", "exposure_drift", "rolling_shutter_ms_max", "warnings", "reason"}.
-    `reason` is None or why the whole video was refused (then there are no events)."""
-    out: dict = {"events": [], "refused": [], "summary": summarise([], []), "unmatched_wall_rises": 0, "clock": None,
-                 "transfer": None, "exposure_drift": None, "rolling_shutter_ms_max": None, "warnings": [], "reason": None}
-    warn = out["warnings"].append
+    Returns {"events", "refused", "summary", "unmatched_wall_rises", "clock" (frame_clock plus
+    "refresh_hz", "confirmed"), "transfer", "exposure_drift", "rolling_shutter_ms_max", "warnings", "reason"}.
+    `summary` = summarise + {"unmatched_wall_rises", "clock_confirmed", "n_warnings", "may_be_too_good" (list)};
+    `reason`: None or why the whole video was refused (then there are no events)."""
+    out: dict = {"events": [], "refused": [], "summary": None, "unmatched_wall_rises": 0, "clock": None, "transfer": None,
+                 "exposure_drift": None, "rolling_shutter_ms_max": None, "warnings": [], "reason": None}
+    too_good: list = []
 
-    def refuse(why):      # no latency survives a refused video: its presses are listed as refused for that reason
-        out["refused"] = sorted(out["refused"] + [{"t_event_s": e["t_event_s"], "reason": why} for e in out["events"]],
-                                key=lambda e: e["t_event_s"])
-        out.update(events=[], summary=summarise([], out["refused"]), reason=why)
+    def finish(why=None, *explain):
+        if why:               # no latency survives a refused video: its presses are listed as refused for that reason
+            out["refused"] = sorted(out["refused"] + [{"t_event_s": e["t_event_s"], "reason": why} for e in out["events"]],
+                                    key=lambda e: e["t_event_s"])
+            out.update(events=[], reason=why)
+        out["warnings"] += explain
+        out["summary"] = summarise(out["events"], out["refused"]) | {
+            "unmatched_wall_rises": out["unmatched_wall_rises"], "n_warnings": len(out["warnings"]),
+            "clock_confirmed": bool(out["clock"] and out["clock"]["confirmed"]), "may_be_too_good": too_good}
         return out
 
     tags = container_info(path)
@@ -458,86 +483,56 @@ def analyze_video(path: str, led_roi, wall_roi, capture_fps: float | None = None
     try:
         table = light_table(out["transfer"])
     except ValueError:
-        return refuse("unknown_transfer")
-    if not (transfer or tags["transfer"]):
-        warn("no colour tag in the file: grey levels taken as proportional to light; if the video is gamma-encoded, "
-             "latencies come out up to about 1 ms short (pass transfer='bt709')")
+        return finish("unknown_transfer")
     sig, why = read_signals(path, {"led": led_roi, "wall": wall_roi}, table)
     if sig is None:
-        return refuse(why)
-    if len(sig["pts"]) < 0.98 * sig["expected_frames"]:
-        warn(f"only {len(sig['pts'])} of {sig['expected_frames']} frames could be read: the end of the video is missing")
+        return finish(why)
     t, clock = frame_clock(sig["pts"], capture_fps, tags["capture_fps"])
     out["clock"] = clock | {"refresh_hz": None, "confirmed": False}
     if t is None:
-        return refuse(clock["reason"])
+        return finish(clock["reason"])
     period = 1 / clock["capture_fps"]
     if not (np.isfinite(display_hz) and display_hz > 0):
-        return refuse("bad_display_hz")
+        return finish("bad_display_hz")
     if exposure_s is not None and not 0 < exposure_s <= period * (1 + RATE_TOL):
-        return refuse("bad_exposure")
+        return finish("bad_exposure")
     expo = period if exposure_s is None else float(exposure_s)
     for k in ("led", "wall"):
-        if not _step_grey(sig[k]["grey"]) >= MIN_STEP_GREY:
-            return refuse(f"{k}_never_lights_up")
-    gain = exposure_gain(sig["background"], period)
-    out["exposure_drift"] = float(gain.max() / gain.min())
-    if out["exposure_drift"] > MAX_DRIFT:
-        warn(f"the phone's exposure drifts by a factor {out['exposure_drift']:.2f} (corrected from the background): lock it")
+        if not np.ptp(two_levels(sig[k]["grey"])) >= MIN_STEP_GREY:
+            return finish(f"{k}_never_lights_up")
     centre = t + expo / 2                      # analyse_rises wants the middle of the exposure
-    rises = {k: analyse_rises(centre, sig[k]["light"] / gain, expo, min_noise=MIN_NOISE) for k in ("led", "wall")}
+    rises = {k: analyse_rises(centre, sig[k]["light"], expo, min_noise=MIN_NOISE) for k in ("led", "wall")}
     for k, r in rises.items():
         if r["reason"]:
-            return refuse(f"{k}_{r['reason']}")
+            return finish(f"{k}_{r['reason']}")
 
     out["events"], out["refused"], out["unmatched_wall_rises"] = pair_presses(centre, rises["led"], rises["wall"], period)
-    out["summary"] = summarise(out["events"], out["refused"])
-    s = out["summary"]
-    if not s["n_presses"]:
-        return refuse("no_led_press")
-
-    # the clock, checked against the projector's refresh
-    hz = refresh_grid(rises["wall"]["onsets"], display_hz, clock["capture_fps"])
-    out["clock"]["refresh_hz"] = hz
-    if hz is not None and hz > 1.5 * display_hz:
-        warn(f"the wall lights up on a {hz:.1f} Hz grid, twice the {display_hz:g} Hz refresh: the real capture rate is probably "
-             f"half of {clock['capture_fps']:.0f} fps (for a {2 * display_hz:g} Hz projector pass display_hz={2 * display_hz:g})")
-        return refuse("clock_contradicts_refresh")
-    out["clock"]["confirmed"] = hz is not None and hz > 0.75 * display_hz
-    if hz is not None and not out["clock"]["confirmed"]:
-        warn(f"the wall lights up on a {hz:.1f} Hz grid, half of the {display_hz:g} Hz refresh: either the app draws every "
-             "second refresh, or the real capture rate is twice the one used and the true latency half")
-    elif hz is None:
-        warn(f"capture rate {clock['capture_fps']:.1f} fps (from the {clock['source']}) not confirmed by the projector's refresh")
-
-    # does the wall answer the press before it?
     press = np.array(sorted(e["t_event_s"] for e in out["events"] + out["refused"]))
-    wall_t = np.where(np.isfinite(rises["wall"]["onsets"]), rises["wall"]["onsets"], rises["wall"]["crossings"])
-    lag, delays = answered_press(press, wall_t)
-    if lag:
-        warn(f"the wall follows an earlier press by {delays[lag][0] * 1000:.0f} ms, longer than the time between presses: "
-             "press less often and film again" if lag > 0 else
-             f"the wall lights up {-delays[lag][0] * 1000:.0f} ms before the LED: are the two regions swapped?")
-        return refuse("response_slower_than_presses" if lag > 0 else "wall_before_led")
-    if any(delays[m][1] < 2 * delays[0][1] for m in (-1, 1) if m in delays):
-        warn("presses too evenly spaced to prove that the wall answers the press before it: it could be one press late or, "
-             "with the regions swapped, early; press at uneven intervals")
+    if not len(press):
+        return finish("no_led_press")
 
-    # what the numbers do not cover
-    if hidden_rise(rises["wall"], period):
-        warn("the wall lights up within one frame and always at the same point of the frame: latencies may be up to about "
-             f"{0.7 * period * 1000:.1f} ms too short")
-    silent = s["refused_reasons"].get("no_response", 0)
-    if silent:
-        warn(f"{silent} of {s['n_presses']} presses got no response: the percentiles describe answered presses only")
-    for k in ("led", "wall"):
-        lit = sig[k]["grey"] > np.mean(two_levels(sig[k]["grey"]))
-        if lit.any() and np.median(sig[k]["clip"][lit]) > CLIP_FRACTION:
-            warn(f"{k} region over-exposed: its onsets are up to {period * 1000:.1f} ms early; lower the phone's exposure")
+    # the clock against the projector's refresh; does the wall answer the press before it?
+    hz = refresh_grid(rises["wall"]["onsets"], display_hz, clock["capture_fps"])
+    right = hz is not None and 0.75 < hz / display_hz < 1.5
+    out["clock"].update(refresh_hz=hz, confirmed=right and clock["source"] != "argument")
+    if hz is not None and hz > 1.5 * display_hz:
+        return finish("clock_contradicts_refresh", f"the wall lights up on a {hz:.1f} Hz grid, twice the {display_hz:g} Hz refresh: "
+                      f"the film was probably made at half of {clock['capture_fps']:.0f} fps (if the projector really runs at "
+                      f"{2 * display_hz:g} Hz, pass display_hz)")
+    lag, delays = answered_press(press, _times(rises["wall"]))
+    if lag > 0:
+        return finish("response_slower_than_presses", f"the wall follows an earlier press by {delays[lag][0] * 1000:.0f} ms, longer "
+                      "than the time between presses: press less often and film again")
+    if lag < 0:
+        return finish("wall_before_led", f"the wall region lights up {-delays[lag][0] * 1000:.0f} ms before the LED: are the regions "
+                      "swapped, or does the LED light up the wall region?")
     w, h = sig["size"]
     dx, dy = (abs((led_roi[a] + led_roi[a + 2] / 2) - (wall_roi[a] + wall_roi[a + 2] / 2)) for a in (0, 1))
     out["rolling_shutter_ms_max"] = float((dy / h if w >= h else dx / w) * period * 1000)
-    if out["rolling_shutter_ms_max"] > 1.0:
-        warn(f"LED and patch sit at different heights in the picture: rolling shutter may shift every latency by up to "
-             f"{out['rolling_shutter_ms_max']:.1f} ms")
-    return out
+    lit = sig["wall"]["light"][sig["wall"]["light"] > np.mean(two_levels(sig["wall"]["light"]))]
+    level = [np.median(c) for c in np.array_split(lit, min(8, len(lit)))]     # of the lit patch, along the film
+    out["exposure_drift"] = float(max(level) / min(level))
+    for short, text in doubts(out, sig, rises, centre, delays, display_hz, bool(transfer or tags["transfer"])):
+        out["warnings"].append(text)
+        too_good += [text] if short else []
+    return finish()
