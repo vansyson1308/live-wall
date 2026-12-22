@@ -219,8 +219,6 @@ def click_marks(picture) -> np.ndarray:
 def make_room(report, size, marks_m, marks_px) -> dict:
     """The content of room.json from an accepted calibration; Refused with the reason if it cannot be used."""
     marks_m, marks_px = np.asarray(marks_m, float), np.asarray(marks_px, float)
-    if why := marks_problem(marks_px):
-        raise Refused(why)
     room = {"image_size": list(size), "H_img_from_world": estimate_homography(marks_m, marks_px).tolist(),
             "width_m": float(np.ptp(marks_m[:, 0])), "height_m": float(np.ptp(marks_m[:, 1])),
             "H_cam_from_proj": report.H_cam_from_proj.tolist(), "reprojection_rms_px": report.rms_proj_px,
