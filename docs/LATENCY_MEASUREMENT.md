@@ -55,7 +55,8 @@ ceiling setting, keep reflections off the strip.
    **Put the button on wires, away from the LED.** A finger that reaches the LED region one webcam frame before the LED makes
    every latency one frame too short (16.7 ms at 60 fps, 33 ms at 30 fps), and the small spread hides it. The LED must
    be at least 4 px wide in the webcam picture.
-2. Switch off lamps that flicker. Do not move the webcam, the LED or a lamp after this.
+2. Switch off lamps that flicker, but keep **good light for the webcam**: in low light some webcams slow down or skip
+   pictures, and answers can then come over 100 ms late. Do not move the webcam, the LED or a lamp after this.
 3. LED **off**, no hand near it. Start `python -m livewall app --g2g --led-roi x,y,w,h --display 1` (needs the command line;
    the ROI is round the LED, in webcam pixels). The app first learns how the dark LED looks.
 4. Press once: the patch must light up and go dark again with the LED. If the app gives a message, do what
@@ -140,7 +141,7 @@ The tool then says that a press got no answer or was double. Do not judge a gate
 | ROI stays brighter, presses are not answered | something new in the ROI, or the camera moved | LED off, clear the ROI, `relearn()` |
 | lit for more than 1 s | button held, or something bright in the ROI (the patch itself?) | short presses; else move LED and patch apart, `relearn()` |
 | the surroundings changed together with the ROI | camera moved, or a hand | if so, `relearn()` |
-| last press answered one frame late | the LED looks too weak | brighter LED, closer camera or darker room; film again |
+| last press answered one frame late | the LED looks too weak | brighter LED, or webcam closer to it; no lamp shining on the LED; film again |
 | LED only … levels above dark / not enough to call the LED on | same, the next press may be missed | same |
 | camera frame before the last press was lost | that answer may be late | press again; if it returns, close other programs on the computer |
 | press less than 0.3 s after the one before / ROI still bright | presses too close | leave more time |
@@ -152,7 +153,7 @@ The tool then says that a press got no answer or was double. Do not judge a gate
 |---|---|
 | strip reversed: seen mirrored or turned 180 deg | film again without mirror effect and upright; if the film is right, check the projector's rear / ceiling setting |
 | no strip found | whole strip in the picture, sharp, larger; do not tilt the phone |
-| low contrast between guard cells | darker room, or less exposure if the strip is burnt out |
+| low contrast between guard cells | no lamp shining on the strip, or less exposure if it is burnt out |
 | frame edge not found / not straight / edges do not meet, frame/margin levels do not match, guard cells wrong or ambiguous, parity fails, ambiguous … | normal for a few frames; if most fail: focus, keep reflections and shadows off the strip |
 | strips with different codes in one frame | only one strip in the picture (no second screen, no mirror) |
 
@@ -162,7 +163,7 @@ The tool then says that a press got no answer or was double. Do not judge a gate
 | `file_not_found`, `unreadable_file` | wrong path, or not a video | copy the original again |
 | `picture_size_changes`, `bad_frame_times` | damaged or edited file | use the original file |
 | `led_roi_outside_picture`, `wall_roi_outside_picture` | the ROI does not fit the video | draw it in phone-video pixels, not webcam pixels |
-| `hdr_video` | filmed in HDR; the picture is read differently by different OpenCV versions | switch HDR off and film again. Do not convert the file |
+| `hdr_video` | filmed in HDR; the picture is read differently by different OpenCV versions | switch HDR off in the phone's camera settings and film again; converting the file does not help |
 | `capture_rate_unknown` | the file does not say how fast it was filmed | give `capture_fps` |
 | `capture_rate_too_low` | filmed below 100 fps | film at 240 fps |
 | `capture_fps_contradicts_tag`, `capture_fps_contradicts_file` | your number and the file disagree | check the phone's setting; if the file is right leave `capture_fps` out |
@@ -198,7 +199,7 @@ A few are normal: they are left out and counted. If many are refused, film again
 | **nothing confirms the capture rate** | check it; 8 presses or more; give `display_hz` if the projector is not at 60 Hz |
 | **… presses got no response or were double** | see `no_response` and `led_double_rise` |
 | **… presses could not be timed** | see their reasons under `refused`; they are not in p95, and it may have been the slowest ones. Film again if there are many |
-| **the slowest answer took …, the median is …** | more than 100 ms apart: the wall may have fallen behind. Look at that press in the film; press less often and film again |
+| **the slowest answer took …, the median is …** | more than 100 ms apart: the wall may have fallen behind, or the webcam skipped or slowed down (low light). The message gives the time of that press in the file: look at it there. More light for the webcam, press less often, film again |
 | **… wall rises answer no press** | brighter LED, tighter ROI; nothing else may light the patch |
 | **presses too evenly spaced** | press at uneven intervals |
 | **wall lights up within one frame** | the latency can be too short by the amount shown: add it before comparing with the gate |
@@ -207,7 +208,7 @@ A few are normal: they are left out and counted. If many are refused, film again
 | **the region changes by only … grey levels** | draw the ROI tightly round the LED / inside the patch; brighter LED |
 | **wall region over-exposed** | lower the phone's exposure |
 | **LED and patch at different heights** | film them level (rolling shutter shifts every latency) |
-| **no colour tag in the file** | use the original file; if it is the original, `transfer='bt709'` (latencies else up to about 2.5 ms short) |
+| **no colour tag in the file** | use the original file; if it is the original and not HDR, `transfer='bt709'` (latencies else up to about 2.5 ms short) |
 | led region over-exposed | lower the phone's exposure (latencies are too long) |
 | wall on a grid of half the refresh | normal with a 30 fps webcam; else check `capture_fps` |
 | the lit patch changes along the film | lock the exposure, film again |
