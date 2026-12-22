@@ -6,7 +6,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 - **Round 2** (from main 9d98c74, 2026-12-21; machine: 4-core Xeon 2.3 GHz VM). Baseline seed 0 and
   --seed-start 2000: 50 pass / 5 fail / 7 missing / 3 skip-machine(PASS) / 8 pending hw. Open at the start: AC-2.16–2.18,
   3.9, 5.3 (FAIL); 3.10–3.12, 5.8–5.11 (MISSING).
-- Main now (c42b3f9): **60 pass / 0 fail / 2 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000. Missing: AC-5.8/5.9
+- Main now (f8e5598): **60 pass / 0 fail / 2 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0 and 2000. Missing: AC-5.8/5.9
   (#26: both pass there on every seed tried, but a marker could keep itself alive on an empty wall; being fixed).
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
@@ -21,6 +21,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 | 2026-12-22 | E | #21 | `app.G2GResponder` learns the dark level of a small region, answers the LED in the same camera frame and gives a reason for every press it may have spoiled | AC-5.10 MISSING → 1, AC-5.11 MISSING → 0 PASS on both; totals 57/0/5 both | reviewer APPROVE (third look: small LED, leftover brightness, finger with the press), qc PASS (7380 presses with an LED image ≥ 4 px: 131 late, 3 missed, all with a reason), CI green, **merged** d3ebce8. Limits: LED image ≥ 4 px; a finger one frame ahead of the LED makes the latency one frame too short; this mode runs no tracker |
 | 2026-12-22 | A | #19 | The learnt ball size stays open until one whole view agrees with it, so a partial first view does not fix a size that is too small | No gate moves; totals 55/0/7 both | qc PASS on the gates, reviewer CHANGES twice, **closed**. Gain: a wedge as first lock loses 3.4 frames instead of 18.7. Cost: the first right speed comes 9 frames later in 35 of 60 releases from the hand, false speed up to 4 m/s when a larger disc leaves. Simpler: main with `ball_radius_px` from the wall calibration gives the same 0.952 on S3 9040 and takes no disc (0 of 24 clips) |
 | 2026-12-22 | C | #23 | Edge times of LED and patch fitted below one frame, on the film's real clock, time every press of a 240 fps phone film; a press that cannot be timed gets a reason, and what may make the numbers too good is listed | AC-3.10 MISSING → 0.062 / 0.081; AC-3.11 MISSING → 1 / 1; AC-3.12 MISSING → 0 / 0, all PASS; totals 60/0/2 both | reviewer APPROVE (third look: five ways to a latency far too short without a word were found and closed), qc PASS (480 of 480 presses on 12 unused seeds, max 0.13 ms), CI green, **merged** c42b3f9. All synthetic, no real film yet. Limits: HLG films, DLP colour wheels (2–3 ms too short), unanswered or refused presses are not in the percentiles: compare `n_presses` with the presses really made |
+| 2026-12-22 | C | #27 | What the final reviews of #23 found can be told to the user: presses that could not be timed and an answer more than 100 ms over the median are listed, HDR films are refused | No gate moves; totals 60/0/2 both | reviewer APPROVE (2997 films with a wall that falls behind: the only silent ones hide a press), qc PASS (25 good films as before, 18 faulty ones all listed), CI green, **merged** f8e5598. An HDR film without a colour tag in the file is not recognised |
 
 ## Rounds — round 1
 | Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
@@ -71,7 +72,7 @@ Update after every merge. A fresh session reads this first and continues from "N
   projector-readiness gates AC-3.9–3.12, AC-5.8–5.11 (D-021). MILESTONE → M1 (all M1 gates pass on every seed set), RATCHET = every gate passing now.
 - E: #26 ProjectorRenderer (AC-5.8/5.9): a ball seen only under our own light must be confirmed in the open; then the hardware
   CLI (calibrate, app --projector, app --g2g, g2g --video; branch wsE/hardware-commands).
-- C: two more warnings in video.py, HDR films, and the filming guide docs/LATENCY_MEASUREMENT.md (branch wsC/docs-latency).
+- C: the filming guide docs/LATENCY_MEASUREMENT.md (branch wsC/docs-latency), after the commands are final.
 - A: #25 a disc that stood beside the ball does not take over its track (a ball behind crossed bars must not be refused), then the ring
   of our own light round the ball (branch wsA/size-under-light). The ball radius from the wall calibration in app.py is left for later.
 - Then: combined bench on seeds 0, 1000 and 2000, docs/HANDOFF.md, stop.
