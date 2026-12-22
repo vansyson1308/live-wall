@@ -9,10 +9,11 @@ at the START of its rise by glass2glass.analyse_rises: a frame integrates light 
 the partly lit first frame says when inside that exposure the light came on. A press is an LED rise;
 its response is the only wall rise before the next press, however long that takes.
 
-Too good. The hardware gates are judged from `summary`: what makes a number too SHORT is refused or listed
-in `summary["may_be_too_good"]`, except the shape of the patch's rise (limits below; a DLP's colour wheel: 2-3
-ms), so a pass by less than 4 ms is no proof. A gate counts as passed only if `reason` is None, every entry has
-been checked and `n_presses` is the number really pressed (a press that the film does not show can go unnoticed).
+Too good. The hardware gates are judged from `summary`: what makes a number too SHORT is refused or listed in
+`summary["may_be_too_good"]`, except the limits below that are not marked "warned", above all the shape of the
+patch's rise (a DLP's colour wheel: 2-3 ms). So a pass by less than 4 ms is no proof. A gate counts as passed only
+if `reason` is None, every entry has been checked and `n_presses` is the number really pressed (a press that the
+film does not show can go unnoticed).
 
 Clock. Slow-motion files often lie: 240 frames per second stored as a 30 fps file. A file that says
 MIN_CAPTURE_FPS or more is in real time: its own times count. A slower one needs the rate it was filmed
