@@ -79,7 +79,7 @@ from livewall.latency.glass2glass import render_barcode
 from livewall.latency.timing import now_ns
 from livewall.overlay import Overlay
 from livewall.projector import MOTION_TO_PHOTON_S, PROJ_H, PROJ_W, Predictor, proj_from_world
-from livewall.track import REGISTRY
+from livewall.track import REGISTRY, make_tracker, wall_radius
 
 MODES = ("throw", "walk", "off")
 WINDOW = "LiveWall"
@@ -264,14 +264,15 @@ def load_wall(path, width_px: int, height_px: int) -> WallCamera:
 
 # ---------------------------------------------------------------- pipeline
 class Pipeline:
-    """One frame through the system, as in the bench's run_clip (SPEC §3), drawn on a copy."""
+    """One frame through the system, as in the bench's run_clip (SPEC §3), drawn on a copy.
+    ball_radius_m: tells the tracker how large the ball looks; None if `wall` is not from a real calibration."""
 
     def __init__(self, wall: WallCamera, tracker: str = "baseline", max_gap_s: float = 0.05,
-                 trail_gap_s: float = TRAIL_GAP_S, scale_tag: str | None = None):
+                 trail_gap_s: float = TRAIL_GAP_S, scale_tag: str | None = None, ball_radius_m: float | None = None):
         if tracker not in REGISTRY:
             raise ValueError(f"unknown tracker {tracker!r}; known: {', '.join(sorted(REGISTRY))}")
         self.wall = wall
-        self.tracker = REGISTRY[tracker]()
+        self.tracker = make_tracker(tracker, ball_radius_m and wall_radius(wall.H_img_from_world, ball_radius_m))
         self.max_gap_s, self.trail_gap_s = max_gap_s, trail_gap_s
         self.scale_tag = scale_tag
         self.reset()
@@ -430,7 +431,7 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
                                      f"{frame.shape[0]}: the wall mapping was made for the first one")
                 size = frame.shape[:2]
                 pipe = Pipeline(_resolve_wall(wall, frame, wall_width_m), tracker, max_gap_s, trail_gap_s,
-                                scale_tag)
+                                scale_tag, None if wall is None else BALL_RADIUS_M)
             t0 = now_ns()
             out = pipe.step(t, frame, st.mode)
             if st.hud:
@@ -557,7 +558,8 @@ class ProjectorRenderer:
         w = (np.linalg.inv(self.H) @ cam.H_img_from_world)[2]
         mid = cam.to_world(apply_h(self.H, [[PROJ_W / 2, PROJ_H / 2]]))[0]
         self._horizon = w / (w @ [*mid, 1.0])
-        self.tracker = REGISTRY[tracker]()
+        self._radius_px = wall_radius(cam.H_img_from_world, self.ball_radius_m)      # of the ball in the camera picture
+        self.tracker = make_tracker(tracker, self._radius_px)
         self.reset()
 
     def reset(self) -> None:
@@ -652,7 +654,7 @@ class ProjectorRenderer:
         Not the same when our light (mask `lit`) has changed the colour of a part of the ball. None if most of what
         surrounds it has the ball's colour too."""
         lo, hi = getattr(self.tracker, "lo", None), getattr(self.tracker, "hi", None)
-        r = self.ball_radius_m * self.cam.px_per_m()
+        r = self._radius_px(px)
         (x0, y0), (x1, y1) = np.maximum(px - 3 * r, 0).astype(int), np.maximum(px + 3 * r + 2, 0).astype(int)
         ours = lit[y0:y1, x0:x1] > 0
         if lo is None:

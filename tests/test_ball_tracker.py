@@ -5,8 +5,9 @@ import numpy as np
 import pytest
 
 from livewall.kinematics import LiveKinematics
-from livewall.track import REGISTRY
-from livewall.track.ball import BallTracker, Candidate, KalmanCA, _LocalBackground, measure_component
+from livewall.track import REGISTRY, make_tracker
+from livewall.track.ball import (BallTracker, Candidate, KalmanCA, _LocalBackground, ball_outline, measure_component,
+                                 wall_radius)
 from livewall.track.base import BaselineColorTracker
 
 ORANGE = (30, 110, 245)       # BGR, saturated orange (a ball)
@@ -739,3 +740,239 @@ def test_what_counts_as_another_object_beside_the_ball(dist, seen, other):
     assert bool(tr._stood_beside(c)) == other
     c.born = 1.5                                                 # it came into view after that: it may be the ball
     assert not tr._stood_beside(c)
+
+
+# ---------- the ball's radius is known (wall calibration) ----------
+def _side_camera():
+    """A pinhole camera 2 m beside the middle of a 4 m wall, 3 m away, turned to the middle: (H image <- wall,
+    true radius in px of a 33 mm ball at a wall point)."""
+    f, yaw = 500.0, np.arctan2(-2.0, 3.0)
+    axis = np.array([np.sin(yaw), 0, np.cos(yaw)])               # to the wall's middle, seen from the camera
+    right, down = np.array([np.cos(yaw), 0, -np.sin(yaw)]), np.array([0, -1.0, 0])
+    K = np.array([[f, 0, 480], [0, f, 270], [0, 0, 1.0]])
+    T = np.stack([right, down, axis])
+    H = K @ np.c_[T[:, 0], T[:, 1], T @ np.array([-2.0 - 2.0, -1.1, 3.0])]       # wall point (x, y, 0), camera at x = 4
+    return H * -0.7, lambda x, y: 0.033 * f / (T[2] @ (x - 4.0, 0, 3.0))
+
+
+def test_wall_radius_is_the_size_of_a_ball_seen_from_the_side():
+    """Not the local scale of the wall, which is foreshortened; and any factor of the homography is fine."""
+    H, true = _side_camera()
+    r, sizes = wall_radius(H, 0.033), []
+    for x, y in ((0.2, 0.3), (2.0, 1.1), (3.8, 2.0)):
+        p = H @ (x, y, 1.0)
+        sizes.append(true(x, y))
+        assert r(p[:2] / p[2]) == pytest.approx(sizes[-1], rel=1e-6)
+    assert max(sizes) > 1.7 * min(sizes)                         # one number would not do here
+    assert wall_radius(np.diag([200.0, -200.0, 1.0]), 0.033)((5, 5)) == pytest.approx(6.6)    # looking straight at it
+
+
+@pytest.mark.parametrize("shape, found", [
+    ("hidden", (165, 235)), ("beside", (270, 330)), ("half disc", (0, 200)), ("bar", (0, 255)), ("corner", (0, 200))])
+def test_the_outline_of_the_ball_and_of_other_things(shape, found):
+    """Degrees of the longest arc of the ball's radius: a hidden ball shows about half, one that touches a
+    poster all but a neck."""
+    r, m = 14.0, np.zeros((120, 160), np.uint8)
+    if shape in ("hidden", "beside", "half disc"):
+        cv2.circle(m, (60, 60), int(r), 1, -1)
+    if shape == "hidden":
+        m[:, 64:] = 0                                            # 60 % of it shows
+    if shape == "half disc":
+        m[:, 60:] = 0
+    if shape == "beside":
+        m[20:100, 72:140] = 1
+    if shape == "bar":
+        cv2.line(m, (60, 60), (120, 60), 1, 2 * int(r))
+    if shape == "corner":
+        m[40:100, 40:120] = 1
+    out = ball_outline(m, np.ones_like(m))
+    assert found[0] <= (0 if out is None else out[2]) <= found[1]
+    if shape in ("hidden", "beside"):
+        assert np.linalg.norm(out[0] - (60, 60)) < 1.0 and out[1] == pytest.approx(r, rel=0.1)
+
+
+def test_an_edge_that_our_own_light_makes_is_no_outline():
+    m, known = np.zeros((60, 60), np.uint8), np.ones((60, 60), np.uint8)
+    cv2.circle(m, (30, 30), 14, 1, -1)
+    assert ball_outline(m, known)[2] == 360.0
+    known[:, 30:] = 0
+    assert ball_outline(m, known)[2] < 200
+
+
+def _half_hidden(arm):
+    """A ball at (150, 120) of which about 60 % shows; the rest is covered by `arm` (colour), or missing."""
+    img = _ball(_wall(), (150, 120))
+    img[80:160, 152:200] = arm
+    return img
+
+
+def test_a_ball_half_hidden_when_first_seen_is_found_with_the_known_radius():
+    """The learnt model (`is_cut_disc`) cannot help: no ball was seen before."""
+    known, learns, sticker = BallTracker(ball_radius_px=R), BallTracker(), BallTracker(ball_radius_px=R)
+    for i in range(5):
+        det = known.update(_half_hidden((100, 128, 175)), i / 60)
+        assert det is not None and np.linalg.norm(det.px - (150, 120)) < 3.5
+        assert learns.update(_half_hidden((100, 128, 175)), i / 60) is None
+        assert sticker.update(_half_hidden(WALL), i / 60) is None      # nothing covers it: it is cut like that
+    assert known.r == pytest.approx(R)                           # and nothing of its size is learnt from it
+
+
+def test_a_ball_that_touches_a_poster_of_its_colour_when_first_seen_is_found_with_the_known_radius():
+    """One blob, and no picture of the poster without the ball yet (S2 seed 12001)."""
+    known, learns, rng = BallTracker(ball_radius_px=R), BallTracker(), np.random.default_rng(1)
+    for i in range(6):
+        img = _ball(cv2.rectangle(_wall(), (100, 126), (170, 170), (28, 100, 225), -1), (110, 120))
+        img = np.clip(img + rng.normal(0, 6, img.shape), 0, 255).astype(np.uint8)
+        det = known.update(img, i / 60)
+        assert det is not None and np.linalg.norm(det.px - (110, 120)) < 1.5
+        assert learns.update(img, i / 60) is None
+
+
+def test_orange_things_are_no_partly_hidden_balls():
+    """Static, about the ball's size: a bar with round ends, a half disc, a narrow poster, letters. For all of them
+    something of another colour stands beside, as an arm would."""
+    tr, rng = BallTracker(ball_radius_px=R), np.random.default_rng(0)
+    img = _wall()
+    img[60:180, 130:160] = (160, 90, 60)
+    cv2.line(img, (30, 60), (60, 75), ORANGE, 14)
+    cv2.ellipse(img, (60, 130), (7, 7), 30, 0, 180, ORANGE, -1)
+    cv2.rectangle(img, (120, 100), (170, 113), ORANGE, -1)
+    cv2.putText(img, "GO", (190, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.9, ORANGE, 4, cv2.LINE_AA)
+    for i in range(20):
+        noisy = np.clip(img + rng.normal(0, 4, img.shape), 0, 255).astype(np.uint8)
+        assert tr.update(noisy, i / 60) is None
+
+
+def test_an_outline_is_looked_at_once_when_the_thing_appears(monkeypatch):
+    """What stands in the room for an hour must not get a chance in every noisy frame (nor cost time in it)."""
+    tr, asked, look = BallTracker(ball_radius_px=R), [], BallTracker._outlined
+    monkeypatch.setattr(BallTracker, "_outlined", lambda self, *a: asked.append(self.now) or look(self, *a))
+    for i in range(40):
+        img = cv2.rectangle(_wall(), (100, 126), (170, 170), ORANGE, -1)
+        tr.update(_ball(img, (240, 60), r=3 * R) if i >= 20 else img, i / 60)
+    assert set(asked) == {0.0, 20 / 60}
+
+
+def test_the_round_end_of_a_bar_was_there_before_the_arm_covered_the_rest():
+    """An arm goes over a bar with round ends of the ball's radius. From one frame to the next only an end is
+    left, as of a ball half hidden by the arm. Without the bar's past it cannot be told from one."""
+    tr, late = BallTracker(ball_radius_px=R), BallTracker(ball_radius_px=R)
+    bar = cv2.line(_wall(), (100, 120), (160, 120), ORANGE, int(2 * R))
+    covered = bar.copy()
+    covered[60:180, 90:158] = (100, 128, 175)
+    for i in range(10):
+        assert tr.update(bar if i < 6 else covered, i / 60) is None
+    assert late.update(covered, 0.0) is not None
+
+
+def test_a_background_knows_what_it_has_learnt():
+    bg, roi, on = _LocalBackground(), (10, 10, 50, 50), np.ones((40, 40), bool)
+    img = _wall()
+    assert not bg.knows(img, 1.0, roi, on)                       # nothing learnt yet
+    bg.update(img, 1.0, roi, [])
+    assert bg.knows(img, 1.0, roi, on) and bg.knows(np.uint8(img * 0.8), 0.8, roi, on)
+    img[10:50, 10:30] = ORANGE
+    assert not bg.knows(img, 1.0, roi, on)
+
+
+def test_pieces_of_a_letter_and_specks_start_no_track():
+    ok = dict(centre=np.array([100.0, 100.0]), axis=np.array([1.0, 0]), sat=230.0, bbox=(90, 93, 20, 14))
+    tr = BallTracker(ball_radius_px=3.0)
+    speck = Candidate(area=14.0, length=4.4, width=4.0, disc_fill=0.8, **ok)
+    assert not tr.is_ball_like(speck)
+    speck.width = speck.length = 5.2
+    assert tr.is_ball_like(speck)
+    tr = BallTracker(ball_radius_px=R)
+    before = Candidate(area=300.0, length=24.0, width=14.0, disc_fill=0.7, **{**ok, "centre": np.array([80.0, 100])})
+    tr.prev_cands = [before]
+    streak = Candidate(area=300.0, length=24.0, width=14.0, disc_fill=0.7, solidity=0.96, **ok)
+    assert tr.is_ball_like(streak, [streak])
+    streak.solidity = 0.6
+    assert not tr.is_ball_like(streak, [streak])
+
+
+def test_a_ball_in_front_of_the_wall_is_found_when_it_moves_and_a_larger_disc_is_not():
+    held, sign, uncovered = (BallTracker(ball_radius_px=R) for _ in range(3))
+    first = None
+    for i in range(40):
+        c = (100 + 0.8 * i, 120)
+        det = held.update(_ball(_wall(), c, r=1.9 * R), i / 60)
+        if det is not None:
+            first = i if first is None else first
+            assert np.linalg.norm(det.px - c) < 1.5
+        assert (det is None) == (first is None)                  # and is kept from then on
+        assert sign.update(_ball(_wall(), (100, 120), r=1.9 * R), i / 60) is None
+        img = _ball(_wall(), (100, 120), r=1.9 * R)
+        img[:, :115 - i] = WALL                                  # an arm leaves it: its middle seems to move
+        assert uncovered.update(img, i / 60) is None
+    assert first is not None and first <= 7 and held.r == pytest.approx(1.9 * R, rel=0.1)
+
+
+def _blob(draw):
+    m = np.zeros((120, 160), np.uint8)
+    draw(m)
+    ys, xs = np.nonzero(m)
+    x0, y0 = xs.min(), ys.min()
+    comp = m[y0:ys.max() + 1, x0:xs.max() + 1]
+    return measure_component(comp, x0, y0, np.full(comp.shape, 200, np.uint8))
+
+
+def test_what_a_blob_covers():
+    c = _blob(lambda m: cv2.line(m, (40, 60), (80, 60), 1, 11))
+    assert c.covers(np.array([60, 60])) and c.covers(np.array([78, 63]))
+    assert not c.covers(np.array([60, 72])) and not c.covers(np.array([95, 60]))
+
+
+def test_a_thing_has_moved_only_when_opposite_edges_have():
+    disc = lambda x, y: _blob(lambda m: cv2.circle(m, (x, y), 20, 1, -1))
+    a, b, grown = disc(50, 60), disc(56, 52), _blob(lambda m: cv2.circle(m, (50, 60), 28, 1, -1))
+    half = _blob(lambda m: (cv2.circle(m, (50, 60), 20, 1, -1), cv2.rectangle(m, (55, 0), (160, 120), 0, -1)))
+    assert a.moved() == 0                                        # nothing to compare with
+    for c, want in ((b, 10), (half, 0), (grown, 0)):
+        c.start = a.bbox
+        assert c.moved() == pytest.approx(want)
+    assert np.linalg.norm(half.centre - a.centre) > 5            # though its middle did
+
+
+def test_a_bar_that_an_arm_covers_is_no_streak():
+    """Its middle moves along it, as that of a fast ball; but a letter beside it does not make it one either."""
+    tr = BallTracker(ball_radius_px=R)
+    for i in range(24):
+        img = _wall()
+        cv2.rectangle(img, (100, 113), (150, 126), ORANGE, -1)
+        cv2.rectangle(img, (62, 114), (76, 126), ORANGE, -1)     # a letter
+        x = 40 + 13 * i                                          # an arm comes from the left
+        cv2.rectangle(img, (x - 60, 60), (x, 180), (100, 128, 175), -1)
+        assert tr.update(img, i / 60) is None
+
+
+def test_the_size_follows_the_place_when_the_radius_is_a_function():
+    """Seen from the side, the near end of the wall is 1.9 times as large as the far one."""
+    size = lambda xy: 7.0 + 0.02 * xy[0]
+    one, place, small = (BallTracker(ball_radius_px=v) for v in (size((160, 0)), size, size))
+    for i in range(60):
+        x = 20 + 4.5 * i
+        img = _ball(_wall(), (x, 120), r=size((x, 0)))
+        det = place.update(img, i / 60)
+        assert det is not None and np.linalg.norm(det.px - (x, 120)) < 1.5
+        assert place.r == pytest.approx(size((x, 0)), rel=0.12)
+        assert small.update(_ball(_wall(), (300, 120), r=0.5 * size((300, 0))), i / 60) is None        # too small there
+    assert one.wall_r((300, 0)) == one.wall_r((0, 0)) == size((160, 0))
+
+
+def test_the_wall_beside_the_ball_is_learnt_from_the_first_frame_on():
+    """The known size must not keep more of it out. Our light may come right after, and is explained by the wall
+    learnt before it (S4 seed 250000: 14 frames without the resting ball instead of 6)."""
+    img, dark = _ball(_wall(), (150, 120)), np.zeros((240, 320), np.uint8)
+    known, learns = BallTracker(ball_radius_px=R), BallTracker()
+    for tr in (known, learns):
+        assert tr.update(img, 0.0, dark) is not None
+    assert (known.pm.valid[108:133, 165:170] > 0).any()
+    assert np.array_equal(known.pm.valid, learns.pm.valid)
+
+
+def test_make_tracker_tells_only_trackers_that_use_it_how_large_the_ball_looks():
+    size = wall_radius(np.diag([200.0, -200.0, 1.0]), 0.033)
+    assert make_tracker("baseline", size).wall_r((10, 10)) == pytest.approx(6.6)
+    assert make_tracker("baseline").wall_r((10, 10)) is None
+    assert isinstance(make_tracker("baseline_color", size), BaselineColorTracker)
