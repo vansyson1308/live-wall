@@ -221,6 +221,17 @@ def test_g2g_finger_that_comes_and_goes_with_the_press_is_said(thing):
         assert _lit(resp.render(t + i / 60, _finger(250))) and resp.reason is None
 
 
+def test_g2g_finger_right_before_lost_frames_is_said():
+    """One frame of finger, then the camera loses two: the LED's own onset is the second frame of the press."""
+    for lost, said in ((2, True), (0, False)):                           # without a lost frame: a limit (docstring)
+        resp, t = _learnt()
+        resp.render(t, _finger(None, 130))
+        assert resp.led_on
+        for i in range(8):
+            resp.render(t + (1 + lost + i) / 60, _finger(250, 130))
+        assert (app.DO_NOT_COUNT in (resp.reason or "")) == said
+
+
 def test_g2g_press_alone_is_not_called_a_finger():
     """The LED's own rise over its first two frames, our light on the wall and the LED's noise are no finger."""
     for k in ({"first": 0.08}, {"leak": 3.0}, {"glare": 0.08}, {"noise": 8.0}, {"halo": 0.2, "leak": 1.0}):

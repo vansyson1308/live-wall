@@ -71,6 +71,22 @@ def test_run_keeps_no_frames_unless_bounded(clip):
     assert len(app.run(iter(_src(fr[:3])), headless=True, keep_frames=True)["out_frames"]) == 3
 
 
+def test_run_when_the_camera_changes_its_picture_size(clip):
+    """Metres of the first size would be wrong for the second: a new wall mapping, or a refusal if it was given."""
+    cam, fr = clip
+    small = [(t, cv2.resize(im, (640, 360)) if t > fr[19].t else im) for t, im in _src(fr)]
+    asked = []
+
+    def wall(w, h):
+        asked.append((w, h))
+        return app.default_wall(w, h)
+    st = app.run(iter(small), headless=True, max_frames=len(small), wall=wall)
+    assert asked == [(960, 540), (640, 360)] and st["frames"] == len(small)
+    assert [o.shape[:2] for o in st["out_frames"][18:22]] == [(540, 960)] * 2 + [(360, 640)] * 2
+    with pytest.raises(ValueError, match="changed size from 960x540 to 640x360"):
+        app.run(iter(small), headless=True, max_frames=len(small), wall=cam)
+
+
 def test_modes_off_and_walk(clip):
     _, fr = clip
     src = _src(fr[:5])
@@ -348,6 +364,54 @@ def test_cli_reports_a_camera_that_does_not_open(monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:
         main(["app", "--webcam", "7", "--headless"])
     assert e.value.code == 2 and "cannot open webcam 7" in capsys.readouterr().err
+
+
+class _Webcam:
+    """Says 60 fps and refuses every wish: works as it is."""
+    def __init__(self, fr):
+        self.frames, self.asked = [f.image for f in fr], []
+
+    def isOpened(self):
+        return True
+
+    def set(self, prop, v):
+        self.asked.append((prop, v))
+        return False
+
+    def get(self, prop):
+        return 60.0
+
+    def grab(self):
+        return bool(self.frames)
+
+    def retrieve(self):
+        return True, self.frames.pop(0)
+
+    def release(self):
+        pass
+
+
+@pytest.mark.parametrize("size, want", [([], (1280, 720)), (["--width", "640", "--height", "480"], (640, 480))])
+def test_cli_asks_the_webcam_and_says_what_it_delivers(clip, monkeypatch, capsys, size, want):
+    cap = _Webcam(clip[1][:20])
+    monkeypatch.setattr(app.cv2, "VideoCapture", lambda *a, **k: cap)
+    run, gaps = app.run, []
+    monkeypatch.setattr(app, "run", lambda *a, **k: gaps.append(k["max_gap_s"]) or run(*a, **k))
+    with pytest.raises(SystemExit) as e:
+        main(["app", "--webcam", "0", "--headless", "--max-frames", "20", *size])
+    assert e.value.code == 0 and gaps == [0.05]                        # what a camera of 60 fps gets
+    assert cap.asked[0] == (cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))       # first: it limits the sizes
+    assert cap.asked[1:] == [(cv2.CAP_PROP_FRAME_WIDTH, want[0]), (cv2.CAP_PROP_FRAME_HEIGHT, want[1]),
+                             (cv2.CAP_PROP_FPS, 60)]
+    out = capsys.readouterr().out
+    assert "camera 960x540 at " in out and "20 frames" in out
+
+
+def test_camera_line():
+    seen = {}
+    frames = [(t, np.zeros((72, 128, 3), np.uint8)) for t in (0.0, 0.02, 0.04, 0.10)]
+    assert app.camera_line(seen) == "camera rate unknown" and len(list(app.watched(frames, seen))) == 4
+    assert app.camera_line(seen) == "camera 128x72 at 30.0 fps, longest gap 60 ms"
 
 
 def test_cli_unknown_tracker_is_reported_before_the_camera(monkeypatch, capsys):
