@@ -891,21 +891,78 @@ def test_pieces_of_a_letter_and_specks_start_no_track():
     assert not tr.is_ball_like(streak, [streak])
 
 
-def test_a_ball_in_front_of_the_wall_is_found_when_it_moves_and_a_larger_disc_is_not():
-    held, sign, uncovered = (BallTracker(ball_radius_px=R) for _ in range(3))
-    first = None
+def test_the_known_size_decides_between_candidates_but_does_not_rule_out_the_only_one():
+    """A ball held still in front of the wall is 1.9 times as large as on it. A sign beside the ball may be, too."""
+    near, sign = 1.9 * R, (100, 120)
+    tr = BallTracker(ball_radius_px=R)
+    for i in range(10):
+        det = tr.update(_ball(_wall(), sign, r=near), i / 60)
+        assert det is not None and np.linalg.norm(det.px - sign) < 1
+    assert tr.r == pytest.approx(near, rel=0.1)
+    for i in range(10, 20):                                      # the ball on the wall comes in: that was the sign
+        det = tr.update(_ball(_ball(_wall(), sign, r=near), (220, 100)), i / 60)
+        assert np.linalg.norm(det.px - (220, 100)) < 1 and tr.r == pytest.approx(R, rel=0.1)
+    tr.reset()                                                   # both in view from the start
+    assert np.linalg.norm(tr.update(_ball(_ball(_wall(), sign, r=near), (220, 100)), 0.0).px - (220, 100)) < 1
+
+
+def test_a_track_of_a_larger_ball_that_has_moved_is_not_given_up():
+    tr = BallTracker(ball_radius_px=R)
     for i in range(40):
-        c = (100 + 0.8 * i, 120)
-        det = held.update(_ball(_wall(), c, r=1.9 * R), i / 60)
-        if det is not None:
-            first = i if first is None else first
-            assert np.linalg.norm(det.px - c) < 1.5
-        assert (det is None) == (first is None)                  # and is kept from then on
-        assert sign.update(_ball(_wall(), (100, 120), r=1.9 * R), i / 60) is None
-        img = _ball(_wall(), (100, 120), r=1.9 * R)
-        img[:, :115 - i] = WALL                                  # an arm leaves it: its middle seems to move
-        assert uncovered.update(img, i / 60) is None
-    assert first is not None and first <= 7 and held.r == pytest.approx(1.9 * R, rel=0.1)
+        c, img = (60 + 2 * i, 120), _wall()
+        if i >= 25:
+            _ball(img, (270, 60))
+        det = tr.update(_ball(img, c, r=1.9 * R), i / 60)
+        assert np.linalg.norm(det.px - c) < 1.5
+
+
+@pytest.mark.parametrize("fps", [30, 60])
+@pytest.mark.parametrize("speed_d", [20, 60, 120])
+def test_a_fast_ball_in_front_of_the_wall_is_found_though_nobody_held_it_in_view(fps, speed_d):
+    """It comes in from the side, 1.9 times as large as on the wall. `speed_d`: its diameters per second (120: 8 m/s)."""
+    tr, r = BallTracker(ball_radius_px=R), 1.9 * R
+    seen, shown = 0, []
+    for i in range(40):
+        x = -2 * r + speed_d * 2 * r * i / fps
+        if x > 320 - r or seen == 8:
+            break
+        det = tr.update(_ball(_wall(), (x, 120), r=r), i / fps)
+        if x >= r:                                               # the whole ball is in the picture
+            seen += 1
+            shown.append(det is not None and np.linalg.norm(det.px - (x, 120)) < 1.5)
+    assert seen >= 2 and all(shown[2:]) and (seen > 2 or shown[1])
+
+
+def test_a_ball_known_by_its_outline_does_not_get_the_size_of_the_last_ball():
+    """The last one was held in front of the wall, 1.9 times as large, and is long gone."""
+    arm = (slice(90, 150), slice(202, 240))
+    for gap in (60, 600):                                        # 1 s: its model still counts, but not for the size
+        tr = BallTracker(ball_radius_px=R)
+        for i in range(30):
+            tr.update(_ball(_wall(), (60 + i, 120), r=1.9 * R), i / 60)
+        assert tr.r > 1.7 * R
+        for i in range(30, 30 + gap):
+            tr.update(_wall(), i / 60)
+        assert (tr._kept_model() is None) == (gap == 600)
+        for i in range(30 + gap, 60 + gap):
+            img = _ball(_wall(), (200, 120))
+            img[arm] = SKIN
+            det = tr.update(img, i / 60)
+        assert np.linalg.norm(det.px - (200, 120)) < 0.6 * R and tr.r == pytest.approx(R, rel=0.15)
+
+
+def test_an_outline_paler_than_the_last_ball_is_not_the_ball():
+    """The hand that took the ball, in warm light: saturated enough for a first ball, not for this one again."""
+    pale = tuple(int(v) for v in cv2.cvtColor(np.uint8([[[12, 165, 210]]]), cv2.COLOR_HSV2BGR)[0, 0])
+    img = _ball(_wall(), (200, 120), colour=pale)
+    img[90:150, 202:240] = (120, 60, 40)
+    fresh, tr = BallTracker(ball_radius_px=R), BallTracker(ball_radius_px=R)
+    assert fresh.update(img, 0.0) is not None
+    for i in range(20):
+        assert tr.update(_ball(_wall(), (60, 120)), i / 60) is not None
+    for i in range(20, 50):
+        tr.update(_wall(), i / 60)
+    assert tr.update(img, 50 / 60) is None
 
 
 def _blob(draw):
@@ -921,17 +978,6 @@ def test_what_a_blob_covers():
     c = _blob(lambda m: cv2.line(m, (40, 60), (80, 60), 1, 11))
     assert c.covers(np.array([60, 60])) and c.covers(np.array([78, 63]))
     assert not c.covers(np.array([60, 72])) and not c.covers(np.array([95, 60]))
-
-
-def test_a_thing_has_moved_only_when_opposite_edges_have():
-    disc = lambda x, y: _blob(lambda m: cv2.circle(m, (x, y), 20, 1, -1))
-    a, b, grown = disc(50, 60), disc(56, 52), _blob(lambda m: cv2.circle(m, (50, 60), 28, 1, -1))
-    half = _blob(lambda m: (cv2.circle(m, (50, 60), 20, 1, -1), cv2.rectangle(m, (55, 0), (160, 120), 0, -1)))
-    assert a.moved() == 0                                        # nothing to compare with
-    for c, want in ((b, 10), (half, 0), (grown, 0)):
-        c.start = a.bbox
-        assert c.moved() == pytest.approx(want)
-    assert np.linalg.norm(half.centre - a.centre) > 5            # though its middle did
 
 
 def test_a_bar_that_an_arm_covers_is_no_streak():
