@@ -555,6 +555,62 @@ def _rest(tr, i0=0, n=10, c=(100, 120), extra=None):
     return i0 + n
 
 
+@pytest.mark.parametrize("dist, r, colour", [
+    (30, R, (85, 140, 235)),          # paler than the ball
+    (30, R, ORANGE), (24, R, ORANGE), (60, R, ORANGE),
+    (30, 1.2 * R, ORANGE),            # larger: measured again from its saturated pixels, still the same blob
+])
+def test_a_disc_that_stood_beside_the_resting_ball_does_not_take_over_its_track(dist, r, colour):
+    """The ball is taken away: the disc beside it is not the ball. It may be locked once the track is
+    lost, and then as a new one: the wall never computes a speed from the jump."""
+    tr, live = BallTracker(), LiveKinematics()
+    for i in range(40):
+        img = _wall()
+        if i >= 5:                                                # the ball is found first
+            _ball(img, (100 + dist, 100), r=r, colour=colour)
+        if i < 20:
+            _ball(img, (100, 100))
+        det = tr.update(img, i / 60)
+        if i < 20:
+            assert np.linalg.norm(det.px - (100, 100)) < 1.0
+        elif i < 20 + tr.max_coast:
+            assert det is None
+        if det is not None:
+            speed = live.push(i / 60, det.px / 80)
+            assert speed is None or np.linalg.norm(speed) < 0.1
+    assert np.linalg.norm(det.px - (100 + dist, 100)) < 1.0       # in the end the disc is found
+
+
+def test_a_slowly_rolling_ball_is_not_a_disc_that_stood_beside_it():
+    """It moves by less than a quarter of its width per frame, so its blob counts as one that was there
+    before: it is the ball's own, not another one."""
+    tr, old = BallTracker(), 0
+    for i in range(40):
+        c = (60 + 3.4 * i, 100.0)
+        det = tr.update(_ball(_wall(), c), i / 60)
+        assert det is not None and not det.predicted and np.linalg.norm(det.px - c) < 1.0
+        old += tr.last.born < i / 60
+    assert old > 10
+
+
+def test_the_other_part_of_the_ball_beside_a_thin_pole_is_still_the_ball():
+    """A pole splits the ball into two blobs, and the tracker measures one. When that one is covered the
+    other was there all along, but the two fit into one ball: the track goes on with it."""
+    r, tr = 10.0, BallTracker(ball_radius_px=10.0)
+    for i in range(24):
+        img = _ball(_wall(), (100, 100), r=r)
+        if i >= 8:
+            img[:, 99:102] = (60, 60, 60)
+        if i >= 16:                                               # now the part the tracker measured is covered
+            side = np.s_[:, :99] if measured < 100 else np.s_[:, 102:]
+            img[side] = (60, 60, 60)
+        det = tr.update(img, i / 60)
+        assert det is not None and np.linalg.norm(det.px - (100, 100)) < 0.8 * r
+        if i == 15:
+            assert abs(det.px[0] - 100) > 0.3 * r and len(tr.prev_cands) + len(tr.prev_all) >= 2
+            measured = det.px[0]
+
+
 def test_a_resting_ball_unseen_for_a_frame_is_not_swapped_for_another_ball():
     """Review R1: a spare ball elsewhere must not take over the track of a ball at rest that is hidden
     for a frame or two (a hand passes over it); the track stays on the ball and follows the throw."""
