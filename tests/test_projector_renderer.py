@@ -402,8 +402,8 @@ class _Nobody:
 
 
 def _loop(room, scene, k, learn, seconds, mtp=MTP):
-    """Errors (cm) of the marker against the true ball when the light lands, NaN where there is none; and of
-    the measured position."""
+    """Errors (cm) of the marker against the true ball when the light lands, NaN where there is none; of the
+    measured position; and, for each frame without the ball in the picture, whether a marker was drawn."""
     sim, H = room
     rend = app.ProjectorRenderer(H, sim.cam)
     log = [(-9.0, None)]
@@ -418,7 +418,7 @@ def _loop(room, scene, k, learn, seconds, mtp=MTP):
             i += 1
         assert rend.light == "learnt"
         t0 += 1 / 60
-    err, ball = [], []
+    err, ball, hidden = [], [], []
     for f in render_clip(scene, sim.cam, 60.0, CLEAN, 11):
         if f.t > seconds:
             break
@@ -429,20 +429,44 @@ def _loop(room, scene, k, learn, seconds, mtp=MTP):
         if f.t < 0.15:
             continue
         true = scene.pos(np.array([f.t, f.t + mtp]))
+        if not f.visible:                                             # out of the picture: nothing to be right about
+            assert rend.ball_m is None
+            hidden.append(out.any())
+            continue
         g = _marker(out)
         ys, xs = np.nonzero(g)
         err.append(np.nan if not g.any() else
                    np.linalg.norm(sim.world_from_proj([[xs.mean(), ys.mean()]])[0] - true[1]) * 100)
         ball.append(np.nan if rend.ball_m is None else np.linalg.norm(rend.ball_m - true[0]) * 100)
-    return np.array(err), np.array(ball)
+    return np.array(err), np.array(ball), np.array(hidden)
 
 
 @pytest.mark.parametrize("k, learn", [(0.0, False), (1.5, True)], ids=["light_not_seen", "brighter_than_the_room"])
 def test_closed_loop(room, k, learn):
     """The bench's camera never sees our light; the wall's does. Both must work."""
-    err, ball = _loop(room, default_scenes(11)["pendulum"], k, learn, 1.2)
+    err, ball, _ = _loop(room, default_scenes(11)["pendulum"], k, learn, 1.2)
     assert np.isfinite(ball).mean() >= 0.95 and np.isfinite(err).mean() >= 0.95
     assert np.nanpercentile(err, 95) < 2.5 and np.nanmedian(err) < 1.0 and np.nanpercentile(ball, 95) < 1.0
+
+
+class _Through:
+    """Rolls out of the picture, is away for a while and comes back."""
+    duration = 2.0
+
+    def pos(self, t):
+        x = 2.6 + 2.5 * np.atleast_1d(np.asarray(t, float))
+        return np.c_[np.where(x > 4.8, 9.6 - x, x), np.full(x.shape, 1.2)]
+
+
+def test_closed_loop_ball_leaves_the_picture_and_returns(room):
+    """Our light goes out with it: no crash, no marker without a ball, and the marker comes back with the ball.
+    Known limit, in the tracker: it takes the size of the ball cut by the picture's edge for the ball's own, and
+    then loses it for a few frames at a time under our light (measured in about 80% of the frames, not all)."""
+    err, ball, hidden = _loop(room, _Through(), 1.5, True, 1.7)
+    assert len(hidden) > 20 and hidden.mean() < 0.2
+    k = np.flatnonzero(np.isnan(ball))                                # never lost before it left
+    assert np.isfinite(ball).mean() > 0.6 and k.min() > 40
+    assert np.isfinite(err[-30:]).any() and np.nanpercentile(err[-30:], 95) < 4.0
 
 
 def test_render_is_cheap(scripted):
