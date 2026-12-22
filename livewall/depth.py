@@ -52,13 +52,24 @@ the ball's distance from the wall varies by less than PLANAR_SD_M (SD over the c
 The camera looks along the wall normal, so the distance from the wall is cam.pos[2] - Z and its SD is
 the SD of the depth Z = f R / r.
 
-  * The clip. A session has no end, so the clip is the last PLANAR_S seconds before the newest pushed
-    frame: longer than what the wall's graph shows (3 s) and than every clip of the bench (3.5 s).
-    Like the graph it scrolls, and it spans gaps in the track; a repeated or late time is left out, a
-    clock that jumps back by more than GAP_S starts a new clip. `t_from`, `t_to` say which frames the
-    answer speaks about. Older frames are forgotten on purpose: once a hand has carried the ball off
-    the wall, "all frames so far" would never be planar again. The price: a steady drift slower than
-    2.6 cm/s (SD 3 cm within PLANAR_S) is not reported, however far it goes in the end.
+  * The clip. A session has no end, so the clip is the last PLANAR_S seconds in which the ball was seen:
+    longer than what the wall's graph shows (3 s) and than every clip of the bench (3.5 s). `t_from`,
+    `t_to` say which frames the answer speaks about.
+      - Only a frame that shows the ball changes the clip. After a throw the answer stays until the ball
+        is seen again; `t_to` says how old it is.
+      - The end of a throw alone varies too little to be found (its last 0.3 s at 0.5 m/s: SD 4 cm). A
+        finished piece of the track (a gap above GAP_S ends it) is therefore kept or dropped as a whole:
+        it goes when the ball has been seen for PLANAR_S after it, not when a glimpse of the ball comes
+        long after it. The piece still going on loses its oldest frames one by one.
+      - A ball not seen for more than PLANAR_S, or a clock that jumps back by more than GAP_S, starts a
+        new clip. A repeated or late time is left out, as for the position.
+    So at most 2 PLANAR_S of frames are stored (8 s x the frame rate). Older frames are forgotten on
+    purpose: once a hand has carried the ball off the wall, "all frames so far" would never be planar
+    again. The price: a steady drift slower than 2.6 cm/s (SD 3 cm within PLANAR_S) is not reported,
+    however far it goes in the end, and just above 3 cm a 4 s clip has less power than a longer one
+    (swing toward the camera, period 2 s, seen for 10 s, depth SD 3.5 / 5 / 6 / 8 cm: called planar in
+    50 / 5 / 0.3 / 0% of 800 runs; with all frames 6 / 0 / 0 / 0%). As in every short clip, the first
+    part of a throw can still look planar: show `detectable_sd_m`, `t_from`, `t_to` with the answer.
   * Radius expected. `radius_px` is the MINOR semi-axis of the ball's image: for a pinhole camera it
     is f R / Z whatever the off-axis angle theta. An area-equivalent (or mean) radius grows off axis
     as 1 / sqrt(cos theta) (+2% at 16 deg, +7.5% at 30 deg) and would read as 7-25 cm of depth change
@@ -123,7 +134,7 @@ from scipy import special    # distribution functions (scipy.stats is ~100x slow
 
 BALL_RADIUS_M = 0.033   # the kit ball; same value the catalogue lists as ball_diameter / 2
 PLANAR_SD_M = 0.03      # planar <=> distance from the wall varies less than this (SD), ACCEPTANCE §2c
-PLANAR_S = 4.0          # ... over this long: the frames `planarity()` keeps and speaks about
+PLANAR_S = 4.0          # ... over this many seconds of seen ball: what `planarity()` speaks about
 PLANAR_ALPHA = 0.05     # one-sided level of the trend test and of the noise upper bound
 LINEARITY_ALPHA = 0.01  # level of the lack-of-fit check (Bonferroni of two tests) guarding "planar"
 POWER = 0.80            # the reported detectable depth SD is the one found with this probability
@@ -405,13 +416,14 @@ def depth_posterior(x, r, fR: float, wall_m: float, *, p_wall=P_WALL) -> DepthPo
 
 class OffPlaneEstimator:
     """Live 3D position of the ball from its image centre and radius (one push per camera frame), and
-    the planarity answer for the last PLANAR_S seconds. `reason` says why the last push returned None
+    the planarity answer for the last PLANAR_S seconds of it. `reason` says why the last push returned None
     ("" if it did not); `p_wall` is the probability, at the last shown position, that the ball is on
     the wall. Memory and time per push do not grow with the session."""
 
     def __init__(self, cam):
         self.cam = cam              # has f_px, cx, cy, pos (camera centre, world m; looks along -z)
-        self._clip = deque()        # (t, radius) of the valid frames `planarity()` speaks about
+        self._runs = deque()        # what `planarity()` speaks about: runs without a gap of (t, radius,
+                                    # seconds the ball was seen until then)
         self._clear()
 
     def _clear(self):
@@ -431,14 +443,23 @@ class OffPlaneEstimator:
         return self._lift(t, centre_px, r)
 
     def _remember(self, t: float, r: float):
-        """Keep the clip of `planarity()`: times increasing, none older than PLANAR_S."""
-        clip = self._clip
-        if clip and t < clip[-1][0] - GAP_S:              # the clock jumped back: a new clip
-            clip.clear()
-        while clip and clip[0][0] < t - PLANAR_S:
-            clip.popleft()
-        if math.isfinite(t) and math.isfinite(r) and not (clip and t <= clip[-1][0]):
-            clip.append((t, r))
+        """Keep the clip of `planarity()`. Only a frame that shows the ball changes it."""
+        if not (math.isfinite(t) and math.isfinite(r)):
+            return
+        runs = self._runs
+        last = runs[-1][-1][0] if runs else -math.inf
+        if t < last - GAP_S or t > last + PLANAR_S:       # the clock jumped back, or long gone: a new clip
+            runs.clear()
+        elif t <= last:
+            return
+        seen = runs[-1][-1][2] + min(t - last, GAP_S) if runs else 0.0
+        if not runs or t > last + GAP_S:
+            runs.append(deque())
+        runs[-1].append((t, r, seen))
+        while len(runs) > 1 and runs[1][0][2] < seen - PLANAR_S:      # a finished run goes as a whole
+            runs.popleft()
+        while runs[-1][0][2] < seen - PLANAR_S:                       # the current one frame by frame
+            runs[-1].popleft()
 
     def _none(self, reason: str):
         self.reason = reason
@@ -517,12 +538,13 @@ class OffPlaneEstimator:
         return off * off > limit ** 2 * (self._noise ** 2 / m + line.radius_mean_var(x[-m:], fR))
 
     def planarity(self) -> PlanarityTest:
-        """Planarity decision on the last PLANAR_S seconds (at the end of a shorter clip: all of it)."""
-        t, r = zip(*self._clip) if self._clip else ((), ())
+        """Planarity decision on the last PLANAR_S seconds in which the ball was seen (at the end of a
+        shorter clip: all of it); see the module docstring."""
+        t, r, _ = zip(*(frame for run in self._runs for frame in run)) if self._runs else ((),) * 3
         return planarity_test(t, r, self.cam.f_px, self.cam.pos[2])
 
     def planar(self) -> bool | None:
-        """Did the ball move in a plane parallel to the wall (2D graphs valid) in the last PLANAR_S s?
+        """Did the ball move in a plane parallel to the wall (2D graphs valid) in the clip?
         None when the radii cannot tell; the reason is in `planarity()`."""
         return self.planarity().planar
 

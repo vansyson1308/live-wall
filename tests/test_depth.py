@@ -316,8 +316,11 @@ def test_nothing_grows_in_an_hour(monkeypatch):
     rng, fps = np.random.default_rng(60), 59.9            # no frame exactly PLANAR_S old: no rounding
     est = OffPlaneEstimator(CAM)
 
+    def count(v):                                         # items in v and in everything in it
+        return len(v) + sum(count(x) for x in v if hasattr(x, "__len__"))
+
     def stored():
-        return {k: len(v) for k, v in vars(est).items() if hasattr(v, "__len__") and k != "reason"}
+        return {k: count(v) for k, v in vars(est).items() if hasattr(v, "__len__") and k != "reason"}
 
     n = int((PLANAR_S + 1) * fps)
     _push(est, np.arange(n) / fps, 0.3, rng)
@@ -326,13 +329,20 @@ def test_nothing_grows_in_an_hour(monkeypatch):
         m.setattr(est, "_lift", lambda t, c, r: None)
         for i, r in enumerate(_radii(np.full(hour, 0.3), rng).tolist()):
             est.push((n + i) / fps, (600.0, 200.0), r)
+            if i == hour // 2:
+                est.push(float("nan"), (600.0, 200.0), r)  # one bad time must not stop the forgetting
         assert stored() == after_seconds
     _push(est, (n + hour + np.arange(n)) / fps, 0.3, rng)
     assert stored() == after_seconds and est.planarity().n == int(PLANAR_S * fps) + 1
     for _ in range(1000):                                 # a clock that stands still or shakes
         est.push(3700.0, (600.0, 200.0), 7.5)
         est.push(3699.95, (600.0, 200.0), 7.5)
-    assert max(stored().values()) <= after_seconds["_clip"]
+    assert max(stored().values()) <= after_seconds["_runs"]
+    with monkeypatch.context() as m:                      # a ball that is found in one frame out of ten
+        m.setattr(est, "_lift", lambda t, c, r: None)
+        for i in range(20000):
+            est.push(4000 + i / 6, (600.0, 200.0), 7.5)
+        assert est.planarity().n <= PLANAR_S / GAP_S + 2   # first and last frame, rounding
 
 
 def test_planarity_speaks_about_the_last_seconds():
@@ -350,7 +360,7 @@ def test_planarity_speaks_about_the_last_seconds():
     assert planarity_test(t, r, F_PX, CAM_Z).planar is not True      # all frames since the start
 
 
-def test_planarity_spans_a_gap_and_forgets_a_ball_that_is_gone():
+def test_planarity_spans_a_gap():
     rng = np.random.default_rng(62)
     est = OffPlaneEstimator(CAM)
     t = np.concatenate([np.arange(60), np.arange(90, 150)]) / FPS    # half a second without the ball
@@ -358,10 +368,48 @@ def test_planarity_spans_a_gap_and_forgets_a_ball_that_is_gone():
     res = est.planarity()
     assert res.planar is False and (res.n, res.t_from, res.t_to) == (120, 0.0, t[-1])
     assert res == planarity_test(t, r, F_PX, CAM_Z)
-    for i in range(int((PLANAR_S + 0.1) * FPS)):                      # frames go on, no ball in them
-        est.push(t[-1] + (i + 1) / FPS, None, None)
-    res = est.planarity()
-    assert res.planar is None and res.n == 0 and "too few" in res.reason and math.isnan(res.t_to)
+
+
+@pytest.mark.parametrize("fps", [30, 60, 120])
+def test_answer_about_a_throw_stays_while_the_ball_is_gone(fps):
+    """0.5 m/s off the wall for 1 s. Its last frames alone would look planar: they must never be all that
+    is left, neither while nothing is seen nor when the ball is glimpsed again."""
+    rng = np.random.default_rng(64)
+    for back in np.arange(3.2, PLANAR_S, 0.1):
+        est = OffPlaneEstimator(CAM)
+        t = np.arange(fps) / fps
+        t = t[(t < 0.5) | (t > 0.65)]                                  # not found for 0.15 s in between
+        _push(est, t, 0.05 + 0.5 * t, rng)
+        end = est.planarity()
+        assert end.planar is False and end.n == len(t)
+        for i in range(1, int(back * fps)):
+            est.push(t[-1] + i / fps, None, None)
+            assert i % (fps // 5) or est.planarity() == end
+        for i in range(3):
+            _push(est, [t[-1] + back + i / fps], 0.3, rng)
+            res = est.planarity()
+            assert res.planar is not True and res.t_from == 0.0
+    _push(est, [res.t_to + PLANAR_S + 0.1], 0.3, rng)                   # not seen for longer: a new clip
+    assert est.planarity().n == 1
+
+
+def test_a_finished_throw_is_forgotten_as_a_whole():
+    rng = np.random.default_rng(65)
+    est = OffPlaneEstimator(CAM)
+    throw, wall = np.arange(60) / FPS, 1.5 + np.arange(int(5 * FPS)) / FPS
+    _push(est, throw, 0.05 + 0.5 * throw, rng)
+    kept, after = 0, []
+    for ti in wall:
+        _push(est, [ti], 0.0, rng)
+        res = est.planarity()
+        if res.t_from == 0.0:
+            kept += 1
+            assert res.planar is not True
+        else:
+            assert res.t_from >= wall[0]                               # nothing of the throw is left
+            after.append(res.planar)
+    assert kept == pytest.approx(PLANAR_S * FPS, abs=2)
+    assert np.mean([p is True for p in after]) > 0.5 and False not in after
 
 
 def test_clock_that_jumps_back_starts_a_new_clip():
