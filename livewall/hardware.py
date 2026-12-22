@@ -21,9 +21,10 @@ answer is real delay and stays in. `app --g2g --log FILE` writes when each press
 counts; `g2g --log FILE` finds the time shift between the two clocks that fits most presses and leaves out
 the marked ones. A log that does not fit the film leaves nothing out, and the output says so.
 
-Delay for `app --projector`. --motion-to-photon-ms takes the median of `g2g --video`. The two are not the same thing:
-a press waits half a camera frame on average for the camera (8 ms at 60 fps), and no tracker runs in the latency
-test (its time per frame is printed at the end of `app --projector`). The two differences nearly cancel.
+Delay for `app --projector`. --motion-to-photon-ms takes the median of `g2g --video`. The two are not the same
+thing: a press waits half a camera frame on average for the camera (8 ms at 60 fps), and no tracker runs in the
+latency test (its time per frame is printed at the end of `app --projector`). The two differences nearly cancel
+(calculated, not measured).
 
 Not tested on hardware: the positions of the screens (Windows API, xrandr) and full screen on a second one. The
 screens found are printed; --display-pos X,Y sets the position by hand.
@@ -554,6 +555,9 @@ def latency_lines(res: dict, made: int | None = None, log: dict | None = None) -
                 f"SD {ms.std(ddof=1) if len(ms) > 1 else float('nan'):.1f} (AC-6.3), max {ms.max():.1f}",
                 f"p95 with the {silent} unanswered presses as infinitely late: "
                 + (f"{both:.1f} ms" if np.isfinite(both) else "infinite")]
+        if made != s["n_presses"] or s["may_be_too_good"]:
+            out.append("NOT A GATE RESULT YET: AC-6.2 and AC-6.3 need the number of presses really made, the same "
+                       "number in the film, and a check of every \"may be too good\" below")
     if res["reason"]:
         out.append(f"REFUSED: {res['reason']}: no latency can be told from this film")
         if res["reason"] == "capture_rate_unknown":

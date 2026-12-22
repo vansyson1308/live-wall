@@ -449,7 +449,11 @@ def test_latency_report_counts_unanswered_presses_as_infinitely_late():
     assert text.count("too short maybe") == 1 and "warning: w1" in text and "no tracker ran" in text
     assert "clock: 240.0 fps (tag), wall on a 60.0 Hz grid, confirmed" in text
     text = "\n".join(hardware.latency_lines(_film([50.0] * 10 + [None])[0]))
-    assert "as infinitely late: infinite" in text and "--presses N" in text
+    assert "as infinitely late: infinite" in text and "--presses N" in text and "NOT A GATE RESULT YET" in text
+    for made, doubt, final in ((10, [], True), (9, [], False), (10, ["d"], False)):
+        res, _ = _film([50.0] * 10)
+        res["summary"]["may_be_too_good"] = doubt
+        assert ("NOT A GATE" not in "\n".join(hardware.latency_lines(res, made))) == final
     text = "\n".join(hardware.latency_lines(_film([50.0] * 10 + [None], {10: "led_double_rise"})[0], 11))
     assert "the 0 unanswered presses as infinitely late: 50.0 ms" in text and "led_double_rise" in text
     assert "WARNING" not in text
