@@ -299,9 +299,11 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Gate: AC-1.8 `S3_occlusion.max_loss_run` <= 6. It passes on seeds 0, 2000 and 1000. By the sign-off rule of D-022 (at least 9 of 10 unseen sets) it holds on the first list drawn (9 of 10) and
   not on the second (8 of 10). The three failing sets have 7 lost frames: 1742638, 1532378, 1700110.
 - What happens there: the pendulum hangs almost entirely behind the arm (22, 31 and 60 of 210 frames count as visible, that is at least 40 % free). The ball is missed while about half of it is free:
-  1532378 for 7 frames in one look (48–57 % free), the other two for the first 5 frames of the clip (about 40–60 %) and 2 more when it comes out again. AC-1.7 fails in two of these sets for the same reason.
+  1532378 for 7 frames in one look (40–49 % free, just over the referee's limit), the other two for the first 5 frames of the clip (46–67 %) and 2 more when it comes out again (43–71 %). AC-1.7 fails in two of these sets for the same reason.
 - Not from round 3: the main before it (d7ef42f) gives the same values in all three. Nothing false is shown in any of them.
 - How often: on 100 other sets (962000–962199, pendulum clips only, run once) 1 fails AC-1.8 and AC-1.7: 962117. Its cause is another one: a sliver of the ball is the first thing in view, its size is learnt
   (3.7 px, the ball has 7.1) and the ball in plain view is refused for 17 frames.
 - With the known radius, as the app runs: 1700110 passes with 6 frames, the others keep their 7, 7 and 17. A repair for 962117 is described in PROGRESS.md ("track, first size"); in the bench it could not be seen (Q-24).
-- Ask: does AC-1.8 hold? 3 of the 20 and 1 of the 100 fail. My proposal: yes, with the first learnt size as the next round.
+- Ask: does AC-1.8 hold? By the letter of the rule not on the second list. In all 4 of 120 sets fail, but 3 of 20 and 1 of 100 fit together badly (chance about 1.4 %), so the true rate is not well known.
+  My proposal: accept it for now, because nothing false is shown and the frames are at the edge of what counts as visible, and draw ten new sets after the next tracking round. That round has two separate
+  points: a ball that is half free beside an arm is not taken at once (the three sets above; not understood yet why the outline of #38 does not take it), and the first learnt size (962117).

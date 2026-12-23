@@ -151,5 +151,6 @@ Round 2:
 ## Next
 Every software gate of M1–M5 passes on seeds 0 and 2000, and the backlog of D-022 is done. On unseen seeds AC-1.8 is the weakest (Q-25).
 1. The owner: hardware session 1 (calibration, latency), results in `reports/HW_<date>.md`; the answers to Q-19…Q-25.
-2. For AC-2.6, AC-1.8 and AC-1.13 on unseen seeds: hold the first learnt size against the known radius ("track, first size" above). It shows in the app; in the bench only if the owner says yes to Q-24.
+2. For AC-2.6 and AC-1.13 on unseen seeds, and S3 962117: hold the first learnt size against the known radius ("track, first size" above). It shows in the app; in the bench only if the owner says yes to Q-24.
+   For AC-1.8 (Q-25) this does not help: in 1532378, 1700111 and 1742639 no size is learnt yet. Find out first why a ball that is half free beside the arm is not taken there, with and without the outline.
 3. Then the speed on a wood-coloured wall (1.3 s per frame) and hands, the latter with filmed hands.
