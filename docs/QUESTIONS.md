@@ -294,3 +294,14 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Example: S3 seed 4000 (a pendulum that starts half hidden behind the arm) shows the ball in 89 % of the frames without the radius and in 100 % with it; S2 seed 12001 77 % and 100 %.
 - Ask: should the bench give the tracker the radius of `make_wall_camera()` (a calibration is always there before a session), or score both? `bench.py` is protected, so this is yours. The gates
   would get easier in the rare hard clips, therefore a decision for DECISIONS.md and not a repair.
+
+## Q-25 (2026-12-23) AC-1.8 on unseen seeds: one frame too many in 3 of 20 sets
+- Gate: AC-1.8 `S3_occlusion.max_loss_run` <= 6. It passes on seeds 0, 2000 and 1000. By the sign-off rule of D-022 (at least 9 of 10 unseen sets) it holds on the first list drawn (9 of 10) and
+  not on the second (8 of 10). The three failing sets have 7 lost frames: 1742638, 1532378, 1700110.
+- What happens there: the pendulum hangs almost entirely behind the arm (22, 31 and 60 of 210 frames count as visible, that is at least 40 % free). The ball is missed while about half of it is free:
+  1532378 for 7 frames in one look (48–57 % free), the other two for the first 5 frames of the clip (about 40–60 %) and 2 more when it comes out again. AC-1.7 fails in two of these sets for the same reason.
+- Not from round 3: the main before it (d7ef42f) gives the same values in all three. Nothing false is shown in any of them.
+- How often: on 100 other sets (962000–962199, pendulum clips only, run once) 1 fails AC-1.8 and AC-1.7: 962117. Its cause is another one: a sliver of the ball is the first thing in view, its size is learnt
+  (3.7 px, the ball has 7.1) and the ball in plain view is refused for 17 frames.
+- With the known radius, as the app runs: 1700110 passes with 6 frames, the others keep their 7, 7 and 17. A repair for 962117 is described in PROGRESS.md ("track, first size"); in the bench it could not be seen (Q-24).
+- Ask: does AC-1.8 hold? 3 of the 20 and 1 of the 100 fail. My proposal: yes, with the first learnt size as the next round.

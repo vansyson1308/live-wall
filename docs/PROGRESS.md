@@ -5,10 +5,12 @@ Update after every merge. A fresh session reads this first and continues from "N
 ## Status (main)
 - **Round 3** (owner's D-022, from main d7ef42f, 2026-12-22; machine: 4-core Xeon 2.1 GHz VM). At the start 65 pass / 2 fail on seed 0 (AC-5.12, 5.14) and
   64 / 3 on `--seed-start 2000` (5.12, 5.13, 5.14). Since #36: **67 pass / 0 fail / 0 missing** / 3 skip-machine(PASS) / 8 pending hw on both.
+- **Main now (6b6bcfb, 2026-12-23): the same, 67 / 0 / 0 on seeds 0 and 2000.** The backlog of D-022 is done (#34–#38), #39 came on top. 20 unseen seed sets, two lists of ten: AC-1.9 and AC-5.15 0 on all, every gate
+  on at least 9 of 10 of each list except AC-1.8 on the second (8 of 10, Q-25). Table in HANDOFF.md, section 2. These 20 sets are used up: draw new ones for the next sign-off.
 - **Round 2** (from main 9d98c74, 2026-12-21; machine: 4-core Xeon 2.3 GHz VM). Baseline seed 0 and
   --seed-start 2000: 50 pass / 5 fail / 7 missing / 3 skip-machine(PASS) / 8 pending hw. Open at the start: AC-2.16–2.18,
   3.9, 5.3 (FAIL); 3.10–3.12, 5.8–5.11 (MISSING).
-- Main now (681c050): **62 pass / 0 fail / 0 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0, 1000 and 2000: every software gate of
+- Main after round 2 (681c050): **62 pass / 0 fail / 0 missing** / 3 skip-machine(PASS) / 8 pending hw on seeds 0, 1000 and 2000: every software gate of
   M1–M5 passes.
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
@@ -98,12 +100,13 @@ Round 3:
 - track, hands: a dark skin tone (BGR 40,75,130, made up by qc) is taken for the ball as long as it is in view (27 of 27 drawn clips), and one before an orange poster for about a second (30 of 30); a hand in warm light (saturation 140–165) that closes over the
   ball is shown as the ball in 231–552 of 1350 frames. Needs filmed hands, not more drawn ones.
 - track, first size (next thing to try for AC-2.6 and AC-1.13): in S2 951081 (false-lock rate 5.1 %) and 930165 (AC-2.6 0.564) the first sighting is a scrap of the ball inside the poster, its size is
-  learnt (4.1 and 2.6 px instead of 7) and the whole ball is refused after that. The known radius of #38 does not cure them. To try: hold the first learnt size against the known radius (this shows only in the
+  learnt (4.1 and 2.6 px instead of 7) and the whole ball is refused after that. The known radius of #38 does not cure them. S3 pendulum 962117 is the clearest case: a sliver beside the arm, 3.7 px learnt instead of 7.1, then the ball in plain view is
+  refused for 17 frames, with the known radius too. To try: hold the first learnt size against the known radius (this shows only in the
   app, Q-24). 8 of the 13 clips that still fail AC-2.6 (of 3200) are such late first sightings in front of the poster.
 - kinematics: `LiveKinematics.max_gap_s` = 0.05 is exactly 3 frames at 60 fps, so float rounding decides whether two lost frames restart the velocity window.
 - track, weak clips on main found by qc: S2 projectile 660112 (availability 0.128: a hand in the ball's colour range takes the track; 0.846 with the known radius), S4 free_fall 660109
-  (0.683), S3 pendulum 1742639 (0.682: the ball is in view in only 22 of 210 frames and missed in the first five), S2 projectile 1717890 (0.859: not shown in its first
-  11 frames, at rest). The known radius cures neither of the last two.
+  (0.683), S3 pendulums 1532378 and 1700111 (7 frames missed while about half of the ball is free beside the arm, Q-25) and 1742639 (0.682: the ball is in view in only 22 of 210 frames and missed in the first five), S2 projectile 1717890 (0.859: not shown in its first
+  11 frames, at rest). The known radius cures neither of the last two nor 1532378: ask why the outline is not taken there.
 - referee: the bench builds its tracker without a radius, so S1–S5 cannot see what the calibration gives the app (Q-24).
 - projector: estimate the delay from the ring, which the camera sees (Q-20).
 - hardware: the comparison of position log and film as a command (Q-23).
@@ -145,7 +148,7 @@ Round 2:
 - One worktree per round under ../wt/<branch>; reviewer and qc get their own read-only checkouts.
 
 ## Next
-Every software gate of M1–M5 passes on seeds 0 and 2000, and the backlog of D-022 is done. @@NEXTSETS@@
-1. The owner: hardware session 1 (calibration, latency), results in `reports/HW_<date>.md`; the answers to Q-19…Q-24.
-2. For AC-2.6 and AC-1.13 on unseen seeds: hold the first learnt size against the known radius ("track, first size" above). It shows in the app; in the bench only if the owner says yes to Q-24.
+Every software gate of M1–M5 passes on seeds 0 and 2000, and the backlog of D-022 is done. On unseen seeds AC-1.8 is the weakest (Q-25).
+1. The owner: hardware session 1 (calibration, latency), results in `reports/HW_<date>.md`; the answers to Q-19…Q-25.
+2. For AC-2.6, AC-1.8 and AC-1.13 on unseen seeds: hold the first learnt size against the known radius ("track, first size" above). It shows in the app; in the bench only if the owner says yes to Q-24.
 3. Then the speed on a wood-coloured wall (1.3 s per frame) and hands, the latter with filmed hands.
