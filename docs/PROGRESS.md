@@ -110,6 +110,7 @@ Round 3:
 - referee: the bench builds its tracker without a radius, so S1–S5 cannot see what the calibration gives the app (Q-24).
 - projector: estimate the delay from the ring, which the camera sees (Q-20).
 - hardware: the comparison of position log and film as a command (Q-23).
+- app.py: `NO_GUI_HELP` tells the user to remove only the headless OpenCV. If `opencv-python` is there already, `cv2` is broken after that: both have to be removed before `pip install opencv-python`.
 Round 2:
 - depth.py: before the app uses it, measure the real radius bias (a +3% bias shows a ball rolling on the wall 7 cm off it) and expose an uncertainty.
   (The memory is bounded since #34.)

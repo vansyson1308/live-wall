@@ -7,8 +7,9 @@ Read this first, then `docs/PROGRESS.md` (what was tried, what is left). Rounds 
   (AC-5.12 to 5.15) included. CI also passes on its hidden seeds (`--seed-start 1000`).
 - On 20 unseen seed sets everything holds by your sign-off rule except **AC-1.8: 9 of 10 on the first list, 8 of 10 on the second** (section 2, Q-25).
 - Round 3 did your backlog of D-022: the marker is a ring that leaves the ball unlit (#36), bounded memory for the depth (#34), `scale-check` for the metres of
-  the wall (#35), the position log (#37), the ball's radius for the tracker (#38). One more came out of the unseen seeds: the ball stays measured where a hand or a poster touches it (#39, AC-2.6).
+  the wall (#35), the position log (#37), the ball's radius for the tracker (#38). One more came out of the unseen seeds: the ball is lost less often where a hand or a poster touches it (#39, AC-2.6).
 - **Everything is simulated.** No real webcam, phone film or projector was available.
+- These parts pass their gates but are not in the app yet: walk mode (key m shows only a notice), sketch to simulation, the study runner, depth.
 - `MILESTONE` (M4), `reports/RATCHET.json` and the protected files are untouched; raising them is yours.
 
 ## 2. Gate table
@@ -91,8 +92,8 @@ The 8 gates of M6 (AC-6.1 to 6.8) need the hardware. There are commands now for 
 AC-6.5, 6.7 and 6.8 have none.
 
 ### Unseen seeds (your sign-off rule: seed 0 and at least 9 of 10 unseen sets; AC-1.9 and AC-5.15 on every set)
-Two lists of ten seed starts, drawn at random and written down before any look; the whole bench ran on all 20 with main 6b6bcfb. Nobody tuned on them. For #39 the builder looked at the causes in two sets of
-the first list (1398914, 1742638), so the second list is the cleaner one.
+Two lists of ten seed starts, drawn at random and written down before any look; the whole bench ran on all 20 with main 6b6bcfb. Nobody tuned on the
+second list. #39 was built after a look at two sets of the first (1398914, 1742638), so the 10 of 10 of the first list for AC-2.6 is not an unseen result.
 
 | Gate | First list | Second list | Sets that fail |
 |---|---|---|---|
@@ -114,7 +115,7 @@ are allowed. On 100 other sets (962000–962199, pendulum clips only) 1 fails. N
 pip install -e ".[dev]"
 ```
 ```bash
-pip uninstall -y opencv-python-headless
+pip uninstall -y opencv-python opencv-python-headless
 ```
 ```bash
 pip install opencv-python
@@ -122,8 +123,8 @@ pip install opencv-python
 ```bash
 python -m livewall app --webcam 0
 ```
-- The second and third command are needed because the project installs the headless OpenCV, which cannot open windows. A later `pip install -e .` can bring it
-  back; then repeat the two lines.
+- The second and third command are needed because the project installs the headless OpenCV, which cannot open windows. After every later `pip install -e .` run both again,
+  exactly as written. Both packages must be removed: they share their files, and with only the headless one removed `cv2` is left broken (the last HANDOFF had it wrong).
 - Keys: **q** or **Esc** quit, **m** changes the mode, **h** latency display, **f** full screen.
 - Without `--calib` the scale is a guess (the picture is taken as a wall 4 m wide, `--wall-width-m`) and the picture says UNCALIBRATED.
 - Check speed and picture size without a window: `python -m livewall app --webcam 0 --headless --max-frames 300`.
@@ -131,6 +132,8 @@ python -m livewall app --webcam 0
 
 ## 4. With a projector
 Follow `docs/HARDWARE_RUNBOOK.md`. In short:
+
+**First find the number of the USB webcam.** On a laptop with a camera of its own it is usually 1, not 0. Then add `--webcam 1` in steps 1 and 3; steps 2 and 4 take it from `room.json`.
 
 1. **Calibrate.** Click the four tape marks (3 x 1.5 m), bottom left first, then bottom right, top right, top left. Other distances: `--marks-m W,H`.
 ```bash
@@ -151,35 +154,38 @@ python -m livewall app --g2g --display 1 --log presses.json
 ```bash
 python -m livewall g2g --video film.mp4 --presses 50 --log presses.json
 ```
-4. **The marker on the ball**, with the median of step 3 in place of 60, and a file for the positions.
+   A second run writes over `presses.json`: give every run its own name.
+4. **The marker on the ball**, with the median of step 3 in place of 60, and a file for the positions. Every start needs a new file name; an old log is not overwritten.
 ```bash
 python -m livewall app --projector room.json --display 1 --motion-to-photon-ms 60 --log-positions roll.csv
 ```
 
 - The marker is a green ring round the ball; the ball inside it stays dark. Nothing has to be learnt, the ring does not blink, key l is gone.
 - **Swing the ball evenly first.** If the ring trails behind it the delay is set too short, if it runs ahead too long. The app does not warn of a wrong delay.
-- "Too much of the ball's colour here": something orange, yellow, red or wooden is behind the ball, or an open palm. Hold the ball in the fingers.
+- "Too much of the ball's colour here": something orange, yellow, red or wooden is behind the ball, or an open palm, or the ball is far in front of the wall. Hold the ball in the fingers.
 - `--display 1` is the second screen. If the picture lands on the wrong one: `--display-pos=X,Y` (with the `=`). On a Mac always, because the program cannot find
   the screens there.
-- Another webcam than the first one: `--webcam 1` in steps 1 and 3; the others take it from `room.json`.
 - The projector's own settings (game mode, input, keystone) are part of the delay: film in the mode in which the marker will run. After a change of keystone or
   picture size calibrate again.
 
 What to look at first, because it could not be tried here:
 1. Whether the picture lands on the right display and fills it.
-2. Whether the camera delivers 60 fps at 1280x720 and the laptop keeps up (`--headless` line of section 3; below 55 fps add `--width 960 --height 540` to every command).
+2. Whether the camera delivers 60 fps at 1280x720 and the laptop keeps up (`--headless` line of section 3, with the number of the USB webcam). Below 55 fps add
+   `--width 960 --height 540` to every command that opens the webcam, not to `g2g --video`.
 3. The real delay from motion to light, before you judge the marker.
 
 ## 5. Comparing the position log with a film (AC-6.4)
 The log has one row per camera picture: time, measured position, status, the marker's position and the time it is for. A film has another clock, so one time offset per
 film has to be found, and how it is found decides whether the result is honest: fitted on the smallest distance, a log that is 3 cm off reads 0.4 cm on a one-way roll.
 
+**Steps 5 to 7 need a script that is not in the repository (Q-23).** In the session record films and logs as in steps 1 to 4; the evaluation can follow later.
+
 1. Phone right next to the webcam (within 10 cm), on a tripod, 240 fps, the four corner marks in view. 50 cm to the side adds about 1.7 cm for a ball 10 cm in front of the wall.
 2. One start of the app, one log and one film (under 1 minute) per kind of motion. In every film the ball must also **turn back or fly**: there and back, a pendulum or a throw.
-3. Once per session make the computer very busy for a second while the app runs. Then look at the column `waited_for_picture_ms`: its smallest value must be below a quarter of its median. If it
-   is not, the log cannot be used: calibrate with a smaller picture and repeat. If it is, leave out every row in which the column is empty or below half of the median, and write down their
+3. In **every** log (every start of the app) make the computer very busy for a second once. Then look, in that log, at the column `waited_for_picture_ms`: its smallest value must be below a quarter
+   of its median. If it is not, although the computer was busy, the log cannot be used: calibrate with a smaller picture and repeat. If it is, leave out every row in which the column is empty or below half of the median, and write down their
    share: those pictures are older than their time says (up to 29 ms after a hiccup, that is 9 cm at 3 m/s).
-4. Ball at rest on the marks: compare `measured_x_m`, `measured_y_m` with the tape. This needs no clock.
+4. Ball at rest on the 2 other marks (not only on the four corners, from which the calibration was made): compare `measured_x_m`, `measured_y_m` with the tape. This needs no clock.
 5. Choose the film frames before looking at the log: every n-th with the ball in view, 200 in all. Click the ball's centre, get metres from the same four marks, and take the time from the
    original film file, not from frame number / 240.
 6. Fit ONE time offset per film, on the part where the ball turns back or flies: the offset at which the distance between the two paths is most constant. That constant distance is an error
@@ -190,6 +196,8 @@ film has to be found, and how it is found decides whether the result is honest: 
 9. A spreadsheet with a decimal comma must import the file with English number format, or 1.2345 is read as 12345.
 
 ## 6. Changes I propose for the runbook (your file, not edited)
+- **Section 0, installation:** `pip uninstall -y opencv-python opencv-python-headless`, then `pip install opencv-python`. As it stands now, a second pass leaves `cv2` broken.
+- **Section 0, webcam:** the check needs the number of the USB webcam (often `--webcam 1`), and "every command" is "every command that opens the webcam".
 - **Section 0:** 4 plain white A4 sheets instead of 2. A white, grey or light blue wall: in front of yellow, orange, red and wooden walls the ring is not shown (Q-19).
 - **Section 0, room light:** "twice as bright" is no longer needed for the marker. In simulation the ring was shown in 100 % of the frames from 0.25 to 3 times the room
   light, at most 1.4 cm off. Not full daylight still holds, for the picture itself.
@@ -199,12 +207,13 @@ film has to be found, and how it is found decides whether the result is honest: 
 
 ## 7. Known limits
 **Marker**
+- A marker can stay for a moment after the ball is gone, where an open palm is behind it: 64 frames in 300 clips drawn for this (`LOOP`, AC-5.15, has 0 on all sets).
 - Nothing warns of a wrong delay (Q-20). 20 ms too short with a partly covered ball: markers in 73 % of the frames, up to 19 cm off.
 - Bounces cannot be predicted 60 ms ahead: up to 37 cm off for a moment, the same as without any light.
-- A ball thrown out of a hand of saturated skin colour gets its first marker after 100 to 167 ms.
-- A ball held 0.2 to 0.4 m in front of the wall: once the ring is 4 cm off, markers in 91 to 93 % of the frames, 8 to 11 % of them more than 2 cm off.
+- A ball thrown out of a hand of saturated skin colour gets its first marker after 100 to 167 ms (17 to 100 ms with the disc of round 2; qc of #36).
+- A ball held 0.2 to 0.4 m in front of the wall: the light lands beside it. From 4 cm beside it on, markers in 91 to 93 % of the frames, 8 to 11 % of them more than 2 cm off.
 
-**Scale check:** a camera that darkens its picture after the white was clipped (7 of 20 wrong rooms OK with strong overexposure), a clear plastic sleeve, and paper
+**Scale check:** a lens that bends straight lines by 3 % (a wide webcam may): 30 % of the rooms that are really 2.94 m wide instead of 3.00 are called OK, and 34 % of the right ones get CHECK THE MARKS. Also a camera that darkens its picture after the white was clipped (7 of 20 wrong rooms OK with strong overexposure), a clear plastic sleeve, and paper
 that is hardly brighter than the wall with one mark 5 cm off (about 1 room in 20 to 40 OK) get past it.
 
 **Position log (#37):** the camera's own delay is not in it (the time offset of the film takes it in). A row can be late when the whole computer stood still. A webcam driver that needs 2 ms or more to hand out a
@@ -216,21 +225,25 @@ picture makes the rule of section 5 refuse sessions that were good, and from 6 m
 with a colour wheel can read 2 to 3 ms too short: treat a p95 of 56 to 60 ms as undecided. Film in SDR.
 
 **Tracking** ("as before": it was so before this round)
-- A ball that is half hidden, or touches an orange poster, when it is first seen is now found at once in most clips (#38, needs a real calibration). Not where an arm in warm light has the ball's
+- A ball that is half hidden, or touches an orange poster, when it is first seen is shown in more of the frames (#38, needs a real calibration): half behind an arm 89 → 97 %, touching an orange poster 79 → 91 %. Not where an arm in warm light has the ball's
   colour itself, and not with another ball than the kit's (radius 3.3 cm).
-- An orange bar with a round end of about the ball's width, half covered by an arm when it comes into view, is taken for the ball: 8 of 72 clips, 5 of them for the whole clip.
+- An orange bar with a round end of about the ball's width, half covered by an arm when it comes into view, is taken for the ball: in 32 of 72 clips already before this round, now in 8 more, 5 of them for the whole clip.
   A larger orange disc beside the ball is taken for it too (as before). Keep both out of the room.
-- After a half hidden start the marker can jump up to 12.6 cm beside the ball for a few frames (1 of 24 clips), and after a complete cover the track can go on with the hand (6 of 32 clips; after a whole
-  first view as before).
+- After a half hidden start the marker can jump up to 12.6 cm beside the ball for a few frames (1 of 24 clips), and after a complete cover the track can go on with the hand: 176 more
+  wrong frames in 6 of 32 clips, on top of 847 before this round.
 - When the first thing in view is only a sliver of the ball (coming out from behind an arm or lying in front of an orange poster), its size is learnt too small and the whole ball is refused after that: in
-  one clip a ball in plain view was not shown for 17 frames. Also with a real calibration, and as before. It is rare (1 of 200 pendulum clips) and the first thing to repair next.
-- Skin: a hand in warm light, or dark skin in a tone that qc made up, can be taken for the ball while it is in view (as before). Look at it with real hands in the first session.
+  one clip a ball in plain view was not shown for 17 frames. In front of a poster the scrap itself can be shown in the wrong place (S2 seed 951081: 5.1 % of the
+  frames, AC-1.13 allows 1 %). Also with a real calibration, and as before. It is rare (1 of 200 pendulum clips) and the first thing to repair next.
+- Skin: a hand in warm light, or dark skin in a tone that qc made up, can be taken for the ball while it is in view (as before). A hand that closes over the ball is followed a little
+  longer since #39 in single clips (the worst of 224: 5 → 46 frames). Look at it with real hands in the first session.
 - Without a ball in the picture, orange things can be shown as one: a poster that swings (342 frames in 48 clips), or 4 hands and 3 orange posters at once (50 of 192 clips), as before.
-- A wall whose colour is close to the ball's (light wood): about 1.3 s per frame (as before). A very large orange poster (480 × 280 px): 25 ms per frame (as before).
+- A wall whose colour is close to the ball's (light wood): about 1.3 s per frame (as before). A very large orange poster (480 × 280 px): 25 to 38 ms per frame (as before, reviews of #39).
+  While a half hidden ball is followed beside a poster: 23 ms instead of 11 (#38). 60 fps leave 16.7 ms.
+- Large red posters: the ball is seen in 0 to 27 % of the frames (as before).
 
 ## 8. Rules: what you should know
 - `livewall/feasibility.py` holds reference solutions (D-009) and builders must not read it. In round 3 some commands touched it. One showed lines of it: a search of the builder of #34 was too
-  wide and printed three imports, one registry import and one line that appends clip metrics; the reviewer of #34 judged the change to be the builder's own work. The others showed nothing: three
+  wide and printed three imports, one registry import and one line that appends clip metrics; the reviewer of #34 judged the change to be the builder's own work. The PR text of #34 does not mention this search. The others showed nothing: three
   builders (#35, #37, #38) counted lines with `wc -l livewall/*.py`, two searches (builder of #38, qc of #37) ran over it, and copies of the whole package folder for tests contained it. All reported it themselves.
 - The commit message of #35 on main names the options of `scale-check` wrongly (my mistake). Right: `--calib room.json`, `--image wall.png`.
 

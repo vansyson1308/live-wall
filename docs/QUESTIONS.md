@@ -275,8 +275,8 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Gate: AC-6.6 `HW.autoscale_vs_tape_rel_err` <= 0.02. The marks are 3 x 1.5 m apart. When the long side was really 2.94 m (2 % off), the scale over all edges is off by
   only 1 % and passes, although every horizontal distance is 2 % wrong.
 - `scale-check` (#35) therefore prints three rows (along the wall, up and down, all edges) and says OK only when all three are within 2 % with their intervals.
-  In simulation 0 of 498 rooms more than 2 % off were called OK, and 148 of 160 right rooms with clear paper were.
-- It needs 4 sheets, one near each mark, half lying and half upright. With the 2 of the runbook it can only answer CANNOT TELL.
+  In simulation 0 of 498 rooms more than 2 % off were called OK (strong overexposure, faint paper and a lens that bends lines excepted, HANDOFF section 7), and 148 of 160 right rooms with clear paper were.
+- It needs 4 sheets, one near each mark, half lying and half upright. With the 2 of the runbook it can never answer OK.
 - Ask: does AC-6.6 mean "all edges" or the worse of the two directions? My proposal: the worse one, and 4 sheets in section 0.
 
 ## Q-23 (2026-12-22) AC-6.4: the measured position or the marker, and should the comparison be a command?
