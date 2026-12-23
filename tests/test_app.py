@@ -52,6 +52,24 @@ def test_run_shows_wall_metres_with_a_calibrated_wall(clip):
     assert np.median(err) < 0.02          # metres, clean clip
 
 
+def test_only_a_real_calibration_tells_the_tracker_how_large_the_ball_is(clip, monkeypatch):
+    """The uncalibrated view assumes a wall width: a radius from it could be wrong by any factor."""
+    cam, fr = clip
+    asked, make = [], app.make_tracker
+    monkeypatch.setattr(app, "make_tracker", lambda *a: asked.append(make(*a)) or asked[-1])
+    app.run(iter(_src(fr[:1])), headless=True, max_frames=1)
+    app.run(iter(_src(fr[:1])), headless=True, max_frames=1, wall=cam)
+    app.run(iter(_src(fr[:1])), headless=True, max_frames=1, wall=lambda w, h: cam)
+    corners = np.float32([[0, 0], [app.PROJ_W, 0], [app.PROJ_W, app.PROJ_H], [0, app.PROJ_H]])
+    wall = np.float32(cam.to_img([[0.5, 2.0], [3.5, 2.0], [3.5, 0.3], [0.5, 0.3]]))
+    app.ProjectorRenderer(cv2.getPerspectiveTransform(corners, wall), cam, ball_radius_m=0.05)    # always calibrated
+    mid = cam.to_img([[cam.width_m / 2, cam.height_m / 2]])[0]
+    assert not hasattr(asked[0], "wall_r")
+    r = [None] + [t.wall_r(mid) for t in asked[1:]]
+    assert r[1] == r[2] == pytest.approx(0.033 * cam.px_per_m(), rel=0.03)
+    assert r[3] == pytest.approx(r[1] * 0.05 / 0.033)
+
+
 def test_run_stops_at_max_frames_without_overconsuming(clip):
     _, fr = clip
     pulled = []
