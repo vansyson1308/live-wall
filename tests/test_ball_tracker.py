@@ -137,6 +137,149 @@ def test_ghost_where_the_ball_rested_is_told_from_the_ball():
     assert not learnt_clean.is_ghost(frame(True), 1.0, 0, 0, comp, poster.astype(np.float32), 4.0)
 
 
+def _hand(img, c):
+    cv2.ellipse(img, (int(c[0]), int(c[1])), (int(1.6 * R), int(2.2 * R)), 20, 0, 360, WARM_SKIN, -1)
+    return img
+
+
+def test_a_poster_uncovered_by_a_hand_is_learnt_at_once_but_a_ball_on_it_is_not():
+    poster, roi = np.array((40, 95, 215), np.uint8), (0, 0, 80, 80)
+    plain = np.empty((80, 80, 3), np.uint8)
+    plain[:] = poster
+    hand = _hand(plain.copy(), (40, 40))
+    spot = (hand != plain).any(2)
+    bg = _LocalBackground()
+    for _ in range(20):                                          # the hand is there from the start
+        bg.update(hand, 1.0, roi, [], poster, 4.0)
+    assert bg.foreground(plain, 1.0, roi, poster, 4.0)[spot].all()
+    bg.update(plain, 1.0, roi, [(35, 35, 45, 45)], poster, 4.0)  # it leaves; the ball may be in the middle
+    left = bg.foreground(plain, 1.0, roi, poster, 4.0) > 0
+    assert left[35:45, 35:45].all()                              # nothing is learnt where the ball may be
+    left[35:45, 35:45] = False
+    assert not left.any()
+    bg.update(plain, 1.0, roi, [], poster, 4.0)
+    ball = _ball(plain.copy(), (40, 40))
+    bg.update(ball, 1.0, roi, [], poster, 4.0)
+    assert bg.foreground(ball, 1.0, roi, poster, 4.0)[34:47, 34:47].mean() > 0.6
+
+
+def test_the_shaken_edge_of_a_poster_and_single_pixels_are_not_learnt_at_once():
+    poster, roi = np.array((40, 95, 215), np.uint8), (0, 0, 80, 80)
+    clean = np.empty((80, 80, 3), np.uint8)
+    clean[:] = WALL
+    clean[:, 40:] = poster
+    clean[20:60:8, 50:70:8] = (60, 90, 160)                      # dots on the poster
+    bg = _LocalBackground()
+    for _ in range(20):
+        bg.update(clean, 1.0, roi, [], poster, 4.0)
+    moved = clean.copy()
+    moved[:, 39:] = poster                                       # one frame: a pixel further, and the dots drowned
+    assert bg.foreground(moved, 1.0, roi, poster, 4.0).sum() == 80 + 5 * 3
+    bg.update(moved, 1.0, roi, [], poster, 4.0)
+    assert not bg.foreground(clean, 1.0, roi, poster, 4.0).any()
+
+
+def test_the_ball_crosses_a_poster_that_a_hand_has_just_left():
+    """Every frame is a measurement: what the hand covered is not taken for a part of the ball."""
+    tr = BallTracker()
+    for i in range(70):
+        img = _wall()
+        cv2.rectangle(img, (120, 60), (230, 150), (25, 95, 225), -1)
+        if i < 40:
+            _hand(img, (175, 120 + 5 * max(i - 25, 0)))          # stands before the poster, then moves away
+        c = (30 + 3 * i, 120)
+        _ball(img, c)
+        det = tr.update(img, i / 60)
+        assert det is not None and not det.predicted, i
+        assert np.linalg.norm(det.px - c) < 3, i
+
+
+def test_a_ball_not_found_yet_is_not_learnt_at_once():
+    """It hangs on a poster of its own colour, comes out of it and is no candidate yet: it stays the difference."""
+    tr, poster = BallTracker(), (30, 105, 230)
+    for i in range(30):
+        img = _wall()
+        cv2.rectangle(img, (120, 60), (230, 120), poster, -1)
+        c = (200, 116 + max(i - 23, 0))
+        cv2.circle(img, c, int(R), poster, -1)
+        assert tr.update(img, i / 60) is None, i
+    assert np.abs(tr.bg.B[126:129, 200] - WALL).sum(1).max() < 0.2 * np.abs(np.subtract(poster, WALL)).sum()
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_a_hand_that_sticks_out_behind_the_ball_is_cut_off(side):
+    """The blob of ball and hand is as large and as saturated as a ball may look, but too long: it is not refused
+    as a whole, the ball is cut out of it, and no scrap of the hand is taken for the ball."""
+    tr = BallTracker()
+    i = _rest(tr)
+    for k in range(10):
+        img = _wall()
+        cv2.ellipse(img, (100 + side * 12, 120), (12, 3), 0, 0, 360, WARM_SKIN, -1)          # a finger
+        cv2.circle(img, (100 + side * 30, 120), 4, WARM_SKIN, -1)
+        c = (100 + k, 120)
+        _ball(img, c)
+        det = tr.update(img, (i + k) / 60)
+        assert det is not None and not det.predicted and np.linalg.norm(det.px - c) < 1.5, k
+
+
+@pytest.mark.parametrize("dist, found", [(3, True), (30, False)])
+def test_the_ball_is_cut_out_of_a_blob_only_where_it_is_expected(dist, found):
+    """Something ball-coloured with a long pale tail comes into view as the resting ball goes away. Close to the
+    ball's place it is the ball touched by a finger; elsewhere nothing says that it holds the ball."""
+    tr = BallTracker()
+    i = _rest(tr)
+    img = _wall()
+    cv2.ellipse(img, (100 + dist, 137), (2, 17), 0, 0, 360, WARM_SKIN, -1)
+    _ball(img, (100 + dist, 120))
+    c, = tr._candidates(img, None, 1.0)[2]
+    assert not tr._suspicious(c, np.zeros(2), 0.0, 2 * tr.r)
+    det = tr.update(img, i / 60)
+    assert (det is not None) == found
+    assert not found or np.linalg.norm(det.px - (100 + dist, 120)) < 1.5
+
+
+def test_a_ball_of_the_poster_colour_on_the_wall_beside_it_is_no_ghost():
+    poster, roi, c = np.array((30, 100, 225), np.uint8), (0, 0, 80, 80), (40, 40)
+    clean = np.empty((80, 80, 3), np.uint8)
+    clean[:] = WALL
+    clean[:, 47:] = poster                                       # the ball touches its edge
+    comp = np.zeros((80, 80), np.uint8)
+    cv2.circle(comp, c, int(R), 1, -1)
+    bg = _LocalBackground()
+    for _ in range(20):
+        bg.update(clean, 1.0, roi, [])
+    ball = cv2.circle(clean.copy(), c, int(R), (30, 105, 230), -1)
+    assert not bg.is_ghost(ball, 1.0, 0, 0, comp, poster.astype(np.float32), 8.0)
+
+
+def test_a_line_that_touches_the_ball_is_cut_off_but_a_part_of_a_ball_is_kept():
+    ball = np.zeros((60, 60), np.uint8)
+    cv2.circle(ball, (30, 30), int(R), 1, -1)
+    line = ball.copy()
+    line[5:55, 29:31] = 1                                        # the outline of a poster
+    cut = BallTracker._without_tails(line, 2 * R)
+    assert np.argwhere(cut).mean(0) == pytest.approx((30, 30), abs=0.2)
+    assert abs(int(cut.sum()) - int(ball.sum())) <= 0.1 * ball.sum()
+    cv2.circle(ball, (27, 28), int(R) - 1, 0, -1)                # a crescent: nothing thick is left of it
+    assert 10 < ball.sum() and np.array_equal(BallTracker._without_tails(ball, 2 * R), ball)
+
+
+def test_the_ball_is_measured_at_the_edge_of_a_poster_when_the_picture_shakes():
+    """The whole picture jumps by three pixels: a line along the poster's edge differs from the learnt background
+    and hangs on the ball."""
+    def scene(x, dy=0):
+        img = _wall()
+        cv2.rectangle(img, (120, 60), (230, 120), (20, 80, 250), -1)
+        _ball(img, (x, 122), colour=(35, 125, 225))
+        return cv2.warpAffine(img, np.float32([[1, 0, 0], [0, 1, dy]]), (320, 240), borderMode=cv2.BORDER_REPLICATE)
+    tr = BallTracker()
+    for i in range(60):
+        det = tr.update(scene(60 + 2 * i), i / 60)
+        assert det is not None and not det.predicted, i
+    det = tr.update(scene(180, dy=3), 1.0)
+    assert det is not None and not det.predicted and np.linalg.norm(det.px - (180, 125)) < 1
+
+
 # ---------- the tracker ----------
 def test_registry_points_baseline_at_ball_tracker():
     assert REGISTRY["baseline"] is BallTracker

@@ -28,6 +28,10 @@ legitimately has, and initialises / re-acquires only on candidates that pass the
   the learned size and colour that came into view after the ball was last seen, within `cut_keep_s`
   of it) can re-acquire the track; a blob narrower than the ball updates the filter with a noise of
   half the missing width.
+- **something touches the ball** (a hand, the outline of a poster): a blob that cannot be the ball as a
+  whole may hold it. Its part as saturated as the ball is measured where the ball is expected, and
+  lines that are thin against the ball are cut off. What a hand covered of a structure is learnt anew
+  as soon as the structure is in view again, else it would count as a part of the ball.
 - **our own projection** (`proj_mask`, docs/SPEC.md §4.3): the trail we draw lands on the positions
   shown a few frames earlier, i.e. on the ball whenever it is slow. `unproject.ProjectionModel` learns
   from the stream how our light changes the wall; inside the gate around the prediction, mask pixels
@@ -248,8 +252,10 @@ class _LocalBackground:
     def tau(self) -> float:
         return max(self.tau_min, 4.0 * self.noise) if self.noise is not None else 3 * self.tau_min
 
-    def update(self, image, g, roi, exclude):
-        """Blend the frame into B inside roi=(x0, y0, x1, y1), except inside the boxes of `exclude`."""
+    def update(self, image, g, roi, exclude, colour=None, spread=0.0):
+        """Blend the frame into B inside roi=(x0, y0, x1, y1), except inside the boxes of `exclude`. Where the
+        structure (its median `colour` and `spread`) comes into view again, the frame replaces what was learnt:
+        a hand that stood or passed there would else stay in B for a second, and look like a part of the ball."""
         self._alloc(image.shape)
         x0, y0, x1, y1 = roi
         if x1 <= x0 or y1 <= y0:
@@ -273,6 +279,12 @@ class _LocalBackground:
         alpha = np.where(fg, self.alpha_fg, self.alpha_bg).astype(np.float32)[..., None]
         newB = np.where(old[..., None], B + alpha * (cur - B), B)
         fresh = (v == 0) & keep
+        if colour is not None:
+            plain, was = (np.abs(a[fg] - np.asarray(colour, np.float32)).sum(1) <= max(self.tau_min, 4.0 * spread)
+                          for a in (cur, B))
+            back = fg.astype(np.uint8)
+            back[fg] = plain & ~was               # only areas: single pixels and lines are noise and a shaken edge
+            fresh |= (cv2.morphologyEx(back, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0) & keep
         newB[fresh] = cur[fresh]
         self.B[y0:y1, x0:x1] = newB
         v[fresh] = 1
@@ -293,14 +305,18 @@ class _LocalBackground:
     def is_ghost(self, image, g, x, y, comp, colour, spread) -> bool:
         """A difference blob left where the ball used to be (it was partly learnt into the
         background): there the frame looks like the structure again, within the structure's own
-        spread, while the learnt background does not. The ball itself does not look like the
-        structure (else it would not differ from the background there)."""
+        spread, while the learnt background does not, though it is coloured as well: where the wall was
+        learnt, it is a ball of the structure's colour beside the structure. The ball itself does not look
+        like the structure (else it would not differ from the background there)."""
         h, w = comp.shape
         on = comp > 0
         valid = (self.valid[y:y + h, x:x + w] > 0) & on
         if valid.sum() < 0.5 * on.sum():
             return False            # mostly measured against the structure's colour: no learnt view
         col = np.asarray(colour, np.float32)
+        learnt = np.median(self.B[y:y + h, x:x + w][valid], 0)
+        if np.ptp(learnt) / max(learnt.max(), 1) < 0.5 * np.ptp(col) / max(col.max(), 1):
+            return False
         d_cur = float(np.median(np.abs(image[y:y + h, x:x + w][valid].astype(np.float32) / g - col).sum(1)))
         d_bg = float(np.median(np.abs(self.B[y:y + h, x:x + w][valid] - col).sum(1)))
         return d_cur <= max(self.tau_min, 4.0 * spread) and d_cur < d_bg
@@ -514,12 +530,26 @@ class BallTracker:
                 cands.append(c)
         return hsv, m, cands, big
 
+    @staticmethod
+    def _without_tails(comp: np.ndarray, D: float) -> np.ndarray:
+        """A component (uint8 mask) without what is thin against the ball's diameter D: a line that touches the ball,
+        such as the outline of a poster in a shaken picture. As it is, if no whole ball is left (a ball that shows
+        only in part is thin itself)."""
+        k = int(0.4 * D) | 1
+        disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+        n, lab, st, _ = cv2.connectedComponentsWithStats(
+            cv2.morphologyEx(comp, cv2.MORPH_OPEN, disc, borderType=cv2.BORDER_CONSTANT, borderValue=0), connectivity=8)
+        best = 1 + int(st[1:, cv2.CC_STAT_AREA].argmax()) if n > 1 else 0
+        whole = best and st[best, cv2.CC_STAT_AREA] >= 0.7 * np.pi * (D / 2) ** 2
+        return (lab == best).astype(np.uint8) if whole else comp
+
     def _sub_candidates(self, image, hsv, cmask, g, roi, struct: Candidate):
         """Ball candidates inside a static ball-coloured structure: saturated pixels that differ from
         the background there."""
         x0, y0, x1, y1 = roi
         if x1 - x0 < 3 or y1 - y0 < 3:
             return []
+        D = self._diam()
         fg = self.bg.foreground(image, g, roi, struct.colour, struct.spread)
         core = (hsv[y0:y1, x0:x1, 1] >= self._sat_acquire() * 0.9).astype(np.uint8)
         e = fg & core & (cmask[y0:y1, x0:x1] > 0)
@@ -532,10 +562,15 @@ class BallTracker:
             if a < self.min_area:
                 continue
             comp = (lab[y:y + h, x:x + w] == i).astype(np.uint8)
-            c = measure_component(comp, x0 + x, y0 + y, hsv[y0 + y:y0 + y + h, x0 + x:x0 + x + w, 1], sub=True)
-            if c is not None and not self._is_distractor(c) \
-                    and not self.bg.is_ghost(image, g, x0 + x, y0 + y, comp, struct.colour, struct.spread):
-                out.append(c)
+            for cut in (False, True):                # a long one also without the lines that touch it
+                if cut:
+                    comp = self._without_tails(comp, D)
+                c = measure_component(comp, x0 + x, y0 + y, hsv[y0 + y:y0 + y + h, x0 + x:x0 + x + w, 1], sub=True)
+                if c is not None and not self._is_distractor(c) \
+                        and not self.bg.is_ghost(image, g, x0 + x, y0 + y, comp, struct.colour, struct.spread):
+                    out.append(c)
+                if c is None or D is None or c.length - c.width <= 0.5 * D:
+                    break
         return out
 
     @staticmethod
@@ -662,7 +697,8 @@ class BallTracker:
         if pred is not None:
             exclude.append(self._ball_zone(pred[0][:2], D + 4, shape))
         for b in big:
-            self.bg.update(image, g, self._box(b, D + 4, shape), exclude)
+            seen = b.colour if chosen is not None else None       # else it may be the ball that is learnt at once
+            self.bg.update(image, g, self._box(b, D + 4, shape), exclude, seen, b.spread)
         if self._proj is not None:
             self.pm.observe(raw, g, self._proj, exclude)
 
@@ -718,13 +754,14 @@ class BallTracker:
         for c in cands:
             if np.linalg.norm(c.centre - p) > gate:
                 continue
-            if self._suspicious(c, v, speed_px, D):
-                r = self._refine(c, hsv, cmask, p, D)
-                if r is not None and ok(r):
+            whole, odd = ok(c), self._suspicious(c, v, speed_px, D)
+            if odd or not whole:                      # the ball may be a part of it: any when it looks merged,
+                r = self._refine(c, hsv, cmask, p, D)               # else only where the ball is expected
+                if r is not None and ok(r) and (odd or np.linalg.norm(r.centre - p) <= near_pred):
                     r.lit = c.lit
                     near.append(r)
                     continue
-            if ok(c):
+            if whole:
                 near.append(c)
         touching = [b for b in big if b.bbox[0] - gate <= p[0] <= b.bbox[0] + b.bbox[2] + gate
                     and b.bbox[1] - gate <= p[1] <= b.bbox[1] + b.bbox[3] + gate]
