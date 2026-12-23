@@ -9,5 +9,13 @@ camera images, timestamps and the projector mask the system itself drew.
 """
 from livewall.track.ball import BallTracker
 from livewall.track.base import BaselineColorTracker
+from livewall.track.outline import OutlineTracker, wall_radius
 
 REGISTRY = {"baseline": BallTracker, "ball": BallTracker, "baseline_color": BaselineColorTracker}
+
+
+def make_tracker(name: str, wall_radius_px=None):
+    """A new tracker from REGISTRY. With the size of the ball on the wall (`wall_radius` of a real calibration, never of
+    an assumed one) `BallTracker` also finds a ball that is half hidden when it is first seen."""
+    cls = REGISTRY[name]
+    return cls() if wall_radius_px is None or cls is not BallTracker else OutlineTracker(wall_radius_px)

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from livewall import app
-from livewall.geometry import apply_h, make_wall_camera
+from livewall.geometry import WallCamera, apply_h, make_wall_camera
 from livewall.projector import calibrate, proj_from_world
 from livewall.synth.projcam import PROJ_H, PROJ_W, ProjectorCameraSim
 from livewall.synth.render import render_clip
@@ -352,6 +352,27 @@ def test_centre_of_a_disc_that_is_partly_missing(off):
             assert np.linalg.norm(px - c) > 1.0
     px = np.array([30.0, 30.0])
     assert (app._whole_disc(px, np.ones((60, 60), bool), r) == px).all()
+
+
+@pytest.mark.parametrize("x", [0.3, 2.0, 3.7])
+def test_the_centre_is_put_back_with_the_size_the_ball_has_at_its_place(x):
+    """A camera 2 m beside the middle of the wall sees the ball at the near end 1.7 times as large as at the far end.
+    Our light covers a third of it, and the tracker gives the middle of the rest."""
+    yaw = math.atan2(-2.0, 3.0)
+    turn = np.array([[math.cos(yaw), 0, -math.sin(yaw)], [0, -1.0, 0], [math.sin(yaw), 0, math.cos(yaw)]])
+    K = np.array([[700.0, 0, 480], [0, 700.0, 270], [0, 0, 1.0]])
+    side = WallCamera(960, 540, 4.0, 2.25, K @ np.c_[turn[:, :2], turn @ (-4.0, -1.1, 3.0)])
+    wall = np.float32([[0.5, 2.0], [3.6, 2.1], [3.4, 0.3], [0.6, 0.35]])
+    corners = np.float32([[0, 0], [PROJ_W, 0], [PROJ_W, PROJ_H], [0, PROJ_H]])
+    rend = app.ProjectorRenderer(cv2.getPerspectiveTransform(corners, np.float32(side.to_img(wall))), side)
+    c, r = side.to_img(np.array([[x, 1.1]]))[0], 0.033 * 700 / (turn[2] @ (x - 4.0, 0, 3.0))
+    yy, xx = np.mgrid[:540, :960]
+    ball, lit = np.hypot(xx - c[0], yy - c[1]) <= r, xx > c[0] + 0.3 * r
+    frame = np.full((540, 960, 3), 60, np.uint8)
+    frame[ball & ~lit] = 30, 110, 235
+    px = np.array([xx[ball & ~lit].mean(), yy[ball & ~lit].mean()])
+    assert np.linalg.norm(px - c) > 0.2 * r
+    assert np.linalg.norm(rend._centre(px, frame, np.uint8(lit) * 255) - c) < 0.08 * r
 
 
 def test_measured_centre_makes_up_for_what_our_light_took_away(cam, H):
