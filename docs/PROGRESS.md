@@ -6,7 +6,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 - **Round 3** (owner's D-022, from main d7ef42f, 2026-12-22; machine: 4-core Xeon 2.1 GHz VM). At the start 65 pass / 2 fail on seed 0 (AC-5.12, 5.14) and
   64 / 3 on `--seed-start 2000` (5.12, 5.13, 5.14). Since #36: **67 pass / 0 fail / 0 missing** / 3 skip-machine(PASS) / 8 pending hw on both.
 - **Main now (6b6bcfb, 2026-12-23): the same, 67 / 0 / 0 on seeds 0 and 2000.** The backlog of D-022 is done (#34–#38), #39 came on top. 20 unseen seed sets, two lists of ten: AC-1.9 and AC-5.15 0 on all, every gate
-  on at least 9 of 10 of each list except AC-1.8 on the second (8 of 10, Q-25). Table in HANDOFF.md, section 2. These 20 sets are used up: draw new ones for the next sign-off.
+  on at least 9 of 10 of each list except AC-1.8 on the second (8 of 10, Q-25; accepted for now by the owner on 2026-12-23). Table in HANDOFF.md, section 2. These 20 sets are used up: draw new ones for the next sign-off.
 - **Round 2** (from main 9d98c74, 2026-12-21; machine: 4-core Xeon 2.3 GHz VM). Baseline seed 0 and
   --seed-start 2000: 50 pass / 5 fail / 7 missing / 3 skip-machine(PASS) / 8 pending hw. Open at the start: AC-2.16–2.18,
   3.9, 5.3 (FAIL); 3.10–3.12, 5.8–5.11 (MISSING).
@@ -149,8 +149,8 @@ Round 2:
 - One worktree per round under ../wt/<branch>; reviewer and qc get their own read-only checkouts.
 
 ## Next
-Every software gate of M1–M5 passes on seeds 0 and 2000, and the backlog of D-022 is done. On unseen seeds AC-1.8 is the weakest (Q-25).
-1. The owner: hardware session 1 (calibration, latency), results in `reports/HW_<date>.md`; the answers to Q-19…Q-25.
+Every software gate of M1–M5 passes on seeds 0 and 2000, and the backlog of D-022 is done. On unseen seeds AC-1.8 is the weakest; the owner accepts it for now (Q-25).
+1. The owner: hardware session 1 (calibration, latency), results in `reports/HW_<date>.md`; the answers to Q-19…Q-24.
 2. For AC-2.6 and AC-1.13 on unseen seeds, and S3 962117: hold the first learnt size against the known radius ("track, first size" above). It shows in the app; in the bench only if the owner says yes to Q-24.
    For AC-1.8 (Q-25) this does not help: in 1532378, 1700111 and 1742639 no size is learnt yet. Find out first why a ball that is half free beside the arm is not taken there, with and without the outline.
 3. Then the speed on a wood-coloured wall (1.3 s per frame) and hands, the latter with filmed hands.

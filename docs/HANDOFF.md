@@ -5,7 +5,7 @@ Read this first, then `docs/PROGRESS.md` (what was tried, what is left). Rounds 
 ## 1. Where things stand
 - main 6b6bcfb: **67 PASS, 0 FAIL, 0 MISSING, 3 SKIP(PASS), 8 waiting for hardware** on seed 0 and on `--seed-start 2000`. Every software gate of M1–M5 passes, the four of D-022
   (AC-5.12 to 5.15) included. CI also passes on its hidden seeds (`--seed-start 1000`).
-- On 20 unseen seed sets everything holds by your sign-off rule except **AC-1.8: 9 of 10 on the first list, 8 of 10 on the second** (section 2, Q-25).
+- On 20 unseen seed sets everything holds by your sign-off rule except **AC-1.8: 9 of 10 on the first list, 8 of 10 on the second** (section 2, Q-25). You accepted this for now on 2026-12-23.
 - Round 3 did your backlog of D-022: the marker is a ring that leaves the ball unlit (#36), bounded memory for the depth (#34), `scale-check` for the metres of
   the wall (#35), the position log (#37), the ball's radius for the tracker (#38). One more came out of the unseen seeds: the ball is lost less often where a hand or a poster touches it (#39, AC-2.6).
 - **Everything is simulated.** No real webcam, phone film or projector was available.
@@ -108,7 +108,7 @@ second list. #39 was built after a look at two sets of the first (1398914, 17426
 15 of the 20 sets pass every gate. The timing gates passed on all 20 with two benches running side by side.
 
 **AC-1.8** is not new: the same clips fail with the same values on the main before this round (d7ef42f). In all three a pendulum hangs almost entirely behind the arm and shows about half of itself for a few frames, 7 are missed and 6
-are allowed. On 100 other sets (962000–962199, pendulum clips only) 1 fails. Numbers and my question: Q-25.
+are allowed. On 100 other sets (962000–962199, pendulum clips only) 1 fails. Accepted for now by you on 2026-12-23; numbers in Q-25.
 
 ## 3. Demo on a laptop webcam
 ```bash
@@ -259,7 +259,7 @@ Details and numbers are in `docs/QUESTIONS.md`.
 | 4 | AC-6.6: all edges together, or the worse of the two directions? 2 sheets or 4 (Q-22)? | The worse direction, and 4 sheets. |
 | 5 | AC-6.4: the measured position or the marker? Should the comparison with the film become a command (Q-23)? | The measured position; yes, after the first film. |
 | 6 | Should the bench give the tracker the ball's radius, as the app does (Q-24)? | Yes, as a decision of its own: the gates get easier in the rare hard clips. |
-| 7 | AC-1.8 passes on 17 of 20 unseen sets, on the second list on 8 of 10 (Q-25). Does it hold for you? | Accept it for now: in all 4 of 120 sets fail, by one frame in three of them, and nothing false is shown. Draw ten new sets after the next tracking round. |
+| 7 | AC-1.8 passes on 17 of 20 unseen sets, on the second list on 8 of 10 (Q-25). Does it hold for you? | **Answered 2026-12-23: accepted for now.** In all 4 of 120 sets fail, three of them by one frame, and nothing false is shown in the three. Ten new sets after the next tracking round. |
 | 8 | 37 branches that are done are still on GitHub; deleting them does not work from here. | Delete the ones listed below. Two were never merged, their numbers are in PROGRESS.md: `wsA/first-view-size` (#19) and `wsE/marker-own-light` (not needed since the ring). |
 
 Branches to delete: `docs/licence`, `qc/referee-round2`, `qc/round3`, `wsA/calibrated-radius`, `wsA/first-view-size`, `wsA/offscreen-crash`, `wsA/pin-part-limits`, `wsA/projector-residual`, `wsA/robust-init`, `wsA/steady-speed`, `wsA/still-ball`, `wsB/bounded-depth`, `wsB/depth-from-size`, `wsB/heel-walk`, `wsB/live-velocity`, `wsB/mage-scale`, `wsB/planar-flag`, `wsC/barcode-locator`, `wsC/docs-latency`, `wsC/onset-extrapolation`, `wsC/phone-video`, `wsC/staircase-reversals`, `wsC/strip-orientation`, `wsC/study-runner`, `wsC/video-warnings`, `wsD/stroke-templates`, `wsE/calibrate-corner-order`, `wsE/demo-app`, `wsE/g2g-responder`, `wsE/hardware-commands`, `wsE/marker-own-light`, `wsE/normalised-calibration`, `wsE/position-log`, `wsE/predictor`, `wsE/projector-renderer`, `wsE/ring-marker`, `wsE/scale-check`.
