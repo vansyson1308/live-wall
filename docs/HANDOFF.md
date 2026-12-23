@@ -1,90 +1,22 @@
-# HANDOFF: round 2 (2026-12-21/22)
+# HANDOFF: round 3 (2026-12-22/23)
 
-Read this first, then `docs/PROGRESS.md` (what was tried, what is left). Round 1 is in the git history of this file.
+Read this first, then `docs/PROGRESS.md` (what was tried, what is left). Rounds 1 and 2 are in the git history of this file.
 
 ## 1. Where things stand
-- main 681c050: **62 PASS, 0 FAIL, 0 MISSING, 3 SKIP(PASS), 8 waiting for hardware** on seed 0, `--seed-start 2000` and `--seed-start 1000`. Every software gate of M1-M5 passes.
-  On other seeds AC-1.10 fails on about one pair in eight (section 5).
-- Round 2 closed the 12 gates that were open after your QC (D-020, D-021): depth from the ball size (#17), prediction over 60 ms (#18),
-  a strip that refuses mirrored reads (#20), latency-test mode (#21), latency from a phone video (#23), the marker on the ball in projector
-  pixels (#26). Rounds that moved no gate but make it sturdier or usable: the tracker (#22, #25, #28), warnings for bad films (#27), the runbook's
-  commands (#29, #31) and a filming guide (#30).
-- **Everything is simulated.** No real webcam, phone film or projector was available. Section 4 says what to check first on the hardware.
-- `MILESTONE`, `reports/RATCHET.json` and the protected files are untouched; raising them is yours.
+@@STATUS@@
+- Round 3 did your backlog of D-022: the marker is a ring that leaves the ball unlit (#36), bounded memory for the depth (#34), `scale-check` for the metres of
+  the wall (#35), the position log (#37), the ball's radius for the tracker (#38). One more came out of the unseen seeds: the ball stays measured where a hand or a poster touches it (#39, AC-2.6).
+- **Everything is simulated.** No real webcam, phone film or projector was available.
+- `MILESTONE` (M4), `reports/RATCHET.json` and the protected files are untouched; raising them is yours.
 
 ## 2. Gate table
-VM with 4 Xeon cores at 2.3 GHz, one bench at a time. SKIP(PASS): a timing gate that passes here but counts only on the reference laptop.
+@@TABLE@@
 
-| Gate | Metric | Threshold | seed 0 | seed 2000 | seed 1000 |
-|---|---|---|---|---|---|
-| AC-1.1 | `S1_clean.median_err_cm` | <= 0.5 | 0.1113 PASS | 0.1167 PASS | 0.1145 PASS |
-| AC-1.2 | `S1_clean.p95_err_cm` | <= 1.5 | 0.2904 PASS | 0.3075 PASS | 0.2741 PASS |
-| AC-1.3 | `S1_clean.availability` | >= 0.99 | 1 PASS | 1 PASS | 1 PASS |
-| AC-1.4 | `S2_hard.median_err_cm` | <= 1.0 | 0.1934 PASS | 0.1672 PASS | 0.1709 PASS |
-| AC-1.5 | `S2_hard.p95_err_cm` | <= 3.0 | 0.5454 PASS | 0.347 PASS | 0.4411 PASS |
-| AC-1.6 | `S2_hard.availability` | >= 0.95 | 1 PASS | 1 PASS | 1 PASS |
-| AC-1.7 | `S3_occlusion.availability` | >= 0.85 | 1 PASS | 1 PASS | 1 PASS |
-| AC-1.8 | `S3_occlusion.max_loss_run` | <= 6 | 0 PASS | 0 PASS | 0 PASS |
-| AC-1.9 | `S4_projector_feedback.false_lock_rate` | <= 0.01 | 0 PASS | 0 PASS | 0 PASS |
-| AC-1.10 | `S4_projector_feedback.availability` | >= 0.95 | 1 PASS | 0.9833 PASS | 1 PASS |
-| AC-1.11 | `S5_fast.availability` | >= 0.9 | 1 PASS | 1 PASS | 0.9792 PASS |
-| AC-1.12 | `S5_fast.median_err_cm` | <= 1.5 | 0.2076 PASS | 0.2409 PASS | 0.2358 PASS |
-| AC-1.13 | `ALL.false_lock_rate` | <= 0.01 | 0 PASS | 0 PASS | 0 PASS |
-| AC-1.14 | `S3_occlusion.max_reacquire_frames` | <= 6 | 0 PASS | 0 PASS | 0 PASS |
-| AC-2.1 | `S1_clean.phys_rel_err.g` | <= 0.02 | 0.001451 PASS | 0.001591 PASS | 0.002936 PASS |
-| AC-2.2 | `S2_hard.phys_rel_err.g` | <= 0.04 | 0.001872 PASS | 0.002828 PASS | 0.01185 PASS |
-| AC-2.3 | `S1_clean.phys_rel_err.half_period` | <= 0.01 | 0.000138 PASS | 0.0005577 PASS | 0.0009738 PASS |
-| AC-2.4 | `S1_clean.phys_rel_err.a_along` | <= 0.03 | 0.001175 PASS | 0.0006977 PASS | 0.002302 PASS |
-| AC-2.5 | `S1_clean.speed_rel_rmse` | <= 0.05 | 0.02938 PASS | 0.03061 PASS | 0.03662 PASS |
-| AC-2.6 | `S2_hard.speed_rel_rmse` | <= 0.12 | 0.07081 PASS | 0.04267 PASS | 0.04422 PASS |
-| AC-2.7 | `WALK.pos_rmse_cm` | <= 5.0 | 0.9555 PASS | 0.9555 PASS | 0.9555 PASS |
-| AC-2.8 | `WALK.vel_rmse_mps` | <= 0.15 | 0.1013 PASS | 0.1013 PASS | 0.1013 PASS |
-| AC-2.9 | `SCALE.R1.median_rel_err` | <= 0.01 | 0.004554 PASS | 0.004723 PASS | 0.004465 PASS |
-| AC-2.10 | `SCALE.R1.p95_rel_err_accepted` | <= 0.025 | 0.01583 PASS | 0.01592 PASS | 0.01647 PASS |
-| AC-2.11 | `SCALE.R1.refuse_rate` | <= 0.02 | 0 PASS | 0.0025 PASS | 0 PASS |
-| AC-2.12 | `SCALE.R1.coverage95` | >= 0.9 | 0.9875 PASS | 0.995 PASS | 0.9925 PASS |
-| AC-2.13 | `SCALE.R2.p95_rel_err_accepted` | <= 0.05 | 0.01661 PASS | 0.02127 PASS | 0.01973 PASS |
-| AC-2.14 | `SCALE.R2.refuse_rate` | <= 0.1 | 0.0225 PASS | 0.0275 PASS | 0.02 PASS |
-| AC-2.15 | `SCALE.R2.coverage95` | >= 0.88 | 0.9821 PASS | 0.9871 PASS | 0.9847 PASS |
-| AC-2.21 | `SCALE.R3.honest_rate` | >= 0.9 | 1 PASS | 1 PASS | 1 PASS |
-| AC-2.22 | `SCALE.R4.refuse_rate` | >= 0.95 | 0.975 PASS | 0.995 PASS | 0.99 PASS |
-| AC-2.16 | `OFFPLANE.O12.pos3d_rmse_cm` | <= 6.0 | 4.175 PASS | 4.406 PASS | 3.765 PASS |
-| AC-2.17 | `OFFPLANE.O12.g_rel_err` | <= 0.1 | 0.07395 PASS | 0.09388 PASS | 0.03849 PASS |
-| AC-2.18 | `OFFPLANE.O12.speed_scale_err` | <= 0.12 | 0.06788 PASS | 0.07938 PASS | 0.07245 PASS |
-| AC-2.19 | `OFFPLANE.flag_acc` | >= 0.95 | 1 PASS | 1 PASS | 0.9861 PASS |
-| AC-2.20 | `OFFPLANE.O3.g_rel_err` | <= 0.02 | 0.005382 PASS | 0.005387 PASS | 0.005181 PASS |
-| AC-2.23 | `OFFPLANE.O3.speed_scale_err` | <= 0.03 | 0.01045 PASS | 0.01913 PASS | 0.01051 PASS |
-| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 11.66 SKIP(PASS) | 10.09 SKIP(PASS) | 11.1 SKIP(PASS) |
-| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 2.454 SKIP(PASS) | 2.224 SKIP(PASS) | 2.306 SKIP(PASS) |
-| AC-3.3 | `G2G.per_event_p95_abs_err_ms` | <= 4.2 | 0.6628 PASS | 0.6628 PASS | 0.6628 PASS |
-| AC-3.4 | `G2G.barcode_decode_rate` | >= 0.995 | 1 PASS | 1 PASS | 1 PASS |
-| AC-3.7 | `G2G.blend_wrong_rate` | <= 0.0 | 0 PASS | 0 PASS | 0 PASS |
-| AC-3.9 | `G2G.reversed_reject_rate` | >= 0.99 | 1 PASS | 1 PASS | 1 PASS |
-| AC-3.10 | `G2G_VIDEO.per_event_p95_abs_err_ms` | <= 2.0 | 0.06151 PASS | 0.08147 PASS | 0.05167 PASS |
-| AC-3.11 | `G2G_VIDEO.detect_rate` | >= 0.98 | 1 PASS | 1 PASS | 1 PASS |
-| AC-3.12 | `G2G_VIDEO.spurious_events` | <= 0 | 0 PASS | 0 PASS | 0 PASS |
-| AC-3.5 | `STAIR.median_rel_abs_err` | <= 0.1 | 0.07971 PASS | 0.07971 PASS | 0.07971 PASS |
-| AC-3.8 | `STAIR.abs_median_bias` | <= 0.05 | 0.02244 PASS | 0.02244 PASS | 0.02244 PASS |
-| AC-3.6 | `STAIR.median_trials` | <= 80 | 80 PASS | 80 PASS | 80 PASS |
-| AC-4.1 | `SKETCH.template_acc` | >= 0.95 | 1 PASS | 1 PASS | 1 PASS |
-| AC-4.2 | `SKETCH.angle_mae_deg` | <= 3.0 | 0.7334 PASS | 0.7895 PASS | 0.7244 PASS |
-| AC-4.3 | `SKETCH.length_rel_mae` | <= 0.05 | 0.01332 PASS | 0.01412 PASS | 0.01264 PASS |
-| AC-4.4 | `SKETCH.unsupported_reject_rate` | >= 0.95 | 1 PASS | 1 PASS | 1 PASS |
-| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 0.004095 PASS | 0.003096 PASS | 0.003344 PASS |
-| AC-5.1 | `PROJ.sim_reproj_mean_px` | <= 1.0 | 0.003885 PASS | 0.00154 PASS | 0.001961 PASS |
-| AC-5.2 | `PROJ.sim_static_registration_cm` | <= 1.0 | 0.0015 PASS | 0.0005122 PASS | 0.0007652 PASS |
-| AC-5.3 | `PROJ.sim_dynamic_lag_cm_at_3mps_pred` | <= 5.0 | 1.398 PASS | 1.079 PASS | 1.119 PASS |
-| AC-5.4 | `STUDY.replay_identical` | >= 1 | 1 PASS | 1 PASS | 1 PASS |
-| AC-5.5 | `STUDY.injected_delay_abs_err_ms_p95` | <= 9.0 | 7.714 PASS | 8.15 PASS | 8.153 PASS |
-| AC-5.8 | `APP_PROJ.marker_present_rate` | >= 0.95 | 1 PASS | 1 PASS | 0.9919 PASS |
-| AC-5.9 | `APP_PROJ.marker_err_cm_p95` | <= 2.0 | 0.384 PASS | 0.42 PASS | 0.5776 PASS |
-| AC-5.10 | `APP_G2G.same_frame_rate` | >= 1 | 1 PASS | 1 PASS | 1 PASS |
-| AC-5.11 | `APP_G2G.false_on_frames` | <= 0 | 0 PASS | 0 PASS | 0 PASS |
-| AC-5.6 | `APP.frames_ok` | >= 1 | 1 PASS | 1 PASS | 1 PASS |
-| AC-5.7 | `APP.p95_frame_ms` | <= 33.0 | 4.583 SKIP(PASS) | 4.533 SKIP(PASS) | 6.255 SKIP(PASS) |
+The 8 gates of M6 (AC-6.1 to 6.8) need the hardware. There are commands now for AC-6.1, 6.2, 6.3, 6.4 (the log; the comparison with the film is by hand) and 6.6.
+AC-6.5, 6.7 and 6.8 have none.
 
-The 8 gates of M6 (AC-6.1 to AC-6.8) need the hardware. **The first session can settle only AC-6.1, 6.2 and 6.3.** For AC-6.4 the app does not record the
-ball's positions yet, so there is nothing to compare with a film of the throws; AC-6.5 to 6.8 have no command.
+### Unseen seeds (your sign-off rule: seed 0 and at least 9 of 10 unseen sets; AC-1.9 and AC-5.15 on every set)
+@@UNSEEN@@
 
 ## 3. Demo on a laptop webcam
 ```bash
@@ -99,149 +31,128 @@ pip install opencv-python
 ```bash
 python -m livewall app --webcam 0
 ```
-- The second and third command are needed because the project installs the headless OpenCV, which cannot open windows. The commands of section 4 need
-  them too; `docs/HARDWARE_RUNBOOK.md` does not say so.
+- The second and third command are needed because the project installs the headless OpenCV, which cannot open windows. A later `pip install -e .` can bring it
+  back; then repeat the two lines.
 - Keys: **q** or **Esc** quit, **m** changes the mode, **h** latency display, **f** full screen.
 - Without `--calib` the scale is a guess (the picture is taken as a wall 4 m wide, `--wall-width-m`) and the picture says UNCALIBRATED.
-- A later `pip install -e .` can bring the headless OpenCV back; then repeat the two lines.
 - Check speed and picture size without a window: `python -m livewall app --webcam 0 --headless --max-frames 300`.
 - The app writes no pictures and no video to disk.
 
-## 4. First session with a projector
-Follow `docs/HARDWARE_RUNBOOK.md`. The commands it names exist now:
+## 4. With a projector
+Follow `docs/HARDWARE_RUNBOOK.md`. In short:
 
-1. Where the camera is and how the projector sees the wall. You click the four tape marks (3 x 1.5 m), **bottom left first**, then bottom right, top
-   right, top left. Marks at another distance: `--marks-m W,H`. Clicks that start at another corner are refused. If your order was right and is refused
-   all the same, put the camera upright and nearer the middle.
-   It prints the reprojection error in projector pixels (AC-6.1, at most 3) and the size the projected picture must have: check that size with the tape.
-   The pixel error says nothing about the metres. For those run step 4, hold the ball at one or two other measured points, for example the middle of the
-   rectangle, and read `at x … m, y … m` in the laptop window; 0,0 is the bottom left mark.
+1. **Calibrate.** Click the four tape marks (3 x 1.5 m), bottom left first, then bottom right, top right, top left. Other distances: `--marks-m W,H`.
 ```bash
 python -m livewall calibrate --out room.json --display 1
 ```
-2. The latency test. Press the button on the LED at least 50 times and film LED and wall with a phone at 240 fps.
+2. **Check the metres** (new). Tape 4 plain white A4 sheets flat on the wall, one near each mark, half lying and half upright, tape only at the corners, no plastic
+   sleeve. The yellow crosses must lie on the tape marks; if not, the camera has moved: calibrate again. Click the 4 corners of every sheet, in any order; a green
+   outline means that the edges of the paper were found. Enter ends. It answers OK, NOT OK, CHECK THE MARKS or CANNOT TELL and says what to do. "Overexposed": cover the
+   projector's lens and light the whole room.
+```bash
+python -m livewall scale-check --calib room.json --display 1
+```
+3. **Measure the delay.** Press the LED's button at least 50 times and film LED and wall with a phone at 240 fps (`docs/LATENCY_MEASUREMENT.md`). `--presses` is the
+   number of presses you counted.
 ```bash
 python -m livewall app --g2g --display 1 --log presses.json
 ```
-3. The latency from the phone's film. `--presses` is the number of presses you counted.
 ```bash
 python -m livewall g2g --video film.mp4 --presses 50 --log presses.json
 ```
-4. The marker on the ball: for looking and for checking the metres, it settles no gate. Put the median from step 3 in place of 60.
+4. **The marker on the ball**, with the median of step 3 in place of 60, and a file for the positions.
 ```bash
-python -m livewall app --projector room.json --display 1 --motion-to-photon-ms 60
+python -m livewall app --projector room.json --display 1 --motion-to-photon-ms 60 --log-positions roll.csv
 ```
 
-- `--display 1` is the second screen of the desktop. If the picture lands on the wrong one, use `--display-pos=X,Y` (with the `=`, or a negative
-  number is refused). On a Mac the program cannot find the
-  screens, so it needs `--display-pos` from the start.
-- With another webcam than the first one add `--webcam 1` to steps 1 and 2. Step 4 takes it from `room.json`.
-- Learning our light takes about a second: nobody in front of the wall until it says "our light: learnt". When the room light changes, empty the
-  wall and press **l**. If it says "not seen by the camera", check that the projector is on and the room is not too bright, then press **l** again. If
-  it says "not learnt", the delay is probably wrong: quit and start again with the measured `--motion-to-photon-ms`.
-- The app warns when the marker flickers, which catches only some wrong delays: no warning does not mean that the delay is right.
-- `docs/LATENCY_MEASUREMENT.md` has the filming steps for 2 and 3, and what each message means.
-- The projector's own settings (game mode, input, keystone) are part of the delay: film in the mode in which the marker will run. After a change of
-  keystone or picture size calibrate again.
-- **If the marker trails behind thrown balls,** look for a wrong measurement first (the guide lists the causes). Only when all are excluded try up to
-  17 ms more, for the marker only: AC-6.2 and AC-6.3 are judged by the film.
+- The marker is a green ring round the ball; the ball inside it stays dark. Nothing has to be learnt, the ring does not blink, key l is gone.
+- **Swing the ball evenly first.** If the ring trails behind it the delay is set too short, if it runs ahead too long. The app does not warn of a wrong delay.
+- "Too much of the ball's colour here": something orange, yellow, red or wooden is behind the ball, or an open palm. Hold the ball in the fingers.
+- `--display 1` is the second screen. If the picture lands on the wrong one: `--display-pos=X,Y` (with the `=`). On a Mac always, because the program cannot find
+  the screens there.
+- Another webcam than the first one: `--webcam 1` in steps 1 and 3; the others take it from `room.json`.
+- The projector's own settings (game mode, input, keystone) are part of the delay: film in the mode in which the marker will run. After a change of keystone or
+  picture size calibrate again.
 
 What to look at first, because it could not be tried here:
-1. Whether the picture lands on the right display and really fills it (Windows and Linux find the displays in different ways).
-2. Whether the camera delivers 60 fps at 1280x720, and whether the laptop keeps up. A computer slower than the camera shows old pictures, and the
-   latency test cannot see that delay because no tracker runs in it. The margin is small: at 1280x720 one run on this VM needed about 15 ms per picture,
-   decoding included, of the 16.7 ms there are at 60 fps. A warning catches some cases, so read the rate in the laptop window. If it drops, add
-   `--width 960 --height 540` to steps 1, 2 and 4.
-3. The real delay from motion to light. **Measure it before you judge the marker**; 60 ms is only the default. In the simulation a setting that is
-   10 ms too short shows a nearly still ball's marker in 87 % of the frames instead of 98 % and makes it shake by up to 5 cm; 10 ms too long costs
-   thrown balls between 1 % and 20 % of their markers.
+1. Whether the picture lands on the right display and fills it.
+2. Whether the camera delivers 60 fps at 1280x720 and the laptop keeps up (`--headless` line of section 3; below 55 fps add `--width 960 --height 540` to every command).
+3. The real delay from motion to light, before you judge the marker.
 
-Changes I propose for the runbook (your file, not edited):
-- **Room light:** section 0 says to dim the lights. Better in the simulation: with a white picture the wall looks about twice as bright as with the
-  projector covered (our light = 1 to 1.5 times the room light). With more, from about 2 times on, the ball is lost now and then (a resting ball was shown
-  in 78 % of the frames at 2 times and 65 % at 3 times, in another simulation in about half at 3 times). With less, the marker of a slow roll jumps more
-  often (section 5).
-- **Step 2:** `calibrate` asks for clicks on the four tape marks. They fix the metres, so the registration error must be measured at one or two
-  **other** points, for example the middle.
-- **Step 2.4 (AC-6.6)** cannot be done yet: nothing finds the A4 sheets in a picture.
-- **Step 3:** link `docs/LATENCY_MEASUREMENT.md`; at least 50 presses instead of 40, at uneven intervals, with the wall dark for 0.3 s in between; use
-  `--log` and `--presses`. Keep the button on wires away from the LED: a finger that brightens the LED region one webcam frame early makes the latency
-  one frame too short (16.7 ms at 60 fps), and the app says `ok`. Film at 240 fps in SDR and use the original file.
-- **Before step 0:** the OpenCV with windows (the two pip lines of section 3).
+## 5. Comparing the position log with a film (AC-6.4)
+The log has one row per camera picture: time, measured position, status, the marker's position and the time it is for. A film has another clock, so one time offset per
+film has to be found, and how it is found decides whether the result is honest: fitted on the smallest distance, a log that is 3 cm off reads 0.4 cm on a one-way roll.
 
-## 5. Known limits
-**Marker on the ball (#26)**
-- **The marker jumps off the ball now and then, and no gate shows it (Q-17).** Its light on part of the ball pulls the measured centre towards it, and the
-  next marker follows. Share of the markers shown that are more than 1.5 cm off, in 12 simulated rooms (worst 19 cm):
+1. Phone right next to the webcam (within 10 cm), on a tripod, 240 fps, the four corner marks in view. 50 cm to the side adds about 1.7 cm for a ball 10 cm in front of the wall.
+2. One start of the app, one log and one film (under 1 minute) per kind of motion. In every film the ball must also **turn back or fly**: there and back, a pendulum or a throw.
+3. Once per session make the computer very busy for a second while the app runs. Then look at the column `waited_for_picture_ms`: its smallest value must be below a quarter of its median. If it
+   is not, the log cannot be used: calibrate with a smaller picture and repeat. If it is, leave out every row in which the column is empty or below half of the median, and write down their
+   share: those pictures are older than their time says (up to 29 ms after a hiccup, that is 9 cm at 3 m/s).
+4. Ball at rest on the marks: compare `measured_x_m`, `measured_y_m` with the tape. This needs no clock.
+5. Choose the film frames before looking at the log: every n-th with the ball in view, 200 in all. Click the ball's centre, get metres from the same four marks, and take the time from the
+   original film file, not from frame number / 240.
+6. Fit ONE time offset per film, on the part where the ball turns back or flies: the offset at which the distance between the two paths is most constant. That constant distance is an error
+   of the system and stays in. Never fit it on a ball that only rolls one way.
+7. AC-6.4 is the median distance over all clicked frames. A click for which the log has no measured position counts as infinitely far; report that share too. A click
+   beside a row that step 3 leaves out is not used. Never interpolate over a gap longer than 25 ms.
+8. Marker on the ball: click the centre of the ring and of the ball in the same film frame. This needs neither log nor clock.
+9. A spreadsheet with a decimal comma must import the file with English number format, or 1.2345 is read as 12345.
 
-  | projector light compared with the room light | slow roll | ball at rest |
-  |---|---|---|
-  | 0.25 | 9.4 % | 2.7 % |
-  | 0.5 | 6.9 % | 2.9 % |
-  | 1.0 | 1.6 % | 4.7 % |
-  | 1.5 | 0.7 % | 3.2 % |
+## 6. Changes I propose for the runbook (your file, not edited)
+- **Section 0:** 4 plain white A4 sheets instead of 2. A white, grey or light blue wall: in front of yellow, orange, red and wooden walls the ring is not shown (Q-19).
+- **Section 0, room light:** "twice as bright" is no longer needed for the marker. In simulation the ring was shown in 100 % of the frames from 0.25 to 3 times the room
+  light, at most 1.4 cm off. Not full daylight still holds, for the picture itself.
+- **Section 2,** a new step after the calibration: `scale-check` as in section 4 above; copy its last line into `reports/HW_<date>.md`. It replaces step 4.3.
+- **Section 4.1:** the text about the ring, the swing test and the palm from section 4 above.
+- **Section 4.2:** the steps of section 5 above.
 
-  At rest it happens in 3-5 of the 12 rooms, mostly in the same two, and the light level does not help. A change of the prediction helped in one simulator and not in the other, so I did not merge it. The cause is in
-  the tracker; it is the first thing for the next round (PROGRESS.md).
-- On a ball at rest the marker blinks for about 33 ms once a second (67 ms at 30 fps). The camera cannot tell the ball from our own light on it,
-  so the wall goes dark for two frames to look. Without this rule a marker could stay on an empty wall for good in three situations: room light
-  lowered after the start, a wall of the ball's colour, a wrong delay. Now at most 1.2 s in those and about 0.1 s otherwise (144 clips).
-- Learn the light again after the room light has changed.
-- Thrown balls with bounces: 95 % of the markers within about 15 cm (8 cm if the camera did not see our light). A bounce cannot be predicted 60 ms
-  ahead, and our own light adds the rest. The gate's 2 cm hold for its own scenes.
-- When the room gets 30 % brighter than it was while our light was learnt, and the wall is overexposed in the camera picture, 40 % of the markers are lost.
+## 7. Known limits
+**Marker**
+- Nothing warns of a wrong delay (Q-20). 20 ms too short with a partly covered ball: markers in 73 % of the frames, up to 19 cm off.
+- Bounces cannot be predicted 60 ms ahead: up to 37 cm off for a moment, the same as without any light.
+- A ball thrown out of a hand of saturated skin colour gets its first marker after 100 to 167 ms.
+- A ball held 0.2 to 0.4 m in front of the wall: once the ring is 4 cm off, markers in 91 to 93 % of the frames, 8 to 11 % of them more than 2 cm off.
 
-**Latency (#21, #23)**
-- The latency-test mode runs no tracker, so AC-6.2 measured with it leaves out the tracking time (5 ms median and 12 ms p95 for
-  the whole chain in the bench, with pictures of 960x540).
-- A slow webcam makes the median too long, by up to about 8 ms at 30 fps and 20 ms at 15 fps (simulated). Measure with the webcam at 60 fps.
-- With a DLP projector (colour wheel) the result can read 2-3 ms too short, and nothing in the film shows it. Treat a p95 of 56-60 ms as undecided.
-- Presses without an answer or with lost frames are not in the p95. They are counted and listed. A press the film does not show can only be found
-  by counting.
-- Presses are written to the `--log` file when the app ends. If it is killed, or the disk is full at that moment, they are lost.
-- HDR films (HLG, PQ) are refused when the file says so in its colour tag. Without a tag the tool cannot know: film in SDR.
+**Scale check:** a camera that darkens its picture after the white was clipped (7 of 20 wrong rooms OK with strong overexposure), a clear plastic sleeve, and paper
+that is hardly brighter than the wall with one mark 5 cm off (about 1 room in 20 to 40 OK) get past it.
 
-**Tracking**
-- If the tracker first locks onto another round object, it comes back to the real ball about 6 frames later than before #25, in exchange for far fewer
-  wrong takeovers (8 of 222 clips instead of 129).
-- Large red posters: the ball is seen in 0-27 % of the frames in front of them.
-- **The bench has no second ball-like object, no net and no hand that takes the ball away, so it does not see these:**
-  - a hand that picks the ball up under our light is taken for the ball (607 frames in 80 clips, a false speed in 21);
-  - a larger disc that slides over a held ball under our light gives a false speed in 30 of 40 clips;
-  - a ball that comes back cut by the picture's edge under our light is measured in about half of the frames.
-- The best next step for these is to give the tracker the ball's radius from the wall calibration; PROGRESS.md says what to measure first.
-- **Other seeds: expect a tracking gate to fail now and then.** Each of these gates takes the worst clip, so one bad clip fails it. Two samples of 20
-  seed pairs that nobody had used, all failures the same with the code before this round:
+**Position log (#37):** the camera's own delay is not in it (the time offset of the film takes it in). A row can be late when the whole computer stood still. A webcam driver that needs 2 ms or more to hand out a
+picture makes the rule of section 5 refuse sessions that were good, and from 6 ms on all of them. Not tried on Windows or on a network drive.
 
-  | seeds | what ran | pairs that fail | gates |
-  |---|---|---|---|
-  | 83000-83038 | all tracking suites | 2, and 2 more have no value for AC-2.3 | AC-2.6 on both, AC-1.13 on one (0.0104, limit 0.01) |
-  | 4000-4038 | S3 and S4 only | 5 on AC-1.10, one of them also on AC-1.7 and AC-1.8 | AC-1.10 down to 0.78, AC-1.7 0.82, AC-1.8 7 |
+**Depth (#17, #34):** not used by the app yet. A ball radius that is 3 % off shows a ball on the wall 7 cm in front of it. What "planar" promises: Q-21.
 
-  - AC-1.10: the ball rests under our own light from the first frames, on wall never seen without it. Nothing is shown for 4-12 frames, never a wrong place.
-    You answered this case in D-020 with "the 0.95 threshold already absorbs it"; with the worst clip counting it does not (Q-18).
-  - AC-1.7 and AC-1.8: a pendulum that starts half hidden behind the arm is not shown for its first 6 frames.
-  - AC-2.6: one bad frame in one clip (the ball over a hand-coloured patch, the ball half over an orange poster).
-  - AC-2.3: the simulated pendulum is too short to measure on about 9 % of all seed pairs, a gap in the referee (Q-16).
+**Latency:** the latency test runs no tracker, so AC-6.2 leaves out the tracking time. A webcam slower than 60 fps makes the median too long (up to 8 ms at 30 fps). A DLP projector
+with a colour wheel can read 2 to 3 ms too short: treat a p95 of 56 to 60 ms as undecided. Film in SDR.
 
-**Depth (#17)**
-- Not used by the app yet. A ball radius that is 3 % off shows a ball on the wall as 7 cm in front of it, and memory grows without a bound.
+**Tracking** ("as before": it was so before this round)
+- A ball that is half hidden, or touches an orange poster, when it is first seen is now found at once in most clips (#38, needs a real calibration). Not where an arm in warm light has the ball's
+  colour itself, and not with another ball than the kit's (radius 3.3 cm).
+- An orange bar with a round end of about the ball's width, half covered by an arm when it comes into view, is taken for the ball: 8 of 72 clips, 5 of them for the whole clip.
+  A larger orange disc beside the ball is taken for it too (as before). Keep both out of the room.
+- After a half hidden start the marker can jump up to 12.6 cm beside the ball for a few frames (1 of 24 clips), and after a complete cover the track can go on with the hand (6 of 32 clips; after a whole
+  first view as before).
+- A ball that lies in front of an orange poster from the start can be found late, also with a real calibration.
+- Skin: a hand in warm light, or dark skin in a tone that qc made up, can be taken for the ball while it is in view (as before). Look at it with real hands in the first session.
+- Without a ball in the picture, orange things can be shown as one: a poster that swings (342 frames in 48 clips), or 4 hands and 3 orange posters at once (50 of 192 clips), as before.
+- A wall whose colour is close to the ball's (light wood): about 1.3 s per frame (as before). A very large orange poster (480 × 280 px): 25 ms per frame (as before).
 
-## 6. Rules: one thing to know
-`livewall/feasibility.py` holds reference solutions (D-009), so builders must not read it. Four commands of the builder of #29 also ran over it, because
-they used the pattern `livewall/*.py`. They printed its number of lines (837) and the lengths of 17 lines, no content. The builder reported it, and the file was
-then taken out of its working copy.
+## 8. Rules: what you should know
+- `livewall/feasibility.py` holds reference solutions (D-009) and builders must not read it. In round 3 some commands touched it. One showed lines of it: a search of the builder of #34 was too
+  wide and printed three imports, one registry import and one line that appends clip metrics; the reviewer of #34 judged the change to be the builder's own work. The others showed nothing: three
+  builders (#35, #37, #38) counted lines with `wc -l livewall/*.py`, two searches (builder of #38, qc of #37) ran over it, and copies of the whole package folder for tests contained it. All reported it themselves.
+- The commit message of #35 on main names the options of `scale-check` wrongly (my mistake). Right: `--calib room.json`, `--image wall.png`.
 
-## 7. Open questions for you
+## 9. Open questions for you
+Details and numbers are in `docs/QUESTIONS.md`.
+
 | | Question | My proposal |
 |---|---|---|
-| 1 | Is a visible blink (once a second) on a resting ball acceptable for the study? | Yes for the demo. For the study, compare conditions that all blink alike. |
-| 2 | Does the runbook change as proposed in section 4? | Yes, before the first session. |
-| 3 | CI runs twice for every push (push and pull request). | Run it on pull requests and on main only; it halves the minutes. |
-| 4 | The repository is public and has no licence file. | Choose a licence, or make it private again after the round. |
-| 5 | Should the bench get a suite in which the camera sees our own marker (Q-17), and one with a second ball-like object, a net and a hand that takes the ball (Q-15)? | Yes, the marker first: these are the largest gaps between "all gates pass" and a real room. |
-| 6 | AC-1.10 fails on about one seed pair in eight, because it takes the worst clip (Q-18). Keep it so? | Count the share of clips, or leave out frames in which nothing tells the ball from our light. |
-| 7 | AC-2.3 has no value on about 9 % of the seed pairs, whatever the system does (Q-16). | Make the pendulum clips longer. |
-| 8 | 28 merged or closed branches are still on GitHub; I am not allowed to delete them. | Delete the ones listed below. Keep `wsE/marker-own-light` (not merged, for the next round). |
+| 1 | The ring is not shown in front of a yellow, orange, red or wooden wall or an open palm (Q-19). Is that acceptable as a condition of the room? | Yes: a white, grey or light blue wall, the ball in the fingers. |
+| 2 | Nothing warns of a wrong delay any more (Q-20). Enough for the demo? | Yes. Later the delay can be estimated from the ring itself. |
+| 3 | "Planar" now speaks about the last 4 seconds of seen ball, SPEC 5.6 and ACCEPTANCE 2c say "end of clip" (Q-21). | Correct the two sentences. |
+| 4 | AC-6.6: all edges together, or the worse of the two directions? 2 sheets or 4 (Q-22)? | The worse direction, and 4 sheets. |
+| 5 | AC-6.4: the measured position or the marker? Should the comparison with the film become a command (Q-23)? | The measured position; yes, after the first film. |
+| 6 | Should the bench give the tracker the ball's radius, as the app does (Q-24)? | Yes, as a decision of its own: the gates get easier in the rare hard clips. |
+| 7 | 37 branches that are done are still on GitHub; deleting them does not work from here. | Delete the ones listed below. Two were never merged, their numbers are in PROGRESS.md: `wsA/first-view-size` (#19) and `wsE/marker-own-light` (not needed since the ring). |
 
-Branches to delete: `qc/referee-round2`, `wsA/first-view-size`, `wsA/offscreen-crash`, `wsA/pin-part-limits`, `wsA/projector-residual`, `wsA/robust-init`, `wsA/still-ball`, `wsB/depth-from-size`, `wsB/heel-walk`, `wsB/live-velocity`, `wsB/mage-scale`, `wsB/planar-flag`, `wsC/barcode-locator`, `wsC/docs-latency`, `wsC/onset-extrapolation`, `wsC/phone-video`, `wsC/staircase-reversals`, `wsC/strip-orientation`, `wsC/study-runner`, `wsC/video-warnings`, `wsD/stroke-templates`, `wsE/calibrate-corner-order`, `wsE/demo-app`, `wsE/g2g-responder`, `wsE/hardware-commands`, `wsE/normalised-calibration`, `wsE/predictor`, `wsE/projector-renderer`.
+Branches to delete: `docs/licence`, `qc/referee-round2`, `qc/round3`, `wsA/calibrated-radius`, `wsA/first-view-size`, `wsA/offscreen-crash`, `wsA/pin-part-limits`, `wsA/projector-residual`, `wsA/robust-init`, `wsA/steady-speed`, `wsA/still-ball`, `wsB/bounded-depth`, `wsB/depth-from-size`, `wsB/heel-walk`, `wsB/live-velocity`, `wsB/mage-scale`, `wsB/planar-flag`, `wsC/barcode-locator`, `wsC/docs-latency`, `wsC/onset-extrapolation`, `wsC/phone-video`, `wsC/staircase-reversals`, `wsC/strip-orientation`, `wsC/study-runner`, `wsC/video-warnings`, `wsD/stroke-templates`, `wsE/calibrate-corner-order`, `wsE/demo-app`, `wsE/g2g-responder`, `wsE/hardware-commands`, `wsE/marker-own-light`, `wsE/normalised-calibration`, `wsE/position-log`, `wsE/predictor`, `wsE/projector-renderer`, `wsE/ring-marker`, `wsE/scale-check`.

@@ -3,6 +3,8 @@
 Update after every merge. A fresh session reads this first and continues from "Next".
 
 ## Status (main)
+- **Round 3** (owner's D-022, from main d7ef42f, 2026-12-22; machine: 4-core Xeon 2.1 GHz VM). At the start 65 pass / 2 fail on seed 0 (AC-5.12, 5.14) and
+  64 / 3 on `--seed-start 2000` (5.12, 5.13, 5.14). Since #36: **67 pass / 0 fail / 0 missing** / 3 skip-machine(PASS) / 8 pending hw on both.
 - **Round 2** (from main 9d98c74, 2026-12-21; machine: 4-core Xeon 2.3 GHz VM). Baseline seed 0 and
   --seed-start 2000: 50 pass / 5 fail / 7 missing / 3 skip-machine(PASS) / 8 pending hw. Open at the start: AC-2.16–2.18,
   3.9, 5.3 (FAIL); 3.10–3.12, 5.8–5.11 (MISSING).
@@ -10,6 +12,16 @@ Update after every merge. A fresh session reads this first and continues from "N
   M1–M5 passes.
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
+
+## Rounds — round 3
+| Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
+|---|---|---|---|---|---|
+| 2026-12-22 | B | #34 | `OffPlaneEstimator` needs only the last seconds of seen ball: finished pieces go after 4 s, at most 8 s are kept (B1) | No gate moves; the gates without timing are identical | reviewer CHANGES (after a throw the answer turned to "planar" once the ball was gone) → fixed, APPROVE; qc PASS; CI green, **merged** f0b03bf. Memory after 1 h 55,979 → 38 KiB, `planarity()` 76 → under 1 ms. Limits: Q-21; a ball thrown and then held in view can briefly read planar |
+| 2026-12-22 | E | #36 | A ring of 1.7–2.3 ball radii leaves the ball unlit, so there is no light to learn, no dark look and no blink (E1); `learn_light`, key l and the flicker warning are gone | **AC-5.12 0.00903 → 0 / 0.01094 → 0; AC-5.13 0.9736 → 1 / 0.9648 → 1; AC-5.14 2 → 0 / 3 → 0, all PASS**; AC-5.15 stays 0; totals 67/0/0 both | reviewer APPROVE, qc PASS (4 unseen seed sets pass with 0 ghosts, main fails all 4), CI green, **merged** ebd5275. Fast pendulum: markers more than 2 cm off 26.5 → 4.9 %. Price: no marker in front of walls of the ball's colour (Q-19), no warning for a wrong delay (Q-20), bounces up to 37 cm off as without any light |
+| 2026-12-22 | E | #35 | The edges of 4 plain A4 sheets, measured in one camera picture, tell for both directions whether the metres of a calibration are right within 2 % (E3): `scale-check --calib room.json` | No gate moves; the bench does not load it | reviewer CHANGES (overexposed paper grows: 19 of 28 rooms 3 % off were called OK) → fixed, APPROVE; qc PASS (0 of 498 wrong rooms called OK, 148 of 160 right ones with clear paper OK); CI green, **merged** 6dc22ae. Limits: a camera that darkens the picture after the white was clipped (7 of 20 wrong rooms OK), a clear sleeve, faint paper with one mark 5 cm off (1 of 40 at qc, 5 % at the builder). The commit message names the options wrongly; `--help` is right |
+| 2026-12-22 | E | #37 | One row per camera picture from what `ProjectorRenderer` already holds gives a log that can be compared with a film (E2): `app --projector … --log-positions FILE.csv` | No gate moves; the bench does not load it | reviewer CHANGES (the row was written before the picture was shown; pictures that waited in the driver are up to 29 ms older than their time) → fixed, code APPROVED; qc PASS twice (0 of 1301 measured rows without a visible ball, median error 0.10–0.14 cm, projector bit-identical), CI green, **merged** 90cf975. New column `waited_for_picture_ms`; the rule for late rows was chosen between four on 1080 simulated sessions (0 bad ones pass). Limits: nothing measured on hardware; a slow webcam driver makes it refuse good sessions |
+| 2026-12-23 | A | #38 | With the ball's radius known from the calibration, the free part of its edge is recognised as an arc of that radius (A1): `track/outline.py`, asked only while the tracker shows nothing and has no live track | No gate moves (the bench builds its tracker without a radius, Q-24); totals 67/0/0 both. With the radius: **S3 4000 0.892 → 1.000, S2 12001 0.771 → 1.000** | reviewer CHANGES twice (the known size as a choice between things lost a ball held in front of the wall) → that rule taken out, APPROVE; qc PASS (91,000 frames that main shows identical to the last bit; ball half behind an arm at first 0.890 → 0.968, touching an orange poster 0.793 → 0.911, no wrong frame there; LOOP on two unseen pairs 0 ghosts), CI green, **merged** 3450d57. Price: a round-ended bar beside an arm is taken for the ball (8 of 72 clips, main is wrong in 32 of the 72); no gain where an arm in warm light has the ball's colour |
+| 2026-12-23 | A | #39 | AC-2.6 fails on unseen seeds because frames are lost, or measured on the wrong thing, where a hand or the poster touches the ball, not because of the velocity estimate (A2): cut the ball out of such blobs, cut off thin lines, learn the poster anew as soon as it is in view again | AC-2.6 0.0705 → 0.0705 / 0.0450 → 0.0450 (neither set holds such a clip); totals 67/0/0 both. **Unseen S2 sets that fail AC-2.6: 8 → 2 of 100** (950000–950199), frames with a false position 147 → 2 | reviewer CHANGES and qc BLOCK on the first version (8ffb2d2), independently: a fourth change ("a ball-coloured blob beside the poster is no ghost") took an orange shirt, a warm hand and a bare poster for the ball → taken out, the scenes are tests now; on the second version reviewer APPROVE (false-lock scenes as on main on fresh seeds) and qc PASS (120 other sets: 7 → 5 fail, none worse; both blocks of qc together 20 → 12 of 240), CI green, **merged** 6b6bcfb. Left: a ball that lies in front of the poster from the start is found late; a hand that closes over the ball is followed longer in single clips (one of 224: 5 → 46 frames; right frames overall 16,920 → 17,027) |
 
 ## Rounds — round 2
 | Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
@@ -52,11 +64,52 @@ Update after every merge. A fresh session reads this first and continues from "N
   repository, light 1.5: a ball at rest 48 → 79 of 852 (all in seeds 62001 and 62006; 24 repeats there with other noise: 712 → 846, +5.6 ± 5.2 per
   run). It failed the criterion written down before the look, so it was not merged. 3 mm instead of 1.5 costs AC-5.9 0.38 → 0.61 cm.
 - A, a wider size limit for a ball under our own light: row #28.
+- E/A, round 3, narrowing the rule "no ring in front of the ball's own colour" (#36, Q-19). v1, refuse only a disc wider than 1.4 ball widths: ghosts of up to 16
+  frames in 2 rooms. v2, refuse only 0.6–1.4 widths: yellow, wooden, pink, cream and beige walls 100 % shown and no ghost (25 clips), but 34 ghost frames in 2 of 27
+  unseen clips, both on an orange wall. v3 (branch wsA/wall-refusal, not pushed): 0.6–1.4 widths of the
+  known radius and surroundings below 0.8 × the learnt saturation; the condition was written down before the first of 300 clips. It failed: 398 ghost frames against 64 today, 167 of them kept alive by our own
+  light, all on palms in neutral light. Its 120 wall clips alone had no ghost under either rule and 100 instead of 34 of them showed a marker, but the app cannot tell a wall from a
+  palm yet: a new rule needs that, and fresh seeds.
+- A, round 3, the known radius to choose between things (first two versions of #38, taken out before the merge). As a condition (something larger than the ball on the wall must
+  have moved): a ball held quietly 0.9–1.6 m in front of the wall was shown in 2 % of the frames (main 100 %), a fast throw there in 482 of 876 (main 858). As a preference (the
+  larger thing loses when something of the wall's size is in view): the same held ball lost to a fist in warm light in 29 of 39 clips (main 0) and to an orange dot that was in view
+  for one frame. What it won: a larger orange disc beside the ball, 4180 → 1106 wrong frames, a scene that the room rule excludes. A patch by the reviewer (the preference only
+  between things of about equal colour and roundness, a track is dropped only if it never moved more than a quarter radius) cured both scenes in 32 clips; not held out.
+- E, round 3, scale check (#35): one average scale for the wall (a 2 % error in one direction reads as 1 %, Q-22), OpenCV's `cornerSubPix` on the paper's corners, and a limit of a
+  quarter of the paper on the search for its edges.
+- E, round 3, rule for late rows of the position log (#37), 180 simulated sessions per time that the driver needs to hand out a picture (2 / 3 / 4 / 6 ms): "median wait at least 2 ms"
+  lets 71 / 94 / 105 / 135 bad sessions through, "at least a quarter of the interval" 0 / 9 / 11 / 93, the merged rule (one deliberate hiccup) 0 / 0 / 0 / 0.
 
-## Follow-ups found in round 2 (not started; each is its own hypothesis)
-- depth.py: before the app uses it, bound the memory (`track`, `_t`, `_r` keep every frame, ~55 MB/h at 60 fps; main had
-  this before #17), measure the real radius bias (a +3% bias shows a ball rolling on the wall 7 cm off it) and expose
-  an uncertainty.
+## Follow-ups (not started; each is its own hypothesis)
+Round 3:
+- track, speed: a wall whose colour is close to the ball's (light wood, S about 120) gives hundreds of candidates and `update()` needs about 1.3 s per frame, on main before
+  and after #38. Cap the number of candidate blobs, largest or best first, and measure what a cap loses.
+- track: when a tracked ball is covered completely, the live track may jump to another ball-coloured thing (the rule for a ball thrown from rest). To try: after a loss under cover
+  accept only something of the known size, or something seen coming out from behind the cover.
+- track, outline (#38): when the outline is missed for one frame, `_HalfSeen` measures the middle of the visible part (1.2–1.9 cm off) and the predictor takes that for motion: a marker up to 12.6 cm
+  beside a resting ball (1 of 24 closed-loop clips, only where main shows none). To try: show nothing in such a frame, or keep the last offset.
+- track, outline (#38): after a half hidden start and a complete cover the track can go on with a bare hand (176 wrong frames more than main in 6 of 32 clips; main 847). To try: the saturation rule of
+  `_HalfSeen._associate` also for what `BallTracker._associate` returns there (reviewer, on those 32 clips: 176 → 69, right frames 544 → 523).
+- track, outline (#38): three lines may go, no scene showed a use: the copy of `around.ref`, the "paler than the ball" filter, and `exclude` (this one only after a hold-out).
+- track, no ball in the picture: with 4 hands and 3 orange posters something is shown in 50 of 192 S2 clips (main before #39 the same 50), an orange poster that swings is taken for the ball in 342 frames of
+  48 clips (347 before). S2 seed 1201341 without its ball: 152 of 180 frames, starting near pixel (100, 246), cause not looked into (qc of #39).
+- tests: the scene "an orange shirt walks through" in `tests/test_ball_tracker.py` catches the rule that was taken out of #39 only near its own speed and width (4 of 64 neighbours; reviewer). Noise, or a few
+  seeds, would make it a real guard.
+- track, hands: a dark skin tone (BGR 40,75,130, made up by qc) is taken for the ball as long as it is in view (27 of 27 drawn clips), and one before an orange poster for about a second (30 of 30); a hand in warm light (saturation 140–165) that closes over the
+  ball is shown as the ball in 231–552 of 1350 frames. Needs filmed hands, not more drawn ones.
+- track, first size (next thing to try for AC-2.6 and AC-1.13): in S2 951081 (false-lock rate 5.1 %) and 930165 (AC-2.6 0.564) the first sighting is a scrap of the ball inside the poster, its size is
+  learnt (4.1 and 2.6 px instead of 7) and the whole ball is refused after that. The known radius of #38 does not cure them. To try: hold the first learnt size against the known radius (this shows only in the
+  app, Q-24). 8 of the 13 clips that still fail AC-2.6 (of 3200) are such late first sightings in front of the poster.
+- kinematics: `LiveKinematics.max_gap_s` = 0.05 is exactly 3 frames at 60 fps, so float rounding decides whether two lost frames restart the velocity window.
+- track, weak clips on main found by qc: S2 projectile 660112 (availability 0.128: a hand in the ball's colour range takes the track; 0.846 with the known radius), S4 free_fall 660109
+  (0.683), S3 pendulum 1742639 (0.682: the ball is in view in only 22 of 210 frames and missed in the first five), S2 projectile 1717890 (0.859: not shown in its first
+  11 frames, at rest). The known radius cures neither of the last two.
+- referee: the bench builds its tracker without a radius, so S1–S5 cannot see what the calibration gives the app (Q-24).
+- projector: estimate the delay from the ring, which the camera sees (Q-20).
+- hardware: the comparison of position log and film as a command (Q-23).
+Round 2:
+- depth.py: before the app uses it, measure the real radius bias (a +3% bias shows a ball rolling on the wall 7 cm off it) and expose an uncertainty.
+  (The memory is bounded since #34.)
 - projector.Predictor: a 4th motion type (jerk 25 m/s³) cuts refusals on a 60° swing at 100 ms / 1.5 mm noise from 95%
   to 1%, at 4.3 cm p95 (AC-5.3 1.31 → 1.34). Decide after the real motion-to-photon is measured (M6).
 - track: weak clips on main found by qc: S2 pendulum 31005 (AC-2.6 0.405), S2 free_fall 31007 (loses the ball for 22 frames), S2 projectile
@@ -65,7 +118,7 @@ Update after every merge. A fresh session reads this first and continues from "N
   ball vanishes (8 of 222 clips, up to 21.9 m/s shown); a held ball beside a larger disc is wrong in 6 of 24 clips (0 with the true radius
   given); a size learnt too small (first seen behind bars or partly under our light) makes a part count as the whole ball. A track that already
   sits on a wrong object is protected too: with our own light 22 → 85 and 4 → 74 of 86 frames lost in two clips.
-- track, under our own light: a hand that picks the ball up is measured in 607 frames of 80 clips, false speed in 21; a larger disc sliding
+- track, under our own light (since #36 the ring leaves the ball unlit, so this needs other light on the ball): a hand that picks the ball up is measured in 607 frames of 80 clips, false speed in 21; a larger disc sliding
   over a held ball gives 324 of 2396 frames in a wrong place, false speed in 30 of 40 clips; a ball that comes back cut by the picture's edge
   is measured in about half of the frames (size learnt 5.85 px instead of 7.1). A wider size limit does not solve this (#28).
 - referee: no suite has a second ball-like object, a net, a hand that takes the ball away, or a return at the picture's edge under our light, so
@@ -75,19 +128,11 @@ Update after every merge. A fresh session reads this first and continues from "N
 - track, one bad frame fails a whole S2 clip (AC-2.6 allows none in a clip of about 40 scored frames), the same on round 1's main:
   83006 incline: the ball rolls over a hand-coloured patch, at frame 46 the exposure drops and the position jumps 7 cm onto the patch for one
   frame; 83009 projectile: at frame 26 half the ball is over an orange poster, no measurement for one frame.
-- **track, first thing for the next round: our own light pulls the measured centre** (Q-17). A disc of our light 4 / 14 / 33 mm beside a resting
-  ball moves the centre by 4.0 / 11.9 / 20.0 mm in room 62006, 2.6 / 7.7 / 11.7 in 62001, 3.7 / 10.2 / 13.8 in 62003, 2.5 / 3.5 / 3.2 in 62002
-  (`experiments/marker_jumps/pull.py` on the branch wsE/marker-own-light, 20 s per room, no loop). The marker follows it, on main 0.7–9 % of the markers shown
-  on a slow roll and 3–5 % at rest are more than 1.5 cm off. Once the centre holds, look at the dropped change of the predictor again, on new rooms.
+- track, our own light pulls the measured centre (Q-17): gone in projector mode since #36, the ring leaves the ball unlit. It is still true for any light on the ball.
 - 20 other seed pairs (4000–4038) on main 681c050, S3 and S4 only: AC-1.10 fails on 5 (a ball at rest under our own light on wall never seen without it,
   Q-14, Q-18), AC-1.7/1.8 on one (4000: a pendulum that starts half hidden behind the arm). The same before round 2.
 - track: large red posters (BGR 45,45,200): the ball is seen in 0–27 % of frames, the tracker sits on noise in the poster (qc of #26).
   Weak clips on main: S2 58020 (AC-2.6 0.589 incline, 2 wrong frames on the pendulum), S2 73000 (AC-2.6 0.210), S4 47000 (AC-1.10 0.923).
-- app.py: ball radius from the wall calibration (0.033 m × scale): S3 9040 availability 0.548 → 0.952, held ball beside a larger disc 6 → 0 of
-  24. Measure first: a ball held 0.5–1.5 m in front of the wall, which scale to use under perspective, another ball size.
-- projector mode: `learn_light()` could note which camera frame first shows the spots and use that for the mask (at 50 ms true and 60 set, the
-  mask alone moved gives 0.82 → 0.89 on throws). The mask's rim of 1 px costs a slow ball markers when the delay is 10 ms too short (2 px: 0.935
-  instead of 0.869), but 2 px loses fast swings. From 2x the room light on, a resting ball is lost now and then (0.78).
 - app.py: the wall mapping is built once; after a change of the camera's picture size the metres are off by the scale.
 - glass2glass.py `pair_events`: refuse an event whose response is already high at its onset, and do not pair a refused press with the next answer.
 - glass2glass.py barcode: white is normalised mostly from the left end, so reads drop when the right edge is > 35% darker.
@@ -99,6 +144,8 @@ Update after every merge. A fresh session reads this first and continues from "N
   ad-hoc scripts need PYTHONPATH=<worktree> (the editable install otherwise loads the main checkout).
 - One worktree per round under ../wt/<branch>; reviewer and qc get their own read-only checkouts.
 
-## Next (round 3, see AGENTS.md › Backlog and DECISIONS D-022)
-- E1 ring marker, E2 position log, E3 scale check, A1 radius from the calibration, B1 memory.
-- The owner runs hardware session 1 (calibration, latency) in parallel; results: `reports/HW_<date>.md`.
+## Next
+Every software gate of M1–M5 passes on seeds 0 and 2000, and the backlog of D-022 is done. @@NEXTSETS@@
+1. The owner: hardware session 1 (calibration, latency), results in `reports/HW_<date>.md`; the answers to Q-19…Q-24.
+2. For AC-2.6 and AC-1.13 on unseen seeds: hold the first learnt size against the known radius ("track, first size" above). It shows in the app; in the bench only if the owner says yes to Q-24.
+3. Then the speed on a wood-coloured wall (1.3 s per frame) and hands, the latter with filmed hands.
