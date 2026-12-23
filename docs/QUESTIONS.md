@@ -1,6 +1,6 @@
 # QUESTIONS — for the owner's QC
 
-**Q-1…Q-14 answered by the owner's QC on 2026-12-20: see DECISIONS.md D-020; Q-15…Q-18 on 2026-12-22: D-022.** New questions go below.
+**Q-1…Q-14 answered by the owner's QC on 2026-12-20: see DECISIONS.md D-020; Q-15…Q-18 on 2026-12-22: D-022.** Q-25 answered by the owner on 2026-12-23, see there. New questions go below.
 
 When a gate looks wrong or blocked: gate id, what was tried (PRs), numbers on seeds 0 and 2000, why
 you think the gate or the referee is wrong. Never change a protected file instead.
@@ -307,3 +307,4 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Ask: does AC-1.8 hold? By the letter of the rule not on the second list. In all 4 of 120 sets fail, but 3 of 20 and 1 of 100 fit together badly (chance about 1.4 %), so the true rate is not well known.
   My proposal: accept it for now, because nothing false is shown and the frames are at the edge of what counts as visible, and draw ten new sets after the next tracking round. That round has two separate
   points: a ball that is half free beside an arm is not taken at once (the three sets above; not understood yet why the outline of #38 does not take it), and the first learnt size (962117).
+- **Answer (owner, 2026-12-23): AC-1.8 is accepted for now.** The gate, its threshold and the sign-off rule stay as they are. Still to do: the next tracking round, then ten new sets.
