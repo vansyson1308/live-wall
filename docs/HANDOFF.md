@@ -125,6 +125,7 @@ python -m livewall app --webcam 0
 ```
 - The second and third command are needed because the project installs the headless OpenCV, which cannot open windows. After every later `pip install -e .` run both again,
   exactly as written. Both packages must be removed: they share their files, and with only the headless one removed `cv2` is left broken (the last HANDOFF had it wrong).
+  The app's own message still names only the headless one: follow the lines here.
 - Keys: **q** or **Esc** quit, **m** changes the mode, **h** latency display, **f** full screen.
 - Without `--calib` the scale is a guess (the picture is taken as a wall 4 m wide, `--wall-width-m`) and the picture says UNCALIBRATED.
 - Check speed and picture size without a window: `python -m livewall app --webcam 0 --headless --max-frames 300`.
@@ -133,7 +134,7 @@ python -m livewall app --webcam 0
 ## 4. With a projector
 Follow `docs/HARDWARE_RUNBOOK.md`. In short:
 
-**First find the number of the USB webcam.** On a laptop with a camera of its own it is usually 1, not 0. Then add `--webcam 1` in steps 1 and 3; steps 2 and 4 take it from `room.json`.
+**First find the number of the USB webcam.** On a laptop with a camera of its own it is usually 1, not 0. Then add `--webcam 1` in step 1 and to `app --g2g` in step 3, not to `g2g --video`; steps 2 and 4 take it from `room.json`.
 
 1. **Calibrate.** Click the four tape marks (3 x 1.5 m), bottom left first, then bottom right, top right, top left. Other distances: `--marks-m W,H`.
 ```bash
@@ -217,7 +218,7 @@ film has to be found, and how it is found decides whether the result is honest: 
 that is hardly brighter than the wall with one mark 5 cm off (about 1 room in 20 to 40 OK) get past it.
 
 **Position log (#37):** the camera's own delay is not in it (the time offset of the film takes it in). A row can be late when the whole computer stood still. A webcam driver that needs 2 ms or more to hand out a
-picture makes the rule of section 5 refuse sessions that were good, and from 6 ms on all of them. Not tried on Windows or on a network drive.
+picture makes the rule of section 5 refuse logs that were good, and from 6 ms on all of them. Not tried on Windows or on a network drive.
 
 **Depth (#17, #34):** not used by the app yet. A ball radius that is 3 % off shows a ball on the wall 7 cm in front of it. What "planar" promises: Q-21.
 
@@ -234,7 +235,7 @@ with a colour wheel can read 2 to 3 ms too short: treat a p95 of 56 to 60 ms as 
 - When the first thing in view is only a sliver of the ball (coming out from behind an arm or lying in front of an orange poster), its size is learnt too small and the whole ball is refused after that: in
   one clip a ball in plain view was not shown for 17 frames. In front of a poster the scrap itself can be shown in the wrong place (S2 seed 951081: 5.1 % of the
   frames, AC-1.13 allows 1 %). Also with a real calibration, and as before. It is rare (1 of 200 pendulum clips) and the first thing to repair next.
-- Skin: a hand in warm light, or dark skin in a tone that qc made up, can be taken for the ball while it is in view (as before). A hand that closes over the ball is followed a little
+- Skin: a hand in warm light, or dark skin in a tone that qc made up, can be taken for the ball while it is in view (as before). A hand that closes over the ball is followed
   longer since #39 in single clips (the worst of 224: 5 → 46 frames). Look at it with real hands in the first session.
 - Without a ball in the picture, orange things can be shown as one: a poster that swings (342 frames in 48 clips), or 4 hands and 3 orange posters at once (50 of 192 clips), as before.
 - A wall whose colour is close to the ball's (light wood): about 1.3 s per frame (as before). A very large orange poster (480 × 280 px): 25 to 38 ms per frame (as before, reviews of #39).
