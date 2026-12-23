@@ -245,3 +245,65 @@ you think the gate or the referee is wrong. Never change a protected file instea
   a pendulum that starts half hidden behind the arm), `--seed-start 4026` 61 / 1. The same frames are lost with the code before round 2 (9d98c74).
 - Ask: score the share of S4 clips with availability ≥ 0.95, or the mean, or leave out frames in which the ball rests under our light on wall never
   seen without it? With the gate as it is a hidden seed set fails it about once in eight.
+
+## Q-19 (2026-12-22) The ring marker is not shown in front of a wall that has the ball's colour
+- Not a gate failure: `LOOP` passes. The ring (#36) needs no learning and no dark look, because the ball inside it stays unlit. One case is left in which
+  it could keep itself alive on an empty wall: a surface of the ball's colour behind the ring. So `ProjectorRenderer` shows no marker when more than half
+  of the zone just outside the ball (1.35-1.7 radii) has the ball's colour, and says "too much of the ball's colour here".
+- What that costs, in simulation (share of the frames with a marker, the disc of round 2 in brackets): yellow and wooden walls under neutral light 0 %
+  and pink ones under a lamp 0 % (97 %); cream under a strong lamp 40 %; ball on an open palm of saturated skin 45 % (76 %, of which 22 % were more than 2 cm
+  off); ball held in the fingers 98.5 % (69 %).
+- Tried, three rules that refuse less, all dropped: by width (two versions: a marker stayed up to 16 frames on an empty wall), and with the radius from the calibration plus the colour
+  around the ball (300 unseen clips: 398 marker frames without a ball against 64 today, all on palms). Numbers in PROGRESS.md, "Tried and failed".
+- Ask: is "a white, grey or light blue wall, and the ball in the fingers and not in front of the palm" acceptable as a condition of the room? Section 0 of the
+  runbook asks for a "matte light wall" only.
+
+## Q-20 (2026-12-22) Nothing warns of a wrong delay any more
+- The warning of round 2 looked for a marker that flickers. The ring does not flicker, so the warning is gone. A delay that is 20 ms too short is not reported;
+  with a partly covered ball the ring can then run away from it (markers shown in 73 % of the frames, up to 19 cm off, simulation).
+- What the user sees: the ring trails behind a moving ball (delay too short) or runs ahead of it (too long). `app --help` says so.
+- Ask: enough for the demo? If not, a next round could estimate the delay from the ring itself, which the camera sees.
+
+## Q-21 (2026-12-22) "Planar" is now about the last 4 seconds, not about the clip
+- SPEC 5.6 says "at the end of a clip" and ACCEPTANCE 2c "end-of-clip". A session has no end, so since #34 the answer speaks about the last 4 s in which the
+  ball was seen (at most 8 s are kept). In the bench every clip is shorter, so AC-2.19 is unchanged.
+- The answer comes with `t_from`, `t_to` and `detectable_sd_m`. Any screen that says "2D graph valid" has to show them: with glimpses of the ball the 4 s can be
+  spread over minutes, a swing with a depth SD of 3.5 cm is called planar in half of the cases (5 cm: 5 %, 6 cm: 0.3 %), and a drift slower than 2.6 cm/s is not reported.
+- Ask: correct the two sentences to "the last 4 s of seen ball"?
+
+## Q-22 (2026-12-22) AC-6.6: one number for the wall hides a wrong direction
+- Gate: AC-6.6 `HW.autoscale_vs_tape_rel_err` <= 0.02. The marks are 3 x 1.5 m apart. When the long side was really 2.94 m (2 % off), the scale over all edges is off by
+  only 1 % and passes, although every horizontal distance is 2 % wrong.
+- `scale-check` (#35) therefore prints three rows (along the wall, up and down, all edges) and says OK only when all three are within 2 % with their intervals.
+  In simulation 0 of 498 rooms more than 2 % off were called OK (strong overexposure, faint paper and a lens that bends lines excepted, HANDOFF section 7), and 148 of 160 right rooms with clear paper were.
+- It needs 4 sheets, one near each mark, half lying and half upright. With the 2 of the runbook it can never answer OK.
+- Ask: does AC-6.6 mean "all edges" or the worse of the two directions? My proposal: the worse one, and 4 sheets in section 0.
+
+## Q-23 (2026-12-22) AC-6.4: the measured position or the marker, and should the comparison be a command?
+- Gate: AC-6.4 `HW.real_median_err_cm` <= 2.0, "real recordings vs manual labels". Section 4 of the runbook has it under "Marker on the ball". `app --log-positions` (#37) writes
+  both the measured position and the marker, so both can be compared with a film.
+- The film has a clock of its own. How the one time offset is fitted decides the result: fitted on the smallest distance, a log that is 3 cm off in x reads 0.4 cm on a one-way roll and
+  2.2 cm on a pendulum; fitted on the shape of the two paths it reads 3.0 cm on everything that turns back or flies. On a single even roll no method can find the offset. The steps
+  are in HANDOFF section 5.
+- Ask: (1) is AC-6.4 the measured position (my reading)? (2) Should a next round build the comparison as a command that takes the CSV, the film and 200 clicks? It exists as a tested
+  function of 31 lines, not in the repository.
+
+## Q-24 (2026-12-22) The bench builds its tracker without the ball's radius, so no tracking gate sees what the app has
+- With `app` and a real calibration the tracker knows how large the ball looks at every place of the wall (#38). `bench_tracking` calls `TRACKERS["baseline"]()` without arguments, so S1–S5
+  measure a tracker that the app no longer uses. Only `LOOP` and `APP_PROJ`, which go through the renderer, see the radius.
+- Example: S3 seed 4000 (a pendulum that starts half hidden behind the arm) shows the ball in 89 % of the frames without the radius and in 100 % with it; S2 seed 12001 77 % and 100 %.
+- Ask: should the bench give the tracker the radius of `make_wall_camera()` (a calibration is always there before a session), or score both? `bench.py` is protected, so this is yours. The gates
+  would get easier in the rare hard clips, therefore a decision for DECISIONS.md and not a repair.
+
+## Q-25 (2026-12-23) AC-1.8 on unseen seeds: one frame too many in 3 of 20 sets
+- Gate: AC-1.8 `S3_occlusion.max_loss_run` <= 6. It passes on seeds 0, 2000 and 1000. By the sign-off rule of D-022 (at least 9 of 10 unseen sets) it holds on the first list drawn (9 of 10) and
+  not on the second (8 of 10). The three failing sets have 7 lost frames: 1742638, 1532378, 1700110.
+- What happens there: the pendulum hangs almost entirely behind the arm (22, 31 and 60 of 210 frames count as visible, that is at least 40 % free). The ball is missed while about half of it is free:
+  1532378 for 7 frames in one look (40–49 % free, just over the referee's limit), the other two for the first 5 frames of the clip (46–67 %) and 2 more when it comes out again (43–71 %). AC-1.7 fails in two of these sets for the same reason.
+- Not from round 3: the main before it (d7ef42f) gives the same values in all three. Nothing false is shown in any of them.
+- How often: on 100 other sets (962000–962199, pendulum clips only, run once) 1 fails AC-1.8 and AC-1.7: 962117. Its cause is another one: a sliver of the ball is the first thing in view, its size is learnt
+  (3.7 px, the ball has 7.1) and the ball in plain view is refused for 17 frames.
+- With the known radius, as the app runs: 1700110 passes with 6 frames, the others keep their 7, 7 and 17. A repair for 962117 is described in PROGRESS.md ("track, first size"); in the bench it could not be seen (Q-24).
+- Ask: does AC-1.8 hold? By the letter of the rule not on the second list. In all 4 of 120 sets fail, but 3 of 20 and 1 of 100 fit together badly (chance about 1.4 %), so the true rate is not well known.
+  My proposal: accept it for now, because nothing false is shown and the frames are at the edge of what counts as visible, and draw ten new sets after the next tracking round. That round has two separate
+  points: a ball that is half free beside an arm is not taken at once (the three sets above; not understood yet why the outline of #38 does not take it), and the first learnt size (962117).
