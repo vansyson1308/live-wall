@@ -141,6 +141,68 @@ def test_orange_things_are_no_partly_hidden_balls():
         assert tr.update(noisy, i / 60) is None
 
 
+def test_an_edge_that_our_light_makes_is_not_the_edge_of_the_ball():
+    """The same picture: a half hidden ball in front of something green, and an edge where our green light begins."""
+    img = _half_hidden(ARM)
+    yy, xx = np.mgrid[:240, :320]
+    d = np.hypot(xx - 150, yy - 120)
+    light = (d > R + 0.5) & (d < 24) & (xx < 152)
+    img[light] = (90, 235, 90)
+    assert OutlineTracker(R).update(img, 0.0) is not None
+    assert OutlineTracker(R).update(img, 0.0, np.uint8(light) * 255) is None
+
+
+def test_half_a_circle_is_not_enough():
+    """Clearly more than half of the edge must be seen: many things have a round end."""
+    img = _ball(_wall(), (150, 120))
+    img[80:160, 151:200] = ARM                                   # one column less than in `_half_hidden`
+    assert OutlineTracker(R).update(img, 0.0) is None
+
+
+def test_a_half_hidden_disc_of_another_size_is_not_the_ball():
+    img = _ball(_wall(), (150, 120), r=1.3 * R)
+    img[80:160, 153:200] = ARM
+    assert OutlineTracker(R).update(img, 0.0) is None
+    assert OutlineTracker(1.3 * R).update(img, 0.0) is not None
+
+
+def test_a_half_hidden_ball_elsewhere_waits_until_the_live_track_is_over():
+    """The ball that was followed is not seen for a moment; `BallTracker` still looks for it at its place."""
+    tr = OutlineTracker(R)
+    for i in range(8):
+        assert tr.update(_ball(_wall(), (40, 120)), i / 60) is not None
+    img = _ball(_wall(), (280, 120))
+    img[80:160, 282:320] = ARM
+    assert OutlineTracker(R).update(img, 0.0) is not None
+    assert tr.update(img, 8 / 60) is None and tr.half is None
+
+
+def test_what_stood_beside_a_half_hidden_ball_is_not_taken_for_it_when_it_is_covered():
+    tr = OutlineTracker(R)
+    for i in range(12):
+        img = cv2.rectangle(_wall(), (122, 113), (130, 127), ORANGE, -1)
+        if i >= 4:
+            _ball(img, (150, 120))
+            img[80:160, 152 if i == 4 else 138:200] = ARM
+        det = tr.update(img, i / 60)
+        assert (det is not None) == (i == 4)
+    assert np.linalg.norm(tr.half.last.centre - (150, 120)) < 0.5 * R
+
+
+def test_a_bar_that_came_while_a_ball_was_followed_is_known_too():
+    """`BallTracker` knows the ball's size then and does not count the bar among the structures."""
+    tr = OutlineTracker(R)
+    for i in range(21):
+        img = _wall()
+        if i < 10:
+            _ball(img, (40, 60))
+        if i >= 3:
+            cv2.line(img, (200, 120), (260, 120), ORANGE, int(2 * R))
+        if i >= 18:                                              # an arm covers it but for its round end
+            img[60:180, 190:257] = ARM
+        assert (tr.update(img, i / 60) is not None) == (i < 10)
+
+
 def test_an_outline_is_looked_at_once_when_the_thing_appears(monkeypatch):
     """What stands in the room for an hour must not get a chance in every noisy frame (nor cost time in it)."""
     tr, asked, look = OutlineTracker(R), [], outlined
