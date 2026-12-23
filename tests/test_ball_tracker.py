@@ -238,18 +238,52 @@ def test_the_ball_is_cut_out_of_a_blob_only_where_it_is_expected(dist, found):
     assert not found or np.linalg.norm(det.px - (100 + dist, 120)) < 1.5
 
 
-def test_a_ball_of_the_poster_colour_on_the_wall_beside_it_is_no_ghost():
-    poster, roi, c = np.array((30, 100, 225), np.uint8), (0, 0, 80, 80), (40, 40)
-    clean = np.empty((80, 80, 3), np.uint8)
-    clean[:] = WALL
-    clean[:, 47:] = poster                                       # the ball touches its edge
-    comp = np.zeros((80, 80), np.uint8)
-    cv2.circle(comp, c, int(R), 1, -1)
-    bg = _LocalBackground()
-    for _ in range(20):
-        bg.update(clean, 1.0, roi, [])
-    ball = cv2.circle(clean.copy(), c, int(R), (30, 105, 230), -1)
-    assert not bg.is_ghost(ball, 1.0, 0, 0, comp, poster.astype(np.float32), 8.0)
+@pytest.mark.parametrize("v, trunk, arm", [(3, 40, 18), (4, 40, 12), (4, 60, 12)])
+def test_a_person_in_an_orange_shirt_who_walks_through_is_no_ball(v, trunk, arm):
+    """No ball in view. Where a swinging arm covers wall that was learnt beside the shirt, the difference is as
+    large and as orange as a ball."""
+    tr, orange = BallTracker(), (30, 105, 230)
+    for i in range(440 // v):
+        img, x, s = _wall(), v * i - 60, 0.7 * np.sin(2.4 * np.pi * i / 60)
+        cv2.rectangle(img, (x - trunk // 2, 90), (x + trunk // 2, 239), orange, -1)
+        for k in (-1, 1):
+            p = (int(x + 0.35 * k * trunk), 105)
+            cv2.line(img, p, (int(p[0] + 70 * np.sin(k * s)), int(p[1] + 70 * np.cos(s))), orange, arm)
+        assert tr.update(img, i / 60) is None, i
+
+
+@pytest.mark.parametrize("v", [1, 2, 4])
+def test_a_warm_hand_that_carries_the_ball_off_is_not_the_ball(v):
+    """It comes, closes over the resting ball and goes on with it. Nothing is shown while the ball is hidden."""
+    tr, hand = BallTracker(), (100, 150, 205)                    # saturation 130: skin in warm light
+    for i in range(120):
+        img = _wall()
+        if i < 60:
+            _ball(img, (160, 120))
+        cv2.ellipse(img, (160 + v * (i - 60), 120), (16, 24), 20, 0, 360, hand, -1)
+        det = tr.update(img, i / 60)
+        assert i < 60 or det is None, i
+
+
+@pytest.mark.parametrize("colour", [(235, 235, 235), (120, 120, 120), SKIN])
+def test_a_poster_is_no_ball_after_something_pale_has_left_it(colour):
+    """White paper, a hand or a grey sleeve stands before an orange poster while no ball is tracked, and leaves. The
+    poster it uncovers is not the ball, and a ball that rolls in a second later is followed."""
+    tr, rng, seen = BallTracker(), np.random.default_rng(3), 0
+    for i in range(240):
+        img = _wall()
+        cv2.rectangle(img, (110, 90), (210, 145), (30, 105, 235), -1)
+        y = 118 + 10 * max(i - 59, 0)
+        if y < 280:
+            cv2.ellipse(img, (160, y), (11, 15), 20, 0, 360, colour, -1)
+        c = (20 + 2 * (i - 120), 205)
+        if i >= 120:
+            _ball(img, c)
+        img = np.clip(img * (1 + rng.uniform(-0.1, 0.1)) + rng.normal(0, 4, img.shape), 0, 255).astype(np.uint8)
+        det = tr.update(img, i / 60)
+        assert det is None or i >= 120 and np.linalg.norm(det.px - c) < 3, i
+        seen += det is not None
+    assert seen > 110
 
 
 def test_a_line_that_touches_the_ball_is_cut_off_but_a_part_of_a_ball_is_kept():

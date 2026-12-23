@@ -305,18 +305,14 @@ class _LocalBackground:
     def is_ghost(self, image, g, x, y, comp, colour, spread) -> bool:
         """A difference blob left where the ball used to be (it was partly learnt into the
         background): there the frame looks like the structure again, within the structure's own
-        spread, while the learnt background does not, though it is coloured as well: where the wall was
-        learnt, it is a ball of the structure's colour beside the structure. The ball itself does not look
-        like the structure (else it would not differ from the background there)."""
+        spread, while the learnt background does not. The ball itself does not look like the
+        structure (else it would not differ from the background there)."""
         h, w = comp.shape
         on = comp > 0
         valid = (self.valid[y:y + h, x:x + w] > 0) & on
         if valid.sum() < 0.5 * on.sum():
             return False            # mostly measured against the structure's colour: no learnt view
         col = np.asarray(colour, np.float32)
-        learnt = np.median(self.B[y:y + h, x:x + w][valid], 0)
-        if np.ptp(learnt) / max(learnt.max(), 1) < 0.5 * np.ptp(col) / max(col.max(), 1):
-            return False
         d_cur = float(np.median(np.abs(image[y:y + h, x:x + w][valid].astype(np.float32) / g - col).sum(1)))
         d_bg = float(np.median(np.abs(self.B[y:y + h, x:x + w][valid] - col).sum(1)))
         return d_cur <= max(self.tau_min, 4.0 * spread) and d_cur < d_bg
