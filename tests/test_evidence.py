@@ -13,6 +13,13 @@ def names(folder):
     return sorted(p.name for p in folder.iterdir())
 
 
+def refuses(code):
+    """What a disk does that says no with this error."""
+    def act(*a):
+        raise OSError(code, os.strerror(code))
+    return act
+
+
 def test_a_new_file_gets_its_name_only_when_it_is_whole(tmp_path):
     f = evidence.write_new(tmp_path / "a.json", "xin chào\n")
     assert f.read_bytes() == "xin chào\n".encode() and names(tmp_path) == ["a.json"]
@@ -30,41 +37,32 @@ def test_a_name_in_use_is_refused_and_left_alone(tmp_path, what):
             other.write_text("old")
         p.symlink_to(other)
     before = names(tmp_path)
-    for act in (evidence.refuse_taken, lambda q: evidence.write_new(q, "new")):
-        with pytest.raises(evidence.Taken, match="not overwritten"):
-            act(p)
-    assert names(tmp_path) == before and (what in ("folder", "stale link") or p.read_text() == "old")
+    with pytest.raises(evidence.Taken, match="not overwritten"):
+        evidence.refuse_taken(p)
+    assert names(tmp_path) == before
+    with pytest.raises(evidence.Taken, match="not overwritten") as e:      # taken since then: the result is not lost
+        evidence.write_new(p, "new")
+    kept, = set(names(tmp_path)) - set(before)
+    assert (tmp_path / kept).read_text() == "new" and kept in str(e.value) and p.is_symlink() == ("link" in what)
+    assert not other.exists() if what == "stale link" else what == "folder" or p.read_text() == "old"
 
 
-def test_a_name_taken_during_the_work_keeps_both(tmp_path, monkeypatch):
-    p, part = tmp_path / "a.json", evidence._part
+@pytest.mark.parametrize("links", [True, False])
+def test_a_name_taken_at_the_last_moment_keeps_both(tmp_path, monkeypatch, links):
+    p, link = tmp_path / "a.json", os.link
 
-    def late(q, data):
-        made = part(q, data)
+    def late(*a):
         p.write_text("from the other program")
-        return made
-
-    monkeypatch.setattr(evidence, "_part", late)
+        (link if links else refuses(errno.EPERM))(*a)
+    monkeypatch.setattr(evidence.os, "link", late)
     with pytest.raises(evidence.Taken) as e:
         evidence.write_new(p, "mine")
     kept = next(q for q in tmp_path.iterdir() if q != p)
     assert p.read_text() == "from the other program" and kept.read_text() == "mine" and str(kept) in str(e.value)
 
 
-@pytest.mark.parametrize("links", [True, False])
-def test_a_full_disk_leaves_no_half_file(tmp_path, monkeypatch, links):
-    """The text does not fit: with hard links the passing file fails, without them (FAT) the copy can fail as well."""
-    real, calls = os.fsync, []
-
-    def full(fd):
-        calls.append(fd)
-        if len(calls) > (0 if links else 1):
-            raise OSError(errno.ENOSPC, "No space left on device")
-        real(fd)
-
-    monkeypatch.setattr(evidence.os, "fsync", full)
-    if not links:
-        monkeypatch.setattr(evidence.os, "link", lambda *a: (_ for _ in ()).throw(OSError(errno.EPERM, "no links")))
+def test_a_full_disk_leaves_no_half_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(evidence.os, "fsync", refuses(errno.ENOSPC))
     (tmp_path / "old.json").write_text("old")
     with pytest.raises(OSError, match="No space"):
         evidence.write_new(tmp_path / "a.json", "x" * 100)
@@ -73,12 +71,26 @@ def test_a_full_disk_leaves_no_half_file(tmp_path, monkeypatch, links):
     assert names(tmp_path) == ["old.json"] and (tmp_path / "old.json").read_text() == "old"
 
 
-def test_a_disk_without_hard_links(tmp_path, monkeypatch):
-    monkeypatch.setattr(evidence.os, "link", lambda *a: (_ for _ in ()).throw(OSError(errno.EPERM, "no links")))
+@pytest.mark.parametrize("code", [errno.EPERM, errno.ENOTSUP, errno.EIO])
+def test_a_disk_without_hard_links(tmp_path, monkeypatch, code):
+    """A USB stick. The file is written once: with room for one copy only, a second one would lose the result."""
+    synced, sync = [], os.fsync
+    monkeypatch.setattr(evidence.os, "link", refuses(code))
+    monkeypatch.setattr(evidence.os, "fsync", lambda fd: synced.append(sync(fd)))
     evidence.write_new(tmp_path / "a", b"1")
+    assert names(tmp_path) == ["a"] and len(synced) == 1
     with pytest.raises(evidence.Taken):
         evidence.write_new(tmp_path / "a", b"2")
-    assert names(tmp_path) == ["a"] and (tmp_path / "a").read_bytes() == b"1"
+    assert (tmp_path / "a").read_bytes() == b"1"
+
+
+def test_a_whole_result_that_gets_no_name_is_kept_and_found(tmp_path, monkeypatch):
+    monkeypatch.setattr(evidence.os, "link", refuses(errno.EPERM))
+    monkeypatch.setattr(evidence.os, "replace", refuses(errno.EIO))
+    with pytest.raises(OSError, match="the whole result is in") as e:
+        evidence.write_new(tmp_path / "a.json", "mine")
+    kept, = tmp_path.iterdir()
+    assert kept.read_text() == "mine" and str(kept) in str(e.value)
 
 
 def test_a_checkpoint_is_replaced_but_not_through_a_link(tmp_path):
@@ -95,6 +107,9 @@ def test_a_checkpoint_is_replaced_but_not_through_a_link(tmp_path):
 def test_json_has_no_infinity():
     with pytest.raises(ValueError):
         evidence.to_json({"median": float("inf")})
+    assert json.loads(evidence.to_json(evidence.tagged(
+        {"a": np.float64("inf"), "b": [-np.inf, np.nan, np.int64(3), np.True_, None, "x"], "c": (1.5,)}))) == {
+        "a": "infinite", "b": ["-infinite", "not a number", 3, True, None, "x"], "c": [1.5]}
 
 
 # ---------- manifests
