@@ -76,7 +76,7 @@ a window. It needs 0.12.0 or later: older versions have no shader with two outpu
 |---|---|
 | Pictures (1920 x 1080) | nobody sends yet, a position, a moved one with its line, a gap, the line after the gap, pause, outside, reset, black, calculated data and data from a film (each called so), arrow with and without a valid speed, killed sender: the place of the ball to 1.5 pixels, the frame, the line, every word |
 | Packets | late, doubled, out of order, the count that starts again at 0, an older session, a newer one, another version of the format, a goodbye, a reset of the receiver |
-| Time | a killed sender: empty 183 to 200 ms after the last packet in five runs at 60 pictures per second (small picture). A paused one stays. A goodbye: at once. A stopped clock: empty after two to four seconds |
+| Time | a killed sender: empty 183 to 200 ms after the last packet in five runs at 60 pictures per second (small picture). A paused one stays. A goodbye: at once. A stopped clock: empty when looked at after five seconds (it takes 100 more packets, so two to four seconds) |
 | Program | replies, `net.status`, `node.list` with problems, the log, a port that is in use, every node and parameter that the project uses (`-k this_version`) |
 
 Tried once by hand in a virtual screen (Xvfb): the window of `preview`, the real command with its keys, `penumbra-cli`, and
