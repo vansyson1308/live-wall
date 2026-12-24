@@ -23,6 +23,7 @@ dev = ["pytest>=7"]
 include = ["livewall*"]
 
 [tool.setuptools.package-data]
+"livewall" = ["data/ruler_catalogue.yaml"]
 "livewall.replay" = ["font/*", "example/*"]
 
 [tool.pytest.ini_options]

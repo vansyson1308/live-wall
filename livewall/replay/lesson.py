@@ -46,7 +46,7 @@ MOVES = {"left": (-1, 0), "right": (1, 0), "down": (0, -1), "up": (0, 1)}
 class State:
     rect: tuple[float, float, float, float]       # Trial.rect
     capture: bool                                 # throws are recorded here; else the log was there before the guess
-    synthetic: bool
+    origin: str                                   # draw.origin: what the class must know about the data
     phase: str = "guess"                          # -> "frozen" -> "choose" -> "show", or "failed"; "quit"
     target: tuple[float, float] | None = None     # the guess, wall metres
     kept: str | None = None                       # name of the file with the frozen guess
@@ -62,8 +62,8 @@ class State:
     dark: bool = False
 
 
-def begin(rect, capture: bool, synthetic: bool = False, speed: float = 0.25) -> State:
-    return State(tuple(rect), capture, synthetic, speed=speed)
+def begin(rect, capture: bool, origin: str = "", speed: float = 0.25) -> State:
+    return State(tuple(rect), capture, origin, speed=speed)
 
 
 def loaded(s: State, trial: Trial | None, no: NotEnough | None = None, unfit=None) -> State:
@@ -87,7 +87,7 @@ def press(s: State, key: str, now: float) -> State:
     if key == "b":
         return replace(s, dark=not s.dark)
     if key == "c" and s.capture and s.phase in ("choose", "show", "failed"):
-        return replace(begin(s.rect, True, s.synthetic, s.speed), dark=s.dark)
+        return replace(begin(s.rect, True, s.origin, s.speed), dark=s.dark)
     if s.phase == "guess" and key in ENTER and s.target:
         return replace(s, phase="frozen")
     if s.phase == "failed" and key == "a" and s.capture:
@@ -185,7 +185,7 @@ def wall(s: State, now: float, size=draw.SIZE) -> np.ndarray:
 
 def desk(s: State, now: float, size=draw.SIZE) -> np.ndarray:
     """What the operator sees above his text."""
-    common = {"target": s.target, "later": not s.capture, "synthetic": s.synthetic, "size": size}
+    common = {"target": s.target, "later": not s.capture, "origin": s.origin, "size": size}
     if s.dark:
         return draw.black(size)
     if s.phase == "failed":

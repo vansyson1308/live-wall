@@ -100,7 +100,7 @@ class Recorded:
     def begin(self) -> lesson.State:
         if self.no:
             return lesson.loaded(lesson.begin((0, 0, 3, 1.5), False), None, self.no)
-        return lesson.begin(self.trial.rect, False, self.trial.synthetic)
+        return lesson.begin(self.trial.rect, False, draw.origin(self.trial))
 
     def freeze(self, s: lesson.State) -> lesson.State:
         if self.example:
@@ -129,7 +129,7 @@ class Throws:
             raise ValueError(f"--motion-to-photon-ms {ms:g}: it is in milliseconds, e.g. 62")
 
     def begin(self) -> lesson.State:
-        return lesson.begin(timeline.rect_of(self.room), True, bool(self.room.get("synthetic")))
+        return lesson.begin(timeline.rect_of(self.room), True, draw.SYNTHETIC if self.room.get("synthetic") else "")
 
     def freeze(self, s: lesson.State) -> lesson.State:
         """A new trial begins with its guess. ValueError if it cannot be written: then there is no throw."""

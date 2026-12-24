@@ -9,14 +9,15 @@ The log is the one of `app --projector --log-positions`, the calibration the one
 
 By default only one window opens, on the operator's screen: the picture of the class, and below it a strip with the
 file, the time, the speed and the keys. That strip is never in the picture of the class. The projector is taken only
-with --display or --display-pos, after a yes at the keyboard, and while no other command has it (projector_lock.py). It
-gets the picture only. Its window is closed and the projector is free again when the command ends, however it ends.
+with --display or --display-pos, after a yes at the keyboard, and if no other command holds projector_lock.py. A command
+that does not take that lock is not noticed: so the operator is asked whether another one needs the projector. It gets
+the picture only. Its window is closed and the projector is free again when the command ends, however it ends.
 
 --png writes pictures at chosen times of the log into a folder, a new one if need be, and opens no window. No camera, no
 network, in any mode.
 
 If the log cannot be shown, the terminal says why, the picture says "Chưa đủ dữ liệu" with the reason in Vietnamese, and
-the exit code is 1.
+the exit code is 1. It is 2 if the log or its manifest was changed or is damaged.
 """
 from __future__ import annotations
 
@@ -74,7 +75,7 @@ def main(a) -> int:
             with projector(a) if wanted else nullcontext(draw.SIZE) as size:
                 windows(trial, no, options, a.speed, log.name, size, on_wall=wanted)
         if no:
-            raise Refused(str(no))
+            raise no if isinstance(no, timeline.Damaged) else Refused(str(no))
     return hardware._exit("replay", run)
 
 
@@ -82,6 +83,9 @@ def say(trial, log: Path, calib: Path) -> None:
     """What the operator should know about the files."""
     if trial.synthetic:
         print("SYNTHETIC: this throw was calculated, nothing was measured")
+    elif trial.video:
+        print("FROM A VIDEO: this log was made from a film, not with the camera at the wall. The picture says so. It "
+              "is good for a demonstration and measures nothing here")
     print(f"{log.name}: {len(trial.t)} pictures at {1 / trial.frame_s:.0f} per second, the ball measured in "
           f"{int(np.isfinite(trial.xy[:, 0]).sum())} of them, in {len(trial.runs)} unbroken runs; "
           f"played from {trial.start_s:.2f} s to {trial.end_s:.2f} s")
@@ -210,7 +214,8 @@ def press(p: playback.Playback, key: str, now: float) -> playback.Playback:
 def status(name: str, p, now: float, dark: bool, trial) -> str:
     """The first line of the strip."""
     text = [name] if p is None else [
-        name, f"{p.at(now):.2f} s of {p.end_s:.2f} s", f"speed {p.speed:g}",
+        name, f"{p.at(now) - p.start_s:.2f} s of {p.end_s - p.start_s:.2f} s (in the log {p.at(now):.2f} s)",
+        f"speed {p.speed:g}",
         "playing" if p.running(now) else "at the end" if p.ended(now) else "paused",
         f"calibration {trial.link}"]
     return "   |   ".join(text + ["BLACK: b shows the picture again"] * dark)

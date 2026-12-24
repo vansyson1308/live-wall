@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -71,6 +72,26 @@ def test_it_is_given_back_also_after_an_error(capsys):
     with hold("calibrate"):
         pass
     assert projector_lock.path().read_text() == "" and capsys.readouterr().out == ""
+
+
+def test_windows_is_told_to_unlock_before_the_file_is_closed(monkeypatch):
+    """With a stand-in for msvcrt: the same byte far behind the text, and only by the command that had the lock."""
+    told, held = [], []
+
+    def locking(fd, mode, n):
+        told.append((mode, os.lseek(fd, 0, os.SEEK_CUR), n))           # fails if the file is closed already
+        if mode == "lock" and held:
+            raise PermissionError(13, "Permission denied")
+        held[:] = ["lock"] * (mode == "lock")
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(locking=locking, LK_NBLCK="lock", LK_UNLCK="unlock"))
+    monkeypatch.setattr(projector_lock, "os", SimpleNamespace(**{**vars(os), "name": "nt"}))
+    with hold("replay"):
+        with pytest.raises(Busy, match="livewall replay"):
+            with hold("calibrate"):
+                pass
+        assert held
+    far = projector_lock._FAR
+    assert told == [("lock", far, 1), ("lock", far, 1), ("unlock", far, 1)] and not held
 
 
 @pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="Windows: the folder is the user's own")

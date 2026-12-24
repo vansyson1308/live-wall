@@ -32,7 +32,7 @@ def _trial(t, xy, seen=None, noise=0.002, seed=0, **room):
     at = np.where(seen[:, None], xy + np.random.default_rng(seed).normal(0, noise, xy.shape), np.nan)
     none = np.full(len(t), np.nan)
     rows = SimpleNamespace(t=t, xy=at, measured=seen, status=["ball" if s else "no ball" for s in seen], marker_t=none,
-                           marker_xy=np.c_[none, none])
+                           marker_xy=np.c_[none, none], waited_ms=np.full(len(t), 5.0))
     return timeline.make_trial(rows, {**RECT, **room})
 
 
@@ -186,7 +186,7 @@ def _example():
 
 
 def _shown(trial, target=(1.2, 1.4), capture=True, unfit=None):
-    s = lesson.click(lesson.begin(trial.rect, capture, trial.synthetic), target)
+    s = lesson.click(lesson.begin(trial.rect, capture, draw.origin(trial)), target)
     s = lesson.loaded(lesson.press(s, "\r", 0), trial, unfit=unfit)
     return lesson.press(s, "\r", 0)
 
@@ -199,7 +199,7 @@ def _play(s, now, until):
 
 def test_the_whole_order_of_the_lesson():
     trial = _example()
-    s = lesson.begin(trial.rect, True, True)
+    s = lesson.begin(trial.rect, True, draw.SYNTHETIC)
     assert lesson.press(s, "\r", 0).phase == "guess"                   # nothing to freeze yet
     s = lesson.click(lesson.click(lesson.click(s, (0.5, 0.5)), (1.2, 1.4)), None)          # moved; then a click outside
     assert s.target == (1.2, 1.4) and not lesson.wall(s, 0).any()
@@ -223,7 +223,7 @@ def test_the_whole_order_of_the_lesson():
     back = lesson.press(s, "r", now)
     assert back.step == "up" and back.play.at(now + 9) == trial.t[s.flight.first]          # paused at the start
     new = lesson.press(s, "c", now)
-    assert new == lesson.begin(trial.rect, True, True)                 # nothing of the last throw is left
+    assert new == lesson.begin(trial.rect, True, draw.SYNTHETIC)                 # nothing of the last throw is left
 
 
 def test_speed_and_pause_do_not_change_what_is_shown():
@@ -427,7 +427,8 @@ def _json(path):
 
 
 def _wait(stage, s):
-    for _ in range(round(s / 0.03) + 1):
+    end = stage.now + s
+    while stage.now < end:
         yield None
 
 
@@ -474,8 +475,10 @@ def test_the_whole_lesson_twice(visit, film, monkeypatch, capsys):
         yield _uv(rect, second)
         yield "\r"
         # ---- recorded
+        for _ in range(30):
+            yield "q"                                                  # the q that ended the recording is still held down
         yield "\r"
-        yield None
+        yield from _wait(st, 1.1)
         yield "q"
 
     stage = Stage(monkeypatch, film.picture, operator, ends=[125, 125])

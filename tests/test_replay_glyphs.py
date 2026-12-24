@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from livewall.replay import glyphs
+from livewall.scale import CATALOGUE_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 TONES = "", "\u0300", "\u0301", "\u0303", "\u0309", "\u0323"
@@ -90,6 +91,9 @@ def test_everything_the_package_needs_is_in_the_wheel():
     packed = {f for p in patterns for f in package.glob(p)}
     files = {f for f in package.rglob("*") if f.is_file() and f.suffix not in (".py", ".pyc")}
     assert files and files <= packed
+    patterns = re.findall(r'"([^"]+)"', re.search(r'^"livewall" = \[(.*)\]$', text, re.M)[1])
+    data = {f for f in (ROOT / "livewall/data").rglob("*") if f.is_file()}
+    assert CATALOGUE_PATH in data and data <= {f for p in patterns for f in (ROOT / "livewall").glob(p)}
     assert "Bitstream Vera" in (package / "font/LICENSE").read_text(encoding="utf-8")
 
 

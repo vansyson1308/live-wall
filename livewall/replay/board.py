@@ -65,11 +65,11 @@ def pieces(trial: Trial, first: int, stop: int) -> list[tuple[int, int]]:
 
 
 def board(rect, *, target=None, later=False, trial: Trial | None = None, part=None, t: float = 0.0, whole=False,
-          lines=(), top: Flight | None = None, arrows=(None, None), reach=False, synthetic=False, size=SIZE):
+          lines=(), top: Flight | None = None, arrows=(None, None), reach=False, origin="", size=SIZE):
     """rect: Trial.rect. target: the guess, in wall metres; later: it was made after the throw. part: the rows (first,
     stop) of the flight, shown up to source time t. whole: for the operator who chooses it: all of the log, with the
     part in front. top: mark its highest measured point. arrows: velocity (x, y) there in m/s, None: no arrow. reach:
-    join the guess and the highest point."""
+    join the guess and the highest point. origin: draw.origin."""
     img, s, at = draw.black(size), _scale(size), place(rect, size)
     ox, oy = (size[0] - SIZE[0] * s) / 2, (size[1] - SIZE[1] * s) / 2
 
@@ -165,8 +165,7 @@ def board(rect, *, target=None, later=False, trial: Trial | None = None, part=No
     if top:
         _triangle(img, xy(590, 724), s)
         text(HIGHEST, 612, 700)
-    if synthetic:
-        text(draw.SYNTHETIC, 1256, 656, right=True)
+    text(origin, 1256, 656, right=True)
     return img
 
 
