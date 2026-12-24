@@ -85,9 +85,9 @@ def compare(sealed: dict, clicks_path, log_path, room_path) -> dict:
         "clicks": len(t), "beside_a_late_row": len(t) - used, "used": used, "missed": used - int(found.sum()),
         "missed_share": 1 - float(found.sum()) / used,
         "why_missed": {str(k): n for k, n in sorted(Counter(e.state[e.used & ~found]).items())},
-        "median": tagged(middle), "median_within_offset_range": [tagged(v) for v in fit.medians],
-        "limit_cm": 100 * align.LIMIT_M, "within_limit": bool(middle <= align.LIMIT_M),
-        "limit_inside_offset_range": bool(fit.medians[0] <= align.LIMIT_M < fit.medians[1]),
+        "median": tagged(middle), "median_range": [tagged(v) for v in fit.medians],
+        "limit_cm": 100 * align.LIMIT_M,                      # null: the limit lies inside of the range, nobody can say
+        "within_limit": None if fit.medians[0] <= align.LIMIT_M < fit.medians[1] else bool(middle <= align.LIMIT_M),
         "diagnostic_median_of_the_measured_ones_cm": 100 * score.median(e.distance[found])}
     return out | {"result": "measured"}
 
@@ -143,11 +143,10 @@ def lines(r: dict) -> list[str]:
             + "".join(f"; {k}: {n}" for k, n in s["why_missed"].items()),
             f"diagnostic only, the median of the {s['used'] - s['missed']} measured ones: "
             f"{s['diagnostic_median_of_the_measured_ones_cm']:.2f} cm"]
-    low, high = (_cm(v) for v in s["median_within_offset_range"])
-    verdict = "within the limit" if s["within_limit"] else "over the limit"
-    if s["limit_inside_offset_range"]:
-        verdict = "at the limit: the time offset is not known well enough to say on which side"
-    return out + [f"RESULT of this trial: median distance {_cm(s['median'])} ({low} to {high} for every possible offset); limit "
+    low, high = (_cm(v) for v in s["median_range"])
+    verdict = {True: "within the limit", False: "over the limit",
+               None: "at the limit: the clocks are not known well enough to say on which side"}[s["within_limit"]]
+    return out + [f"RESULT of this trial: median distance {_cm(s['median'])} ({low} to {high} for all that the clocks can do); limit "
                   f"{s['limit_cm']:.0f} cm: {verdict}. Evidence for the owner's review of AC-6.4, not a sign-off"]
 
 

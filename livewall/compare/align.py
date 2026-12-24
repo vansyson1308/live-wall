@@ -32,7 +32,7 @@ When an offset counts as found (else `problem` says why not, and how to film aga
    so it grows as the speed gets more even. What matters is the result: the median distance is computed for the offsets
    within +-unsure, and it may differ by at most TOLERANCE_M, a tenth of the limit. The range goes into the report.
 4. The two clocks run equally fast. With a rate as a second unknown the median may change by TOLERANCE_M at most.
-   The rate is never used to correct anything.
+   The rate is never used to correct anything; the median that it gives is part of the range in the report.
 
 Chance: neighbouring clicks can be wrong together (a finger over the ball, a bend of the lens), so the sums are taken over
 blocks of BLOCK clicks. That these limits are enough was tried on simulated films only (see the pull request).
@@ -69,7 +69,7 @@ class Fit:
     clicks: int = 0                       # with a measured position at this offset
     rival: tuple | None = None            # (offset s, spread m) of the one that comes closest
     rate: float | None = None             # seconds of the log in a second of the film; 1 is assumed, never used
-    medians: tuple | None = None          # (lowest, highest) median distance within +-unsure, m
+    medians: tuple | None = None          # (lowest, highest) median distance, m, within +-unsure and with the rate free
 
 
 class _Line:
@@ -198,14 +198,14 @@ def find(t, xy, path: Path, low: float | None = None, high: float | None = None)
     def result(offset):
         return median(errors(path, t, xy, offset).distance)
 
-    here = result(best)
-    inside = [result(best + f * unsure) for f in np.linspace(-1, 1, 9)] + [here]
-    fit["medians"] = min(inside), max(inside)
+    here, drifted = result(best), result(best + shift + rate * (t - t[k].mean()))
+    inside = [here] + [result(best + f * unsure) for f in np.linspace(-1, 1, 9)]
+    fit["medians"] = min(*inside, drifted), max(*inside, drifted)
     if max(_apart(here, m) for m in inside) > TOLERANCE_M:
         return Fit(f"the time offset is known to +-{1000 * unsure:.1f} ms only, and in that range the median distance goes "
                    f"from {100 * min(inside):.2f} to {100 * max(inside):.2f} cm: the speed of the ball changes too little. "
                    f"{AGAIN}", **fit)
-    if _apart(here, result(best + shift + rate * (t - t[k].mean()))) > TOLERANCE_M:
+    if _apart(here, drifted) > TOLERANCE_M:
         return Fit(f"the clocks of film and log drift apart: a second of the film is {1 + rate:.4f} s of the log. Take the "
                    "original film with its own times and not a slowed-down copy, check --capture-fps, or film for a shorter "
                    "time", **fit)

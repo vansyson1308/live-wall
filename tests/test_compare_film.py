@@ -17,7 +17,7 @@ import pytest
 
 from livewall import app, evidence, poslog
 from livewall.__main__ import build_parser, main
-from livewall.compare import clicks, film, selection, window
+from livewall.compare import align, clicks, film, selection, window
 from livewall.geometry import apply_h, estimate_homography
 from livewall.hardware import Refused
 
@@ -332,7 +332,7 @@ def test_a_known_error_of_3_cm_and_a_known_shift_come_out(scene, original, monke
     r = compare(scene)
     s, fit = r["score"], r["offset"]
     assert r["result"] == "measured" and fit["seconds"] == pytest.approx(shift, abs=0.0015)
-    assert s["median"] == {"infinite": False, "cm": pytest.approx(3.0, abs=0.15)} and not s["within_limit"]
+    assert s["median"] == {"infinite": False, "cm": pytest.approx(3.0, abs=0.15)} and s["within_limit"] is False
     assert fit["constant_part_cm"] == pytest.approx([3.0, 0.0], abs=0.15) and fit["spread_cm"] < 0.3
     assert s["clicks"] == 200 == s["used"] + s["beside_a_late_row"] and s["beside_a_late_row"] >= 2 and s["missed"] == 0
     assert sum(c["state"] == "late row" for c in r["clicks_audit"]) == s["beside_a_late_row"] and r["late_rows"]["late"] == 9
@@ -361,6 +361,18 @@ def test_an_app_that_was_started_during_the_film_costs_the_clicks_before_it(clic
     r = compare(clicked)
     assert shift < -0.4 and r["offset"]["seconds"] == pytest.approx(shift, abs=0.0015)
     assert r["score"]["missed_share"] == pytest.approx(0.5 / 4, abs=0.03) and set(r["score"]["why_missed"]) == {"outside the log"}
+
+
+def test_an_error_of_2_cm_is_neither_within_nor_over_the_limit(clicked, monkeypatch, capsys):
+    """The first report gives the range of the median; then the limit is put into that range."""
+    make_log(clicked / "roll.csv", (0.02, 0))
+    s = compare(clicked)["score"]
+    low, high = (v["cm"] for v in s["median_range"])
+    assert low < high and low <= s["median"]["cm"] <= high < low + 0.4
+    (clicked / "film.roll.compare.json").unlink()
+    monkeypatch.setattr(align, "LIMIT_M", (low + high) / 200)
+    capsys.readouterr()
+    assert compare(clicked)["score"]["within_limit"] is None and "at the limit: the clocks" in capsys.readouterr().out
 
 
 WATCH: dict = {}
@@ -479,7 +491,7 @@ def test_a_ball_that_was_lost_makes_the_median_infinite_and_the_json_still_works
     make_log(clicked / "roll.csv", (0.005, 0), lost=[(2.6, 6)])
     make_log(clicked / "less.csv", (0.005, 0), lost=[(4.0, 6)])
     s = compare(clicked)["score"]
-    assert s["missed_share"] > 0.5 and s["median"] == {"infinite": True, "cm": None} and not s["within_limit"]
+    assert s["missed_share"] > 0.5 and s["median"] == {"infinite": True, "cm": None} and s["within_limit"] is False
     assert s["diagnostic_median_of_the_measured_ones_cm"] == pytest.approx(0.5, abs=0.2)
     text = (clicked / "film.roll.compare.json").read_text()
     assert "NaN" not in text and "Infinity" not in text
