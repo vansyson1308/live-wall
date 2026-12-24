@@ -127,3 +127,23 @@
     holds if it passes on seed 0 and on at least 9 of 10 unseen sets; AC-1.9 and AC-5.15 (something
     false shown) must hold on every set.
   - CI runs on pull requests and on main only. Runbook changed as proposed. MILESTONE → M4.
+- **D-023 (2026-12-25) Owner QC of round 3; answers to Q-19…Q-24. The projector may be connected.** Main
+  e39f927: protected files untouched, unit suite green, 67 pass / 0 fail on seed 0 and on four unseen sets.
+  - **Rehearsal by QC**: the real commands (`calibrate`, `scale-check`, `app --g2g`, `g2g --video`, `app
+    --projector --log-positions`) run in one go against a simulated webcam (60 fps, 25 ms), projector (60 Hz,
+    20–28 ms), LED and 240 fps phone film, in 2 rooms and 2 picture sizes. Latency read 76.9 and 69.9 ms,
+    true 76.8 and 69.7; ring centre 0.2 cm off at rest, about 1.0 cm (p95 2.1) on a pendulum; logged position
+    0.13 cm off; `scale-check` right within 0.2 % and refuses a wall that is 3–4 % wrong in one direction.
+    Not covered: Windows, real drivers, real optics.
+  - **Q-19** yes: white, grey or light blue wall, ball in the fingers. **Q-20** enough for the hardware
+    sessions; for study A a check of the delay at the start of each session is required.
+  - **Q-21** SPEC 5.6 and ACCEPTANCE 2c say "last 4 s of seen ball".
+  - **Q-22** AC-6.6 is the worse of the two directions, 4 sheets.
+  - **Q-23** AC-6.4 is the measured position; the comparison with a film becomes a command (round 4).
+  - **Q-24** yes: the bench gives the tracker the ball's radius, because the app always has it after
+    `calibrate`. Gates S1–S5 now score the tracker that is used.
+  - **Sign-off by the rule of D-022**, bench as changed here, ten sets drawn before any look (3054167,
+    3071358, 3262810, 3283826, 3533615, 3763451, 3780777, 3782497, 3890045, 3894310): eight pass everything;
+    AC-2.23 fails on one (0.037) and AC-2.17 on another (0.111), both depth, which the app does not use yet.
+    AC-1.8, 1.9 and 5.15: 10 of 10. The three old AC-1.8 failures: 1700110 now passes, the other two still
+    miss by one frame (A2). MILESTONE → M5: the software gates are signed off.

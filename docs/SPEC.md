@@ -101,7 +101,7 @@ Applies to the wall and to the floor (walk mode). Detection of the objects is M5
 estimator on synthetic rulers (§ACCEPTANCE 2b).
 5.6 **Off the wall plane (WildTrack3D).** `depth.OffPlaneEstimator` lifts each detection to 3D using the
 known ball radius (Z = f·R/r) and the calibrated camera, keeps on-wall motion exact (plane snap), and
-says at the end of a clip whether the motion was planar; if not, the wall labels the 2D graph as a
+says whether the motion was planar over the last 4 s in which the ball was seen; if not, the wall labels the 2D graph as a
 projection and reports g with its larger error. WildTrack3D itself runs offline only (labels for M6).
 
 ## 6. Trackers and the latency–accuracy front

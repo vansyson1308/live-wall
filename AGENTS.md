@@ -83,25 +83,20 @@ QUESTIONS.md (what was tried, numbers, why the gate may be wrong) and switch wor
 protected file to get unstuck. When done: write `docs/HANDOFF.md` (gate table, how to run the demo
 on a webcam and on a projector, known limits) and stop.
 
-## Backlog — round 3 (owner QC 2026-12-22, D-022)
-Round 2 is merged. Q-15…Q-18 are answered in D-022. In this order:
+## Backlog — round 4 (owner QC 2026-12-25, D-023)
+Round 3 is merged; Q-19…Q-24 are answered in D-023. Hardware results come first: if there is a
+`reports/HW_<date>.md`, its problems are the first items of this round.
 
-**E1 ring marker** (AC-5.12, 5.14 fail; 5.13, 5.15 pass and must stay): `ProjectorRenderer` draws a ring
-that leaves the ball unlit (SPEC §4.2) instead of a disc on it. Then nothing has to be learnt or
-looked at in the dark: remove what the ring makes unnecessary (dark looks; `learn_light` if the LOOP
-gates and your own tests hold without it) instead of keeping both. Thrown balls with bounces are the
-case where the ring does touch the ball: test it. Update the runbook's wording in a QUESTIONS entry.
-**E2 position log** (needed for AC-6.4): `app --projector … --log-positions FILE.csv`: time, measured
-wall position, predicted marker position, status. Numbers only, no pictures.
-**E3 scale check on the wall** (needed for AC-6.6): `python -m livewall scale-check --calib room.json`:
-the user clicks the corners of the A4 sheets in one camera picture; print the scale from
-`scale.estimate_scale` with its interval next to the calibration's scale.
-**A1 radius from the calibration**: give the tracker the ball's radius in camera pixels; aim at the
-late first sighting (S2 12001: a resting ball unseen for 22 frames) and the half-hidden start (S3
-4000–4038). No false lock may appear (AC-1.9, 1.13).
-**B1** `OffPlaneEstimator`: bounded memory.
+**E1 film comparison** (AC-6.4, Q-23): `python -m livewall compare --video film.mp4 --log roll.csv --calib
+room.json`: the user clicks the 4 marks and the ball in 200 frames chosen by the program before the log is
+read; one time offset per film, fitted on the shape of the paths and refused if the ball never turns back or
+flies; median, share of clicks without a measured position, the rows left out. Clicks are saved and can be
+continued. Test with synthetic films with a known offset and a known 3 cm error.
+**A1 first size** ("track, first size" in PROGRESS): hold the first learnt size against the known radius.
+**A2** why a half free ball beside the arm is not taken at once (AC-1.8, Q-25).
+**A3** light wood wall: 1.3 s per frame; refuse with a reason instead of being slow.
 
-Not now: second ball-like objects, nets, photo input, pose model.
+Not now: walk mode, photo input, second ball-like objects.
 
 ## Done means
 Gate table in `reports/BENCH.md` shows PASS for every gate of the milestone, the unit tests are green,
