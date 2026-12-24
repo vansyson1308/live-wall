@@ -1,6 +1,6 @@
 # QUESTIONS — for the owner's QC
 
-**Q-1…Q-14 answered by the owner's QC on 2026-12-20: see DECISIONS.md D-020; Q-15…Q-18 on 2026-12-22: D-022.** Q-25 answered by the owner on 2026-12-23, see there. New questions go below.
+**Q-1…Q-14 answered by the owner's QC on 2026-12-20: see DECISIONS.md D-020; Q-15…Q-18 on 2026-12-22: D-022; Q-19…Q-24 on 2026-12-25: D-023.** Q-25 answered by the owner on 2026-12-23, see there. New questions go below.
 
 When a gate looks wrong or blocked: gate id, what was tried (PRs), numbers on seeds 0 and 2000, why
 you think the gate or the referee is wrong. Never change a protected file instead.

@@ -29,11 +29,11 @@ from livewall.overlay import Overlay
 from livewall.study.staircase import TARGET_P_1UP3DOWN, SimulatedObserver, run_simulated
 from livewall.synth.keypoints import PinholeCamera, floor_marks, walker_keypoints
 from livewall.synth.projector import ClosedLoopProjector
-from livewall.synth.render import render_clip
+from livewall.synth.render import BALL_RADIUS_M, render_clip
 from livewall.synth.scenes import Walker
 from livewall.synth.suites import SUITES, iter_suite
 from livewall.floor import WalkEstimator
-from livewall.track import REGISTRY as TRACKERS
+from livewall.track import REGISTRY as TRACKERS, make_tracker, wall_radius
 from livewall import scale as scale_sys
 from livewall.depth import OffPlaneEstimator
 from livewall.metrics.offplane import clip_metrics as offplane_clip_metrics, pool_offplane
@@ -79,11 +79,12 @@ def run_clip(tracker, scene, nuis, seed, cam, timer: StageTimer | None = None):
 
 def bench_tracking(tracker_name="baseline", seeds=(0, 1), quiet=False):
     cam = make_wall_camera()
+    radius_px = wall_radius(cam.H_img_from_world, BALL_RADIUS_M)      # as the app has it after `calibrate` (Q-24, D-023)
     out, timer, all_ms = {}, StageTimer(), []
     for suite in SUITES:
         ms, phys, speed = [], {}, []
         for clip_id, scene, nuis, seed in iter_suite(suite, seeds):
-            recs = run_clip(TRACKERS[tracker_name](), scene, nuis, seed, cam, timer)
+            recs = run_clip(make_tracker(tracker_name, radius_px), scene, nuis, seed, cam, timer)
             m = tracking_metrics(recs)
             ms.append(m)
             for k, v in kin_metrics.physics_errors(scene, recs).items():

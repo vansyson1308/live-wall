@@ -131,7 +131,7 @@ python -m livewall app --webcam 0
 - Check speed and picture size without a window: `python -m livewall app --webcam 0 --headless --max-frames 300`.
 - The app writes no pictures and no video to disk.
 
-## 4. With a projector
+## 4. With a projector (the runbook has all of this since D-023)
 Follow `docs/HARDWARE_RUNBOOK.md`. In short:
 
 **First find the number of the USB webcam.** On a laptop with a camera of its own it is usually 1, not 0. Then add `--webcam 1` in step 1 and to `app --g2g` in step 3, not to `g2g --video`; steps 2 and 4 take it from `room.json`.

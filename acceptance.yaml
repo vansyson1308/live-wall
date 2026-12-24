@@ -151,10 +151,10 @@ gates:
            reach it, Study A reports the floor and adds a motion-prediction condition (DECISIONS D-005)"}
   - {id: AC-6.3, milestone: M6, status: pending_hardware, metric: HW.g2g_latency_sd_ms, op: "<=", value: 8.0}
   - {id: AC-6.4, milestone: M6, status: pending_hardware, metric: HW.real_median_err_cm, op: "<=", value: 2.0,
-     why: "real recordings vs manual labels (WildTrack3D pseudo-labels only after agreement check)"}
+     why: "the MEASURED position of the log vs 200 clicks in a film, not the marker (Q-23, D-023) (WildTrack3D pseudo-labels only after agreement check)"}
   - {id: AC-6.5, milestone: M6, status: pending_hardware, metric: HW.walk_pos_rmse_cm, op: "<=", value: 8.0}
   - {id: AC-6.6, milestone: M6, metric: HW.autoscale_vs_tape_rel_err, op: "<=", value: 0.02, status: pending_hardware,
-     why: "3 classrooms: accidental-ruler scale vs a tape-measured reference"}
+     why: "3 classrooms: `scale-check` with 4 A4 sheets; the worse of the two directions, not all edges (Q-22, D-023)"}
   - {id: AC-6.7, milestone: M6, metric: HW.wildtrack3d_vs_manual_median_cm, op: "<=", value: 5.0, status: pending_hardware,
      why: "WildTrack3D offline labels are used as reference only after agreeing with manual 3D labels (200 frames)"}
   - {id: AC-6.8, milestone: M6, metric: HW.offplane_pendulum_period_rel_err, op: "<=", value: 0.01, status: pending_hardware,

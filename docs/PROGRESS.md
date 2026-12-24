@@ -148,9 +148,6 @@ Round 2:
   ad-hoc scripts need PYTHONPATH=<worktree> (the editable install otherwise loads the main checkout).
 - One worktree per round under ../wt/<branch>; reviewer and qc get their own read-only checkouts.
 
-## Next
-Every software gate of M1–M5 passes on seeds 0 and 2000, and the backlog of D-022 is done. On unseen seeds AC-1.8 is the weakest; the owner accepts it for now (Q-25).
-1. The owner: hardware session 1 (calibration, latency), results in `reports/HW_<date>.md`; the answers to Q-19…Q-24.
-2. For AC-2.6 and AC-1.13 on unseen seeds, and S3 962117: hold the first learnt size against the known radius ("track, first size" above). It shows in the app; in the bench only if the owner says yes to Q-24.
-   For AC-1.8 (Q-25) this does not help: in 1532378, 1700111 and 1742639 no size is learnt yet. Find out first why a ball that is half free beside the arm is not taken there, with and without the outline.
-3. Then the speed on a wood-coloured wall (1.3 s per frame) and hands, the latter with filmed hands.
+## Next (round 4, see AGENTS.md › Backlog and DECISIONS D-023)
+1. The owner runs docs/HARDWARE_RUNBOOK.md; results in `reports/HW_<date>.md`. Its problems come first.
+2. E1 film comparison, A1 first size, A2 half free ball, A3 wood wall.

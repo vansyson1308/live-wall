@@ -60,7 +60,7 @@ bias), camera 3.5 m from the wall, ball radius 3.3 cm (~7–11 px). O1 flights/p
 front of the wall; O2 throws toward the camera; O3 on the wall.
 - **pos3d_rmse_cm** after 0.1 s; nothing shown = 1 m. **g_rel_err**: quadratic fit of y(t) on the shown
   track, worst flight. **speed_scale_err**: median in-plane speed shown / true (what the wall draws),
-  worst clip. **flag_acc**: the system's end-of-clip "planar" answer vs truth (depth SD < 3 cm).
+  worst clip. **flag_acc**: the system's "planar" answer about the last 4 s of seen ball vs truth (depth SD < 3 cm).
 
 ## 3. Latency and the study instrument
 - **LATENCY.total.p95 / jitter_sd**: software time from frame arrival to overlay drawn, all suites.
