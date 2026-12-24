@@ -50,65 +50,74 @@ def refuse_taken(path) -> Path:
 
 def write_new(path, data) -> Path:
     """Write text or bytes to a new file, at the end of the work: `refuse_taken` is for before. Taken if the name is in
-    use by now; OSError if the disk refuses, nothing is left under the name then. `data` cannot be made again, so
-    whenever all of it is on the disk it stays there, also after Ctrl-C, and the message says where (a note of the
-    KeyboardInterrupt)."""
+    use by now; OSError if the disk refuses, nothing is left under the name then. `data` cannot be made again, so once
+    all of it is on the disk it stays there, whatever comes, also Ctrl-C, and the exception says where."""
     p, data = Path(path), data.encode("utf-8") if isinstance(data, str) else data
-    part, kept = _passing(p), p.with_name(f"{p.stem}.kept-{secrets.token_hex(3)}{p.suffix}")
+    part, kept, written = _passing(p), p.with_name(f"{p.stem}.kept-{secrets.token_hex(3)}{p.suffix}"), False
     try:
-        _save(data, p, part, kept)
-    except KeyboardInterrupt as e:                            # at any moment, also while _save deals with a failure
-        if found := _settle(data, p, part, kept):
-            e.add_note(f"the whole result is in {found}")
+        try:
+            _write(part, data)
+            written = True
+            _publish(part, p)
+        except OSError as e:
+            if not written:                                   # the disk says that it is not whole
+                _remove(part)
+                raise
+            found = _settle(len(data), p, part, kept, written)
+            if found is None:
+                raise
+            if isinstance(e, FileExistsError):
+                raise Taken(f"{p} is there already and is not overwritten. This result is in {found}") from None
+            raise OSError(e.errno, f"{e.strerror or e}: {p} was not made, but the whole result is in {found}") from e
+    except KeyboardInterrupt as e:                            # at any moment, also while a failure is dealt with
+        if found := _settle(len(data), p, part, kept, written):
+            e.args = (f"the whole result is in {found}",)
         raise
     return p
 
 
-def _save(data: bytes, p: Path, part: Path, kept: Path) -> None:
-    try:
-        _write(part, data)
-    except OSError:                                           # the disk says that it is not whole
-        _remove(part)
-        raise
-    try:
-        _publish(part, p)
-    except OSError as e:
-        found = _settle(data, p, part, kept)
-        if found is None:
-            raise
-        if isinstance(e, FileExistsError):
-            raise Taken(f"{p} is there already and is not overwritten. This result is in {found}") from None
-        raise OSError(e.errno, f"{e.strerror or e}: {p} was not made, but the whole result is in {found}") from e
-
-
-def _settle(data: bytes, p: Path, part: Path, kept: Path) -> Path | None:
+def _settle(size: int, p: Path, part: Path, kept: Path, written: bool) -> Path | None:
     """After a failure: the file that holds the whole result, if possible under a name that is seen, None if there is
-    none. Nothing else is removed than half a file, or a second one."""
-    found = next((f for f in (p, kept, part) if _holds(f, data)), None)
-    if found == part:
+    none. It is known from how far the work got, and not by reading: a file that cannot be read now may be whole. Only
+    what is known to be half a file, or a second name, is removed."""
+    if not written and _size(part) != size:                   # an interruption right after the last byte: it is whole
+        _remove(part)
+        return None
+    if os.path.lexists(part):
+        if _same(part, p):                                    # it has its name, and this one too
+            _remove(part)
+            return p
         try:
             _while_held(os.replace, part, kept, waits=LONG_S)
             return kept
         except OSError:                                       # then it stays under its passing name
             return part
-    _remove(part)
-    return found
+    return kept if os.path.lexists(kept) else p if _size(p) == size else None
 
 
-def _holds(p: Path, data: bytes) -> bool:
+def _size(p: Path) -> int | None:
     try:
-        return p.stat().st_size == len(data) and p.read_bytes() == data
+        return p.stat().st_size
+    except OSError:
+        return None
+
+
+def _same(p: Path, q: Path) -> bool:
+    try:
+        return os.path.samefile(p, q)
     except OSError:
         return False
 
 
 def checkpoint(path, data) -> Path:
-    """Replace the file as a whole: a reader, or a crash, finds the old state or the new one. Never for a result, and
-    never through a link. OSError says where the newest state is if another program holds the file: it stays there until
-    the next checkpoint, which puts all that away."""
+    """Replace the file as a whole: a reader, or a crash, finds the old state or the new one. Never a finished file: one
+    with a manifest is refused. Never through a link. OSError says where the newest state is if another program holds
+    the file: it stays there until the next checkpoint, which puts all that away."""
     p, part = Path(path), _passing(path)
     if p.is_symlink():
         raise Taken(f"{p} is a link and is not written through")
+    if os.path.lexists(manifest_path(p)):
+        raise Taken(f"{p} is finished, it has a manifest, and is not overwritten")
     data = data.encode("utf-8") if isinstance(data, str) else data
     try:
         _write(part, data)
@@ -192,9 +201,8 @@ def _claim(part: Path, p: Path) -> None:
         open(p, "xb").close()
         os.replace(part, p)
     except BaseException as e:
-        ours = not there and not isinstance(e, FileExistsError)
-        if ours and part.exists() and p.exists() and p.stat().st_size == 0:
-            p.unlink()
+        if not there and not isinstance(e, FileExistsError) and os.path.lexists(part) and _size(p) == 0:
+            _remove(p)
         raise
 
 

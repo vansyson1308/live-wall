@@ -1,9 +1,12 @@
 """livewall/evidence.py and livewall/poslog.py: nothing is overwritten, half written or repaired."""
+import dis
 import errno
+import functools
 import json
 import os
 import re
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -73,9 +76,21 @@ def test_a_full_disk_leaves_no_half_file(tmp_path, monkeypatch):
     assert names(tmp_path) == ["old.json"] and (tmp_path / "old.json").read_text() == "old"
 
 
+@functools.cache
+def _signal_points(code):
+    """Offsets where a real Ctrl-C can come out: CPython looks for signals at calls, loops and function starts, and some
+    other bytecodes run Python code below them (pathlib's). Not while an exception passes an `except` that is not
+    meant for it."""
+    names = ("CALL", "PRECALL", "JUMP_BACKWARD", "POP_JUMP_BACKWARD", "RESUME", "FORMAT_", "BINARY_OP", "LOAD_ATTR",
+             "LOAD_METHOD", "BEFORE_WITH")
+    ops = [(i.offset, i.opname.startswith(names)) for i in dis.get_instructions(code)]
+    return {at for (at, here), (_, before) in zip(ops, [(0, True), *ops]) if here or before}
+
+
 def _interrupted_at(step, act):
-    """Ctrl-C at the step-th bytecode that `act` runs in evidence.py. (exception or None, was it over before that?)"""
-    left = [step]
+    """Ctrl-C at the step-th bytecode that `act` runs in evidence.py. (what `act` raised, was that bytecode reached,
+    could a real Ctrl-C arrive there?)"""
+    left, real, raised = [step], [], None
 
     def trace(frame, event, arg):
         if frame.f_code.co_filename != evidence.__file__:
@@ -84,27 +99,29 @@ def _interrupted_at(step, act):
         if event == "opcode":
             left[0] -= 1
             if left[0] == 0:
+                real.append(frame.f_lasti in _signal_points(frame.f_code))
                 raise KeyboardInterrupt
         return trace
     old = sys.gettrace()
     sys.settrace(trace)
     try:
         act()
-    except KeyboardInterrupt as e:
-        return e, False
+    except (KeyboardInterrupt, evidence.Taken) as e:
+        raised = e
     finally:
         sys.settrace(old)
-    return None, left[0] > 0
+    return raised, bool(real), any(real)
 
 
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")     # a file that `with` never got
-@pytest.mark.parametrize("links", [True, False])
+@pytest.mark.parametrize("disk", ["links", "no links", "windows"])
 @pytest.mark.parametrize("there", [False, True])
-def test_ctrl_c_at_any_moment_never_costs_a_whole_result(tmp_path, monkeypatch, links, there):
+def test_ctrl_c_at_any_moment_never_costs_a_whole_result(tmp_path, monkeypatch, disk, there):
     """It deleted a result that had its name already, or left an empty file under it. Now a whole result stays, the
     interruption says where, and half of one goes."""
-    if not links:
+    if disk == "no links":
         monkeypatch.setattr(evidence.os, "link", refuses(errno.EPERM))
+    if disk == "windows":
+        _windows(monkeypatch)
     monkeypatch.setattr(evidence.os, "fsync", lambda fd: None)
     whole = 0
     for step in range(1, 5000):
@@ -113,20 +130,17 @@ def test_ctrl_c_at_any_moment_never_costs_a_whole_result(tmp_path, monkeypatch, 
         p = d / "a.json"
         if there:
             p.write_text("")                                    # somebody else's, and empty: also to be left alone
-        try:
-            e, over = _interrupted_at(step, lambda: evidence.write_new(p, "mine"))
-        except evidence.Taken:
-            e, over = None, True
+        e, reached, real = _interrupted_at(step, lambda: evidence.write_new(p, "mine"))
         files = {q.name: q.read_text() for q in d.iterdir()}
         assert not there or files.pop("a.json") == ""
         assert all(t == "mine" for t in files.values()) and len(files) <= 1, (step, files)
-        if e is not None:
-            said = "".join(getattr(e, "__notes__", ()))
-            assert set(files) <= {"a.json"} or str(d / next(iter(files))) in said, (step, files, said)
-            whole += bool(files)
-        if over:
+        if not reached:
             break
-    assert over and step > 100 and whole > 20
+        if real:
+            assert isinstance(e, KeyboardInterrupt), (step, e)
+            assert set(files) <= {"a.json"} or str(d / next(iter(files))) in str(e), (step, files, str(e))
+            whole += bool(files)
+    assert not reached and step > 100 and whole > 5
 
 
 def _windows(monkeypatch, held=0):
@@ -168,6 +182,32 @@ def test_a_new_file_on_windows(tmp_path, monkeypatch):
         evidence.write_new(tmp_path / "b.json", "3")
     part, = set(tmp_path.iterdir()) - {p}
     assert part.read_text() == "3" and str(part) in str(e.value) and 1 < sum(waits) < 5
+
+
+@pytest.mark.parametrize("held, code", [(1000, errno.EACCES), (1000, errno.EIO), (0, errno.EACCES)])
+def test_a_whole_result_that_cannot_be_read_now_is_not_thrown_away(tmp_path, monkeypatch, held, code):
+    """The virus scanner has it, or the stick has read errors, or another program took the name. All of it was written,
+    and that is what counts."""
+    p = tmp_path / "a.json"
+    if not held:
+        p.write_text("theirs")
+    _windows(monkeypatch, held)
+    for name in ("read_bytes", "read_text", "open", "stat", "exists"):
+        monkeypatch.setattr(Path, name, refuses(code))
+    with pytest.raises((OSError, evidence.Taken)) as e:
+        evidence.write_new(p, "mine")
+    left, = {q.path for q in os.scandir(tmp_path)} - {str(p)}
+    with open(left) as f:
+        assert f.read() == "mine" and left in str(e.value)
+
+
+def test_a_finished_file_is_no_checkpoint(tmp_path):
+    p = tmp_path / "a.json"
+    evidence.write_new(p, "the result")
+    evidence.write_manifest(p, "latency", session="s")
+    with pytest.raises(evidence.Taken, match="is finished, it has a manifest"):
+        evidence.checkpoint(p, "work goes on")
+    assert p.read_text() == "the result" and names(tmp_path) == ["a.json", "a.json.manifest.json"]
 
 
 def test_a_checkpoint_that_another_program_holds(tmp_path, monkeypatch):
