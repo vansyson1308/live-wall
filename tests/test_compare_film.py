@@ -1,0 +1,663 @@
+"""`python -m livewall compare` on small encoded films (livewall/compare): the clock, the window, the sealed clicks, the report.
+
+The film shows an orange ball on a grey wall at places that a formula gives; its own number stands in every frame as bits.
+The log is written from the same formula with a known delay and a known error. The operator is a function that clicks
+where the formula says the ball is. Nothing of this comes from the code that is tested. All numbers are synthetic."""
+import inspect
+import json
+import os
+import shutil
+import struct
+import sys
+import tracemalloc
+
+import cv2
+import numpy as np
+import pytest
+
+from livewall import app, evidence, poslog
+from livewall.__main__ import build_parser, main
+from livewall.compare import clicks, film, selection, window
+from livewall.geometry import apply_h, estimate_homography
+from livewall.hardware import Refused
+
+SIZE = 640, 360
+RECT = [[0, 0], [3, 0], [3, 1.5], [0, 1.5]]
+MARKS = [[40, 313], [600, 309], [590, 53], [48, 59]]                         # in the film
+H = estimate_homography(np.array(RECT, float), np.array(MARKS, float))       # film <- wall
+TICKS = 15360                                                                 # of a second, in what OpenCV writes at 240 fps
+START, LAG = 0.2, 0.031       # the film begins 0.2 s after the moment 0; the log has every picture 31 ms late
+HEAD = ("frame,picture_time_s,waited_for_picture_ms,status,measured_x_m,measured_y_m,marker_time_s,marker_x_m,marker_y_m,"
+        "no_marker_reason,motion_to_photon_ms,motion_to_photon_source,calibration")
+MADE = "2026-12-25 10:00"
+
+
+def ball(t):
+    """Held still, let go, there and back with less and less width: nothing in it comes twice."""
+    s = np.maximum(np.asarray(t, float) - 0.9, 0)
+    swing = np.exp(-0.15 * s) * np.cos(4.4 * s)
+    return np.c_[1.5 - 0.9 * swing, 0.45 + 0.35 * swing ** 2]
+
+
+# ---------------------------------------------------------------- the film
+def boxes(b, lo, hi):
+    while lo + 8 <= hi:
+        n, kind = struct.unpack_from(">I4s", b, lo)
+        yield kind, lo, lo + n
+        lo += n
+
+
+def set_times(path, ticks):
+    """Frame i of a film that OpenCV wrote stays for ticks[i]. The table of times ("stts") is replaced."""
+    b = path.read_bytes().replace(b"edts", b"free")                           # the list of cuts knows the old length
+
+    def edit(lo, hi, names):
+        out = b""
+        for kind, a, z in boxes(b, lo, hi):
+            if kind != names[0]:
+                out += b[a:z]
+                continue
+            body = edit(a + 8, z, names[1:]) if names[1:] else struct.pack(">II", 0, len(ticks)) + b"".join(
+                struct.pack(">II", 1, int(t)) for t in ticks)
+            out += struct.pack(">I4s", 8 + len(body), kind) + body
+        return out
+    assert [k for k, *_ in boxes(b, 0, len(b))][-1] == b"moov"                # last: nothing else moves
+    path.write_bytes(edit(0, len(b), [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stts"]))
+
+
+def add_tag(path, fps):
+    """com.android.capture.fps, as Android's camera writes it."""
+    def box(kind, body):
+        return struct.pack(">I4s", 8 + len(body), kind) + body
+    key = b"com.android.capture.fps"
+    keys = struct.pack(">II", 0, 1) + struct.pack(">I4s", 8 + len(key), b"mdta") + key
+    item = box(struct.pack(">I", 1), box(b"data", struct.pack(">II", 23, 0) + struct.pack(">f", fps)))
+    meta = box(b"meta", box(b"hdlr", b"\0" * 25) + box(b"keys", keys) + box(b"ilst", item))
+    b = path.read_bytes()
+    at = b.rfind(b"moov") - 4
+    path.write_bytes(b[:at] + struct.pack(">I", len(b) - at + len(meta)) + b[at + 4:] + meta)
+
+
+def index_first(path):
+    """The same film with its index before the pictures, as many phones and converters write it."""
+    b = path.read_bytes()
+    top = {k: b[a:z] for k, a, z in boxes(b, 0, len(b))}
+    moov = bytearray(top.pop(b"moov"))
+    at = moov.find(b"stco") + 8
+    for k in range(struct.unpack_from(">I", moov, at)[0]):
+        where = at + 4 + 4 * k
+        struct.pack_into(">I", moov, where, struct.unpack_from(">I", moov, where)[0] + len(moov))
+    ftyp = top.pop(b"ftyp")
+    return ftyp + bytes(moov) + b"".join(top.values())
+
+
+def make_film(path, taken, ticks=None, fps=240):
+    """Frames taken at the moments `taken` (s), each stored for ticks[i]."""
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, SIZE)
+    assert out.isOpened()
+    for i, p in enumerate(apply_h(H, ball(taken))):
+        img = np.full((SIZE[1], SIZE[0], 3), 130, np.uint8)
+        for m in MARKS:
+            cv2.drawMarker(img, m, (0, 0, 0), cv2.MARKER_CROSS, 9, 2)
+        cv2.circle(img, (round(16 * p[0]), round(16 * p[1])), 16 * 8, (0, 120, 255), -1, cv2.LINE_AA, 4)
+        for k in range(12):
+            img[4:16, 60 + 24 * k:76 + 24 * k] = 255 * (i >> k & 1)
+        out.write(img)
+    out.release()
+    if ticks is not None:
+        set_times(path, ticks)
+    return path
+
+
+def number(img):
+    return sum(int(img[10, 68 + 24 * k].mean() > 128) << k for k in range(12))
+
+
+def centre(img):
+    y, x = np.nonzero(img[:, :, 2].astype(int) - img[:, :, 0] > 90)
+    return np.array([x.mean(), y.mean()])
+
+
+def uneven(seconds):
+    """(s at which frames were taken, how long each is stored): 240 fps, up to a sixth of a frame early or late, 3 % lost."""
+    rng = np.random.default_rng(0)
+    d = TICKS // 240 + rng.integers(-10, 11, round(240 * seconds))
+    keep = np.r_[True, rng.random(len(d) - 2) > 0.03, True]
+    at = np.r_[0, np.cumsum(d)[:-1]][keep]
+    return at / TICKS, np.diff(np.r_[at, at[-1] + TICKS // 240])
+
+
+# ---------------------------------------------------------------- the log and the calibration
+def make_log(path, off=(0.0, 0.0), begins=-1.0, seconds=6.0, lost=(), late=((0.1, 5),), motion=ball, made=MADE):
+    """60 pictures a second from the moment `begins` on, which is 0 on the log's clock. off: how far it is wrong, m. lost:
+    [from, to] on the log's clock without a ball. late: (at, n): n rows from then on, each with a picture that is 25 ms older than
+    the others' and was there at once. Returns what must be added to a time of the film to get the log's."""
+    i = np.arange(round(60 * seconds))
+    taken, wait = begins + i / 60, np.full(len(i), 8.3)
+    for at, n in late:
+        k = int(at * 60)
+        wait[k:k + n], taken[k:k + n] = 0.3, taken[k:k + n] - 0.025
+    rows = [HEAD]
+    for k, (t, xy) in enumerate(zip(i / 60 + LAG, motion(taken) + off)):
+        there = not any(a <= t < b for a, b in lost)
+        rows.append(f"{k},{t:.4f},{'' if k == 0 else f'{wait[k]:.1f}'}," + (f"ball,{xy[0]:.4f},{xy[1]:.4f}" if there else "no ball,,")
+                    + f",,,,the ball has just come,62,given,room.json made {made}")
+    path.write_text("\n".join(rows) + "\n")
+    return START - begins + LAG
+
+
+def make_room(path, made=MADE):
+    from livewall.synth.projcam import ProjectorCameraSim
+    sim = ProjectorCameraSim()
+    path.write_text(json.dumps({
+        "image_size": [sim.cam.width_px, sim.cam.height_px], "webcam": 0, "H_img_from_world": sim.cam.H_img_from_world.tolist(),
+        "width_m": 3.0, "height_m": 1.5, "H_cam_from_proj": sim.H_cam_from_proj.tolist(), "marks_m": RECT,
+        "marks_px": apply_h(sim.cam.H_img_from_world, RECT).tolist(), "made": made}))
+    return path
+
+
+@pytest.fixture(scope="module")
+def original(tmp_path_factory):
+    """(film with uneven times and lost frames, the moments at which its frames were taken)."""
+    taken, ticks = uneven(4.0)
+    return make_film(tmp_path_factory.mktemp("film") / "film.mp4", taken + START, ticks), taken + START
+
+
+@pytest.fixture
+def scene(original, tmp_path):
+    shutil.copy(original[0], tmp_path / "film.mp4")
+    make_room(tmp_path / "room.json")
+    return tmp_path
+
+
+@pytest.fixture(scope="module")
+def sealed_once(original, tmp_path_factory):
+    folder = tmp_path_factory.mktemp("clicked")
+    shutil.copy(original[0], folder / "film.mp4")
+    make_room(folder / "room.json")
+    make_log(folder / "roll.csv")
+    with pytest.MonkeyPatch.context() as m:
+        Operator(m, original[1])
+        compare(folder)
+    return folder / "film.clicks.json"
+
+
+@pytest.fixture
+def clicked(scene, sealed_once, monkeypatch):
+    """A folder in which the clicks are sealed already. No window can be opened."""
+    shutil.copy(sealed_once, scene / "film.clicks.json")
+    monkeypatch.setattr(app, "gui_problem", lambda *a, **k: "there is no window here")
+    return scene
+
+
+# ---------------------------------------------------------------- the operator
+class Operator:
+    """Stands in for the window, the mouse and the keyboard. Clicks where the ball is by the formula."""
+
+    def __init__(self, monkeypatch, taken, stop_after=None, wrong=None, unusable=()):
+        self.px, self.stop, self.wrong, self.unusable = apply_h(H, ball(taken)), stop_after, dict(wrong or {}), set(unusable)
+        self.work, self.keys, self.clicked, self.shown = None, [], 0, None
+        made = window.Work
+
+        def work(*a):
+            self.work = made(*a)
+            return self.work
+        monkeypatch.setattr(window, "Work", work)
+        monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
+        for name, f in {"namedWindow": lambda *a: None, "resizeWindow": lambda *a: None, "destroyWindow": lambda *a: None,
+                        "imshow": lambda n, img: setattr(self, "shown", img), "getWindowProperty": lambda *a: 1.0,
+                        "setWindowProperty": lambda *a: None, "setMouseCallback": lambda n, f: setattr(self, "mouse", f),
+                        "waitKey": self._key}.items():
+            monkeypatch.setattr(cv2, name, f)
+
+    def press(self, px, button=cv2.EVENT_LBUTTONDOWN):
+        self.mouse(button, *(int(round(v)) for v in self.work.view.to_window(px)), 0, None)
+
+    def _key(self, ms):
+        self.keys = self.keys or self.next()
+        return ord(self.keys.pop(0))
+
+    def next(self):
+        w = self.work
+        assert self.shown.shape == (720 + window.TEXT_PX, 1280, 3)
+        if w.stage == "marks":
+            w.points.clear()                                                   # of a set that was refused
+            for m in self.wrong.pop(w.end, MARKS):
+                self.press(m)
+        elif w.stage == "visible" and not w.state.visible:
+            return ["v", *"w" * 40, "v"]
+        elif w.stage == "ball" and not w.complete:
+            if self.clicked == self.stop:
+                return ["q"]
+            self.clicked += 1
+            if w.i in self.unusable:
+                return ["x", "1"]
+            self.press(self.px[w.i])
+        return ["\r"]
+
+
+def compare(folder, *more, log="roll.csv", code=0):
+    with pytest.raises(SystemExit) as e:
+        main(["compare", "--video", str(folder / "film.mp4"), "--log", str(folder / log), "--calib", str(folder / "room.json"), *more])
+    assert e.value.code == code
+    out = folder / f"film.{log.removesuffix('.csv')}.compare.json"
+    return json.loads(out.read_text()) if out.exists() else None
+
+
+# ---------------------------------------------------------------- the clock and the pictures
+def test_the_times_of_the_file_count_and_not_the_number_of_the_frame(original):
+    path, taken = original
+    f = film.scan(path)
+    assert f.size == SIZE and len(f.t) == len(taken) and f.clock["source"] == "file" and f.clock["dropped_frames"] > 10
+    assert np.abs(f.t - (taken - taken[0])).max() < 0.0015
+    assert np.abs(np.arange(len(taken)) / f.clock["capture_fps"] - (taken - taken[0])).max() > 0.08     # what number / rate would say
+
+
+def test_any_picture_again_by_its_time(original):
+    path, taken = original
+    r, px = film.Reader(film.scan(path)), apply_h(H, ball(taken))
+    order = [0, 5, 4, 3, 700, 701, 699, 690, 12, len(taken) - 1, 400, 401, 380, 0]
+    for i in order + np.random.default_rng(0).integers(0, len(taken), 12).tolist():
+        img = r.picture(i)
+        assert number(img) == i and np.linalg.norm(centre(img) - px[i]) < 1 and len(r._kept) <= film.CACHE
+    r.close()
+
+
+def test_a_long_film_does_not_grow_in_memory(tmp_path):
+    def peak(n):
+        path = make_film(tmp_path / f"{n}.mp4", np.zeros(n))
+        tracemalloc.start()
+        film.scan(path)
+        most = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        return most
+    assert peak(1500) - peak(200) < SIZE[0] * SIZE[1] * 3                        # less than one more picture for 1300 more frames
+
+
+@pytest.mark.parametrize("tag, given, source", [(240.0, None, "tag"), (None, 240.0, "argument"), (240.0, 240.0, "tag")])
+def test_a_slowed_down_film_needs_its_rate(tmp_path, tag, given, source):
+    path = make_film(tmp_path / "slow.mp4", np.arange(240) / 240, fps=30)
+    with pytest.raises(Refused, match=r"does not say how fast it was filmed.*--capture-fps 240"):
+        film.scan(path)
+    if tag:
+        add_tag(path, tag)
+    f = film.scan(path, given)
+    assert np.allclose(f.t, np.arange(240) / 240, atol=1e-6) and f.clock["source"] == source and f.clock["slowed_by"] == pytest.approx(8)
+
+
+def test_clocks_that_contradict_themselves_are_refused(tmp_path):
+    path = make_film(tmp_path / "a.mp4", np.arange(240) / 240)
+    with pytest.raises(Refused, match="another rate than the one given"):
+        film.scan(path, 120)
+    slow = make_film(tmp_path / "b.mp4", np.arange(240) / 240, fps=30)
+    with pytest.raises(Refused, match="less than 100 pictures per second"):
+        film.scan(slow, 60)
+    add_tag(slow, 240.0)
+    with pytest.raises(Refused, match="not the one that the phone wrote"):
+        film.scan(slow, 120)
+
+
+@pytest.mark.parametrize("slow", [40, 250])
+def test_a_film_with_two_speeds_is_refused(tmp_path, slow):
+    """A slow-motion export: the ends at normal speed, the middle eight times slower. With a short middle most of the
+    file looks like real time, and the slow part like a row of lost frames."""
+    ticks = np.full(400, TICKS // 240)
+    ticks[100:100 + slow] *= 8
+    path = make_film(tmp_path / "mixed.mp4", np.arange(400) / 240, ticks)
+    for given in (None, 240):
+        with pytest.raises(Refused, match="no usable clock"):
+            film.scan(path, given)
+
+
+def test_damaged_films_are_refused(original, tmp_path):
+    whole = original[0].read_bytes()
+    for name, data in (("cut.mp4", whole[:len(whole) // 2]), ("junk.mp4", b"not a film" * 99), ("empty.mp4", b"")):
+        (tmp_path / name).write_bytes(data)
+        with pytest.raises(ValueError, match=f"cannot read {name}"):
+            film.scan(tmp_path / name)
+    with pytest.raises(ValueError, match="there is no file"):
+        film.scan(tmp_path / "none.mp4")
+    half, first = tmp_path / "half.mp4", index_first(original[0])
+    half.write_bytes(first)
+    assert len(film.scan(half).t) == len(original[1])
+    half.write_bytes(first[:len(first) // 2])
+    with pytest.raises(Refused, match=r"promises \d+ frames and only \d+ can be read"):
+        film.scan(half)
+
+
+# ---------------------------------------------------------------- from the first click to the report
+def test_a_known_error_of_3_cm_and_a_known_shift_come_out(scene, original, monkeypatch, capsys):
+    shift = make_log(scene / "roll.csv", (0.030, 0), late=((0.1, 5), (2.0, 3)))
+    op = Operator(monkeypatch, original[1])
+    r = compare(scene)
+    s, fit = r["score"], r["offset"]
+    assert r["result"] == "measured" and fit["seconds"] == pytest.approx(shift, abs=0.0015)
+    assert s["median"] == {"infinite": False, "cm": pytest.approx(3.0, abs=0.15)} and not s["within_limit"]
+    assert fit["constant_part_cm"] == pytest.approx([3.0, 0.0], abs=0.15) and fit["spread_cm"] < 0.3
+    assert s["clicks"] == 200 == s["used"] + s["beside_a_late_row"] and s["beside_a_late_row"] >= 2 and s["missed"] == 0
+    assert sum(c["state"] == "late row" for c in r["clicks_audit"]) == s["beside_a_late_row"] and r["late_rows"]["late"] == 9
+    out = capsys.readouterr().out
+    assert "WARNING: UNVERIFIED: roll.csv has no manifest" in out and "over the limit" in out and "not a sign-off" in out
+    assert op.clicked == 200 and not (scene / "film.clicks.unfinished.json").exists()
+
+
+def test_with_sealed_clicks_no_window_opens_and_the_report_is_the_same_every_time(clicked, capsys):
+    """And a log without an error: the control for the 3 cm above."""
+    shift = make_log(clicked / "roll.csv")
+    r = compare(clicked)
+    assert r["score"]["median"]["cm"] < 0.4 and r["score"]["within_limit"] and "within the limit" in capsys.readouterr().out
+    assert r["offset"]["seconds"] == pytest.approx(shift, abs=0.0015)
+    first = (clicked / "film.roll.compare.json").read_bytes()
+    compare(clicked, code=2)                                                     # never over a report
+    assert "is there already" in capsys.readouterr().err and (clicked / "film.roll.compare.json").read_bytes() == first
+    (clicked / "film.roll.compare.json").unlink()
+    compare(clicked)
+    assert (clicked / "film.roll.compare.json").read_bytes() == first
+
+
+def test_an_app_that_was_started_during_the_film_costs_the_clicks_before_it(clicked):
+    """Then the log's clock is behind the film's: a negative offset."""
+    shift = make_log(clicked / "roll.csv", begins=0.7)
+    r = compare(clicked)
+    assert shift < -0.4 and r["offset"]["seconds"] == pytest.approx(shift, abs=0.0015)
+    assert r["score"]["missed_share"] == pytest.approx(0.5 / 4, abs=0.03) and set(r["score"]["why_missed"]) == {"outside the log"}
+
+
+WATCH: dict = {}
+
+
+def _audit(event, args):
+    if event == "open" and WATCH and str(args[0]) == WATCH["log"]:
+        WATCH["seen"].append(os.path.exists(WATCH["sealed"]))
+        if not WATCH["seen"][-1]:
+            raise PermissionError("the log was opened before the clicks were sealed")
+
+
+def test_nobody_reads_the_log_before_the_clicks_are_sealed(scene, original, monkeypatch):
+    """Every open of the log is refused as long as the sealed file is not there. And another log changes neither the frames
+    nor anything else in the sealed file."""
+    make_log(scene / "roll.csv", (0.01, 0))
+    sys.addaudithook(_audit)
+    WATCH.update(log=str(scene / "roll.csv"), sealed=str(scene / "film.clicks.json"), seen=[])
+    try:
+        with pytest.raises(ValueError, match="before the clicks were sealed"):
+            poslog.read_log(scene / "roll.csv")
+        WATCH["seen"].clear()
+        with monkeypatch.context() as m:
+            Operator(m, original[1])
+            assert compare(scene)["result"] == "measured"
+        assert WATCH["seen"] and all(WATCH["seen"])
+    finally:
+        WATCH.clear()
+    sealed = json.loads((scene / "film.clicks.json").read_text())
+    (scene / "film.clicks.json").unlink()
+    (scene / "film.roll.compare.json").unlink()
+    (scene / "roll.csv").write_text("no log at all")
+    Operator(monkeypatch, original[1])
+    compare(scene, code=2)                                                        # sealed first, then the log is found unusable
+    again = json.loads((scene / "film.clicks.json").read_text())
+    for d in (sealed, again):
+        del d["sealed_utc"], d["sha256"]
+    assert again == sealed and len(again["selection"]["list"]) == 200
+
+
+def test_the_annotation_is_not_told_where_the_log_is():
+    assert "log" not in " ".join(inspect.signature(window.annotate).parameters)
+    for part in (window, clicks, film, selection):
+        assert not {"read_log", "poslog", "report", "align", "rows"} & set(vars(part))
+
+
+def test_work_that_was_stopped_goes_on_and_only_with_the_same_film_and_calibration(scene, original, monkeypatch, capsys):
+    make_log(scene / "roll.csv")
+    part = scene / "film.clicks.unfinished.json"
+    for stop, done in ((1, 1), (60, 61)):
+        with monkeypatch.context() as m:
+            op = Operator(m, original[1], stop)
+            assert compare(scene, code=1) is None
+            frames = op.work.frames()
+            assert "the same command goes on" in capsys.readouterr().err
+            assert len(clicks.state(json.loads(part.read_text())["events"]).clicks) == done
+            assert not (scene / "film.clicks.json").exists() and not list(scene.glob("*.compare.json"))
+    kept, room, whole = part.read_text(), (scene / "room.json").read_bytes(), original[0].read_bytes()
+    op = Operator(monkeypatch, original[1])
+    for name, file, other in (("another calibration", "room.json", room + b" "), ("another film", "film.mp4", whole + b"\0" * 9)):
+        (scene / file).write_bytes(other)
+        compare(scene, code=1)
+        assert f"was begun with {name}" in capsys.readouterr().err and part.read_text() == kept
+        (scene / file).write_bytes(room if file == "room.json" else whole)
+    r = compare(scene)
+    assert op.clicked == 200 - 61 and op.work.frames() == frames and not part.exists() and r["score"]["median"]["cm"] < 0.4
+
+
+def test_an_unfinished_file_of_another_rule_or_a_damaged_one_is_refused(scene, original, monkeypatch, capsys):
+    make_log(scene / "roll.csv")
+    part = scene / "film.clicks.unfinished.json"
+    with monkeypatch.context() as m:
+        Operator(m, original[1], 1)
+        compare(scene, code=1)
+    good = json.loads(part.read_text())
+    Operator(monkeypatch, original[1])
+    for change, code, why in ((lambda d: d["head"].update(rule="every 7th"), 1, "another version of this program"),
+                              (lambda d: d["head"]["clock"].update(capture_fps=120), 1, "another clock"),
+                              (lambda d: d.update(version=0), 2, "of version 0"), (lambda d: d["events"].append({}), 2, "is damaged"),
+                              (lambda d: d.pop("events"), 2, "is damaged")):
+        d = json.loads(json.dumps(good))
+        change(d)
+        part.write_text(json.dumps(d))
+        capsys.readouterr()
+        compare(scene, code=code)
+        assert why in capsys.readouterr().err
+    part.write_text(json.dumps(good)[:99])
+    compare(scene, code=2)
+    assert "cannot read" in capsys.readouterr().err
+
+
+def test_frames_that_cannot_be_used_are_replaced_and_listed(scene, original, monkeypatch, capsys):
+    make_log(scene / "roll.csv")
+    first, reserve = selection.choose([[0, len(original[1]) - 1]])
+    Operator(monkeypatch, original[1], unusable=[first[7], first[100], reserve[0]])
+    r = compare(scene)
+    assert [u["frame"] for u in r["unusable_frames"]] == [first[7], first[100], reserve[0]]
+    assert {u["why"] for u in r["unusable_frames"]} == {selection.WHY[0]}
+    assert [c["frame"] for c in r["clicks_audit"]] == sorted({*first, reserve[1], reserve[2]} - {first[7], first[100]})
+    assert "3 frames replaced" in capsys.readouterr().out
+
+
+def test_marks_that_are_wrong_are_not_taken(scene, original, monkeypatch):
+    """First in a wrong order: said, and clicked again. Then the phone seems to have moved: both sets again."""
+    make_log(scene / "roll.csv")
+    said, draw = [], window.Work.draw
+    monkeypatch.setattr(window.Work, "draw", lambda w: (said.append(w.message), draw(w))[1])
+    Operator(monkeypatch, original[1], wrong={"first": MARKS[1:] + MARKS[:1], "last": [[x + 5, y] for x, y in MARKS]})
+    assert compare(scene)["result"] == "measured"
+    said = [s for s in dict.fromkeys(said) if s]
+    assert len(said) == 2 and "another order" in said[0] and "the phone has moved" in said[1]
+    assert json.loads((scene / "film.clicks.json").read_text())["film_to_wall"]["marks_moved_cm"] < 0.5
+
+
+def test_a_ball_that_was_lost_makes_the_median_infinite_and_the_json_still_works(clicked, capsys):
+    make_log(clicked / "roll.csv", (0.005, 0), lost=[(2.6, 6)])
+    make_log(clicked / "less.csv", (0.005, 0), lost=[(4.0, 6)])
+    s = compare(clicked)["score"]
+    assert s["missed_share"] > 0.5 and s["median"] == {"infinite": True, "cm": None} and not s["within_limit"]
+    assert s["diagnostic_median_of_the_measured_ones_cm"] == pytest.approx(0.5, abs=0.2)
+    text = (clicked / "film.roll.compare.json").read_text()
+    assert "NaN" not in text and "Infinity" not in text
+    assert "median distance infinite" in (out := capsys.readouterr().out) and "diagnostic only" in out and "over the limit" in out
+    less = compare(clicked, log="less.csv")["score"]
+    assert 0.2 < less["missed_share"] < 0.5 and less["why_missed"] == {"no measured position": less["missed"]}
+    assert less["median"]["cm"] > less["diagnostic_median_of_the_measured_ones_cm"]
+
+
+@pytest.mark.parametrize("make, why", [
+    (dict(late=()), "not below a quarter of the median"),
+    (dict(motion=lambda t: np.c_[0.9 + 0.4 * np.asarray(t), 0.5 + 0 * np.asarray(t)]), "do not fit together"),
+    (dict(made=MADE + "; the picture was made smaller"), "was not as calibrated"), (dict(lost=[(0, 9)]), "50 of the 200 clicks")])
+def test_logs_that_give_no_number_leave_a_report_with_the_reason(clicked, capsys, make, why):
+    make_log(clicked / "roll.csv", **make)
+    r = compare(clicked, code=1)
+    assert r["result"] == "refused" and why in r["reason"] and r["score"] is None
+    out = capsys.readouterr()
+    assert "REFUSED: " in out.out and "RESULT" not in out.out and "refused: no median distance" in out.err
+
+
+def test_a_log_with_a_manifest_is_verified_or_refused(clicked, capsys):
+    make_log(clicked / "roll.csv")
+    make_log(clicked / "other.csv")
+    evidence.write_manifest(clicked / "roll.csv", "position_log", session="s1", trial="t1", calibration=clicked / "room.json")
+    make_room(clicked / "room2.json", "2026-12-26 09:00")
+    evidence.write_manifest(clicked / "other.csv", "position_log", session="s1", trial="t2", calibration=clicked / "room2.json")
+    r = compare(clicked)
+    assert r["log_belongs_to_calibration"]["state"] == "verified" and r["trial"]["trial"] == "t1"
+    assert "UNVERIFIED" not in capsys.readouterr().out
+    assert "made with another calibration" in compare(clicked, log="other.csv", code=1)["reason"]
+
+
+def test_a_sealed_file_cannot_be_changed_or_used_for_something_else(clicked, capsys):
+    make_log(clicked / "roll.csv")
+    sealed = clicked / "film.clicks.json"
+    good = sealed.read_text()
+
+    def again(d):
+        d["sha256"] = clicks._hash({k: v for k, v in d.items() if k != "sha256"})
+
+    def one_less(d):
+        d["events"].append({"do": "undo"})
+        again(d)
+
+    def moved(d):
+        d["frames"][3]["px"][0] += 20
+        again(d)
+    for change, code, why in ((lambda d: d["frames"][3]["px"].__setitem__(0, 1.0), 2, "was changed after it was sealed"),
+                              (moved, 2, "contradicts itself"), (one_less, 1, "1 of 200 frames are not clicked"),      # 199 clicks
+                              (lambda d: d.update(version=2), 2, "version 2")):
+        d = json.loads(good)
+        change(d)
+        sealed.write_text(json.dumps(d))
+        capsys.readouterr()
+        compare(clicked, code=code)
+        assert why in capsys.readouterr().err
+    sealed.write_text(good)
+    compare(clicked, "--capture-fps", "120", code=1)
+    assert "were sealed with" in capsys.readouterr().err
+    make_room(clicked / "room.json", "2026-12-26 09:00")
+    compare(clicked, code=1)
+    assert "made with another calibration (room.json)" in capsys.readouterr().err
+
+
+def test_what_can_be_checked_is_checked_before_a_window_opens(scene, monkeypatch, capsys):
+    for name in ("namedWindow", "imshow", "VideoCapture"):
+        monkeypatch.setattr(cv2, name, lambda *a: (_ for _ in ()).throw(AssertionError(name)))
+    compare(scene, code=2)
+    assert "there is no file" in capsys.readouterr().err
+    make_log(scene / "roll.csv")
+    (scene / "film.roll.compare.json").write_text("{}")
+    compare(scene, code=2)
+    assert "is there already" in capsys.readouterr().err
+    (scene / "film.roll.compare.json").unlink()
+    monkeypatch.setattr(app, "gui_problem", lambda *a, **k: "no display (DISPLAY / WAYLAND_DISPLAY not set)")
+    compare(scene, code=2)
+    assert "cannot open a window" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- the window
+def test_a_click_is_the_same_place_in_the_film_at_every_zoom():
+    v, rng = window.View((1920, 1080)), np.random.default_rng(0)
+    for _ in range(200):
+        at = rng.uniform((0, 0), (1279, 719))
+        held, before = v.to_film(at), v.zoom
+        assert np.allclose(v.to_window(held), at)
+        v.zoom_at(at, rng.choice([1.25, 0.8]))
+        corners = v.to_film([[-0.5, -0.5], [1279.5, 719.5]])
+        assert 1 <= v.zoom <= window.MAX_ZOOM and (corners[0] > -1).all() and (corners[1] < [1920, 1080]).all()
+        if v.zoom > 4 and before > 4 and (corners[0] > 1).all() and (corners[1] < [1918, 1078]).all():
+            assert np.allclose(v.to_film(at), held, atol=1e-6)                    # what is under the mouse stays there
+
+
+def test_the_window_shows_the_place_that_a_click_means():
+    v, img = window.View((480, 270)), np.zeros((270, 480), np.uint8)
+    img[100, 300] = 255
+    for zoom in (1, 3, 7):
+        v.zoom, v.centre = float(zoom), np.array([310.0, 95.0]) if zoom > 1 else v.centre
+        y, x = np.nonzero(v.draw(img) > 100)
+        assert np.allclose(v.to_film([x.mean(), y.mean()]), [300, 100], atol=0.1)
+
+
+def test_the_ring_is_a_separate_number(scene, original, monkeypatch, capsys):
+    make_log(scene / "roll.csv")
+    op = Operator(monkeypatch, original[1])
+    step = op.next
+
+    def with_ring():
+        w = op.work
+        if w.stage == "ball" and not w.complete and w.i % 2:
+            op.press(apply_h(H, ball(original[1][w.i:w.i + 1]) + [0.04, 0])[0], cv2.EVENT_RBUTTONDOWN)
+        return step()
+    op.next = with_ring
+    r = compare(scene)
+    assert r["ring_to_ball"]["median_cm"] == pytest.approx(4, abs=0.3) and 50 < r["ring_to_ball"]["frames"] < 150
+    assert r["score"]["median"]["cm"] < 0.4 and "ring to ball in the same film frame" in capsys.readouterr().out
+
+
+def test_the_operator_can_go_back_correct_and_undo(original, tmp_path):
+    f, room = film.scan(original[0]), make_room(tmp_path / "room.json")
+    saved, blank = [], np.zeros((SIZE[1], SIZE[0], 3), np.uint8)
+    w = window.Work(f, clicks.head_of(f, json.loads(room.read_text()), room), [], lambda e: saved.append(len(e)), lambda i: blank)
+
+    def click(*places):
+        for px in places:
+            w.mouse(cv2.EVENT_LBUTTONDOWN, *w.view.to_window(px))
+
+    def keys(text):
+        for k in text:
+            w.key(k)
+    click(*MARKS[:3], [10, 10])
+    keys("u")                                                                      # the last mark was wrong
+    click(MARKS[3])
+    keys("ww")
+    assert w.i == int(0.1 * len(f.t))                                              # not further than near the beginning
+    keys("\r")
+    click(*MARKS)
+    keys("\r")
+    assert w.stage == "visible" and w.state.marks["last"][0] == len(f.t) - 1 and w.draw().shape == (820, 1280, 3)
+    keys("vw\r")
+    assert "press v at the last frame" in w.message
+    keys("v\r")
+    assert "insufficient coverage" in w.message
+    at = w.i
+    keys(" ")
+    w.key("")                                                                      # no key: the film plays on
+    assert w.i == at + window.PLAY
+    keys("u")
+    assert not w.state.visible
+    w.i = 0
+    keys("v" + "w" * 40 + "v\r")
+    assert w.stage == "ball" and w.frames() == selection.choose([[0, len(f.t) - 1]])[0]
+    a, b, c, d = w.frames()[:4]
+    for px in ([100, 100], [110, 100], [120, 100]):
+        click(px)
+        keys(" ")
+    assert w.i == d
+    keys("bb")
+    assert w.i == b
+    click([115, 101])
+    keys("\r")
+    assert w.i == d and w.state.clicks[b] == pytest.approx([115, 101], abs=1)      # corrected, then on with the next one
+    keys("u")
+    assert w.state.clicks[b] == pytest.approx([110, 100], abs=1)
+    w.i = d
+    keys("x2")
+    assert w.state.unusable == {d: selection.WHY[1]} and d not in w.frames() and len(w.frames()) == 200
+    keys("xk")                                                                     # no reason, no change
+    assert len(w.state.unusable) == 1
+    keys("u" * 30)
+    assert w.state.frozen and not w.state.clicks and not w.state.unusable
+    assert saved == list(range(1, len(saved) + 1))                                 # on the disk after every event, and nothing is erased
+
+
+def test_the_command_is_in_the_help_and_says_how_to_film(capsys):
+    a = build_parser().parse_args(["compare", "--video", "film.mp4", "--log", "roll.csv", "--calib", "room.json"])
+    assert a.capture_fps is None and "within 10 cm of the webcam" in a.filming and "1.7 cm at 50 cm" in a.filming
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["compare", "--help"])
+    assert "sealed" in capsys.readouterr().out
