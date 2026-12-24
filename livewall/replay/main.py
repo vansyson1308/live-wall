@@ -68,6 +68,8 @@ def main(a) -> int:
             raise ValueError("--on-wall needs the projector: --display N")
         if a.run and not a.on_wall:
             raise ValueError("--run goes with --on-wall: only its answers are kept")
+        if a.run == "new":
+            raise ValueError("--run new: the answers belong in the visit that has the throw, --run last or its folder")
         log, calib = EXAMPLE if a.example else (Path(a.log), Path(a.calib))
         trial = no = None
         try:

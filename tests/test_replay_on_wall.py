@@ -386,6 +386,7 @@ def test_positions_outside_the_picture_are_counted_for_the_operator(monkeypatch,
 @pytest.mark.parametrize("args, why", [
     (["--example", ON_WALL], "--on-wall needs the projector"),
     (["--example", "--run", "last"], "--run goes with --on-wall"),
+    (["--example", ON_WALL, "--display", "1", "--run", "new"], "the visit that has the throw"),
     (["--example", ON_WALL, "--display", "1", "--png", "."], "--png opens no window"),
     (["--example", "--on-wall", "0,1,2"], "needs 4 numbers")])
 def test_wrong_arguments_are_named(args, why, capsys):
