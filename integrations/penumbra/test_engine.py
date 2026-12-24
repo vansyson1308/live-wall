@@ -35,8 +35,8 @@ pytestmark = pytest.mark.skipif(not BINARY, reason="set PENUMBRA to the program 
 RECT = (0.0, 0.0, 3.0, 1.5)
 BOX = 240.0, 180.0, 1440.0, 720.0                # the frame of that rectangle in the picture: left, top, width, height
 CURSOR, FRAME, PATH = (1.0, 1.0, 1.0), (0.58, 0.58, 0.58), (1.0, 0.75, 0.0)        # linear RGB, as in diagram.wgsl
-WORDS = {"diagram": (60, 27), "paused": (510, 27), "outside": (510, 27), "lost": (510, 27), "waiting": (260, 430),
-         "synthetic": (960, 943), "video": (960, 943)}                # their top left corners
+WORDS = {"diagram": (60, 27), "paused": (510, 27), "outside": (510, 27), "lost": (510, 27), "not_yet": (510, 27),
+         "waiting": (260, 430), "synthetic": (960, 943), "video": (960, 943)}                  # their top left corners
 
 
 # ---------------------------------------------------------------- the engine
@@ -108,7 +108,7 @@ class Talker(threading.Thread):
 
     def __init__(self, port, **state):
         super().__init__(daemon=True)
-        self.state = {"t_s": 0.0, "playing": True, "rect": RECT, "run": 1, "epoch": 1} | state
+        self.state = {"t_s": 0.0, "playing": True, "rect": RECT, "run": 1, "epoch": 1, "seen": True} | state
         self.sender, self.alive = udp.Sender(port), True
         self.sender.session += next(self.born)                    # each like a later start of the command
 
@@ -200,7 +200,7 @@ def flight(t0, way, seconds=0.5, speed=0.05):
 @pytest.fixture(scope="module")
 def story(tmp_path_factory):
     run = Run(tmp_path_factory.mktemp("story"))
-    talker = Talker(run.port, xy=A)
+    talker = Talker(run.port, seen=False)
     used = project_uses()
     run.ask("app.about", "about")
     for kind in used:
@@ -211,32 +211,34 @@ def story(tmp_path_factory):
     run.wait(1)
     run.picture("01_nobody_yet")
     run.ask("node.list", "problems before", problems=True)
-    run.do(talker.start, 1)
-    run.picture("02_valid")
+    run.do(talker.start, 1.5)
+    run.picture("02_no_ball_yet")
+    run.do(lambda: talker.say(xy=A, seen=True), 1)
+    run.picture("03_valid")
     run.ask("net.status", "net")
     run.ask("node.list", "problems", problems=True)
     run.do(lambda: talker.say(**flight(time.monotonic(), [A, B])), 12)
-    run.picture("03_moved")
+    run.picture("04_moved")
     run.do(lambda: talker.say(xy=None, t_s=0.5), 1.5)
-    run.picture("04_gap")
+    run.picture("05_gap")
     run.do(lambda: talker.say(run=2, **flight(time.monotonic(), [C, D])), 12)
-    run.picture("05_after_the_gap")
+    run.picture("06_after_the_gap")
     run.do(lambda: talker.say(xy=D, t_s=0.5, playing=False), 1.5)
-    run.picture("06_paused")
+    run.picture("07_paused")
     run.do(lambda: talker.say(xy=(4.0, 1.0), playing=True), 1.5)
-    run.picture("07_outside")
+    run.picture("08_outside")
     run.do(lambda: talker.say(xy=E, t_s=0.0, epoch=2, synthetic=True), 1.5)
-    run.picture("08_reset")
+    run.picture("09_reset")
     run.do(lambda: talker.say(dark=True), 1.5)
-    run.picture("09_dark")
+    run.picture("10_dark")
     run.do(lambda: talker.say(dark=False, synthetic=False, video=True, velocity=(-2.0, 1.0)), 1.5)
     run.ask("node.set", path="/diagram", params={"arrow_s": 0.25})
     run.wait(1.5)
-    run.picture("10_arrow")
+    run.picture("11_arrow")
     run.do(lambda: talker.say(velocity=None), 1.5)
-    run.picture("11_no_speed")
+    run.picture("12_no_speed")
     run.do(talker.die, 3)
-    run.picture("12_killed")
+    run.picture("13_killed")
     run.ask("output.list", "outputs")
     run.ask("chan.read", "channels", path="/packets")
     run.ask("node.list", "problems at the end", problems=True)
@@ -280,68 +282,72 @@ def test_the_packets_come_in_whole_and_no_node_has_a_problem(story):
     assert re.findall(r"`([\w.]+)`: /packets has no channel", during["/receiver"]) == ["speed.0", "speed.1"]
 
 
+def test_before_the_first_measurement_it_does_not_say_that_one_was_lost(story):
+    assert seen(story, "02_no_ball_yet") == ({"diagram", "not_yet"}, None, True, 0)
+
+
 def test_a_measured_position_is_where_it_must_be(story):
-    word, at, frame, path = seen(story, "02_valid")
+    word, at, frame, path = seen(story, "03_valid")
     assert word == {"diagram"} and near(at, A) and frame and path == 0
 
 
 def test_a_moved_position_leaves_its_path(story):
-    word, at, frame, path = seen(story, "03_moved")
-    img = story.image("03_moved")
+    word, at, frame, path = seen(story, "04_moved")
+    img = story.image("04_moved")
     assert word == {"diagram"} and near(at, B) and frame and path > 1000
     assert all(on_path(img, np.add(A, np.subtract(B, A) * share)) for share in (0.1, 0.3, 0.5, 0.7))
 
 
 def test_in_a_gap_there_is_no_ball_but_the_path_stays(story):
-    word, at, frame, path = seen(story, "04_gap")
+    word, at, frame, path = seen(story, "05_gap")
     assert word == {"diagram", "lost"} and at is None and frame and path > 1000
 
 
 def test_no_line_crosses_the_gap(story):
-    word, at, _, _ = seen(story, "05_after_the_gap")
-    img = story.image("05_after_the_gap")
+    word, at, _, _ = seen(story, "06_after_the_gap")
+    img = story.image("06_after_the_gap")
     assert word == {"diagram"} and near(at, D) and on_path(img, (0.75, 0.75)) and on_path(img, (1.75, 1.125))
     middle = px(B)[0] + 12, px(C)[0] - 12                                  # between the round ends of the two lines
     assert path_pixels(img[:, int(middle[0]):int(middle[1])]) == 0
 
 
 def test_a_pause_keeps_the_ball_and_the_path(story):
-    word, at, frame, path = seen(story, "06_paused")
+    word, at, frame, path = seen(story, "07_paused")
     assert word == {"diagram", "paused"} and near(at, D) and frame
-    assert path == path_pixels(story.image("05_after_the_gap"))
+    assert path == path_pixels(story.image("06_after_the_gap"))
 
 
 def test_a_ball_outside_the_diagram_is_not_drawn_at_its_edge(story):
-    word, at, _, path = seen(story, "07_outside")
+    word, at, _, path = seen(story, "08_outside")
     assert word == {"diagram", "outside"} and at is None and path > 1000
 
 
 def test_after_a_reset_nothing_old_is_left_and_calculated_data_is_called_so(story):
-    word, at, _, path = seen(story, "08_reset")
+    word, at, _, path = seen(story, "09_reset")
     assert word == {"diagram", "synthetic"} and near(at, E) and path == 0
 
 
 def test_dark_is_dark(story):
-    assert story.image("09_dark").max() == 0
+    assert story.image("10_dark").max() == 0
 
 
 def test_the_arrow_needs_a_valid_speed(story):
     tip = px(np.add(E, np.multiply((-2.0, 1.0), 0.25))).astype(int)
-    with_arrow, without = (story.image(n)[tip[1] - 1:tip[1] + 2, tip[0] - 1:tip[0] + 2] for n in ("10_arrow", "11_no_speed"))
+    with_arrow, without = (story.image(n)[tip[1] - 1:tip[1] + 2, tip[0] - 1:tip[0] + 2] for n in ("11_arrow", "12_no_speed"))
     assert like(with_arrow, CURSOR).all() and without.max() == 0
 
 
 def test_a_film_is_called_a_film(story):
-    word, at, _, _ = seen(story, "11_no_speed")
+    word, at, _, _ = seen(story, "12_no_speed")
     assert word == {"diagram", "video"} and near(at, E)
     top = WORDS["video"][1]                               # and above that word nothing is different from calculated data
-    np.testing.assert_array_equal(story.image("11_no_speed")[:top], story.image("08_reset")[:top])
+    np.testing.assert_array_equal(story.image("12_no_speed")[:top], story.image("09_reset")[:top])
 
 
 def test_a_killed_sender_leaves_no_ball_although_its_last_packet_still_says_valid(story):
     channels = {c["name"]: c["value"] for c in story.replies["channels"]["channels"]}
     assert channels["valid"] == 1 and channels["end"] == 0
-    assert seen(story, "12_killed") == ({"waiting"}, None, False, 0)
+    assert seen(story, "13_killed") == ({"waiting"}, None, False, 0)
 
 
 # ---------------------------------------------------------------- which packets count, and for how long
@@ -365,6 +371,11 @@ STEPS = [                        # packets (session, seq, u, more), one after an
     ("a reset of the node believes no packet that was there before", "reset", None),
     ("nor the same one again", [(0, 2, 0.9)], None),
     ("but the next one", [(0, 3, 0.125)], 0.125)]
+LINES = [                        # where the line to the position starts, and the seq of the packet that began the history
+    ("two positions of one run are joined", [(0, 4, 0.25, {"t_s": 1.0625})], 0.125, 3),
+    ("another run is not joined, although no packet told of the gap", [(0, 5, 0.375, {"t_s": 1.125, "run": 2})], 0.375, 3),
+    ("another epoch is another history, although its packet with `reset` got lost",
+     [(0, 6, 0.5, {"t_s": 1.1875, "run": 2, "epoch": 2})], 0.5, 6)]
 SENDER = ("import sys, time\nfrom livewall.replay.udp import Sender\ns = Sender(int(sys.argv[1]))\n"
           "while True:\n    s.show(t_s=1.0, playing=False, xy=(1, 1), rect=(0, 0, 3, 1.5), run=1)\n    time.sleep(1 / 60)")
 HOLD_S = float(re.search(r"hold float = ([\d.]+)", (HERE / "project" / "receiver.wgsl").read_text(encoding="utf-8"))[1])
@@ -380,7 +391,7 @@ def quick(tmp_path_factory):
     run.ask("node.set", path="/receiver", params={"hold": 60.0})                                   # not about time yet
     watch(run)
     run.wait(float(os.environ.get("PENUMBRA_WARM_S", 60)))
-    for i, (_, packets, _) in enumerate(STEPS):
+    for i, (_, packets, *_) in enumerate(STEPS + LINES):
         if packets == "reset":
             run.ask("node.reset", paths=["/remembered"])
             run.wait(0.5)
@@ -426,7 +437,7 @@ def quick(tmp_path_factory):
 def watch(run):
     """Nodes that write down what the receiver believes, 60 times a second of the show clock."""
     run.ask("node.create", path="/look", kind="chan.from_tex", params={
-        "layout": "texels", "names": "- - - - - - - - - - - - u v_down - - live valid"})
+        "layout": "texels", "names": "- - - - - - - - - - - - u v_down from_u - live valid - - - - - - - - - first"})
     run.ask("node.create", path="/both", kind="chan.merge")
     run.ask("node.create", path="/count", kind="chan.select", params={"channels": "seq end"})
     run.ask("node.create", path="/watch", kind="chan.trail", params={"length": 5.0, "rate": 60.0})
@@ -442,6 +453,12 @@ def test_only_new_packets_of_one_session_count(quick):
     for i, (what, _, u) in enumerate(STEPS):
         got = channels(quick.replies[i])
         assert (got["u"] if got["live"] else None) == u and got["valid"] == got["live"], (what, got)
+
+
+def test_another_run_or_epoch_is_never_joined_also_if_the_packets_between_got_lost(quick):
+    for i, (what, _, start, first) in enumerate(LINES, len(STEPS)):
+        got = channels(quick.replies[i])
+        assert (got["live"], got["from_u"], got["first"]) == (1, start, first), (what, got)
 
 
 def seconds_to_empty(run, tag):
@@ -478,6 +495,40 @@ def test_with_a_stopped_show_clock_the_picture_is_empty_although_somebody_sends(
 def test_a_new_sender_is_shown_after_a_killed_one(quick):
     got = channels(quick.replies["new"])
     assert got["live"] == got["valid"] == 1 and got["u"] == pytest.approx(1 / 3, abs=1e-3)
+
+
+def test_a_line_from_before_is_gone_also_if_the_picture_was_off_when_the_history_ended(tmp_path):
+    """The receiver goes on then, because something else asks for it: here a second window, in the editor a look at it."""
+    run = Run(tmp_path)
+    watch(run)
+    run.ask("node.create", path="/other", kind="out.projector", params={"window": True})
+    run.ask("node.connect", **{"from": "/receiver", "to": "/other"})
+    run.ask("cook.thumbnails", mode="never")
+    one, two = Talker(run.port, xy=A), Talker(run.port, xy=D)
+
+    def unseen(name, *acts):
+        run.ask("node.set", path="/preview", params={"active": False})
+        run.wait(1)
+        for act in acts:
+            run.do(act, 4)
+        run.ask("chan.read", name, path="/look")
+        run.ask("node.set", path="/preview", params={"active": True})
+        run.wait(2)
+        run.picture(name)
+    run.do(one.start, 2)
+    run.do(lambda: one.say(**flight(time.monotonic(), [A, B])), 12)
+    run.picture("one throw")
+    unseen("the next one", lambda: (one.die(), one.sender.close()), two.start)
+    run.do(lambda: two.say(**flight(time.monotonic(), [D, E])), 12)
+    run.picture("its line")
+    unseen("again", lambda: two.say(xy=C, t_s=0.0, epoch=2))
+    run.go()
+    two.die()
+    assert path_pixels(run.image("one throw")) > 1000 < path_pixels(run.image("its line"))
+    for name, xy in ("the next one", D), ("again", C):
+        img = run.image(name)
+        assert channels(run.replies[name])["live"] == 1 and near(cursor(img), xy)
+        assert path_pixels(img) == 0, f"{name}: a line of the history before"
 
 
 def test_a_port_that_another_program_has_is_an_error_and_no_picture(tmp_path):

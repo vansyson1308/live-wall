@@ -1,4 +1,4 @@
-// Two words in one picture, in0 above in1: a shader has only 8 inputs, and `diagram` needs 9 pictures.
+// Two words in one picture, in0 above in1: a shader has only 8 inputs, and `diagram` needs 10 pictures.
 @fragment
 fn main(v: PnVertex) -> @location(0) vec4f {
     let p = vec2i(v.pos.xy);

@@ -6,8 +6,9 @@
 // second one on, and only if that session began later or nobody is sending. So a number that was left in the channels,
 // a doubled packet and a late one count for nothing. The first packet after the start or a reset of the node only says
 // where the count stands. `hold` seconds without a packet that counts, or one with `ended`: nobody is sending, and the
-// history is thrown away. The same if more packets came since the last picture than anybody sends in the time between: then
-// Penumbra's show clock stands. This shader gets the state of the same old picture again and again, and no silence has an age.
+// next one that counts begins a new history. The same if more packets came since the last picture than anybody sends in
+// the time between: then Penumbra's show clock stands. This shader gets the state of the same old picture again and again,
+// and no silence has an age.
 //
 //   0  session, seq, time of the last packet that counted, 16777215 (if that number does not survive, the texture is
 //      too coarse for all the others, and nothing counts)
@@ -16,7 +17,8 @@
 //   3  u, v_down, and those of the position to draw the line from (the same one: only a dot)
 //   4  live, valid, playing, speed_valid: 0 as soon as nobody is sending
 //   5  vx, vy (m/s, up), width, height of the marked rectangle (m)
-//   6  1: a new position to draw, 1: throw the history away, 0, 0
+//   6  1: a new position to draw, 1: something was measured so far, session and seq of the packet that began the history
+//      (no signal "throw it away now": a picture that is not cooked at that moment would miss it)
 //   7  outside, synthetic, dark, video
 //
 // @param proto int = 0
@@ -27,6 +29,7 @@
 // @param t_s float = 0
 // @param playing bool
 // @param valid bool
+// @param seen bool
 // @param speed_valid bool
 // @param outside bool
 // @param synthetic bool
@@ -61,6 +64,8 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     var at = old(3);
     var shown = old(4);
     var more = old(5);
+    var seen = old(6).y;
+    var history = old(6).zw;
     var also = old(7);
     let whole = who.w == MARK;
     if (!whole) {
@@ -84,17 +89,18 @@ fn main(v: PnVertex) -> @location(0) vec4f {
         next = vec4f(f32(params.session), f32(params.seq), next.z, 0.0);
     }
     var draws = false;
-    var forget = false;
     if (counts) {
         let is_valid = params.valid != 0u;
         let dt = params.t_s - past.z;
-        forget = !same || quiet || params.begins != 0u || params.epoch != i32(past.x);
-        let joins = !forget && shown.y == 1.0 && params.run == i32(past.y) && dt >= 0.0 && dt <= params.max_join;
+        let begins = !same || quiet || params.begins != 0u || params.epoch != i32(past.x);
+        let joins = !begins && shown.y == 1.0 && params.run == i32(past.y) && dt >= 0.0 && dt <= params.max_join;
         draws = is_valid;
         if (is_valid) {
             at = vec4f(params.place, select(params.place, at.xy, joins));
         }
         who = vec4f(f32(params.session), f32(params.seq), now, MARK);
+        seen = f32(params.seen);
+        history = select(history, who.xy, begins);
         past = vec4f(f32(params.epoch), f32(params.run), params.t_s, 0.0);
         next.z = select(1.0, 2.0, params.ended != 0u);
         shown = vec4f(1.0, f32(params.valid), f32(params.playing), f32(params.valid * params.speed_valid));
@@ -103,7 +109,6 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     }
     if (next.z != 1.0 || (counts && skipped) || (!counts && (age > params.hold || age < 0.0))) {
         shown = vec4f(0.0);
-        forget = true;
         draws = false;
     }
     past.w = now;
@@ -114,6 +119,6 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     if (i == 3) { return at; }
     if (i == 4) { return shown; }
     if (i == 5) { return more; }
-    if (i == 6) { return vec4f(f32(draws), f32(forget), 0.0, 0.0); }
+    if (i == 6) { return vec4f(f32(draws), seen, history); }
     return also;
 }
