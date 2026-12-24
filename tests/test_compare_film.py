@@ -129,16 +129,17 @@ def uneven(seconds):
 
 # ---------------------------------------------------------------- the log and the calibration
 def make_log(path, off=(0.0, 0.0), begins=-1.0, seconds=6.0, lost=(), late=((0.1, 5),), motion=ball, made=" made " + MADE):
-    """60 pictures a second from the moment `begins` on, which is 0 on the log's clock. off: how far it is wrong, m. lost:
-    [from, to] on the log's clock without a ball. late: (at, n): n rows from then on, each with a picture that is 25 ms older than
-    the others' and was there at once. Returns what must be added to a time of the film to get the log's."""
+    """60 pictures a second. The first is there at the moment `begins`, which is 0 on the log's clock, and was taken LAG
+    before. off: how far it is wrong, m. lost: [from, to] on the log's clock without a ball. late: (at, n): n rows from then
+    on, each with a picture that is 25 ms older than the others' and was there at once. Returns what must be added to a time
+    of the film to get the log's."""
     i = np.arange(round(60 * seconds))
-    taken, wait = begins + i / 60, np.full(len(i), 8.3)
+    taken, wait = begins - LAG + i / 60, np.full(len(i), 8.3)
     for at, n in late:
         k = int(at * 60)
         wait[k:k + n], taken[k:k + n] = 0.3, taken[k:k + n] - 0.025
     rows = [HEAD]
-    for k, (t, xy) in enumerate(zip(i / 60 + LAG, motion(taken) + off)):
+    for k, (t, xy) in enumerate(zip(i / 60, motion(taken) + off)):
         there = not any(a <= t < b for a, b in lost)
         rows.append(f"{k},{t:.4f},{'' if k == 0 else f'{wait[k]:.1f}'}," + (f"ball,{xy[0]:.4f},{xy[1]:.4f}" if there else "no ball,,")
                     + f",,,,the ball has just come,62,given,room.json{made}")
@@ -546,7 +547,7 @@ def test_a_ball_that_was_lost_makes_the_median_infinite_and_the_json_still_works
 
 
 def test_a_ball_that_is_lost_in_two_rows_of_five_gives_an_infinite_median_and_no_excuse(clicked, capsys):
-    make_log(clicked / "roll.csv", (0.005, 0), lost=[(k / 12 + 0.02, k / 12 + 0.05) for k in range(72)])
+    make_log(clicked / "roll.csv", (0.005, 0), lost=[(k / 12 + 0.01, k / 12 + 0.04) for k in range(72)])
     s = compare(clicked)["score"]
     assert s["median"]["infinite"] and s["within_limit"] is False and 0.5 < s["missed_share"] < 0.7
     out = capsys.readouterr().out
