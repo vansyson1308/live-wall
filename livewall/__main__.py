@@ -139,6 +139,22 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--out", default=None, metavar="JSON",
                    help="also write the verdict, with its reasons and all numbers, to this new file")
     _run_folder(g)
+    r = sub.add_parser("replay", help="show a recorded throw again, slowly, as a diagram: no camera, no network")
+    r.add_argument("--log", default=None, metavar="CSV", help="file of `app --projector --log-positions`")
+    r.add_argument("--calib", default=None, metavar="ROOM.JSON", help="the calibration that the log was made with")
+    r.add_argument("--example", action="store_true", help="instead of --log and --calib: a synthetic throw")
+    r.add_argument("--speed", type=float, default=0.25, help="1: as fast as the throw (default 0.25; keys 1 and 4)")
+    r.add_argument("--renderer", choices=("native",), default="native", help="what draws the picture")
+    r.add_argument("--display", type=int, default=None, metavar="N",
+                   help="also show it on the projector, screen N, after a question: 0 is the main screen, 1 the next one "
+                        "(default: only a window on this screen)")
+    r.add_argument("--display-pos", type=_numbers(2, int), default=None, metavar="X,Y",
+                   help="instead of --display: top-left corner of the projector's screen on the desktop")
+    r.add_argument("--show-marker", action="store_true",
+                   help="for a fault: also show where the live marker was put. It is a prediction, no measurement")
+    r.add_argument("--png", default=None, metavar="FOLDER", help="write pictures there instead of opening a window")
+    r.add_argument("--at", type=_numbers(1, each="picture"), default=None, metavar="S,S,...",
+                   help="--png: times in the log, seconds (default: the end)")
     sub.add_parser("feasibility", help="reference implementations vs gate values -> reports/FEASIBILITY.md")
     sub.add_parser("protect", help="OWNER/QC ONLY: rewrite PROTECTED.sha256")
     return ap
@@ -174,6 +190,9 @@ def main(argv=None):
     elif a.cmd == "scale-check":
         from livewall import scalecheck
         raise SystemExit(scalecheck.main(a))
+    elif a.cmd == "replay":
+        from livewall.replay.main import main as replay_main
+        raise SystemExit(replay_main(a))
     elif a.cmd in ("calibrate", "g2g"):
         from livewall import hardware
         raise SystemExit(hardware.calibrate_main(a) if a.cmd == "calibrate" else hardware.g2g_main(a))
