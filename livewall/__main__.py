@@ -123,6 +123,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--exposure-ms", type=float, default=None, help="shutter time of the phone, if known")
     g.add_argument("--transfer", default=None, help="colour curve of the film, if the file does not say (bt709, srgb)")
     g.add_argument("--display-hz", type=float, default=60.0, help="refresh rate of the projector (default 60)")
+    g.add_argument("--out", default=None, metavar="JSON",
+                   help="also write the verdict, with its reasons and all numbers, to this new file")
     sub.add_parser("feasibility", help="reference implementations vs gate values -> reports/FEASIBILITY.md")
     sub.add_parser("protect", help="OWNER/QC ONLY: rewrite PROTECTED.sha256")
     return ap
