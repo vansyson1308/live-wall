@@ -20,6 +20,11 @@ A score needs all of this: the operator chose the part, it looks like a free fli
 of its highest point (flight.py), that point is in the diagram, the log was not cut short, and the guess belongs to this
 throw. A guess that was made after the throw is called that in every picture.
 
+"Nếu trọng lực yếu hơn?" is asked after that, if the operator wants: gravity.py, step "model". The throw runs again from
+the highest measured point, or from its beginning, and beside it what the same ball would do there. The curve is called
+"Mô phỏng" as long as it is in the picture, and says what it leaves out. There is no distance and no score for it, and
+nothing of it is written to a file.
+
 A guess can be used once more only if the recording failed and nothing of a throw was shown, also not to the operator.
 """
 from __future__ import annotations
@@ -29,7 +34,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from livewall.replay import board, draw, flight, playback
+from livewall.replay import board, draw, flight, gravity, playback
 from livewall.replay.board import board as picture
 from livewall.replay.flight import G, Flight
 from livewall.replay.timeline import NotEnough, Trial
@@ -37,6 +42,8 @@ from livewall.replay.timeline import NotEnough, Trial
 TITLE, QUESTION = "Đoán đỉnh quỹ đạo", "Ở đỉnh, bóng có dừng lại không?"
 ASK = "Đỉnh sẽ ở đâu?"
 NO_SPEED, OUTSIDE = "Không đo được vận tốc ở đỉnh", "Đỉnh nằm ngoài sơ đồ"
+WEAKER, ASSUMED = "Nếu trọng lực yếu hơn?", "Giả sử bay dọc tường, bỏ qua sức cản không khí"
+NO_MODEL, BEGIN_OUT = "Chưa đủ dữ liệu để mô phỏng", "Điểm bắt đầu nằm ngoài sơ đồ"
 STILL_X = 0.15               # m/s; a horizontal velocity below this may be noise (simulated: 0.16 for 95 % at 4 mm)
 ENTER = ("\r", "\n")
 MOVES = {"left": (-1, 0), "right": (1, 0), "down": (0, -1), "up": (0, 1)}
@@ -57,7 +64,9 @@ class State:
     at: int = 0                                   # which of them
     flight: Flight | None = None                  # the chosen part
     play: playback.Playback | None = None
-    step: str = "up"                              # "show": "up", "asked", "told", "down"
+    step: str = "up"                              # "show": "up", "asked", "told", "down"; "model"
+    model: gravity.Model | None = None            # "model": what is shown, None: not possible, `no` says why
+    from_top: bool = True                         # where it begins; else with the throw
     speed: float = 0.25
     dark: bool = False
 
@@ -131,13 +140,36 @@ def _show(s: State, key: str, now: float) -> State:
     s = tick(s, now)
     if key in ("1", "4"):
         return replace(s, speed=1 / int(key), play=s.play.at_speed(1 / int(key), now))
+    if key == "r" and s.step == "model":
+        return replace(s, play=s.play.restart(now, playing=False))
     if key == "r" or key == " " and s.step == "down" and s.play.ended(now):
         return replace(s, step="up", play=s.play.until(_ends(s)[1], now).restart(now, playing=key == " "))
+    if key == "g" and (s.step == "model" or s.step == "down" and s.play.ended(now)):
+        gs = [g for _, g in gravity.WEAKER]
+        i = gs.index(s.model.g) + 1 if s.model else 0 if s.step == "down" else len(gs)
+        if i < len(gs):
+            return _model(s, gs[i], now)
+        begins, ends = s.trial.t[[s.flight.first, s.flight.stop - 1]].tolist()
+        return replace(s, step="down", model=None, no=None, play=s.play.another(begins, ends, now).seek(ends, now))
+    if key == "t" and s.model:
+        return _model(replace(s, from_top=not s.from_top), s.model.g, now)
     if key == " " and s.step == "asked":
         return replace(s, step="told")
     if key == " " and s.step == "told":
         return replace(s, step="down", play=s.play.until(float(s.trial.t[s.flight.stop - 1]), now).play(now))
     return replace(s, play=s.play.toggle(now)) if key == " " else s
+
+
+def _model(s: State, g: float, now: float) -> State:
+    f, t = s.flight, s.trial.t
+    try:
+        m = gravity.fitted(s.trial, f.first, f.stop).model(
+            float(t[f.first if f.top is None or not s.from_top else f.top]), g)
+        if not board.shows(s.rect, m.xy_m):
+            raise NotEnough("the model would begin outside the diagram", BEGIN_OUT)
+    except NotEnough as e:
+        return replace(s, step="model", model=None, no=e)
+    return replace(s, step="model", model=m, no=None, play=s.play.another(m.t0, float(t[f.stop - 1]), now))
 
 
 def tick(s: State, now: float) -> State:
@@ -159,6 +191,12 @@ def velocity(s: State) -> tuple[float, float] | None:
 
 def words(s: State, now: float) -> tuple[str, ...]:
     """The top line of the class picture."""
+    if s.step == "model":
+        if not s.model:
+            return NO_MODEL, s.no.vi
+        what = f"{next(name for name, g in gravity.WEAKER if g == s.model.g)}, {s.model.g} m/s²".replace(".", ",")
+        waits = s.play.at(now) <= s.model.t0                  # no curve yet
+        return (WEAKER, f"Trọng lực {what}") if waits else (f"Mô phỏng: trọng lực {what}", ASSUMED)
     if s.step == "asked":
         return (QUESTION,)
     if s.step == "told":
@@ -195,6 +233,9 @@ def desk(s: State, now: float, size=draw.SIZE) -> np.ndarray:
                        top=None if s.flight.top is None else s.flight, **common)
     if s.phase != "show":
         return picture(s.rect, lines=(ASK,), **common)
+    if s.model:
+        return picture(s.rect, trial=s.trial, part=(s.flight.first, s.flight.stop), t=s.play.at(now),
+                       lines=words(s, now), model=s.model, origin=s.origin, size=size)
     told = velocity(s) if s.step == "told" else None
     return picture(s.rect, trial=s.trial, part=(s.flight.first, s.flight.stop), t=s.play.at(now), lines=words(s, now),
                    top=s.flight if s.step != "up" and s.flight.top is not None else None, arrows=told or (0.0, 0.0),
@@ -215,11 +256,16 @@ def help_lines(s: State, now: float) -> tuple[str, str]:
         return found + what + dark, "n next part   left/right start   down/up end   Enter show it to the class" + end
     if s.phase == "show":
         p, begins = s.play, float(s.trial.t[s.flight.first])
+        if s.step == "model" and not s.model:
+            return f"no model: {s.no}" + dark, "g back to the throw" + end
         going = {"asked": "the question: space for the velocity", "told": "space lets it fall"}.get(
             s.step, "playing" if p.running(now) else "at the end: space plays it again" if p.ended(now) else "paused")
         return (f"{p.at(now) - begins:.2f} s   |   speed {p.speed:g}   |   {going}   |   calibration {s.trial.link}"
+                + (f"   |   CALCULATED: {s.model.g} m/s^2 from {s.model.t0 - begins:.2f} s on" if s.model else "")
                 + dark,
-                "space play/pause/next   1 full speed   4 quarter speed   r from the start" + end)
+                "space play/pause/next   1 full speed   4 quarter speed   r from the start" + (
+                    "   g next gravity   t other beginning" if s.model else
+                    "   g weaker gravity" if s.step == "down" and p.ended(now) else "") + end)
     where = "click where the top will be" if s.target is None else f"{s.target[0]:.2f} m, {s.target[1]:.2f} m"
     return (("The guess" if s.capture else "A guess after the throw") + f": {where}" + dark,
             "click again to move it   Enter keeps it" + (", then the camera starts" if s.capture else "") + end)

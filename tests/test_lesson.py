@@ -1,6 +1,7 @@
 """Unit tests of the lesson "Đoán đỉnh quỹ đạo" (livewall/replay: flight, board, lesson, lesson_main). All throws are
 calculated, the camera and the projector are the simulated ones of test_hardware: nothing here is a measurement."""
 import ast
+import hashlib
 import json
 import math
 import re
@@ -568,7 +569,7 @@ def _session(monkeypatch, film, run):
 
     def keep(name, img):
         if len(stage.events) and any(e[0] == "camera" for e in stage.events) and not stage.released:
-            shown.append((name, img.copy()))
+            shown.append((name, img.shape, hashlib.sha256(img.tobytes()).digest()))     # 300 pictures are 0.8 GB
         show(name, img)
     monkeypatch.setattr(cv2, "imshow", keep)
     run()
@@ -585,9 +586,7 @@ def test_the_recording_is_that_of_app_projector_unchanged(visit, film, monkeypat
     in_lesson, b = _session(monkeypatch, film, lambda: _run(
         "lesson", "--run", str(visit), "--display", "1", "--motion-to-photon-ms", "60"))
     out = capsys.readouterr().out
-    assert len(plain) == len(in_lesson) > 100
-    for (n, x), (m, y) in zip(plain, in_lesson):
-        assert n == m and (x == y).all()
+    assert plain == in_lesson and len(plain) > 100
     assert (visit / "x.csv").read_bytes() == (visit / "positions1.csv").read_bytes()
     assert a.asked == b.asked
     text = [t.replace("x.csv", "positions1.csv").splitlines() for t in (said, out)]
@@ -723,7 +722,7 @@ def test_a_mistyped_name_is_a_wrong_argument(tmp_path, monkeypatch, capsys):
 
 def test_the_lesson_starts_no_thread_and_opens_no_socket():
     """Nothing beside the measurement: the modules know no way to, and no other command loads them."""
-    for f in ("lesson", "lesson_main", "board", "flight"):
+    for f in ("lesson", "lesson_main", "board", "flight", "gravity"):
         code = ast.parse((ROOT / f"livewall/replay/{f}.py").read_text(encoding="utf-8"))
         names = {a.name for n in ast.walk(code) if isinstance(n, ast.Import) for a in n.names} \
             | {n.module for n in ast.walk(code) if isinstance(n, ast.ImportFrom)}
