@@ -128,7 +128,10 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--calib", default=None, metavar="ROOM.JSON", help="the calibration that the log was made with")
     r.add_argument("--example", action="store_true", help="instead of --log and --calib: a synthetic throw")
     r.add_argument("--speed", type=float, default=0.25, help="1: as fast as the throw (default 0.25; keys 1 and 4)")
-    r.add_argument("--renderer", choices=("native",), default="native", help="what draws the picture")
+    r.add_argument("--renderer", choices=("native", "penumbra"), default="native",
+                   help="penumbra: also send it to a Penumbra project on this computer, which draws the picture for the "
+                        "class (integrations/penumbra/README.md)")
+    r.add_argument("--port", type=int, default=None, help="UDP port of the Penumbra project (default 7000)")
     r.add_argument("--display", type=int, default=None, metavar="N",
                    help="also show it on the projector, screen N, after a question: 0 is the main screen, 1 the next one "
                         "(default: only a window on this screen)")
