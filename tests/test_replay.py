@@ -566,12 +566,19 @@ def test_png_files_are_chosen_pictures_and_never_overwrite(throw, tmp_path, caps
     assert _run("--example", "--png", tmp_path, "--show-marker") == 0 and len(list(tmp_path.iterdir())) == 3
 
 
+def test_png_makes_its_folder(tmp_path, capsys):
+    assert _run("--example", "--png", tmp_path / "week 3" / "throw 1") == 0
+    assert len(list((tmp_path / "week 3" / "throw 1").glob("*.png"))) == 1
+    assert _run("--example", "--png", tmp_path / "typo", "--at", "99") == 2 and not (tmp_path / "typo").exists()
+    (tmp_path / "file").write_text("")
+    assert _run("--example", "--png", tmp_path / "file") == 2 and str(tmp_path / "file") in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("args, why", [
     ([], "--log and --calib, or --example"), (["--log", "x.csv"], "--log and --calib"),
     (["--example", "--speed", "0"], "--speed 0"), (["--example", "--speed", "nan"], "--speed nan"),
     (["--example", "--at", "1"], "goes with --png"), (["--example", "--png", ".", "--at", "99"], "--at 99"),
-    (["--example", "--png", ".", "--display", "1"], "opens no window"),
-    (["--example", "--png", "nowhere/at/all"], "there is no folder")])
+    (["--example", "--png", ".", "--display", "1"], "opens no window")])
 def test_wrong_arguments_are_named(args, why, capsys):
     assert _run(*args) == 2 and why in capsys.readouterr().err
 

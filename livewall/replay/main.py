@@ -12,7 +12,8 @@ file, the time, the speed and the keys. That strip is never in the picture of th
 with --display or --display-pos, after a yes at the keyboard, and while no other command has it (projector_lock.py). It
 gets the picture only. Its window is closed and the projector is free again when the command ends, however it ends.
 
---png writes pictures at chosen times of the log and opens no window. No camera, no network, in any mode.
+--png writes pictures at chosen times of the log into a folder, a new one if need be, and opens no window. No camera, no
+network, in any mode.
 
 If the log cannot be shown, the terminal says why, the picture says "Chưa đủ dữ liệu" with the reason in Vietnamese, and
 the exit code is 1.
@@ -91,7 +92,7 @@ def say(trial, log: Path, calib: Path) -> None:
 
 
 def pictures(trial, no, options, folder: Path, at) -> None:
-    """--png: one file for each time, or the one that says why there is nothing."""
+    """--png: one file for each time, or the one that says why there is nothing. Makes the folder if it is not there."""
     if no:
         made = {"replay_refused.png": draw.refusal(no.vi)}
     else:
@@ -99,6 +100,7 @@ def pictures(trial, no, options, folder: Path, at) -> None:
         if bad := [t for t in times if not trial.t[0] <= t <= trial.t[-1] + trial.frame_s]:
             raise ValueError(f"--at {bad[0]:g}: the log goes from {trial.t[0]:.2f} s to {trial.t[-1]:.2f} s")
         made = {f"replay_{t:07.3f}s.png": draw.diagram(trial, trial.at(t), options) for t in times}
+    folder.mkdir(parents=True, exist_ok=True)
     for name in made:
         evidence.refuse_taken(folder / name)
     for name, img in made.items():
