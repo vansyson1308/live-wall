@@ -7,8 +7,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_replay import Desk, _run, _trial
 
-from livewall.replay import udp
+from livewall.replay import main as command
+from livewall.replay import playback, timeline, udp
 
 ROOT = Path(__file__).parents[1]
 KIT = ROOT / "integrations" / "penumbra"
@@ -263,6 +265,69 @@ def test_it_sends_to_this_computer_only(ear):
     s.close()
 
 
+# ---------------------------------------------------------------- the command
+@pytest.fixture(scope="module")
+def throw():
+    return timeline.load(*command.EXAMPLE)
+
+
+def said(trial, t, epoch=0, **more):
+    """The packet at source time t."""
+    p = playback.begin(trial.start_s, trial.end_s, 0.25).seek(t, 0.0)
+    return udp.packet(session=1, seq=1, **(udp.teller(trial)(p, 0.0) | more))
+
+
+def test_a_packet_says_what_the_trial_knows_and_nothing_else(throw):
+    for i in range(0, 1000):
+        t = throw.start_s + i / 1000 * (throw.end_s - throw.start_s)
+        state, p = throw.at(t), said(throw, t)
+        assert (p["valid"], p["speed_valid"], p["synthetic"]) == (state.xy_m is not None, state.v_mps is not None, 1)
+        if state.xy_m:
+            assert (p["x_m"], p["y_m"], p["u"], p["v_down"]) == pytest.approx((*state.xy_m, *throw.uv(state.xy_m)), abs=2e-4)
+
+
+def test_two_positions_share_a_run_exactly_if_the_native_picture_joins_them(throw):
+    row = {i: said(throw, throw.t[i])["run"] for a, b in throw.runs for i in range(a, b)}
+    for i, j in zip(list(row), list(row)[1:]):
+        assert (row[i] == row[j]) == any(a <= i and j < b for a, b in throw.runs)
+
+
+def test_a_way_outside_the_diagram_ends_the_run_also_when_no_packet_was_sent_there(tmp_path):
+    trial = _trial(tmp_path, [(k, (0.5 + 0.01 * k, 1.0 if k != 20 else 1.9)) for k in range(40)])
+    assert len(trial.runs) == 1
+    before, there, after = (said(trial, trial.t[k]) for k in (19, 20, 21))
+    assert (before["valid"], there["valid"], there["outside"], after["valid"]) == (1, 0, 1, 1)
+    assert after["run"] == before["run"] + 1
+
+
+def test_the_command_sends_what_its_own_window_shows(ear, monkeypatch, tmp_path, capsys):
+    real = socket.socket
+    Desk(monkeypatch, tmp_path, {0.2: " ", 0.5: "b", 0.7: "b", 0.9: "r", 1.1: " ", 1.4: "q"})
+    monkeypatch.setattr("socket.socket", real)
+    assert _run("--example", "--renderer", "penumbra", "--port", ear.getsockname()[1]) == 0
+    got = [json.loads(d) for d in heard(ear)]
+    assert [wrong(p, SCHEMA) for p in got] == [[]] * len(got) and [p["seq"] for p in got] == list(range(1, len(got) + 1))
+    changes = [(p["playing"], p["dark"], p["epoch"], p["end"]) for p in got]
+    assert [c for i, c in enumerate(changes) if c != changes[max(i - 1, 0)] or not i] == \
+        [(0, 0, 0, 0), (1, 0, 0, 0), (1, 1, 0, 0), (1, 0, 0, 0), (1, 0, 1, 0), (0, 0, 1, 0), (0, 0, 1, 1)]
+    assert "no proof of a picture" in capsys.readouterr().out
+
+
+def test_a_log_that_cannot_be_shown_is_not_sent(monkeypatch, tmp_path):
+    Desk(monkeypatch, tmp_path, {1: "q"})                                                  # a socket is an error there
+    log = tmp_path / "p.csv"
+    log.write_text(",".join(command.hardware.LOG_COLUMNS) + "\n")
+    assert _run("--log", log, "--calib", command.EXAMPLE[1], "--renderer", "penumbra") == 1
+
+
+@pytest.mark.parametrize("args, why", [("--renderer penumbra --display 1", "chosen in Penumbra"), ("--port 7000", "--renderer"),
+                                       ("--renderer penumbra --png out", "leave out"), ("--renderer penumbra --port 0", "port")])
+def test_arguments_that_do_not_go_together_are_named(monkeypatch, tmp_path, capsys, args, why):
+    Desk(monkeypatch, tmp_path, {1: "q"})
+    assert _run("--example", *args.split()) != 0
+    assert why in capsys.readouterr().err
+
+
 def test_no_other_command_loads_the_sender():
     code = ("import sys\n"
             "from livewall import app, demo, hardware, scalecheck\n"
@@ -272,4 +337,4 @@ def test_no_other_command_loads_the_sender():
             "sys.exit('livewall.replay.udp' in sys.modules)")
     assert subprocess.run([sys.executable, "-c", code], cwd=ROOT).returncode == 0
     others = [p for p in (ROOT / "livewall").rglob("*.py") if p.name != "feasibility.py" and p.parent.name != "replay"]
-    assert [p.name for p in others if "udp" in p.read_text(encoding="utf-8")] in ([], ["__main__.py"])
+    assert not [p.name for p in others if "replay.udp" in p.read_text(encoding="utf-8")]
