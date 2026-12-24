@@ -5,8 +5,9 @@
     python -m livewall app --g2g --led-roi x,y,w,h --display 1
     python -m livewall g2g --video phone.mp4 --led-roi x,y,w,h --wall-roi x,y,w,h
 
-What can be checked (files, regions, screens, windows) is checked before the camera opens. Exit codes: 0 done,
-1 refused or stopped with a reason, 2 cannot start. The projector window gets the projector frame of a camera
+What can be checked (files, regions, screens, windows) is checked before the camera opens. No command writes over a file:
+a name that is taken is refused then, and one that is taken by the end leaves both files (evidence.py). Exit codes: 0 done,
+1 refused, stopped with a reason or not saved, 2 cannot start. The projector window gets the projector frame of a camera
 frame first; the laptop window (camera picture, status, keys) comes after it and only every PREVIEW_EVERY frames.
 
 calibrate. projector.calibrate gives camera <- projector. The metres come from four tape marks, clicked in the
@@ -18,7 +19,7 @@ The file is also a calibration for `app --calib` (app.read_calibration).
 Presses (`app --g2g` and `g2g --video`). The camera cannot tell that a finger lit the wall before the LED did, but
 G2GResponder notices afterwards and says DO_NOT_COUNT. Only such a press is left out of the latencies; a late
 answer is real delay and stays in. `app --g2g --log FILE` writes when each press lit the wall and whether it
-counts; `g2g --log FILE` finds the time shift between the two clocks that fits most presses and leaves out
+counts, at the end; until then unfinished(FILE) holds the presses. `g2g --log FILE` finds the time shift between the two clocks that fits most presses and leaves out
 the marked ones. A log that does not fit the film leaves nothing out, and the output says so.
 
 What a film is worth (`g2g --video`). latency_verdict decides and latency_lines prints what it decided; --out FILE keeps
@@ -95,6 +96,7 @@ LOG_MIN_SHARE = 0.8          # ... if this share of the presses in the log is fo
 LOG_MIN_COST_S = 0.012       # ... and a wrong pairing is off by more than camera frames alone explain (30 fps)
 LIT_FRAMES, LIT_STEP = 1500, 5       # the picture to draw regions on: 6 s of a film at 240 fps
 LIT_RISE = 30                # grey levels between lit and dark; noise of SD 3 gives 18 over 300 pictures
+SLOW_DISK_S = 0.2            # a press is written in the 0.3 s before the next one can come; then the loop has to catch up
 LEFT_OUT_WARN = 0.1          # more presses than this left out: the set-up is wrong, not the presses
 MIN_PRESSES = 50             # for AC-6.2 and AC-6.3: really made, and seen in the film
 TARGETS = {"AC-6.2": ("p95", 60.0), "AC-6.3": ("sd", 8.0)}           # ms, at most
@@ -381,10 +383,32 @@ def check_writable(path) -> None:
         raise ValueError(f"cannot write {p}: {e.strerror}") from e
 
 
+def check_new(path) -> None:
+    """ValueError if a result cannot get this name after the work. Before a window or the camera opens."""
+    check_writable(evidence.refuse_taken(path))
+
+
+def save(path, data) -> str | None:
+    """Write a finished result as JSON under a name that is still free. None, or why it is not there: said at once too,
+    so that a command can go on to its end."""
+    try:
+        print(f"saved {evidence.write_new(path, evidence.to_json(data))}")
+        return None
+    except (OSError, ValueError) as e:
+        print(f"WARNING: {path} was not written: {e}")
+        return f"{path} was not written: {e}"
+
+
+def unfinished(log) -> Path:
+    """Where the presses are kept while the session of this --log runs, e.g. presses1.unfinished.json."""
+    p = Path(log)
+    return p.with_name(f"{p.stem}.unfinished{p.suffix}")
+
+
 def calibrate_main(a) -> int:
     def run():
         out = Path(a.out)
-        check_writable(out)
+        check_new(out)
         w, h = a.marks_m
         if not (w > 0 and h > 0):
             raise ValueError("--marks-m needs a width and a height in metres")
@@ -420,10 +444,9 @@ def calibrate_main(a) -> int:
         px = click_marks(picture) if a.marks_px is None else np.reshape(a.marks_px, (4, 2))
         room = make_room(report, (picture.shape[1], picture.shape[0]), [[0, 0], [w, 0], [w, h], [0, h]], px,
                          a.webcam)
-        out.write_text(json.dumps(room, indent=1))
+        lost = save(out, room)
         pw, ph = projected_size(room)
-        print(f"saved {out}\n"
-              f"reprojection error {report.rms_proj_px:.2f} px (RMS, projector pixels; AC-6.1)\n"
+        print(f"reprojection error {report.rms_proj_px:.2f} px (RMS, projector pixels; AC-6.1)\n"
               f"the marks were taken as the corners of a {w:g} x {h:g} m rectangle (other size: --marks-m W,H); "
               "x,y = 0,0 is the bottom left one\n"
               f"measure this with the tape: expected size of the projected picture {pw:.2f} x {ph:.2f} m")
@@ -431,6 +454,8 @@ def calibrate_main(a) -> int:
             print("WARNING: that is far from 16:9. Are the marks really that far apart, and was each one hit?")
         print("the four marks fix the wall mapping exactly, so they cannot check it: for the registration error hold "
               "the ball at one or two other measured points, for example the middle of the rectangle")
+        if lost:
+            raise Refused(lost)
     return _exit("calibrate", run)
 
 
@@ -489,7 +514,7 @@ class PositionLog:
 
 class ProjectorView:
     """`app --projector`: a ProjectorRenderer for the picture size the camera delivers, and what to say about it."""
-    keys = ""
+    keys, lost = "", None
     slow = ("The latency test does not show this delay: no tracker runs there. Close other programs, or calibrate "
             "again with a smaller picture (--width 960 --height 540)")
 
@@ -543,7 +568,9 @@ class ProjectorView:
 
 
 class G2GView:
-    """`app --g2g`: a G2GResponder and the list of the presses it answered."""
+    """`app --g2g`: a G2GResponder and the list of the presses it answered. They get into the file `log` at the end. Until
+    then `unfinished(log)` holds them: it is replaced as a whole after every press, so a killed program or a full disk
+    loses the last press at most. It goes when the log is complete, and says of itself that it is none."""
     keys = "r learn the dark level again (LED off, no hand near it)  n count from 1 again (when the film starts)"
     slow = "The film shows this delay too. Close other programs"
 
@@ -552,6 +579,8 @@ class G2GView:
         self.log = log
         self.presses: list[dict] = []
         self._now = None
+        self._new, self._held = False, None                   # something to keep? how many presses the checkpoint has
+        self.problem = self.lost = None                       # with the last checkpoint, with the log
 
     def step(self, t, frame) -> np.ndarray:
         out = self.r.render(t, frame)
@@ -567,10 +596,24 @@ class G2GView:
         return out
 
     def shown(self, t, waited_s) -> None:
-        pass
+        """The disk only now, with the picture out: the LED has just gone off, and the next press is 0.3 s away."""
+        if not (self.log and self._new):
+            return
+        self._new, self.problem, part, start = False, None, unfinished(self.log), clock()
+        try:
+            if self._held is None:
+                evidence.refuse_taken(part)
+            evidence.checkpoint(part, evidence.to_json({"unfinished": True, "presses": self.presses}))
+            self._held = len(self.presses)
+        except (OSError, ValueError) as e:
+            self.problem = f"WARNING: the last press is not on the disk: {e}"
+        if (took := clock() - start) > SLOW_DISK_S:
+            self.problem = (f"WARNING: the disk needed {1000 * took:.0f} ms for a press, so the answer to the next one may "
+                            "be late: film again with --log on the disk of this computer")
+            print(self.problem)
 
     def _end(self) -> None:
-        p, self._now = self._now, None
+        p, self._now, self._new = self._now, None, True
         self.presses.append(p)
         note = "ok" if not (p["first"] or p["later"]) else ("" if p["counts"] else "NOT COUNTED: ") + (
             p["later"] if not p["counts"] or not p["first"] else p["first"])
@@ -586,12 +629,13 @@ class G2GView:
         if k == "r":
             self.r.relearn()
         elif k == "n":
-            self.presses, self._now = [], None
+            self.presses, self._now, self._new = [], None, self._held is not None
 
     def lines(self) -> list[str]:
         r, why = self.r, self._words(self.r.reason or "")
         out = sum(not p["counts"] for p in self.presses)
         text = [f"latency test: {len(self.presses)} presses, {out} not counted | no tracker runs"]
+        text += [self.problem] if self.problem else []
         if r.led_on is None:                                  # this frame could not be judged: why
             return text + [f"not ready: {why}"]
         now = "the LED is on" if r.led_on else "ready for a press" if r.state == "ready" else "wait"
@@ -611,11 +655,21 @@ class G2GView:
     def close(self) -> None:
         if self._now is not None:
             self._end()
-        if self.log and not self.presses:                     # the file may hold the presses of the film just made
+        if not self.log:
+            return
+        if self.presses:
+            self.lost = save(self.log, {"presses": self.presses})
+        else:                                                 # a file would be in the way of the same command
             print(f"no press was answered: nothing is written to {self.log}")
-        elif self.log:
-            Path(self.log).write_text(json.dumps({"presses": self.presses}, indent=1))
-            print(f"saved {self.log}: give it to `g2g --video` with --log")
+        if self._held is not None and self.lost:
+            print(f"{unfinished(self.log)} holds {self._held} of the {len(self.presses)} presses")
+        elif self._held is not None:
+            try:
+                unfinished(self.log).unlink(missing_ok=True)
+            except OSError:                                   # it says of itself that it is no log
+                pass
+        if self.presses and not self.lost:
+            print("give it to `g2g --video` with --log")
 
 
 def session(frames, view, headless: bool, max_frames=None, live: bool = True, rated_fps: float = 0.0):
@@ -707,7 +761,11 @@ def app_main(a) -> int:
             print(f"motion-to-photon {ms:g} ms", *a.notes, sep="\n- ")
         else:
             if a.log:
-                check_writable(a.log)
+                check_new(a.log)
+                if os.path.lexists(left := unfinished(a.log)):
+                    raise ValueError(f"{left} is left from a session that did not end, and is not overwritten. `g2g --video` "
+                                     "can read it with --log if you have the film. Else move it away, or give --log "
+                                     "another name")
             view = G2GView(a.led_roi, a.log) if a.led_roi else None
             if view is None and a.headless:
                 raise ValueError("--headless needs --led-roi x,y,w,h: nothing can be drawn")
@@ -736,8 +794,8 @@ def app_main(a) -> int:
         finally:
             cap.release()
         print(f"{timing} | {view.summary()} | no video kept")
-        if early:
-            raise Refused(early)
+        if early or view.lost:
+            raise Refused("; ".join(filter(None, (early, view.lost))))
     return _exit("app", run)
 
 
@@ -802,6 +860,8 @@ def latency_verdict(res: dict, made: int | None = None, log: dict | None = None)
         if why:
             because("log_ambiguous" if why == EVENLY else "log_does_not_fit",
                     f"the log does not fit this film ({why}): nothing was left out", why == EVENLY)
+        if log and log.get("unfinished"):
+            because("log_unfinished", "the log is what a session kept that did not end: its last press may be missing")
         if len(skip) > LEFT_OUT_WARN * len(rows):
             because("too_many_left_out", f"too many presses left out, {len(skip)} of {len(rows)}: move the button or "
                     "the patch and measure again", True)
@@ -831,6 +891,7 @@ def latency_verdict(res: dict, made: int | None = None, log: dict | None = None)
         "presses": {"made": made, "shown": shown, "left_out": len(skip), "timed": len(ms),
                     "refused": len(counted) - len(ms), "silent": silent},
         "log": None if log is None else {"presses": len(log["presses"]), "problem": why,
+                                         "unfinished": bool(log.get("unfinished")),
                                          "not_to_count": sum(not p["counts"] for p in log["presses"])},
         "clock": res["clock"], **{k: res.get(k) for k in ("transfer", "exposure_drift", "rolling_shutter_ms_max",
                                                           "unmatched_wall_rises", "warnings")},
@@ -907,7 +968,7 @@ def g2g_main(a) -> int:
         if not Path(a.video).is_file():
             raise ValueError(f"there is no file {a.video}")
         if a.out is not None:
-            check_writable(evidence.refuse_taken(a.out))
+            check_new(a.out)
         log = None
         if a.log:
             try:
@@ -929,16 +990,10 @@ def g2g_main(a) -> int:
         res = video.analyze_video(str(a.video), rois["LED"], rois["wall patch"], capture_fps=a.capture_fps,
                                   exposure_s=None if a.exposure_ms is None else a.exposure_ms / 1000,
                                   transfer=a.transfer, display_hz=a.display_hz)
-        v, saved, lost = latency_verdict(res, made, log), None, None
+        v = latency_verdict(res, made, log)
         print("\n".join(latency_lines(v)))
-        if a.out is not None:
-            try:
-                saved = evidence.write_new(a.out, evidence.to_json(v))
-                print(f"saved {saved}")
-            except (OSError, ValueError) as e:                # the text above is all there is: keep the film
-                lost = f"the result file was not written: {e}"
-                print(f"WARNING: {lost}")
-        print(film_line(v, saved))
+        lost = None if a.out is None else save(a.out, v)
+        print(film_line(v, None if lost else a.out))
         if res["reason"] or lost:
             raise Refused(res["reason"] or lost)
     return _exit("g2g", run)
