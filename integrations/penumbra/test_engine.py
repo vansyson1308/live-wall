@@ -9,6 +9,7 @@ Penumbra ends with 0 also when a node failed. So every reply, `node.list` with p
 pictures are checked. A picture is compared with where the position must be by the calibration of the diagram, and the words
 in it with the pictures of the words.
 """
+import itertools
 import json
 import os
 import re
@@ -85,9 +86,10 @@ class Run:
                     assert reply.get("ok", True), f"{method}: {reply}"
                     if method == "ping":
                         next(actions)()
-                    elif tag:
+                    elif tag is not None:
                         self.replies[tag] = reply.get("result", reply)
                 assert p.wait(60) == 0
+                (self.folder / "replies.json").write_text(json.dumps({str(k): v for k, v in self.replies.items()}))
             finally:
                 p.kill()
                 p.wait()
@@ -101,11 +103,13 @@ class Run:
 
 class Talker(threading.Thread):
     """A replay as the command runs it: a loop at about 60 Hz that shows the state of the moment."""
+    born = itertools.count()
 
     def __init__(self, port, **state):
         super().__init__(daemon=True)
         self.state = {"t_s": 0.0, "playing": True, "rect": RECT, "run": 1, "epoch": 1} | state
         self.sender, self.alive = udp.Sender(port), True
+        self.sender.session += next(self.born)                    # each like a later start of the command
 
     def run(self):
         while self.alive:
@@ -180,22 +184,26 @@ def words(run, img) -> set:
 A, B, C, D, E = (0.5, 0.375), (1.0, 1.125), (1.5, 1.125), (2.0, 1.125), (2.5, 0.375)
 
 
-def flight(t0, way, seconds=0.5):
-    """A position that moves along `way` once, and the time in the recording that goes with it."""
+def flight(t0, way, seconds=0.5, speed=0.1):
+    """A position that moves along `way` once, and the time in the recording that goes with it. At a tenth of the speed:
+    software rendering has three pictures per second, and over 0.1 s of the recording the receiver draws no line."""
     def share(now):
-        return min(max((now - t0) / seconds, 0.0), 1.0) * (len(way) - 1)
+        return min(max((now - t0) * speed / seconds, 0.0), 1.0) * (len(way) - 1)
 
     def at(now):
         i = min(int(share(now)), len(way) - 2)
         return tuple(np.add(way[i], np.subtract(way[i + 1], way[i]) * (share(now) - i)))
-    return {"xy": at, "t_s": lambda now: min(now - t0, seconds)}
+    return {"xy": at, "t_s": lambda now: min((now - t0) * speed, seconds)}
 
 
 @pytest.fixture(scope="module")
 def story(tmp_path_factory):
     run = Run(tmp_path_factory.mktemp("story"))
     talker = Talker(run.port, xy=A)
-    watch(run)
+    used = project_uses()
+    run.ask("app.about", "about")
+    for kind in used:
+        run.ask("node.kinds", kind, kind=kind)
     run.ask("project.info", "project")
     for name in WORDS:
         run.picture(f"word_{name}", f"/word_{name}")
@@ -206,11 +214,11 @@ def story(tmp_path_factory):
     run.picture("02_valid")
     run.ask("net.status", "net")
     run.ask("node.list", "problems", problems=True)
-    run.do(lambda: talker.say(**flight(time.monotonic(), [A, B])), 1)
+    run.do(lambda: talker.say(**flight(time.monotonic(), [A, B])), 6.5)
     run.picture("03_moved")
     run.do(lambda: talker.say(xy=None, t_s=0.5), 0.5)
     run.picture("04_gap")
-    run.do(lambda: talker.say(run=2, **flight(time.monotonic(), [C, D])), 1)
+    run.do(lambda: talker.say(run=2, **flight(time.monotonic(), [C, D])), 6.5)
     run.picture("05_after_the_gap")
     run.do(lambda: talker.say(xy=D, t_s=0.5, playing=False), 1.5)
     run.picture("06_paused")
@@ -226,25 +234,13 @@ def story(tmp_path_factory):
     run.picture("10_arrow")
     run.do(lambda: talker.say(velocity=None), 0.5)
     run.picture("11_no_speed")
-    run.do(talker.die, 0.25)
+    run.do(talker.die, 2)
     run.picture("12_killed")
-    run.wait(0.5)
-    run.ask("chan.read", "watch", path="/watch", samples=True)
+    run.ask("output.list", "outputs")
     run.ask("chan.read", "channels", path="/packets")
     run.ask("node.list", "problems at the end", problems=True)
     run.go()
     return run
-
-
-def watch(run):
-    """Nodes that write down what the receiver believes, 60 times a second of the show clock."""
-    run.ask("node.create", path="/look", kind="chan.from_tex", params={
-        "layout": "texels", "names": "- - - - - - - - - - - - - - - - live valid"})
-    run.ask("node.create", path="/both", kind="chan.merge")
-    run.ask("node.create", path="/count", kind="chan.select", params={"channels": "seq end"})
-    run.ask("node.create", path="/watch", kind="chan.trail", params={"length": 5.0, "rate": 60.0})
-    for a, b in (("/receiver", "/look"), ("/packets", "/count"), ("/look", "/both"), ("/count", "/both"), ("/both", "/watch")):
-        run.ask("node.connect", **{"from": a, "to": b})
 
 
 def seen(run, name):
@@ -260,7 +256,10 @@ def near(at, xy) -> bool:
 def test_the_project_loads_whole_and_opens_no_display(story):
     p = story.replies["project"]
     assert not p["broken"] and not p["left_out"], p
-    assert "WARN" not in (log := story.log.read_text(errors="replace")) and "ERROR" not in log, log
+    log = [line for line in story.log.read_text(errors="replace").splitlines() if "Software rasterizer" not in line]
+    assert not [line for line in log if re.search("WARN|ERROR|panic", line)], log
+    outputs = {o["path"]: (o["active"], o["display"], o["has_input"]) for o in story.replies["outputs"]["projectors"]}
+    assert outputs == {"/preview": (True, "", True), "/projector": (False, "", True)}
 
 
 def test_before_anybody_sends_it_says_so_and_only_that(story):
@@ -269,8 +268,13 @@ def test_before_anybody_sends_it_says_so_and_only_that(story):
 
 def test_the_packets_come_in_whole_and_no_node_has_a_problem(story):
     link, = story.replies["net"]["links"]
-    assert link["open"] and link["messages_in"] > 20, link
-    assert story.replies["problems"]["nodes"] == [], story.replies["problems"]
+    assert link["open"] and link["local"] == f"127.0.0.1:{story.port}" and link["bytes_in"] > 5000, link
+    assert not link["error"] and not link["refused"], link
+    before, after = ({n["path"]: n.get("warning") or n.get("error") for n in story.replies[k]["nodes"]}
+                     for k in ("problems before", "problems at the end"))
+    assert "nothing received yet" in before["/packets"]
+    no_window = {"/preview": "this process opens no output windows (headless)"}
+    assert after == no_window == {n["path"]: n.get("warning") for n in story.replies["problems"]["nodes"]}
 
 
 def test_a_measured_position_is_where_it_must_be(story):
@@ -328,3 +332,175 @@ def test_a_killed_sender_leaves_no_ball_although_its_last_packet_still_says_vali
     channels = {c["name"]: c["value"] for c in story.replies["channels"]["channels"]}
     assert channels["valid"] == 1 and channels["end"] == 0
     assert seen(story, "12_killed") == ({"waiting"}, None, False, 0)
+
+
+# ---------------------------------------------------------------- which packets count, and for how long
+LAST = udp.COUNT - 1
+STEPS = [                                        # packets (session, seq, u, more), one after another; what must be believed then
+    ("the first packet only says where the count stands", [(5, 10, 0.1)], None),
+    ("the second one counts", [(5, 11, 0.25)], 0.25),
+    ("the same one again does not", [(5, 11, 0.9)], 0.25),
+    ("late ones do not", [(5, 9, 0.9), (5, 10, 0.9)], 0.25),
+    ("an older session does not while this one sends", [(4, 100, 0.9), (4, 101, 0.9)], 0.25),
+    ("one packet of a later session does not", [(6, 1, 0.9)], 0.25),
+    ("its second one takes over", [(6, 2, 0.5)], 0.5),
+    ("and the session before is too old now", [(5, 12, 0.9), (5, 13, 0.9)], 0.5),
+    ("another version of the format does not count", [(6, 3, 0.9, {"v": 2}), (6, 4, 0.9, {"v": 2})], 0.5),
+    ("the count goes on at 0 after its end", [(7, LAST - 1, 0.6), (7, LAST, 0.6), (7, 0, 0.75)], 0.75),
+    ("and what was before it is late", [(7, LAST, 0.9)], 0.75),
+    ("after the goodbye there is nothing", [(7, 1, 0.9, {"end": 1, "valid": 0})], None),
+    ("late packets do not bring it back", [(7, 0, 0.9), (6, 9, 0.9)], None),
+    ("somebody else who really sends is shown", [(LAST, 7, 0.3), (LAST, 8, 0.375)], 0.375),
+    ("session 0 comes after the last one", [(0, 1, 0.6), (0, 2, 0.625)], 0.625),
+    ("a reset of the node believes no packet that was there before", "reset", None),
+    ("nor the same one again", [(0, 2, 0.9)], None),
+    ("but the next one", [(0, 3, 0.125)], 0.125)]
+SENDER = ("import sys, time\nfrom livewall.replay.udp import Sender\ns = Sender(int(sys.argv[1]))\n"
+          "while True:\n    s.show(t_s=1.0, playing=False, xy=(1, 1), rect=(0, 0, 3, 1.5), run=1)\n    time.sleep(1 / 60)")
+HOLD_S = float(re.search(r"hold float = ([\d.]+)", (HERE / "project" / "receiver.wgsl").read_text(encoding="utf-8"))[1])
+FRAME_S = 1 / 60
+
+
+@pytest.fixture(scope="module")
+def quick(tmp_path_factory):
+    """With a small picture and after Penumbra has compiled its own shaders, software rendering makes 60 pictures per
+    second too. PENUMBRA_WARM_S is the time for those shaders."""
+    run = Run(tmp_path_factory.mktemp("quick"))
+    run.ask("node.set", path="/diagram", params={"width": 192, "height": 108})
+    run.ask("node.set", path="/receiver", params={"hold": 60.0})                                   # not about time yet
+    watch(run)
+    run.wait(float(os.environ.get("PENUMBRA_WARM_S", 60)))
+    for i, (_, packets, _) in enumerate(STEPS):
+        if packets == "reset":
+            run.ask("node.reset", paths=["/remembered"])
+            run.wait(0.5)
+        else:
+            def send(packets=packets):
+                raw(run.port, *(udp.packet(session=s, seq=q, epoch=1, run=1, t_s=1.0, playing=True, rect=RECT,
+                                           xy=(3.0 * u, 0.75)) | dict(*more) for s, q, u, *more in packets))
+            run.do(send, 0.1 * len(packets) + 0.5)
+        run.ask("chan.read", i, path="/look")
+
+    run.ask("node.set", path="/receiver", params={"hold": HOLD_S})
+    run.wait(1)
+    victim = []
+
+    def start():
+        victim.append(subprocess.Popen([sys.executable, "-c", SENDER, str(run.port)], cwd=HERE.parents[1]))
+    run.do(start, 5)
+    run.do(lambda: (victim[-1].kill(), victim[-1].wait()), 1)                   # by the system, while it sends
+    run.ask("chan.read", "killed", path="/watch", samples=True)
+    run.ask("chan.read", "channels", path="/packets")
+    run.do(start, 3)                                                            # and a new one after it
+    run.ask("chan.read", "new", path="/look")
+    run.do(lambda: (victim[-1].kill(), victim[-1].wait()), 1)
+    talker = Talker(run.port, xy=A, playing=False)
+    run.do(talker.start, 3)
+    run.do(lambda: (talker.die(), talker.sender.close()), 1)
+    run.ask("chan.read", "ended", path="/watch", samples=True)
+    run.ask("cook.meter", "meter")
+    last = Talker(run.port, xy=B)
+    run.do(last.start, 1)
+    run.ask("chan.read", "before the stop", path="/look")
+    run.ask("cook.play", playing=False)                                         # the show clock stands still
+    run.wait(3)
+    run.ask("chan.read", "stopped", path="/look")
+    run.ask("cook.play", playing=True)
+    run.wait(1)
+    run.ask("chan.read", "goes on", path="/look")
+    run.go()
+    last.die()
+    return run
+
+
+def watch(run):
+    """Nodes that write down what the receiver believes, 60 times a second of the show clock."""
+    run.ask("node.create", path="/look", kind="chan.from_tex", params={
+        "layout": "texels", "names": "- - - - - - - - - - - - u v_down - - live valid"})
+    run.ask("node.create", path="/both", kind="chan.merge")
+    run.ask("node.create", path="/count", kind="chan.select", params={"channels": "seq end"})
+    run.ask("node.create", path="/watch", kind="chan.trail", params={"length": 5.0, "rate": 60.0})
+    for a, b in (("/receiver", "/look"), ("/packets", "/count"), ("/look", "/both"), ("/count", "/both"), ("/both", "/watch")):
+        run.ask("node.connect", **{"from": a, "to": b})
+
+
+def channels(reply) -> dict:
+    return {c["name"]: c["value"] for c in reply["channels"]}
+
+
+def test_only_new_packets_of_one_session_count(quick):
+    for i, (what, _, u) in enumerate(STEPS):
+        got = channels(quick.replies[i])
+        assert (got["u"] if got["live"] else None) == u and got["valid"] == got["live"], (what, got)
+
+
+def seconds_to_empty(run, tag):
+    """From the last packet that Penumbra got to the first picture without a ball; and how many pictures were live before
+    without a break."""
+    record = {c["name"]: np.array(c["samples"]) for c in run.replies[tag]["channels"]}
+    last = np.flatnonzero(np.diff(record["seq"]))[-1] + 1
+    empty = np.flatnonzero(record["live"] > 0)[-1] + 1
+    live = np.flatnonzero(record["live"][:empty] == 0)
+    return (empty - last) * FRAME_S, empty - (live[-1] + 1 if len(live) else 0)
+
+
+def test_silence_empties_the_picture_in_time_and_a_pause_does_not(quick):
+    """The killed one was a paused replay. Nobody said goodbye, and its last packet still says valid."""
+    said = channels(quick.replies["channels"])
+    assert (said["valid"], said["playing"], said["end"], said["reset"]) == (1, 0, 0, 0)
+    after, live = seconds_to_empty(quick, "killed")
+    print(f"empty {after * 1000:.0f} ms after the last packet; median picture {quick.replies['meter']['median_ms']:.1f} ms")
+    assert live > 2 / FRAME_S, "a paused sender lost its picture"
+    assert HOLD_S - FRAME_S <= after <= 0.25
+
+
+def test_a_goodbye_empties_it_at_once(quick):
+    after, live = seconds_to_empty(quick, "ended")
+    assert live > 1 / FRAME_S and after <= 2 * FRAME_S
+
+
+def test_with_a_stopped_show_clock_the_picture_is_empty_although_somebody_sends(quick):
+    """The age of the last packet is measured with that clock. So a ball would stand there for ever if the sender stopped."""
+    live = [channels(quick.replies[k])["live"] for k in ("before the stop", "stopped", "goes on")]
+    assert live == [1, 0, 1]
+
+
+def test_a_new_sender_is_shown_after_a_killed_one(quick):
+    got = channels(quick.replies["new"])
+    assert got["live"] == got["valid"] == 1 and got["u"] == pytest.approx(1 / 3, abs=1e-3)
+
+
+def test_a_port_that_another_program_has_is_an_error_and_no_picture(tmp_path):
+    run = Run(tmp_path)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:
+        other.bind(("127.0.0.1", run.port))
+        run.picture("word_waiting", "/word_waiting")
+        run.wait(1)
+        run.ask("net.status", "net")
+        run.ask("node.list", "problems", problems=True)
+        run.picture("port_in_use")
+        run.go()
+    link, = run.replies["net"]["links"]
+    assert not link["open"] and link["error"]
+    assert "/packets" in {n["path"] for n in run.replies["problems"]["nodes"]}
+    assert cursor(run.image("port_in_use")) is None and not framed(run.image("port_in_use"))
+
+
+# ---------------------------------------------------------------- this version of Penumbra
+def project_uses() -> dict:
+    """{kind of node: names of the params the project sets or binds}"""
+    text = (HERE / "project" / "project.ron").read_text(encoding="utf-8")
+    used = {}
+    for kind, params in re.findall(r'\(kind: "([\w.]+)"(?:, params: \{(.*?)\}(?:, |\)))?', text):
+        names = re.findall(r'"(\w+)": ', re.sub(r'"text": "(?:[^"\\]|\\.)*"', '"text": 0', params))
+        used.setdefault(kind, set()).update(names)
+    return used
+
+
+def test_this_version_has_the_nodes_and_params_that_the_project_uses(story):
+    print("Penumbra", *(story.replies["about"][k] for k in ("version", "commit")))
+    used = project_uses()
+    assert len(used) == 7 and "transport" in used["chan.data_in"]
+    for kind, params in used.items():
+        have = {p["name"] for p in story.replies[kind]["kinds"][0]["params"]}
+        assert params <= have, f"{kind} has no {params - have}"

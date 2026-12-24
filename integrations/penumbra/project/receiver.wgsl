@@ -6,7 +6,8 @@
 // second one on, and only if that session began later or nobody is sending. So a number that was left in the channels,
 // a doubled packet and a late one count for nothing. The first packet after the start or a reset of the node only says
 // where the count stands. `hold` seconds without a packet that counts, or one with `ended`: nobody is sending, and the
-// history is thrown away.
+// history is thrown away. The same if more than `max_skip` packets came since the last picture. Then Penumbra hung, or its
+// show clock stands: this shader then gets the state of the same old picture again and again, and no silence has an age.
 //
 //   0  session, seq, time of the last packet that counted, 16777215 (if that number does not survive, the texture is
 //      too coarse for all the others, and nothing counts)
@@ -35,7 +36,8 @@
 // @param place vec2 = [0, 0]
 // @param speed vec2 = [0, 0]
 // @param size_m vec2 = [0, 0]
-// @param hold float = 0.2 0.05..1 -- seconds without a packet until the picture is empty
+// @param hold float = 0.18 0.05..1 -- seconds without a packet until the picture is empty
+// @param max_skip int = 60 1..10000 -- nothing is shown after more packets than this between two pictures
 // @param max_join float = 0.1 0..1 -- no line over more seconds of the recording than this
 const COUNT = 16777216;
 const MARK = 16777215.0;
@@ -69,9 +71,10 @@ fn main(v: PnVertex) -> @location(0) vec4f {
         also = vec4f(0.0);
     }
     let age = now - who.z;
-    let quiet = next.z != 1.0 || age > params.hold || age < 0.0;
+    let quiet = shown.x != 1.0;                  // nobody was sending in the last picture, however long ago that was
     let same = next.z != 0.0 && params.session == i32(who.x);
-    let follows = params.session == i32(next.x) && later(params.seq, i32(next.y));
+    let skipped = same && (params.seq - i32(who.y) + COUNT) % COUNT > params.max_skip;
+    let follows = !same && params.session == i32(next.x) && later(params.seq, i32(next.y));
     let newer = !same && later(params.session, i32(who.x));
     let counts = whole && params.proto == 1
         && ((same && later(params.seq, i32(who.y))) || (follows && (quiet || newer)));
@@ -96,7 +99,7 @@ fn main(v: PnVertex) -> @location(0) vec4f {
         more = vec4f(params.speed, params.size_m);
         also = vec4f(f32(params.outside), f32(params.synthetic), f32(params.dark), 0.0);
     }
-    if (next.z != 1.0 || (quiet && !counts)) {
+    if (next.z != 1.0 || (counts && skipped) || (!counts && (age > params.hold || age < 0.0))) {
         shown = vec4f(0.0);
         forget = true;
         draws = false;
