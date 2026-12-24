@@ -1,0 +1,92 @@
+"""Unit tests of the agreement on who has the projector (livewall/projector_lock.py)."""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from livewall import projector_lock
+from livewall.projector_lock import Busy, hold
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(projector_lock.tempfile, "gettempdir", lambda: str(tmp_path))
+
+
+def _other(tmp_path):
+    """Another process that has the projector."""
+    code = ("import sys, time; from livewall import projector_lock as p; p.tempfile.gettempdir = lambda: sys.argv[1]\n"
+            "with p.hold('app --projector'):\n    print('has it', flush=True); time.sleep(60)")
+    other = subprocess.Popen([sys.executable, "-c", code, str(tmp_path)], stdout=subprocess.PIPE, text=True, cwd=ROOT)
+    assert other.stdout.readline() == "has it\n"
+    return other
+
+
+def test_only_one_command_has_the_projector_and_the_other_is_named(tmp_path):
+    other = _other(tmp_path)
+    try:
+        for _ in range(2):
+            with pytest.raises(Busy, match=rf"`livewall app --projector`, process {other.pid}, since 20.*nothing was"):
+                with hold("replay"):
+                    raise AssertionError("both have it")
+        assert other.poll() is None                                    # it was not touched
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_what_a_killed_command_leaves_is_stale_and_does_not_block(tmp_path, capsys):
+    other = _other(tmp_path)
+    other.kill()
+    other.wait()
+    assert json.loads(projector_lock.path().read_text())["pid"] == other.pid
+    with hold("replay"):
+        assert json.loads(projector_lock.path().read_text())["pid"] == os.getpid()
+    assert f"process {other.pid}" in (out := capsys.readouterr().out) and "it is gone" in out
+
+
+def test_a_number_that_another_program_has_now_does_not_block(tmp_path):
+    """The file names a process that runs, but it is not one of ours: only the lock counts."""
+    projector_lock.path().write_text(json.dumps({"pid": os.getpid(), "command": "app", "since": "yesterday"}))
+    with hold("replay"):
+        pass
+    projector_lock.path().write_text("{half a")
+    with hold("replay"):
+        pass
+
+
+def test_it_is_given_back_also_after_an_error(capsys):
+    for _ in range(3):
+        with pytest.raises(RuntimeError):
+            with hold("replay"):
+                with pytest.raises(Busy, match="livewall replay"):
+                    with hold("calibrate"):
+                        pass
+                raise RuntimeError
+    with hold("calibrate"):
+        pass
+    assert projector_lock.path().read_text() == "" and capsys.readouterr().out == ""
+
+
+@pytest.mark.skipif(not hasattr(os, "O_NOFOLLOW"), reason="Windows: the folder is the user's own")
+def test_a_link_with_its_name_is_not_written_through(tmp_path):
+    """/tmp belongs to everybody: somebody else's link must not make us empty a file of ours."""
+    mine = tmp_path / "thesis.txt"
+    mine.write_text("years of work")
+    projector_lock.path().symlink_to(mine)
+    with pytest.raises(ValueError, match="cannot find out"):
+        with hold("replay"):
+            pass
+    assert mine.read_text() == "years of work"
+
+
+def test_a_folder_that_is_not_there_is_an_error_and_no_free_projector(monkeypatch, tmp_path):
+    monkeypatch.setattr(projector_lock.tempfile, "gettempdir", lambda: str(tmp_path / "gone"))
+    with pytest.raises(ValueError, match="cannot find out whether the projector is in use"):
+        with hold("replay"):
+            pass

@@ -1,0 +1,207 @@
+"""`python -m livewall replay`: show a recorded throw again. Agent-owned (system side).
+
+    python -m livewall replay --example                                          a synthetic throw, no hardware needed
+    python -m livewall replay --log throw.csv --calib room.json --speed 0.25     a window on this screen
+    python -m livewall replay --log throw.csv --calib room.json --display 1      ... and the projector, after a yes
+    python -m livewall replay --log throw.csv --calib room.json --png out --at 0.9,1.4
+
+The log is the one of `app --projector --log-positions`, the calibration the one it was made with. It starts paused.
+
+By default only one window opens, on the operator's screen: the picture of the class, and below it a strip with the
+file, the time, the speed and the keys. That strip is never in the picture of the class. The projector is taken only
+with --display or --display-pos, after a yes at the keyboard, and while no other command has it (projector_lock.py). It
+gets the picture only. Its window is closed and the projector is free again when the command ends, however it ends.
+
+--png writes pictures at chosen times of the log and opens no window. No camera, no network, in any mode.
+
+If the log cannot be shown, the terminal says why, the picture says "Chưa đủ dữ liệu" with the reason in Vietnamese, and
+the exit code is 1.
+"""
+from __future__ import annotations
+
+import sys
+import time
+from contextlib import contextmanager, nullcontext
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from livewall import app, evidence, hardware, projector_lock
+from livewall.hardware import PROJECTOR, Refused
+from livewall.replay import draw, glyphs, playback, timeline
+
+OPERATOR = "LiveWall replay"
+EXAMPLE = tuple(Path(__file__).resolve().parent / "example" / f for f in ("synthetic_throw.csv", "synthetic_room.json"))
+SPEEDS = 0.05, 4.0
+STRIP_PX = 64
+KEYS = ("space play/pause   1 full speed   4 quarter speed   left/right 0.1 s   up/down 1 s   r restart   b black   "
+        "q quit")
+ARROWS = {0xFF51: "left", 0xFF52: "up", 0xFF53: "right", 0xFF54: "down",                          # X11: GTK and Qt
+          0x250000: "left", 0x260000: "up", 0x270000: "right", 0x280000: "down",                  # Windows
+          0xF702: "left", 0xF700: "up", 0xF703: "right", 0xF701: "down"}                          # macOS
+SEEK_S = {"left": -0.1, "right": 0.1, "down": -1.0, "up": 1.0}
+
+clock = time.perf_counter
+
+
+def main(a) -> int:
+    def run():
+        if a.example == bool(a.log or a.calib) or bool(a.log) != bool(a.calib):
+            raise ValueError("give --log and --calib, or --example")
+        if not SPEEDS[0] <= a.speed <= SPEEDS[1]:
+            raise ValueError(f"--speed {a.speed:g}: 1 is the speed of the throw, 0.25 a quarter; "
+                             f"{SPEEDS[0]:g} to {SPEEDS[1]:g}")
+        if a.at and not a.png:
+            raise ValueError("--at goes with --png")
+        if a.png and (a.display is not None or a.display_pos is not None):
+            raise ValueError("--png opens no window: leave out --display")
+        log, calib = EXAMPLE if a.example else (Path(a.log), Path(a.calib))
+        trial = no = None
+        try:
+            trial = timeline.load(log, calib)
+            say(trial, log, calib)
+        except timeline.NotEnough as e:
+            no = e
+            print(f"cannot show {log.name}: {e}")
+        options = draw.Options(marker=a.show_marker)
+        if a.png:
+            pictures(trial, no, options, Path(a.png), a.at)
+        else:
+            app.require_gui("write pictures with --png")
+            wanted = a.display is not None or a.display_pos is not None
+            with projector(a) if wanted else nullcontext(draw.SIZE) as size:
+                windows(trial, no, options, a.speed, log.name, size, on_wall=wanted)
+        if no:
+            raise Refused(str(no))
+    return hardware._exit("replay", run)
+
+
+def say(trial, log: Path, calib: Path) -> None:
+    """What the operator should know about the files."""
+    if trial.synthetic:
+        print("SYNTHETIC: this throw was calculated, nothing was measured")
+    print(f"{log.name}: {len(trial.t)} pictures at {1 / trial.frame_s:.0f} per second, the ball measured in "
+          f"{int(np.isfinite(trial.xy[:, 0]).sum())} of them, in {len(trial.runs)} unbroken runs; "
+          f"played from {trial.start_s:.2f} s to {trial.end_s:.2f} s")
+    print(f"calibration {calib.name}: {trial.link}" + ("" if trial.link == "verified" else f": {trial.link_why}"))
+    text = evidence.manifest_of(log)
+    if text and not text["complete"]:
+        print(f"WARNING: the log ends early: {text['problem']}")
+
+
+def pictures(trial, no, options, folder: Path, at) -> None:
+    """--png: one file for each time, or the one that says why there is nothing."""
+    if no:
+        made = {"replay_refused.png": draw.refusal(no.vi)}
+    else:
+        times = at or (trial.end_s,)
+        if bad := [t for t in times if not trial.t[0] <= t <= trial.t[-1] + trial.frame_s]:
+            raise ValueError(f"--at {bad[0]:g}: the log goes from {trial.t[0]:.2f} s to {trial.t[-1]:.2f} s")
+        made = {f"replay_{t:07.3f}s.png": draw.diagram(trial, trial.at(t), options) for t in times}
+    for name in made:
+        evidence.refuse_taken(folder / name)
+    for name, img in made.items():
+        evidence.write_new(folder / name, cv2.imencode(".png", img)[1].tobytes())
+        print(f"saved {folder / name}")
+
+
+# ---------------------------------------------------------------- windows
+@contextmanager
+def projector(a):
+    """The projector's window, black and in full screen, after a yes. Gives the size of the pictures: the shape of that
+    screen, so that nothing is stretched."""
+    with projector_lock.hold("replay"):
+        at = hardware.projector_position(a.display, a.display_pos)
+        try:
+            w, h = next(d[2:] for d in hardware.displays() if d[:2] == at)
+        except (ValueError, StopIteration):
+            w, h = draw.SIZE
+        if sys.stdin is None or not sys.stdin.isatty():
+            raise Refused("the projector is taken only after a yes at the keyboard")
+        try:
+            reply = input(f"Cover the whole screen of {w}x{h} at {at[0]},{at[1]} with the replay? Is it the projector, "
+                          "and does no other program need it now? (y/N) ")
+        except EOFError:
+            reply = ""
+        if reply.strip().lower() not in ("y", "yes"):
+            raise Refused("the projector was not taken")
+        try:
+            app.open_window(PROJECTOR)
+            cv2.moveWindow(PROJECTOR, at[0] + 40, at[1] + 40)         # full screen fills the screen it is on
+            cv2.imshow(PROJECTOR, draw.black())
+            cv2.waitKey(50)
+            app.set_fullscreen(PROJECTOR, True)
+            yield max(round(draw.SIZE[1] * w / h), 1), draw.SIZE[1]
+        finally:
+            app._close_window(PROJECTOR)
+            print("the projector is free again")
+
+
+def windows(trial, no, options, speed: float, name: str, size, on_wall: bool, each=None) -> None:
+    """Show it until q or a closed window. trial None: only the reason `no`. each(playback, now, dark) is called in
+    every turn, also while nothing moves: for a second receiver that must know that we are still here."""
+    p = None if no else playback.begin(trial.start_s, trial.end_s, speed)
+    app.open_window(OPERATOR)
+    cv2.resizeWindow(OPERATOR, size[0], size[1] + STRIP_PX)               # Windows opens it with 320 x 320 px
+    print(f"keys, with one of the windows in front: {KEYS}")
+    dark, shown, seen = False, None, set()
+    try:
+        while True:
+            now = clock()
+            if each and p:
+                each(p, now, dark)
+            view = dark, p and (p.at(now), p.speed, p.running(now))
+            if view != shown:
+                shown = view
+                img = draw.black(size) if dark else draw.refusal(no.vi, size) if no else \
+                    draw.diagram(trial, trial.at(p.at(now)), options, size)
+                if on_wall:
+                    cv2.imshow(PROJECTOR, img)
+                cv2.imshow(OPERATOR, with_strip(img, [status(name, p, now, dark, trial), KEYS]))
+            key = letter(cv2.waitKeyEx(5 if p and p.running(now) else 30))
+            if gone := hardware.closed(seen, (PROJECTOR, OPERATOR) if on_wall else (OPERATOR,)):
+                print(f"the window \"{gone}\" was closed")
+                return
+            if key in ("q", "\x1b"):
+                return
+            dark ^= key == "b"
+            p = p and press(p, key, clock())
+    finally:
+        app._close_window(OPERATOR)
+
+
+def letter(code: int) -> str:
+    """What was pressed: a small letter, "left", "right", "up", "down", or "" for nothing. code: of cv2.waitKeyEx."""
+    if code < 0:
+        return ""
+    name = ARROWS.get(code) or ARROWS.get(code & 0xFFFF)                 # X11 adds bits for Num Lock and Shift
+    return name or (chr(code & 0xFF).lower() if code & 0xFFFF < 128 and code & 0xFFFF else "")
+
+
+def press(p: playback.Playback, key: str, now: float) -> playback.Playback:
+    if key == " ":
+        return p.toggle(now)
+    if key in ("1", "4"):
+        return p.at_speed(1 / int(key), now)
+    if key in SEEK_S:
+        return p.seek(p.at(now) + SEEK_S[key], now)
+    return p.restart(now) if key == "r" else p
+
+
+def status(name: str, p, now: float, dark: bool, trial) -> str:
+    """The first line of the strip."""
+    text = [name] if p is None else [
+        name, f"{p.at(now):.2f} s of {p.end_s:.2f} s", f"speed {p.speed:g}",
+        "playing" if p.running(now) else "at the end" if p.ended(now) else "paused",
+        f"calibration {trial.link}"]
+    return "   |   ".join(text + ["BLACK: b shows the picture again"] * dark)
+
+
+def with_strip(img: np.ndarray, lines) -> np.ndarray:
+    """The picture with the operator's lines below it, not in it."""
+    strip = np.full((STRIP_PX, img.shape[1], 3), 40, np.uint8)
+    for i, line in enumerate(lines):
+        cap = min(11, 11 * (img.shape[1] - 24) / glyphs.width(line, 11))
+        glyphs.put(strip, line, (12, 24 + 26 * i), cap, (255, 255, 255))
+    return np.vstack([img, strip])
