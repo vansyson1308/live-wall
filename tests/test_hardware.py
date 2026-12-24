@@ -1090,7 +1090,56 @@ def test_presses_at_even_intervals_need_a_new_film():
         e["t_event_s"] = a
     v = hardware.latency_verdict(res, 50, _log(t, bad={7}))
     assert v["status"] == "retake" and [r["code"] for r in v["reasons"]] == ["log_ambiguous"]
-    assert v["log"] == {"presses": 50, "not_to_count": 1, "problem": hardware.EVENLY} and v["presses"]["left_out"] == 0
+    assert v["log"] == {"presses": 50, "not_to_count": 1, "problem": hardware.EVENLY, "film_presses_not_in_it": [],
+                        "not_in_the_film_s": []} and v["presses"]["left_out"] == 0
+
+
+@pytest.mark.parametrize("keep", [49, 45, 40, 30])
+def test_presses_that_the_log_does_not_know_keep_it_open(keep):
+    """`n` pressed late, or the app started late: two fingers before that stayed in, and it said "COMPLETE"."""
+    res, log = _clean(bad=5)
+    v = hardware.latency_verdict(res, 50, {"presses": log["presses"][50 - keep:]})
+    assert v["status"] == "open" and [r["code"] for r in v["reasons"]] == ["presses_not_in_log"]
+    assert v["log"]["film_presses_not_in_it"] == list(range(1, 51 - keep)) and f"know {50 - keep} presses" in "\n".join(
+        hardware.latency_lines(v))
+
+
+def test_presses_that_only_the_log_has():
+    """Before the first press of the film and after the last one that is normal. Between them, one of the two is
+    wrong."""
+    res, log = _clean(60, bad=5)
+    for part, status in ((slice(0, 50), "complete"), (slice(10, 60), "complete"), (slice(5, 55), "complete")):
+        cut = {**res, "events": res["events"][part], "summary": {**res["summary"], "n_presses": 50}}
+        assert hardware.latency_verdict(cut, 50, log)["status"] == status
+    cut = {**res, "events": res["events"][:20] + res["events"][21:51], "summary": {**res["summary"], "n_presses": 50}}
+    v = hardware.latency_verdict(cut, 50, log)
+    assert (v["status"], [r["code"] for r in v["reasons"]]) == ("open", ["log_press_not_in_film"])
+    assert v["log"]["not_in_the_film_s"] == pytest.approx([UNEVEN[20]], abs=0.06)
+    assert f"(at {v['log']['not_in_the_film_s'][0] - UNEVEN[0]:.2f} s)" in "\n".join(hardware.latency_lines(v))
+
+
+def test_a_press_that_the_app_saw_twice_is_left_out_once():
+    """The contact opened for one webcam picture. It made 6 of 5, and with 50 presses that is a new film."""
+    res, log = _clean(bad=5)
+    p = log["presses"][8]
+    log["presses"].insert(9, {**p, "t": p["t"] + 0.04, "lit_s": p["lit_s"] - 0.04})
+    v = hardware.latency_verdict(res, 50, log)
+    assert hardware.left_out(log, UNEVEN[:50])[0] == [3, 8, 13, 18, 23]
+    assert v["status"] == "complete" and v["presses"]["left_out"] == 5 == sum(e["left_out"] for e in v["each"])
+
+
+def test_a_refused_film_also_says_what_else_is_wrong():
+    """Everything the operator can put right before the next film, not only the first thing."""
+    res, log = _clean(bad=8)
+    res = {**_with(res, None, doubt="LED burnt out")[0], "reason": "clock_jumps"}
+    codes = lambda *a: [r["code"] for r in hardware.latency_verdict(res, *a)["reasons"]]                  # noqa: E731
+    assert codes(49, log) == ["clock_jumps", "press_count_mismatch", "too_few_presses", "too_many_left_out",
+                              "may_be_too_good"]
+    assert codes(None, {"presses": []}) == ["clock_jumps", "press_count_missing", "log_does_not_fit", "may_be_too_good"]
+    v = hardware.latency_verdict(res, 49, log)
+    text = "\n".join(hardware.latency_lines(v))
+    assert v["status"] == "refused" and text.count("REFUSED") == 1 and "film again" not in text
+    assert "- 49 presses were made" in text and "MAY BE TOO GOOD: LED burnt out" in text
 
 
 def test_a_slow_wall_is_a_complete_measurement():
@@ -1217,6 +1266,11 @@ def test_the_verdict_is_written_and_only_then_the_film_may_go(g2g, capsys):
     out, v = capsys.readouterr().out, json.loads(g2g.out.read_text())
     assert v["status"] == "complete" and len(v["each"]) == 50 and v["clock"]["refresh_hz"] == 60.0
     assert v["exposure_drift"] == 1.01 and v["reasons"] == [] and v["presses"]["made"] == 50
+    folder = g2g.out.parent
+    assert v["made_from"] == {
+        "film": evidence.describe(folder / "phone.mp4"), "log": evidence.describe(folder / "log.json"),
+        "led_roi": [1, 2, 30, 40], "wall_roi": [5, 6, 70, 80], "capture_fps": None, "exposure_ms": None,
+        "transfer": None, "display_hz": 60.0} and str(folder) not in g2g.out.read_text()
     assert out.rstrip().endswith(f"may be deleted after somebody has reviewed this result, if {g2g.out} is kept")
     g2g.res.update(reason="hdr_video", events=[])                             # refused: the file says why
     other = g2g.out.with_name("2.json")
@@ -1247,6 +1301,15 @@ def test_an_earlier_result_is_not_written_over(g2g, monkeypatch, capsys):
     kept, = g2g.out.parent.glob("late.kept-*.json")
     assert late.read_text() == "theirs" and json.loads(kept.read_text())["status"] == "complete"
     assert str(kept) in got and "may be deleted" not in got and g2g.out.read_text() == "the first one"
+    assert "in no file" not in got and "keep the film: the result is not in the file you asked for" in got
+
+
+def test_ctrl_c_says_where_the_result_is(g2g, monkeypatch, capsys):
+    monkeypatch.setattr(evidence, "_publish", lambda *a: (_ for _ in ()).throw(KeyboardInterrupt()))
+    assert g2g.run("--out", str(g2g.out)) == 130
+    kept, = g2g.out.parent.glob("result.kept-*.json")
+    assert json.loads(kept.read_text())["status"] == "complete" and f"interrupted: the whole result is in {kept}" in (
+        capsys.readouterr().err)
 
 
 def _phone_film(path, lit, n=400):
