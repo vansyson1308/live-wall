@@ -6,8 +6,8 @@
 // second one on, and only if that session began later or nobody is sending. So a number that was left in the channels,
 // a doubled packet and a late one count for nothing. The first packet after the start or a reset of the node only says
 // where the count stands. `hold` seconds without a packet that counts, or one with `ended`: nobody is sending, and the
-// history is thrown away. The same if more than `max_skip` packets came since the last picture. Then Penumbra hung, or its
-// show clock stands: this shader then gets the state of the same old picture again and again, and no silence has an age.
+// history is thrown away. The same if more packets came since the last picture than anybody sends in the time between: then
+// Penumbra's show clock stands. This shader gets the state of the same old picture again and again, and no silence has an age.
 //
 //   0  session, seq, time of the last packet that counted, 16777215 (if that number does not survive, the texture is
 //      too coarse for all the others, and nothing counts)
@@ -38,10 +38,11 @@
 // @param speed vec2 = [0, 0]
 // @param size_m vec2 = [0, 0]
 // @param hold float = 0.18 0.05..1 -- seconds without a packet until the picture is empty
-// @param max_skip int = 60 1..10000 -- nothing is shown after more packets than this between two pictures
+// @param max_hz float = 200 1..10000 -- more packets than this in a second of the show clock: the clock stands
 // @param max_join float = 0.1 0..1 -- no line over more seconds of the recording than this
 const COUNT = 16777216;
 const MARK = 16777215.0;
+const BURST = 100.0;            // a busy computer reads the packets long after the time that its picture stands for
 
 fn old(i: i32) -> vec4f { return textureLoad(in0, vec2i(i, 0), 0); }
 
@@ -74,7 +75,7 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     let age = now - who.z;
     let quiet = shown.x != 1.0;                  // nobody was sending in the last picture, however long ago that was
     let same = next.z != 0.0 && params.session == i32(who.x);
-    let skipped = same && (params.seq - i32(who.y) + COUNT) % COUNT > params.max_skip;
+    let skipped = same && f32((params.seq - i32(who.y) + COUNT) % COUNT) > BURST + params.max_hz * (now - past.w);
     let follows = !same && params.session == i32(next.x) && later(params.seq, i32(next.y));
     let newer = !same && later(params.session, i32(who.x));
     let counts = whole && params.proto == 1

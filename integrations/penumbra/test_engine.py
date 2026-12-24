@@ -185,9 +185,9 @@ def words(run, img) -> set:
 A, B, C, D, E = (0.5, 0.375), (1.0, 1.125), (1.5, 1.125), (2.0, 1.125), (2.5, 0.375)
 
 
-def flight(t0, way, seconds=0.5, speed=0.1):
-    """A position that moves along `way` once, and the time in the recording that goes with it. At a tenth of the speed:
-    software rendering has three pictures per second, and over 0.1 s of the recording the receiver draws no line."""
+def flight(t0, way, seconds=0.5, speed=0.05):
+    """A position that moves along `way` once, and the time in the recording that goes with it. Very slow: software
+    rendering has one to four pictures per second, and over 0.1 s of the recording the receiver draws no line."""
     def share(now):
         return min(max((now - t0) * speed / seconds, 0.0), 1.0) * (len(way) - 1)
 
@@ -215,27 +215,27 @@ def story(tmp_path_factory):
     run.picture("02_valid")
     run.ask("net.status", "net")
     run.ask("node.list", "problems", problems=True)
-    run.do(lambda: talker.say(**flight(time.monotonic(), [A, B])), 6.5)
+    run.do(lambda: talker.say(**flight(time.monotonic(), [A, B])), 12)
     run.picture("03_moved")
-    run.do(lambda: talker.say(xy=None, t_s=0.5), 0.5)
+    run.do(lambda: talker.say(xy=None, t_s=0.5), 1.5)
     run.picture("04_gap")
-    run.do(lambda: talker.say(run=2, **flight(time.monotonic(), [C, D])), 6.5)
+    run.do(lambda: talker.say(run=2, **flight(time.monotonic(), [C, D])), 12)
     run.picture("05_after_the_gap")
     run.do(lambda: talker.say(xy=D, t_s=0.5, playing=False), 1.5)
     run.picture("06_paused")
-    run.do(lambda: talker.say(xy=(4.0, 1.0), playing=True), 0.5)
+    run.do(lambda: talker.say(xy=(4.0, 1.0), playing=True), 1.5)
     run.picture("07_outside")
-    run.do(lambda: talker.say(xy=E, t_s=0.0, epoch=2, synthetic=True), 0.5)
+    run.do(lambda: talker.say(xy=E, t_s=0.0, epoch=2, synthetic=True), 1.5)
     run.picture("08_reset")
-    run.do(lambda: talker.say(dark=True), 0.5)
+    run.do(lambda: talker.say(dark=True), 1.5)
     run.picture("09_dark")
-    run.do(lambda: talker.say(dark=False, synthetic=False, video=True, velocity=(-2.0, 1.0)), 0.5)
+    run.do(lambda: talker.say(dark=False, synthetic=False, video=True, velocity=(-2.0, 1.0)), 1.5)
     run.ask("node.set", path="/diagram", params={"arrow_s": 0.25})
-    run.wait(0.3)
+    run.wait(1.5)
     run.picture("10_arrow")
-    run.do(lambda: talker.say(velocity=None), 0.5)
+    run.do(lambda: talker.say(velocity=None), 1.5)
     run.picture("11_no_speed")
-    run.do(talker.die, 2)
+    run.do(talker.die, 3)
     run.picture("12_killed")
     run.ask("output.list", "outputs")
     run.ask("chan.read", "channels", path="/packets")
@@ -334,6 +334,8 @@ def test_the_arrow_needs_a_valid_speed(story):
 def test_a_film_is_called_a_film(story):
     word, at, _, _ = seen(story, "11_no_speed")
     assert word == {"diagram", "video"} and near(at, E)
+    top = WORDS["video"][1]                               # and above that word nothing is different from calculated data
+    np.testing.assert_array_equal(story.image("11_no_speed")[:top], story.image("08_reset")[:top])
 
 
 def test_a_killed_sender_leaves_no_ball_although_its_last_packet_still_says_valid(story):
@@ -411,7 +413,7 @@ def quick(tmp_path_factory):
     run.do(last.start, 1)
     run.ask("chan.read", "before the stop", path="/look")
     run.ask("cook.play", playing=False)                                         # the show clock stands still
-    run.wait(3)
+    run.wait(5)
     run.ask("chan.read", "stopped", path="/look")
     run.ask("cook.play", playing=True)
     run.wait(1)
