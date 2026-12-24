@@ -437,14 +437,14 @@ def main(a) -> int:
         calib = visit.room("--calib", a.calib)
         room, used, state = hardware.read_room(calib), evidence.describe(calib), hardware.origin(calib)[0]
         marks = marks_of(room)
-        if out := visit.name(a.out, "scale"):
-            hardware.check_new(out)
+        out = visit.name(a.out, "scale")
+        if a.image is not None and (picture := cv2.imread(a.image)) is None:
+            raise ValueError(f"cannot read the picture {a.image}")
+        visit.begin()
         if a.sheets_px is None:
             print(f"Sheets: {a.sheets}")
         if a.image is None:
             picture = camera_picture(a, room)
-        elif (picture := cv2.imread(a.image)) is None:
-            raise ValueError(f"cannot read the picture {a.image}")
         h, w = picture.shape[:2]
         wall = hardware.room_at(room, w, h)[1]
         zoom = max(1, w / hardware.WINDOW_PX[0], (h + TEXT_PX) / hardware.WINDOW_PX[1])      # shown smaller
@@ -473,4 +473,4 @@ def main(a) -> int:
                          verdict=c.verdict, settings={
                              "webcam": None if a.image else a.webcam, "picture": [w, h],
                              "calibration_manifest": state, "corners": "clicked" if a.sheets_px is None else "given"})
-    return hardware._exit("scale-check", run)
+    return hardware._exit("scale-check", run, projector=None if a.image else "scale-check")

@@ -7,7 +7,6 @@
     write_manifest(path, ...)     what the result rests on, in `<name>.manifest.json` beside it
     manifest_of(path)             that text again, checked against the file
     calibration_link(log, room)   was this log made with this calibration? "verified", "unverified" or "mismatch"
-    new_run(root)                 a new folder for one visit
 
 A result gets its name only when all of it is on the disk. If another file has taken the name by then, that file stays
 as it is and the result is kept beside it under a name that says so. A link counts as taken, also one that points
@@ -253,13 +252,6 @@ def new_id() -> str:
 def is_id(text) -> bool:
     """Does it look like a `new_id`? Another name says something about a person or a place perhaps."""
     return isinstance(text, str) and re.fullmatch(r"\d{8}T\d{6}-[0-9a-f]{6}", text, re.ASCII) is not None
-
-
-def new_run(root="runs") -> Path:
-    """Make and return `root/<session id>`, a new folder for one visit."""
-    p = Path(root) / new_id()
-    p.mkdir(parents=True, exist_ok=False)
-    return p
 
 
 def manifest_path(path) -> Path:

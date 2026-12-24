@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
-from livewall import app, evidence, hardware, scalecheck as sc
+from livewall import app, evidence, hardware, projector_lock, scalecheck as sc
 from livewall.__main__ import build_parser, main
 from livewall.geometry import WallCamera, apply_h, estimate_homography
 from livewall.hardware import Refused
@@ -619,6 +619,18 @@ def test_the_command_with_the_camera(files, monkeypatch, capsys):
     assert _run(args[:3]) == 1 and "no frame from the camera" in capsys.readouterr().err
     Desk(monkeypatch, todo, picture[:, :960])
     assert _run(args[:3]) == 2 and "another aspect ratio" in capsys.readouterr().err
+
+
+def test_the_projector_is_only_taken_if_it_is_free_and_needed(files, monkeypatch, capsys):
+    """Busy is not "there is no projector": the picture of the other command would be on the sheets."""
+    args, clicks = files()
+    todo = [p for c in clicks for p in _points(c)] + ["\r"]
+    with projector_lock.hold("replay"):
+        desk = Desk(monkeypatch, todo, cv2.imread(args[-1]))
+        assert _run(args[:3]) == 2 and not desk.opened and not desk.shown
+        assert "the projector is in use by `livewall replay`" in capsys.readouterr().err
+        assert _run([*args, "--sheets-px", _text(clicks)]) == 0                  # a still needs none
+    assert _run(args[:3]) == 0 and hardware.PROJECTOR in desk.shown
 
 
 def test_arguments():
