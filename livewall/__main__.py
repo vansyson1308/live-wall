@@ -1,4 +1,4 @@
-"""CLI: python -m livewall {bench,demo,app,calibrate,scale-check,g2g,feasibility,protect} ..."""
+"""CLI: python -m livewall {bench,demo,app,calibrate,dot-check,scale-check,g2g,feasibility,protect} ..."""
 import argparse
 import math
 
@@ -111,6 +111,15 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--marks-px", type=_numbers(8), default=None, metavar="U,V,...",
                    help="camera pixels of the marks instead of clicks: bottom left, bottom right, top right, top left")
     c.add_argument("--settle-ms", type=float, default=400.0, help="wait after each pattern (default 400)")
+    d = sub.add_parser("dot-check", help="does light still land where the calibration says? With dots it did not use")
+    d.add_argument("--calib", default=None, metavar="ROOM.JSON",
+                   help="file written by `calibrate`; it is not changed (default with --run: the last one of the visit)")
+    d.add_argument("--out", default=None, metavar="JSON", help="write all distances to this new file")
+    _run_folder(d)
+    d.add_argument("--webcam", type=int, default=None, metavar="INDEX", help="camera index (default: as calibrated)")
+    _projector_screen(d)
+    _camera_size(d)
+    d.add_argument("--settle-ms", type=float, default=400.0, help="wait after each dot (default 400)")
     k = sub.add_parser("scale-check", help="are the metres of a calibration right? Compare them with A4 sheets",
                        epilog="Sheets: " + SHEETS)
     k.set_defaults(sheets=SHEETS)
@@ -168,6 +177,9 @@ def main(argv=None):
         else:
             from livewall.app import cli_main
         raise SystemExit(cli_main(a))
+    elif a.cmd == "dot-check":
+        from livewall import dotcheck
+        raise SystemExit(dotcheck.main(a))
     elif a.cmd == "scale-check":
         from livewall import scalecheck
         raise SystemExit(scalecheck.main(a))
