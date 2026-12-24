@@ -97,6 +97,7 @@ def _interrupted_at(step, act):
     return None, left[0] > 0
 
 
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")     # a file that `with` never got
 @pytest.mark.parametrize("links", [True, False])
 @pytest.mark.parametrize("there", [False, True])
 def test_ctrl_c_at_any_moment_never_costs_a_whole_result(tmp_path, monkeypatch, links, there):
