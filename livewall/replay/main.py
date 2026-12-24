@@ -166,7 +166,7 @@ def penumbra(port: int | None, trial):
         sender.show(**say(*now))
         if sender.seq >= 50 and not told:                             # after a second: does anybody listen at all?
             told.append(print(sender.report()))
-    print("the picture for the class is Penumbra's. It must run already, with the project of integrations/penumbra")
+    print("the picture for the class is Penumbra's. It must run already, with a new copy of integrations/penumbra/project")
     try:
         with sender:
             yield each

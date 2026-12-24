@@ -82,11 +82,12 @@ a window. No other version was tried. `test_engine.py` does it again, with the r
 | Pictures (1920 x 1080) | nobody sends yet, no ball yet, a position, a moved one with its line, a gap, the line after the gap, pause, outside, reset, black, calculated data and data from a film (each called so), arrow with and without a valid speed, killed sender: the place of the ball to 1.5 pixels, the frame, the line, every word |
 | Lines | none to another run or epoch when the packets between got lost. None of the throw before when the picture was off while the throws changed |
 | Packets | late, doubled, out of order, the count that starts again at 0, an older session, a newer one, another version of the format, a goodbye, a reset of the receiver |
-| Time | a killed sender: empty 183 to 200 ms after the last packet in five runs at 60 pictures per second (small picture). A paused one stays. A goodbye: at once. A stopped clock: empty when looked at after five seconds (it takes 100 more packets, so two to four seconds) |
+| Time | a killed sender: empty 183 to 200 ms after the last packet in six runs at 60 pictures per second (small picture). A paused one stays. A goodbye: at once. A stopped clock: empty when looked at after five seconds (it takes 100 more packets, so two to four seconds) |
 | Program | replies, `net.status`, `node.list` with problems, the log, a port that is in use, every node and parameter that the project uses (`-k this_version`) |
 
-Tried once by hand in a virtual screen (Xvfb): the window of `preview`, the real command with its keys, `penumbra-cli`, and
-that `projector` without a display opens nothing even when `active` is on.
+Tried by hand in a virtual screen (Xvfb): the window of `preview`, the real command with its keys, `penumbra-cli`, that
+`projector` without a display opens nothing even when `active` is on, that a copy that was used starts with its display and
+`active` on, and that a new copy starts without.
 
 Not tested: Windows, Direct3D, a real graphics card, how fast it is there, a projector, the released zip.
 
@@ -95,6 +96,8 @@ Limits that stay:
 - Loopback UDP loses a packet when Penumbra is too slow to read. The next packet has everything, so the picture is right
   again then. Positions in between are missing in the line, and it is broken where more than 0.1 s of the recording are
   missing.
+- The line grows only while something shows the picture. What was played while `preview` and `projector` were off is missing
+  in it.
 - A computer that draws slowly is late with everything, with "Chờ dữ liệu" too. With one picture per second (software
   rendering) an old picture was still there three seconds after the sender was killed.
 - If the clock of Penumbra is stopped and LiveWall is killed within those seconds, the last picture stays.
