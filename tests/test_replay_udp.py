@@ -14,9 +14,11 @@ from livewall.replay import playback, timeline, udp
 
 ROOT = Path(__file__).parents[1]
 KIT = ROOT / "integrations" / "penumbra"
-SCHEMA = json.loads((KIT / "packet.schema.json").read_text(encoding="utf-8"))
+needs_kit = pytest.mark.skipif(not KIT.is_dir(), reason="integrations/penumbra is not there; LiveWall works without it")
+SCHEMA = json.loads((KIT / "packet.schema.json").read_text(encoding="utf-8")) if KIT.is_dir() else {}    # {}: all fits
 HERE = {"session": 12, "seq": 81, "epoch": 1, "run": 1, "t_s": 0.85, "playing": True, "rect": (0.0, 0.0, 3.0, 1.5)}
-STATE = {"t_s": 0.85, "playing": True, "xy": (1.5, 0.75), "rect": (0.0, 0.0, 3.0, 1.5), "run": 1, "epoch": 1}
+STATE = {"t_s": 0.85, "playing": True, "xy": (1.5, 0.75), "rect": (0.0, 0.0, 3.0, 1.5), "run": 1, "epoch": 1,
+         "seen": True}
 MEASURED, SPEED = {"x_m", "y_m", "u", "v_down"}, {"vx_mps", "vy_mps"}
 
 
@@ -96,10 +98,11 @@ def sender(ear, clock=None):
 
 
 def story(ear):
-    """A short playback: two positions, a gap, a jump out of the diagram, a pause, a black picture, a restart, a film, the end."""
+    """A short playback: no ball yet, two positions, a gap, a jump out of the diagram, a pause, a black picture, a restart, a film, the end."""
     clock = Clock()
     with sender(ear, clock) as s:
-        for more in ({}, {"t_s": 0.9, "xy": (1.6, 0.9), "velocity": (2.0, 3.0)}, {"t_s": 0.95, "xy": None},
+        for more in ({"t_s": 0.8, "xy": None, "seen": False}, {}, {"t_s": 0.9, "xy": (1.6, 0.9), "velocity": (2.0, 3.0)},
+                     {"t_s": 0.95, "xy": None},
                      {"t_s": 1.0, "xy": (3.4, 0.9)}, {"t_s": 1.05, "xy": (3.0, 0.0), "run": 2, "playing": False},
                      {"t_s": 1.05, "xy": (3.0, 0.0), "run": 2, "playing": False, "dark": True},
                      {"t_s": 0.0, "xy": (0, 1.8), "epoch": 2, "synthetic": True},
@@ -109,20 +112,27 @@ def story(ear):
     return heard(ear)
 
 
+@needs_kit
 def test_the_format_is_the_one_in_the_fixtures(ear):
     assert [d.decode("ascii") for d in story(ear)] == lines("packets.jsonl")
 
 
-@pytest.mark.parametrize("line", lines("packets.jsonl"))
-def test_a_good_packet_fits_the_schema(line):
-    assert wrong(json.loads(line), SCHEMA) == []
+@needs_kit
+def test_a_good_packet_fits_the_schema():
+    assert [wrong(json.loads(line), SCHEMA) for line in lines("packets.jsonl")] == [[]] * 12
 
 
-@pytest.mark.parametrize("line", lines("refused.jsonl"))
-def test_a_bad_packet_does_not_fit_the_schema(line):
-    bad = json.loads(line)
-    why = bad.pop("why")
-    assert wrong(bad, SCHEMA), why
+@needs_kit
+def test_a_bad_packet_does_not_fit_the_schema():
+    bad = {p.pop("why"): p for p in map(json.loads, lines("refused.jsonl"))}
+    assert len(bad) == 21 and [why for why, p in bad.items() if not wrong(p, SCHEMA)] == []
+
+
+@needs_kit
+def test_the_project_that_a_copy_is_made_of_has_no_display_and_its_projector_is_off():
+    """Penumbra writes what the operator chose into the project that is open. This one must never have been open."""
+    text = (KIT / "project" / "project.ron").read_text(encoding="utf-8")
+    assert '"/projector": (kind: "out.projector", params: {"active": false}, inputs' in text and '"display"' not in text
 
 
 def test_the_position_goes_from_the_bottom_left_mark_to_the_top_left_of_the_picture():
@@ -246,12 +256,14 @@ def test_a_port_where_nobody_listens_does_not_stop_the_playback_and_is_reported(
         port = s.getsockname()[1]
     clock = Clock()
     with udp.Sender(port, clock) as s:
-        for _ in range(10):
+        went = []
+        for _ in range(11):
             clock.now += 0.1
-            s.show(**STATE)
-        assert s.sent + s.failed == s.seq == 10
+            went.append(s.show(**STATE))
+        assert s.sent + s.failed == s.seq == 11
         if sys.platform == "linux":                       # another system may not tell that nobody listens
-            assert s.failed > 0
+            assert went[-2:] == [False, True]             # here every second one leaves all the same
+            assert "nothing listens" in s.report()
         assert "no proof of a picture" in s.report()
 
 
@@ -284,6 +296,7 @@ def test_a_packet_says_what_the_trial_knows_and_nothing_else(throw):
         t = throw.start_s + i / 1000 * (throw.end_s - throw.start_s)
         state, p = throw.at(t), said(throw, t)
         assert (p["valid"], p["speed_valid"], p["synthetic"]) == (state.xy_m is not None, state.v_mps is not None, 1)
+        assert p["seen"] == bool(state.trail)
         if state.xy_m:
             assert (p["x_m"], p["y_m"], p["u"], p["v_down"]) == pytest.approx((*state.xy_m, *throw.uv(state.xy_m)), abs=2e-4)
 

@@ -4,7 +4,7 @@
   "description": "Written by livewall/replay/udp.py, whose text says what the fields mean. Whole numbers are below 2^24, all others are multiples of 1/4096 below 4096: float32 holds both exactly.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["v", "session", "seq", "epoch", "run", "playing", "valid", "outside", "speed_valid", "projection_valid", "synthetic", "video", "dark", "reset", "end", "width_m", "height_m"],
+  "required": ["v", "session", "seq", "epoch", "run", "playing", "valid", "outside", "seen", "speed_valid", "projection_valid", "synthetic", "video", "dark", "reset", "end", "width_m", "height_m"],
   "properties": {
     "v": {"const": 1, "description": "version of this format"},
     "session": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "one per started replay; a later one is higher, around the end too"},
@@ -15,6 +15,7 @@
     "playing": {"enum": [0, 1]},
     "valid": {"enum": [0, 1], "description": "1: measured at t_s and inside the diagram"},
     "outside": {"enum": [0, 1], "description": "1: measured, but outside the diagram, so not valid"},
+    "seen": {"enum": [0, 1], "description": "1: something was measured up to t_s of the recording; 0: nothing yet"},
     "speed_valid": {"enum": [0, 1]},
     "projection_valid": {"const": 0, "description": "1 is for a mapping to the projector's pixels, which this version does not have"},
     "synthetic": {"enum": [0, 1], "description": "1: calculated, not measured. The picture must say so"},
@@ -34,8 +35,12 @@
   "allOf": [
     {
       "if": {"properties": {"valid": {"const": 1}}},
-      "then": {"required": ["x_m", "y_m", "u", "v_down"], "properties": {"outside": {"const": 0}}},
+      "then": {"required": ["x_m", "y_m", "u", "v_down"], "properties": {"outside": {"const": 0}, "seen": {"const": 1}}},
       "else": {"properties": {"x_m": false, "y_m": false, "u": false, "v_down": false, "speed_valid": {"const": 0}}}
+    },
+    {
+      "if": {"properties": {"outside": {"const": 1}}},
+      "then": {"properties": {"seen": {"const": 1}}}
     },
     {
       "if": {"properties": {"speed_valid": {"const": 1}}},

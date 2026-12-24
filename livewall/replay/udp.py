@@ -15,6 +15,7 @@ Penumbra keeps the last number of every channel until another one comes. So what
 - `epoch` counts how often the history was thrown away (restart, seek, another trial), `run` the unbroken stretches of
   measured positions. Both are in every packet, so losing the packet at a reset or in a gap joins nothing: a line may
   only be drawn between two positions of the same epoch and run. `reset` marks the first packet of an epoch.
+- `seen` is 1 as soon as anything was measured up to t_s. Without it a picture could not say why there is no ball.
 - `seq` goes on while the playback is paused. A receiver that sees no new `seq` for 200 ms has lost its sender.
   `end` says that the sender is leaving, so that nobody has to wait for that.
 - u and v_down are the position in the marked rectangle, 0 to 1 from its left and its top edge: for a diagram, not for a
@@ -44,15 +45,16 @@ FAREWELL = 3                     # packets with `end`: one may get lost
 
 
 def packet(*, session: int, seq: int, epoch: int, run: int, t_s: float, playing: bool, rect, xy=None, velocity=None,
-           synthetic: bool = False, video: bool = False, dark: bool = False, reset: bool = False, end: bool = False) -> dict:
+           seen: bool = False, synthetic: bool = False, video: bool = False, dark: bool = False, reset: bool = False,
+           end: bool = False) -> dict:
     """The fields of one datagram. xy, velocity: wall metres, y up; None or not finite: not known. rect: x and y of the
-    bottom left mark, width and height of the marked rectangle (timeline.Trial.rect). synthetic: calculated. video: from a
-    film, not from a camera at the wall. dark: show nothing at all."""
+    bottom left mark, width and height of the marked rectangle (timeline.Trial.rect). seen: something was measured before.
+    synthetic: calculated. video: from a film, not from a camera at the wall. dark: show nothing at all."""
     width, height = _exact(rect[2]), _exact(rect[3])
     if not (width and height and width > 0 and height > 0):
         raise ValueError(f"the marked rectangle has no size: {rect!r}")
-    flags = {"playing": playing, "valid": 0, "outside": 0, "speed_valid": 0, "projection_valid": 0, "synthetic": synthetic,
-             "video": video, "dark": dark, "reset": reset, "end": end}
+    flags = {"playing": playing, "valid": 0, "outside": 0, "seen": seen, "speed_valid": 0, "projection_valid": 0,
+             "synthetic": synthetic, "video": video, "dark": dark, "reset": reset, "end": end}
     out = {"v": VERSION, "session": session % COUNT, "seq": seq % COUNT, "epoch": epoch % COUNT, "run": run % COUNT,
            **{k: int(bool(x)) for k, x in flags.items()}, "width_m": width, "height_m": height}
     t = _exact(t_s)
@@ -60,9 +62,9 @@ def packet(*, session: int, seq: int, epoch: int, run: int, t_s: float, playing:
         out["t_s"] = t
     at, speed = _known(xy), _known(velocity)
     if at and not in_diagram(xy, rect):
-        out["outside"] = 1
+        out |= {"outside": 1, "seen": 1}
     elif at:
-        out |= {"valid": 1, "x_m": at[0], "y_m": at[1], "u": _exact((xy[0] - rect[0]) / rect[2]),
+        out |= {"valid": 1, "seen": 1, "x_m": at[0], "y_m": at[1], "u": _exact((xy[0] - rect[0]) / rect[2]),
                 "v_down": _exact(1 - (xy[1] - rect[1]) / rect[3])}
         if speed:
             out |= {"speed_valid": 1, "vx_mps": speed[0], "vy_mps": speed[1]}
@@ -105,8 +107,8 @@ def teller(trial):
     def say(p, now: float, dark: bool = False) -> dict:
         state = trial.at(p.at(now))
         return {"t_s": state.t, "playing": p.running(now), "rect": trial.rect, "xy": state.xy_m, "velocity": state.v_mps,
-                "run": 0 if state.row is None else runs[state.row], "epoch": p.epoch, "synthetic": trial.synthetic,
-                "video": trial.video, "dark": dark}
+                "run": 0 if state.row is None else runs[state.row], "epoch": p.epoch, "seen": bool(state.trail),
+                "synthetic": trial.synthetic, "video": trial.video, "dark": dark}
     return say
 
 
@@ -117,7 +119,7 @@ class Sender:
         self.port, self._clock = port, clock
         self.session = int(time.time()) % COUNT              # a later replay has a higher number
         self.seq = self.sent = self.failed = 0
-        self.problem = ""                                    # of the last packet; empty: it went out
+        self.problem = ""                                    # of the last packet that was refused
         self._epoch = self._last = self._state = None
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._socket.setblocking(False)
@@ -161,7 +163,7 @@ class Sender:
             self.problem = ("nothing listens on this port" if isinstance(e, (ConnectionRefusedError, ConnectionResetError))
                             else e.strerror or str(e))
             return False
-        self.sent, self.problem = self.sent + 1, ""
+        self.sent += 1
         return True
 
     def report(self) -> str:
