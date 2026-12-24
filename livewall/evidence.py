@@ -116,8 +116,21 @@ def _claim(part: Path, p: Path) -> None:
         raise
 
 
+def tagged(x):
+    """The same data for to_json: numpy's numbers as Python's, and the words "infinite", "-infinite" and "not a number"
+    for what JSON has no number for."""
+    if isinstance(x, dict):
+        return {k: tagged(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [tagged(v) for v in x]
+    x = x.item() if hasattr(x, "item") else x
+    if isinstance(x, float) and not math.isfinite(x):
+        return "infinite" if x > 0 else "-infinite" if x < 0 else "not a number"
+    return x
+
+
 def to_json(x) -> str:
-    """JSON text of numbers, texts, lists and dicts. ValueError for NaN and infinity: JSON has none."""
+    """JSON text of numbers, texts, lists and dicts. ValueError for NaN and infinity: JSON has none (see `tagged`)."""
     return json.dumps(x, indent=1, ensure_ascii=False, allow_nan=False) + "\n"
 
 

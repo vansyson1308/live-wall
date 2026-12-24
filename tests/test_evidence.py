@@ -107,6 +107,9 @@ def test_a_checkpoint_is_replaced_but_not_through_a_link(tmp_path):
 def test_json_has_no_infinity():
     with pytest.raises(ValueError):
         evidence.to_json({"median": float("inf")})
+    assert json.loads(evidence.to_json(evidence.tagged(
+        {"a": np.float64("inf"), "b": [-np.inf, np.nan, np.int64(3), np.True_, None, "x"], "c": (1.5,)}))) == {
+        "a": "infinite", "b": ["-infinite", "not a number", 3, True, None, "x"], "c": [1.5]}
 
 
 # ---------- manifests

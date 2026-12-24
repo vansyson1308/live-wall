@@ -12,8 +12,9 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 import pytest
+import yaml
 
-from livewall import app, hardware
+from livewall import app, evidence, hardware
 from livewall.__main__ import build_parser, main
 from livewall.projector import calibrate_report, patterns
 from livewall.synth.projcam import PROJ_H, PROJ_W, ProjectorCameraSim
@@ -989,26 +990,127 @@ def _log(t, bad=(), clock=-1.7, lead=0.0):
                         for i, x in enumerate(t)]}
 
 
+def _lines(res, made=None, log=None):
+    return "\n".join(hardware.latency_lines(hardware.latency_verdict(res, made, log)))
+
+
 def test_latency_report_counts_unanswered_presses_as_infinitely_late():
     res, _ = _film([50.0] * 30 + [58.0, None])
-    text = "\n".join(hardware.latency_lines(res, 33))
+    text = _lines(res, 33)
     assert "p95 50.0 (AC-6.2)" in text and "the 1 unanswered presses as infinitely late: 58.0 ms" in text
-    assert "WARNING: 33 presses were made, the film shows 32" in text and "MAY BE TOO GOOD: too short maybe" in text
+    assert "- 33 presses were made, the film shows 32" in text and "MAY BE TOO GOOD: too short maybe" in text
     assert text.count("too short maybe") == 1 and "warning: w1" in text and "no tracker ran" in text
     assert "clock: 240.0 fps (tag), wall on a 60.0 Hz grid, confirmed" in text
-    text = "\n".join(hardware.latency_lines(_film([50.0] * 10 + [None])[0]))
-    assert "as infinitely late: infinite" in text and "--presses N" in text and "NOT A GATE RESULT YET" in text
-    for made, doubt, log, final in ((10, [], None, True), (9, [], None, False), (None, [], None, False),
-                                    (10, ["d"], None, False), (10, [], _log([1, 2]), False)):
-        res, _ = _film([50.0] * 10)
-        res["summary"]["may_be_too_good"] = doubt
-        text = "\n".join(hardware.latency_lines(res, made, log))
-        assert ("NOT A GATE" not in text) == ("Delete the film when" in text) == final
-    text = "\n".join(hardware.latency_lines(_film([None] * 4)[0], 4))
-    assert "NOT A GATE RESULT YET: no press was timed" in text and "Delete" not in text
-    text = "\n".join(hardware.latency_lines(_film([50.0] * 10 + [None], {10: "led_double_rise"})[0], 11))
+    text = _lines(_film([50.0] * 10 + [None])[0])
+    assert "as infinitely late: infinite" in text and "--presses N" in text and "NOT A GATE RESULT YET" not in text
+    assert "NOT A GATE RESULT, FILM AGAIN" in text and "- film again: at least 50 presses" in text
+    text = _lines(_film([None] * 4)[0], 4)
+    assert "no press was timed. Are the two regions right" in text and "latency ms" not in text
+    text = _lines(_film([50.0] * 10 + [None], {10: "led_double_rise"})[0], 11)
     assert "the 0 unanswered presses as infinitely late: 50.0 ms" in text and "led_double_rise" in text
-    assert "WARNING" not in text
+    assert "1 presses could not be timed" in text and "no answer from the wall" not in text
+
+
+# A film with nothing to complain about: 50 presses at uneven intervals of 0.5 to 1.1 s, matched by the real left_out.
+UNEVEN = np.cumsum([0.5 + 0.02 * ((7 * k * k + 3 * k) % 31) for k in range(60)]).tolist()
+
+
+def _clean(n=50, ms=50.0, bad=0, refused=(), timed=None):
+    """(result of analyze_video, log): n presses, `bad` of them marked by the app, reasons `refused` for the last."""
+    t = UNEVEN[:n]
+    lat = [ms + i % 3 for i in range(n - len(refused))][:timed]
+    why = list(refused) + ["wall_low_snr"] * (n - len(refused) - len(lat))
+    res = {"events": [{"t_event_s": a, "latency_ms": m} for a, m in zip(t, lat)],
+           "refused": [{"t_event_s": a, "reason": r} for a, r in zip(t[len(lat):], why)], "unmatched_wall_rises": 0,
+           "reason": None, "warnings": [], "transfer": "bt709", "exposure_drift": 1.01, "rolling_shutter_ms_max": 0.1,
+           "clock": {"capture_fps": 240.0, "source": "file", "refresh_hz": np.float64(60.0), "confirmed": np.True_},
+           "summary": {"n_presses": n, "n": len(lat), "may_be_too_good": []}}
+    return res, _log(t, bad=set(range(3, 3 + 5 * bad, 5)))
+
+
+def test_eight_presses_of_fifty_left_out_is_no_result_and_the_film_stays():
+    """It said "too many left out" and, three lines later, "Delete the film"."""
+    res, log = _clean(bad=8)
+    assert hardware.left_out(log, UNEVEN[:50]) == ([3, 8, 13, 18, 23, 28, 33, 38], None)
+    v = hardware.latency_verdict(res, 50, log)
+    assert v["status"] == "retake" and [r["code"] for r in v["reasons"]] == ["too_many_left_out"]
+    assert v["presses"] == {"made": 50, "shown": 50, "left_out": 8, "timed": 42, "refused": 0, "silent": 0}
+    assert v["latency_ms"]["median"] == 51.0 and v["targets"]["AC-6.2"]["met"] is None       # kept, but judged no more
+    assert "8 of 50" in "\n".join(hardware.latency_lines(v)) and "keep the film" in hardware.film_line(v, "r.json")
+
+
+def _with(res, log, **change):
+    for k, v in change.items():
+        if k == "doubt":
+            res["summary"]["may_be_too_good"] = res["warnings"] = [v]
+        else:
+            res["clock"] = v and {**res["clock"], **v}
+    return res, log
+
+
+@pytest.mark.parametrize("film, made, status, codes", [
+    (_clean(), 50, "complete", []),
+    (_clean(60, bad=6), 60, "complete", []),
+    (_clean(bad=5), 50, "complete", []),                                        # one in ten is not more than that
+    (_clean(bad=6), 50, "retake", ["too_many_left_out"]),
+    (_clean(49), 49, "retake", ["too_few_presses"]),
+    (_clean(50), 49, "retake", ["press_count_mismatch", "too_few_presses"]),
+    (_clean(49), 50, "retake", ["press_count_mismatch", "too_few_presses"]),
+    (_clean(51), 50, "open", ["press_count_mismatch"]),
+    (_clean(), None, "open", ["press_count_missing"]),
+    ((_clean()[0], None), 50, "open", ["log_missing"]),
+    ((_clean()[0], _log(np.cumsum(np.random.default_rng(1).uniform(0.4, 1.2, 50)))), 50, "open", ["log_does_not_fit"]),
+    ((_clean()[0], {"presses": []}), 50, "open", ["log_does_not_fit"]),
+    (_clean(refused=["no_response"]), 50, "open", ["silent_presses"]),
+    (_clean(refused=["wall_low_snr"] * 2 + ["no_response"]), 50, "open", ["silent_presses", "refused_presses"]),
+    (_with(*_clean(), clock={"confirmed": False}), 50, "open", ["clock_not_confirmed"]),
+    (_with(*_clean(), clock={"source": None, "confirmed": False}), 50, "open", ["clock_unknown"]),
+    (_with(*_clean(), clock=None), 50, "open", ["clock_unknown"]),
+    (_with(*_clean(), doubt="LED burnt out"), 50, "open", ["may_be_too_good"]),
+    (_clean(timed=1), 50, "open", ["refused_presses", "no_sd"]),
+    (_clean(timed=0), 50, "open", ["refused_presses", "nothing_timed", "no_sd"])])
+def test_what_keeps_a_measurement_from_being_complete(film, made, status, codes):
+    """Every reason by itself, on a film that has nothing else against it. Text and status come from the same place."""
+    v = hardware.latency_verdict(film[0], made, film[1])
+    text = "\n".join(hardware.latency_lines(v))
+    assert (v["status"], [r["code"] for r in v["reasons"]]) == (status, codes)
+    assert all(r["text"] in text for r in v["reasons"])
+    assert ("COMPLETE: " in text, "NOT A GATE RESULT" in text, "FILM AGAIN" in text) == (
+        status == "complete", status != "complete", status == "retake")
+    assert ("may be deleted" in hardware.film_line(v, "r.json")) == (status == "complete")
+    assert "may be deleted" not in hardware.film_line(v) and "delete" not in text.lower()
+    assert all((t["met"] is None) == (status != "complete") for t in v["targets"].values())
+    assert v == json.loads(evidence.to_json(v))                                  # nothing in it that JSON does not know
+
+
+def test_presses_at_even_intervals_need_a_new_film():
+    res, _ = _clean()
+    t = [3 + 0.5 * i for i in range(50)]
+    for e, a in zip(res["events"], t):
+        e["t_event_s"] = a
+    v = hardware.latency_verdict(res, 50, _log(t, bad={7}))
+    assert v["status"] == "retake" and [r["code"] for r in v["reasons"]] == ["log_ambiguous"]
+    assert v["log"] == {"presses": 50, "not_to_count": 1, "problem": hardware.EVENLY} and v["presses"]["left_out"] == 0
+
+
+def test_a_slow_wall_is_a_complete_measurement():
+    """The limits are the owner's (acceptance.yaml). To miss one is a finding, not a reason to film again."""
+    gates = {g["id"]: g for g in yaml.safe_load(Path("acceptance.yaml").read_text())["gates"]}
+    assert {k: v[1] for k, v in hardware.TARGETS.items()} == {k: gates[k]["value"] for k in ("AC-6.2", "AC-6.3")}
+    for ms, met in ((57.0, True), (58.0, True), (58.01, False), (85.0, False)):            # p95 = ms + 2
+        v = hardware.latency_verdict(_clean(ms=ms)[0], 50, _clean()[1])
+        text = "\n".join(hardware.latency_lines(v))
+        assert v["status"] == "complete" and v["targets"]["AC-6.2"]["met"] is met and v["targets"]["AC-6.3"]["met"]
+        assert f"AC-6.2: p95 {ms + 2:.2f} ms, at most 60 ms: {'met' if met else 'MISSED'}" in text
+        assert "film again" not in text.lower().replace("no reason to film again", "")
+        assert "may be deleted after somebody has reviewed" in hardware.film_line(v, "r.json")
+
+
+def test_unanswered_presses_stay_infinitely_late_in_the_file():
+    v = hardware.latency_verdict(_clean(refused=["no_response"] * 5)[0], 50, _clean()[1])
+    assert v["latency_ms"]["p95"] == 52.0 and v["latency_ms"]["p95_silent_as_infinite"] == "infinite"
+    assert v["presses"]["silent"] == v["presses"]["refused"] == 5 and v["each"][-1]["latency_ms"] is None
+    assert "as infinitely late: infinite" in "\n".join(hardware.latency_lines(v))
 
 
 def test_every_doubt_and_the_reason_of_a_refused_film_are_printed():
@@ -1016,14 +1118,14 @@ def test_every_doubt_and_the_reason_of_a_refused_film_are_printed():
     res, _ = _film([50.0] * 5)
     res["warnings"] = [f"doubt {i}" for i in range(7)]
     res["summary"]["may_be_too_good"] = ["doubt 1", "doubt 3", "doubt 5", "doubt 6"]
-    text = "\n".join(hardware.latency_lines(res, 5))
+    text = _lines(res, 5)
     assert all(f"{'MAY BE TOO GOOD' if i in (1, 3, 5, 6) else 'warning'}: doubt {i}" in text for i in range(7))
     res = {**_film([None] * 5)[0], "reason": "hdr_film", "clock": None, "warnings": ["film again without HDR"]}
-    text = "\n".join(hardware.latency_lines(res, 5))
+    text = _lines(res, 5)
     assert "clock: ? fps (not known)" in text and "REFUSED: hdr_film" in text and "film again without HDR" in text
     assert "latency ms" not in text and "LED region" not in text
     res = {**_film([None] * 5)[0], "reason": "led_never_lights_up"}
-    assert "is the LED region right?" in "\n".join(hardware.latency_lines(res, 5))
+    assert "Is the LED region right?" in _lines(res, 5) and "film again" not in _lines(res, 5)
 
 
 def test_only_presses_marked_by_the_app_are_left_out():
@@ -1033,7 +1135,7 @@ def test_only_presses_marked_by_the_app_are_left_out():
     res, t = _film(lat)
     skip, why = hardware.left_out(_log(t, bad={7}, lead=0.1), t)
     assert skip == [7] and why is None
-    text = "\n".join(hardware.latency_lines(res, 40, _log(t, bad={7}, lead=0.1)))
+    text = _lines(res, 40, _log(t, bad={7}, lead=0.1))
     assert "39 timed, 0 refused, 1 left out" in text and "max 90.0" in text and "press 8 at" in text
     assert text.split("press 8 at")[1].split("\n")[0].endswith("left out: the app said do not count this press")
     r = np.random.default_rng(0)
@@ -1044,7 +1146,7 @@ def test_only_presses_marked_by_the_app_are_left_out():
         assert hardware.left_out(late, t) == ([7], None)
         some = _log((np.array(t) + jitter)[[i for i in range(40) if i not in (4, 9)]], bad={2})      # it missed two
         assert hardware.left_out(some, t) == ([2], None)
-    many = "\n".join(hardware.latency_lines(res, 40, _log(t, bad=set(range(6)))))
+    many = _lines(res, 40, _log(t, bad=set(range(6))))
     assert "too many presses left out" in many
 
 
@@ -1062,8 +1164,8 @@ def test_a_log_of_another_film_leaves_nothing_out():
     other = np.cumsum(np.random.default_rng(1).uniform(0.4, 1.2, 40))
     skip, why = hardware.left_out(_log(other, bad={1, 2}), t)
     assert skip == [] and "found in the film" in why
-    text = "\n".join(hardware.latency_lines(res, 40, _log(other, bad={1, 2})))
-    assert "WARNING: the log does not fit" in text and "40 timed" in text
+    text = _lines(res, 40, _log(other, bad={1, 2}))
+    assert "- the log does not fit" in text and "40 timed" in text
     assert hardware.left_out({"presses": []}, t) == ([], "fewer than 3 presses to compare")
 
 
@@ -1091,7 +1193,60 @@ def test_g2g_video_command(tmp_path, monkeypatch, capsys):
     assert _run(*base, "--presses", "4") == 1
     got = capsys.readouterr()
     assert "REFUSED: unknown_capture_rate" in got.out and "refused: unknown_capture_rate" in got.err
-    assert "Delete" not in got.out and "NOT A GATE" not in got.out
+    assert "keep the film" in got.out and "NOT A GATE" not in got.out
+
+
+@pytest.fixture
+def g2g(tmp_path, monkeypatch):
+    """`g2g` on a film with nothing against it: call it with more arguments."""
+    res, log = _clean()
+    (tmp_path / "phone.mp4").write_bytes(b"film")
+    (tmp_path / "log.json").write_text(json.dumps(log))
+    monkeypatch.setattr(hardware.video, "analyze_video", lambda *a, **k: res)
+    call = SimpleNamespace(res=res, out=tmp_path / "result.json", run=lambda *more: _run(
+        "g2g", "--video", str(tmp_path / "phone.mp4"), "--led-roi", "1,2,30,40", "--wall-roi", "5,6,70,80",
+        "--presses", "50", "--log", str(tmp_path / "log.json"), *more))
+    return call
+
+
+def test_the_verdict_is_written_and_only_then_the_film_may_go(g2g, capsys):
+    assert g2g.run() == 0
+    out = capsys.readouterr().out
+    assert "COMPLETE" in out and "keep the film: this result is in no file (--out FILE)" in out
+    assert g2g.run("--out", str(g2g.out)) == 0
+    out, v = capsys.readouterr().out, json.loads(g2g.out.read_text())
+    assert v["status"] == "complete" and len(v["each"]) == 50 and v["clock"]["refresh_hz"] == 60.0
+    assert v["exposure_drift"] == 1.01 and v["reasons"] == [] and v["presses"]["made"] == 50
+    assert out.rstrip().endswith(f"may be deleted after somebody has reviewed this result, if {g2g.out} is kept")
+    g2g.res.update(reason="hdr_video", events=[])                             # refused: the file says why
+    other = g2g.out.with_name("2.json")
+    assert g2g.run("--out", str(other)) == 1 and json.loads(other.read_text())["reasons"][0]["code"] == "hdr_video"
+
+
+def test_a_result_that_cannot_be_written_is_still_printed_and_the_film_stays(g2g, monkeypatch, capsys):
+    def full(fd):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(evidence.os, "fsync", full)
+    assert g2g.run("--out", str(g2g.out)) == 1
+    got = capsys.readouterr()
+    assert "p95 52.0 (AC-6.2)" in got.out and "COMPLETE" in got.out and "WARNING: the result file was not" in got.out
+    assert "may be deleted" not in got.out and "keep the film" in got.out and "No space left" in got.err
+    assert sorted(p.name for p in g2g.out.parent.iterdir()) == ["log.json", "phone.mp4"]
+
+
+def test_an_earlier_result_is_not_written_over(g2g, monkeypatch, capsys):
+    """Refused before the film is read; and if the name is taken while it is read, both files stay."""
+    g2g.out.write_text("the first one")
+    analyze = hardware.video.analyze_video
+    monkeypatch.setattr(hardware.video, "analyze_video", lambda *a, **k: (_ for _ in ()).throw(AssertionError()))
+    assert g2g.run("--out", str(g2g.out)) == 2 and "is not overwritten" in capsys.readouterr().err
+    late = g2g.out.with_name("late.json")
+    monkeypatch.setattr(hardware.video, "analyze_video", lambda *a, **k: late.write_text("theirs") and analyze())
+    assert g2g.run("--out", str(late)) == 1
+    got = capsys.readouterr().out
+    kept, = g2g.out.parent.glob("late.kept-*.json")
+    assert late.read_text() == "theirs" and json.loads(kept.read_text())["status"] == "complete"
+    assert str(kept) in got and "may be deleted" not in got and g2g.out.read_text() == "the first one"
 
 
 def _phone_film(path, lit, n=400):
