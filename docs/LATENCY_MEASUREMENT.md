@@ -385,7 +385,7 @@ A few are normal: they are left out and counted. If many are refused, film again
 | … presses were made, the film shows … | fewer in the film: LED too weak in the film, two presses run together, or filming stopped too soon. More: something else flashed in the LED region, or a counting mistake. Film again if you cannot explain it |
 | at least 50 presses are needed | film again with more presses |
 | `--log` was not given | run it again with the file that the app wrote. Without it nobody knows whether a finger came before the LED |
-| the log does not fit this film | wrong `presses.json`, fewer than 3 presses, or presses too evenly spaced. Nothing was left out, so presses with a finger may be in the numbers: no gate result |
+| the log does not fit this film | wrong `presses.json`, fewer than 3 presses, presses too evenly spaced, or more than a fifth of its presses were made before or after the film (`n` not pressed). Nothing was left out, so presses with a finger may be in the numbers: no gate result |
 | the log does not know … presses of the film | the app was started, or `n` was pressed, after the film had begun; or the app did not see these presses. Whether a finger came before the LED is not known for them: no gate result. Press `n` before the first press of the film |
 | the log has … presses that the film does not show | a hand hid the LED from the phone, or the app took something else for a press. Look at that time in the film. Presses before the first or after the last one of the film are normal and not reported |
 | too many presses left out | more than one in ten: button away from the LED, or patch away from it; film again |
