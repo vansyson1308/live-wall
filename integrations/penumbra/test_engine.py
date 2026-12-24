@@ -3,7 +3,8 @@
     PENUMBRA=/path/to/penumbra python -m pytest -s integrations/penumbra        (PowerShell: $env:PENUMBRA = "C:\\...")
 
 Without PENUMBRA every test here is skipped; the normal test run does not come to this folder. PENUMBRA_PICTURES keeps the
-pictures, PENUMBRA_ARGS replaces the arguments (default --software: no graphics card is needed, and it is slow).
+pictures, PENUMBRA_ARGS replaces the arguments (default --software --size 640x360: no graphics card is needed, and it is
+slow).
 
 Penumbra ends with 0 also when a node failed. So every reply, `node.list` with problems, `net.status`, the log and the
 pictures are checked. A picture is compared with where the position must be by the calibration of the diagram, and the words
@@ -71,7 +72,7 @@ class Run:
         shutil.copytree(HERE / "project", project)
         script = self.folder / "script.jsonl"
         script.write_text("\n".join(json.dumps(line) for line, _ in self.lines) + "\n", encoding="utf-8")
-        args = os.environ.get("PENUMBRA_ARGS", "--software").split()
+        args = os.environ.get("PENUMBRA_ARGS", "--software --size 640x360").split()
         asked = [(line["method"], tag) for line, tag in self.lines if "method" in line]
         self.log = self.folder / "log.txt"
         self.replies, actions = {}, iter(self.actions)

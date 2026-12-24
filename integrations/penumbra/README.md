@@ -27,14 +27,15 @@ Steps 1 to 3 once. Nothing in this section has been tried on Windows yet.
    ```
    Copy-Item -Recurse integrations\penumbra\project $HOME\livewall-diagram
    ```
-3. Test this version with it. No window opens and no display is used. It takes a few minutes:
+3. Test this version with it, on your graphics card. No window opens and no display is used. It takes about five minutes:
    ```
    $env:PENUMBRA = "C:\penumbra\penumbra.exe"
-   pip install -e ".[dev]"
+   $env:PENUMBRA_ARGS = "--size 640x360"
+   $env:PENUMBRA_PICTURES = "$HOME\penumbra-pictures"
    python -m pytest -s integrations/penumbra
    ```
-   After `pip install -e .` repeat the two lines about OpenCV in `docs/HARDWARE_RUNBOOK.md`, section 0. If a test fails,
-   do not use this version for a class. Keep the output.
+   (`pip install pytest` if it is missing.) If a test fails, do not use this version for a class. Keep the output and the
+   pictures.
 4. Start Penumbra. Its editor opens, and a second window with "Chờ dữ liệu":
    ```
    C:\penumbra\penumbra.exe --project $HOME\livewall-diagram
@@ -57,24 +58,39 @@ projector.
 C:\penumbra\penumbra-cli.exe ctl net.status
 C:\penumbra\penumbra-cli.exe ctl node.list problems=true
 ```
-`net.status` must say `"open": true` and count messages. If the port is in use, end the other program or change `port` on
+`net.status` must say `"open": true`, and `bytes_in` must grow. If the port is in use, end the other program or change `port` on
 the node `packets` and `--port` together. Any error on `receiver` or `diagram` means that this version of Penumbra does not
 fit. Then use `--renderer native`.
 
-**The picture stands still, also after LiveWall has ended.** The clock of Penumbra is stopped: press Play in its status
-bar. Everything in Penumbra follows that clock, the check whether anybody is sending too.
+Look also at the status bar of Penumbra: its clock must run (the button says "Pause"). After a crash it starts stopped. With
+a stopped clock nobody can tell whether data is still coming, so the picture goes empty.
 
 ## What is tested, and what is not
 
-VERSIONTEXT
+Tested on Linux with Penumbra 0.12.0, commit 06a93443dc, built from source, with software rendering (llvmpipe) and without
+a window. It needs 0.12.0 or later: older versions have no shader with two outputs and no `format` on a shader.
+`test_engine.py` does it again, with the real sender:
 
-Not tested: Windows, Direct3D, a real graphics card, a projector, the released 0.12.0 zip.
+| | what was checked |
+|---|---|
+| Pictures (1920 x 1080) | nobody sends yet, a position, a moved one with its line, a gap, the line after the gap, pause, outside, reset, black, arrow with and without a valid speed, killed sender: the place of the ball to 1.5 pixels, the frame, the line, every word |
+| Packets | late, doubled, out of order, the count that starts again at 0, an older session, a newer one, another version of the format, a goodbye, a reset of the receiver |
+| Time | a killed sender: empty 183 ms after the last packet at 60 pictures per second (small picture). A paused one stays. A goodbye: at once. A stopped clock: empty after about a second |
+| Program | replies, `net.status`, `node.list` with problems, the log, a port that is in use, every node and parameter that the project uses (`-k this_version`) |
+
+Tried once by hand in a virtual screen (Xvfb): the window of `preview`, the real command with its keys, `penumbra-cli`, and
+that `projector` without a display opens nothing even when `active` is on.
+
+Not tested: Windows, Direct3D, a real graphics card, how fast it is there, a projector, the released zip.
 
 Limits that stay:
 
 - Loopback UDP loses a packet when Penumbra is too slow to read. The next packet has everything, so the picture is right
   again then. Positions in between are missing in the line, and it is broken where more than 0.1 s of the recording are
   missing.
+- A computer that draws slowly is late with everything, with "Chờ dữ liệu" too. With one picture per second (software
+  rendering) an old picture was still there three seconds after the sender was killed.
+- If the clock of Penumbra is stopped and LiveWall is killed within the next second, the last picture stays.
 - Every program on this computer can send to the port. The receiver ignores late, doubled and older packets, not a liar.
 - While you drag the LiveWall window, Windows stops its loop. No packet comes, so Penumbra says "Chờ dữ liệu" until you let
   go, and the line starts again.
