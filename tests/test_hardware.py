@@ -1404,6 +1404,50 @@ def test_presses_that_only_the_log_has():
     assert f"(at {v['log']['not_in_the_film_s'][0] - UNEVEN[0]:.2f} s)" in "\n".join(hardware.latency_lines(v))
 
 
+def _late(ms, latency_ms, **change):
+    """The verdict for a film whose press 21 the app saw this much later than the film."""
+    res, log = _clean()
+    res["events"][20]["latency_ms"] = latency_ms
+    log["presses"][20] = {**log["presses"][20], "t": log["presses"][20]["t"] + ms / 1000, **change}
+    return hardware.latency_verdict(res, 50, log)
+
+
+@pytest.mark.parametrize("ms", [17, 60, 95])
+def test_a_press_that_the_app_saw_late_is_one_slow_press(ms):
+    """The webcam skipped pictures. It was missing on both sides, and a valid slow result was not final."""
+    v = _late(ms, 50.0 + ms)
+    assert v["status"] == "complete" and v["latency_ms"]["max"] == 50.0 + ms
+    assert v["log"]["film_presses_not_in_it"] == v["log"]["not_in_the_film_s"] == []
+
+
+@pytest.mark.parametrize("contradiction", [
+    dict(ms=150, latency_ms=50.0),                                      # the wall answered before the app saw it
+    dict(ms=95, latency_ms=145.0, counts=False)])                       # marked, and yet not left out
+def test_two_presses_that_are_not_the_same_stay_a_contradiction(contradiction):
+    v = _late(**contradiction)
+    assert v["status"] == "open" and v["log"]["film_presses_not_in_it"] == [21]
+    assert [r["code"] for r in v["reasons"]] == ["presses_not_in_log", "log_press_not_in_film"]
+
+
+def test_presses_so_short_that_one_picture_has_them():
+    """A tap of 30 ms and a webcam with 30 pictures a second: the log's time can also be a little before the film's."""
+    res, log = _clean()
+    t = np.ceil(np.array(UNEVEN[:50]) * 30 + 0.3) / 30
+    log = {"presses": [{"t": a, "lit_s": 0.0, "counts": True} for a in t.tolist()]}
+    shift, _ = hardware.log_shift(log, UNEVEN[:50])
+    alone = [j for j, x in enumerate(UNEVEN[:50])
+             if not any(hardware._same_press(p, x - shift) for p in log["presses"])]
+    assert len(alone) > 5 and hardware.latency_verdict(res, 50, log)["status"] == "complete"
+    log["presses"][alone[0]]["counts"] = False
+    v = hardware.latency_verdict(res, 50, log)
+    assert v["status"] == "open" and v["log"]["film_presses_not_in_it"] == [alone[0] + 1]
+    log["presses"][alone[0]]["counts"] = True
+    del log["presses"][alone[1]]                                        # the camera missed this one altogether
+    v = hardware.latency_verdict(res, 50, log)
+    assert [r["code"] for r in v["reasons"]] == ["presses_not_in_log"]
+    assert v["log"]["film_presses_not_in_it"] == [alone[1] + 1]
+
+
 def test_a_press_that_the_app_saw_twice_is_left_out_once():
     """The contact opened for one webcam picture. It made 6 of 5, and with 50 presses that is a new film."""
     res, log = _clean(bad=5)
@@ -1426,6 +1470,17 @@ def test_a_refused_film_also_says_what_else_is_wrong():
     text = "\n".join(hardware.latency_lines(v))
     assert v["status"] == "refused" and text.count("REFUSED") == 1 and "film again" not in text
     assert "- 49 presses were made" in text and "MAY BE TOO GOOD: LED burnt out" in text
+
+
+def test_a_film_refused_before_the_presses_were_looked_for_says_nothing_about_them():
+    """It said that 50 presses were made and the film shows 0. Nobody had looked."""
+    res, log = _clean(0)[0], _clean()[1]
+    for reason, clock in (("capture_rate_unknown", None), ("capture_fps_contradicts", {"capture_fps": None})):
+        v = hardware.latency_verdict({**res, "reason": reason, "clock": clock}, 50, log)
+        assert v["status"] == "refused" and [r["code"] for r in v["reasons"]] == [reason]
+        v = hardware.latency_verdict({**res, "reason": reason, "clock": clock})
+        assert [r["code"] for r in v["reasons"]] == [reason, "press_count_missing", "log_missing"]
+        assert "REFUSED: " + reason in "\n".join(hardware.latency_lines(v))
 
 
 def test_a_slow_wall_is_a_complete_measurement():
@@ -1813,7 +1868,8 @@ def test_a_film_that_cannot_be_read_does_not_blame_the_logs(visit, monkeypatch, 
     out = capsys.readouterr()
     assert "logs of this visit" not in out.out and "unreadable_file" in out.err
     v = json.loads((visit.folder() / "latency1.json").read_text())
-    assert v["status"] == "refused" and "the film shows no press" in v["reasons"][-1]["text"]
+    assert v["status"] == "refused" and [r["code"] for r in v["reasons"]] == ["unreadable_file",
+                                                                                             "press_count_missing"]
 
 
 def test_a_session_that_ended_early_says_so_in_its_manifest(visit, room_file, monkeypatch, capsys):

@@ -402,7 +402,10 @@ A few are normal: they are left out and counted. If many are refused, film again
 | the log is what a session kept that did not end | you gave `….unfinished.json`. One more press may be missing: the owner decides |
 | the log is not the file that the app wrote | somebody changed it, or it is another file with this name. No gate result |
 | the log does not know … presses of the film | the app was started, or `n` was pressed, after the film had begun; or the app did not see these presses. Whether a finger came before the LED is not known for them: no gate result. Press `n` before the first press of the film |
-| the log has … presses that the film does not show | a hand hid the LED from the phone, or the app took something else for a press. Look at that time in the film. Presses before the first or after the last one of the film are normal and not reported |
+| the log has … presses that the film does not show | a hand hid the LED from the phone, or the app took something else for a press. Look at that time in the film. Presses before the first or after the last one of the film are normal and not reported. So is a press that the webcam saw late: it is one slow press |
+| how fast the film was made is not known | give the rate set on the phone, `--capture-fps 240`, as in step 11 |
+| the film's clock is not confirmed | the presses do not show whether the capture rate is right: check the rate set on the phone; 11 presses or more; `--display-hz` if the projector is not at 60 Hz |
+| no press was timed | the two regions are swapped or beside the LED and the patch: draw them again. Fewer than 2 timed presses have no SD |
 | too many presses left out | more than one in ten: button away from the LED, or patch away from it; film again |
 | … presses got no answer, … could not be timed | see `press 31` in the example, and the table of reasons above |
 
