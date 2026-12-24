@@ -30,11 +30,11 @@ def _wood(saturation, seed=0):
     return cv2.cvtColor(np.uint8(np.dstack([np.full_like(s, 14), s, np.full_like(s, 205)])), cv2.COLOR_HSV2BGR)
 
 
-def _spots(n, colour=ORANGE):
-    """n squares of 12 x 12 px in rows, none near the middle row where the ball goes. No square looks like a ball."""
+def _spots(n, colour=ORANGE, side=12):
+    """n squares of 12 x 12 px (or side) in rows, none near the middle row where the ball goes. No square looks like a ball."""
     img, at = _wall(), [(x, y) for y in range(6, H - 12, 18) if abs(y - H // 2) > 40 for x in range(6, W - 12, 18)]
     for x, y in at[:n]:
-        img[y:y + 12, x:x + 12] = colour
+        img[y:y + side, x:x + side] = colour
     return img
 
 
@@ -82,12 +82,13 @@ def test_the_work_of_a_frame_has_a_limit(counted):
         assert counted["measured"] < 3 * n and counted["distances"] < 10 * n and counted["learnt"] < 2 * SIZE
 
 
-def test_a_ball_among_many_spots_just_below_and_just_above_the_limit():
+@pytest.mark.parametrize("side", [12, 4])
+def test_a_ball_among_many_spots_just_below_and_just_above_the_limit(side):
     """Below it every frame has the ball, whatever else there is. Above it nothing is shown, and why: never a spot."""
-    n = (SIZE - (2 * R + 1 + 30) ** 2) // SPOT
-    tr, seen, at = _track(_spots(int(n)))
+    n = (SIZE - (2 * R + 1 + 30) ** 2) // (side + 30) ** 2
+    tr, seen, at = _track(_spots(int(n), side=side))
     assert tr.refused is None and all(np.linalg.norm(d.px - c) < 0.5 and not d.predicted for d, c in zip(seen, at))
-    tr, seen, _ = _track(_spots(int(n) + 1))
+    tr, seen, _ = _track(_spots(int(n) + 1, side=side))
     assert tr.refused == ball.WALL_REFUSED and seen == [None] * len(seen)
 
 
