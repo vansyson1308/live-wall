@@ -271,11 +271,13 @@ def test_the_packets_come_in_whole_and_no_node_has_a_problem(story):
     link, = story.replies["net"]["links"]
     assert link["open"] and link["local"] == f"127.0.0.1:{story.port}" and link["bytes_in"] > 5000, link
     assert not link["error"] and not link["refused"], link
-    before, after = ({n["path"]: n.get("warning") or n.get("error") for n in story.replies[k]["nodes"]}
-                     for k in ("problems before", "problems at the end"))
+    before, during, end = ({n["path"]: n.get("error") or n["warning"] for n in story.replies[k]["nodes"]}
+                           for k in ("problems before", "problems", "problems at the end"))
     assert "nothing received yet" in before["/packets"]
-    no_window = {"/preview": "this process opens no output windows (headless)"}
-    assert after == no_window == {n["path"]: n.get("warning") for n in story.replies["problems"]["nodes"]}
+    assert end == {"/preview": "this process opens no output windows (headless)"}
+    # what is unknown is not sent, so it is missed until it is known for the first time; here that is only the speed
+    assert end.items() <= during.items() and set(during) == {"/preview", "/receiver"}
+    assert re.findall(r"`([\w.]+)`: /packets has no channel", during["/receiver"]) == ["speed.0", "speed.1"]
 
 
 def test_a_measured_position_is_where_it_must_be(story):
@@ -337,7 +339,7 @@ def test_a_killed_sender_leaves_no_ball_although_its_last_packet_still_says_vali
 
 # ---------------------------------------------------------------- which packets count, and for how long
 LAST = udp.COUNT - 1
-STEPS = [                                        # packets (session, seq, u, more), one after another; what must be believed then
+STEPS = [                        # packets (session, seq, u, more), one after another; the u that must be believed then
     ("the first packet only says where the count stands", [(5, 10, 0.1)], None),
     ("the second one counts", [(5, 11, 0.25)], 0.25),
     ("the same one again does not", [(5, 11, 0.9)], 0.25),

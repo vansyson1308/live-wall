@@ -162,7 +162,8 @@ def test_a_rectangle_without_a_size_is_refused(size):
 
 
 def test_every_number_survives_the_way_through_float32():
-    p = udp.packet(**(HERE | {"session": 2**24 - 1, "seq": 2**24 - 1, "t_s": 1234.56789, "rect": (0.123456, 0.1, 2.987654, 1.512345)}),
+    p = udp.packet(**(HERE | {"session": 2**24 - 1, "seq": 2**24 - 1, "t_s": 1234.56789,
+                              "rect": (0.123456, 0.1, 2.987654, 1.512345)}),
                    xy=(1.23456789, 0.987654321), velocity=(-3.21098765, 7.6543211))
     got = json.loads(udp.encode(p))
     assert got == p and all(struct.unpack("f", struct.pack("f", x))[0] == x for x in got.values())

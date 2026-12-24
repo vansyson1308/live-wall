@@ -58,9 +58,10 @@ projector.
 C:\penumbra\penumbra-cli.exe ctl net.status
 C:\penumbra\penumbra-cli.exe ctl node.list problems=true
 ```
-`net.status` must say `"open": true`, and `bytes_in` must grow. If the port is in use, end the other program or change `port` on
-the node `packets` and `--port` together. Any error on `receiver` or `diagram` means that this version of Penumbra does not
-fit. Then use `--renderer native`.
+`net.status` must say `"open": true`, and `bytes_in` must grow. If the port is in use, end the other program or change
+`port` on the node `packets` and `--port` together. An `"error"` on `receiver` or `diagram` means that this version of
+Penumbra does not fit. Then use `--renderer native`. A `"warning"` on `receiver` that `packets` has no channel `u` or
+`vx_mps` is no fault: LiveWall does not send what it does not know, and nothing was measured yet.
 
 Look also at the status bar of Penumbra: its clock must run (the button says "Pause"). After a crash it starts stopped. With
 a stopped clock nobody can tell whether data is still coming, so the picture goes empty.
