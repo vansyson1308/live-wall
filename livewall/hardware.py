@@ -5,10 +5,11 @@
     python -m livewall app --g2g --led-roi x,y,w,h --display 1
     python -m livewall g2g --video phone.mp4 --led-roi x,y,w,h --wall-roi x,y,w,h
 
-What can be checked (files, regions, screens, windows) is checked before the camera opens. No command writes over a file:
-a name that is taken is refused then, and one that is taken by the end leaves both files (evidence.py). Exit codes: 0 done,
-1 refused, stopped with a reason or not saved, 2 cannot start. The projector window gets the projector frame of a camera
-frame first; the laptop window (camera picture, status, keys) comes after it and only every PREVIEW_EVERY frames.
+What can be checked (files, regions, screens, windows) is checked before the camera opens. No command writes over a
+file: a name that is taken is refused then, and one that is taken by the end leaves both files (evidence.py). Exit
+codes: 0 done, 1 refused, stopped with a reason or not saved, 2 cannot start. The projector window gets the projector
+frame of a camera frame first; the laptop window (camera picture, status, keys) comes after it and only every
+PREVIEW_EVERY frames.
 
 calibrate. projector.calibrate gives camera <- projector. The metres come from four tape marks, clicked in the
 camera picture (or --marks-px), in the order MARKS; by default the corners of a 3 x 1.5 m rectangle. Wall
@@ -19,8 +20,9 @@ The file is also a calibration for `app --calib` (app.read_calibration).
 Presses (`app --g2g` and `g2g --video`). The camera cannot tell that a finger lit the wall before the LED did, but
 G2GResponder notices afterwards and says DO_NOT_COUNT. Only such a press is left out of the latencies; a late
 answer is real delay and stays in. `app --g2g --log FILE` writes when each press lit the wall and whether it
-counts, at the end; until then unfinished(FILE) holds the presses. `g2g --log FILE` finds the time shift between the two clocks that fits most presses and leaves out
-the marked ones. A log that does not fit the film leaves nothing out, and the output says so.
+counts, at the end; until then unfinished(FILE) holds the presses. `g2g --log FILE` finds the time shift between the
+two clocks that fits most presses and leaves out the marked ones. A log that does not fit the film leaves nothing out,
+and the output says so.
 
 What a film is worth (`g2g --video`). latency_verdict decides and latency_lines prints what it decided; --out FILE keeps
 it. "complete": at least MIN_PRESSES presses, and nothing is open. "open": something is missing or must be checked.
@@ -52,6 +54,12 @@ The last three columns say what the numbers rest on. They are columns and no com
 ";" and letters that are not ASCII "?", so pandas.read_csv(f) and numpy.genfromtxt(f, delimiter=",", names=True) need
 no more than that. A spreadsheet with a decimal comma must import it as English numbers, or 1.2345 becomes 12345.
 
+Files of a visit (--run FOLDER). One folder in runs/ for each visit: `calibrate --run new` makes it, `--run last` finds
+it again, and the files are named and numbered there. With or without --run, every file that a command writes gets a
+manifest beside it (evidence.py): which visit and which start of a command it is from, the calibration as it was before
+the session, the settings, the versions, and whether it ended early. A file from before that, or made by hand, works as
+well and is called unverified. A manifest that cannot be written changes nothing for its file.
+
 Not tested on hardware: the positions of the screens (Windows API, xrandr) and full screen on a second one. The
 screens found are printed; --display-pos X,Y sets the position by hand.
 """
@@ -59,6 +67,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -96,7 +105,7 @@ LOG_MIN_SHARE = 0.8          # ... if this share of the presses in the log is fo
 LOG_MIN_COST_S = 0.012       # ... and a wrong pairing is off by more than camera frames alone explain (30 fps)
 LIT_FRAMES, LIT_STEP = 1500, 5       # the picture to draw regions on: 6 s of a film at 240 fps
 LIT_RISE = 30                # grey levels between lit and dark; noise of SD 3 gives 18 over 300 pictures
-SLOW_DISK_S = 0.2            # a press is written in the 0.3 s before the next one can come; then the loop has to catch up
+SLOW_DISK_S = 0.2            # a press is written in the 0.3 s before the next one can come; the loop then catches up
 LEFT_OUT_WARN = 0.1          # more presses than this left out: the set-up is wrong, not the presses
 MIN_PRESSES = 50             # for AC-6.2 and AC-6.3: really made, and seen in the film
 TARGETS = {"AC-6.2": ("p95", 60.0), "AC-6.3": ("sd", 8.0)}           # ms, at most
@@ -384,8 +393,9 @@ def check_writable(path) -> None:
 
 
 def check_new(path) -> None:
-    """ValueError if a result cannot get this name after the work. Before a window or the camera opens."""
+    """ValueError if a result or its manifest cannot get its name after the work. To be asked before a window opens."""
     check_writable(evidence.refuse_taken(path))
+    evidence.refuse_taken(evidence.manifest_path(path))
 
 
 def save(path, data) -> str | None:
@@ -405,9 +415,81 @@ def unfinished(log) -> Path:
     return p.with_name(f"{p.stem}.unfinished{p.suffix}")
 
 
+class Visit:
+    """The names of the files of one command (--run: numbered in the folder of the visit) and their manifests."""
+
+    def __init__(self, run: str | None):
+        self.folder, self.trial, self.started = None, evidence.new_id(), evidence.utc()
+        if run == "new":
+            self.folder = evidence.new_run()
+            print(f"the files of this visit are in {self.folder}: go on with --run last")
+        elif run == "last":
+            found = [p for p in Path("runs").glob("*T*-*") if p.is_dir() and any(p.iterdir())]
+            if not found:
+                raise ValueError("there is no visit in the folder runs: begin with `calibrate --run new`")
+            self.folder = max(found)                          # the names begin with the time
+            print(f"visit {self.folder}")
+        elif run is not None:
+            self.folder = Path(run)
+            if not self.folder.is_dir():
+                raise ValueError(f"there is no folder {run}: `--run new` makes one in runs")
+        self.session = self.folder.resolve().name if self.folder else evidence.new_id()
+
+    def _numbers(self, stem: str) -> list[int]:
+        """The numbers in use, also by what is left of a file: presses2.unfinished.json, presses3.json.manifest.json."""
+        names = (p.name for p in (self.folder.iterdir() if self.folder else ()))
+        return sorted({int(m[1]) for n in names if (m := re.match(rf"{stem}(\d+)\.", n))})
+
+    def name(self, given, stem: str, suffix: str = ".json"):
+        """The name for a new file: the one given, else the next number, None without --run."""
+        if given is not None or not self.folder:
+            return given
+        return self.folder / f"{stem}{1 + max(self._numbers(stem), default=0)}{suffix}"
+
+    def made(self, stem: str) -> list[Path]:
+        """The files of this kind in the folder, the first one first; of a killed session, what it kept."""
+        names = [self.folder / f"{stem}{n}.json" for n in self._numbers(stem)]
+        return [q for p in names if (q := p if p.is_file() else unfinished(p)).is_file()]
+
+    def record(self, path, kind: str, problem: str | None = None, files: dict | None = None, **more) -> None:
+        """Write the manifest of a file that is finished. files: others that belong to it, {what: path}."""
+        try:
+            evidence.write_manifest(
+                path, kind, session=self.session, trial=self.trial, started_utc=self.started, complete=problem is None,
+                problem=problem and problem.replace(str(path), Path(path).name), versions=versions(), **more,
+                **{k: evidence.describe(p) for k, p in (files or {}).items()})
+        except Exception as e:                                # whatever it is: the file itself is there and stays
+            print(f"WARNING: no manifest was written, so {path} is unverified: {e}")
+
+
+def versions() -> dict:
+    """Of what made a file. "livewall" only in a git checkout, with a "+" if it was changed since the commit."""
+    try:
+        rev = subprocess.run(["git", "describe", "--always", "--abbrev=12", "--dirty=+"], cwd=Path(__file__).parent,
+                             capture_output=True, text=True, timeout=10, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        rev = None
+    return {"livewall": rev, "python": platform.python_version(), "opencv": cv2.__version__, "numpy": np.__version__,
+            "system": sys.platform}
+
+
+def origin(path) -> tuple[str, dict]:
+    """("verified" | "unverified" | "mismatch", manifest) of a file from an earlier command. The last two are said."""
+    try:
+        m = evidence.manifest_of(path)
+    except (OSError, ValueError) as e:
+        print(f"WARNING: {e}")
+        return "mismatch", {}
+    if m is None:
+        print(f"{path} has no manifest: unverified, nobody can say what it was made with")
+        return "unverified", {}
+    return "verified", m
+
+
 def calibrate_main(a) -> int:
     def run():
-        out = Path(a.out)
+        visit = Visit(a.run)
+        out = Path(visit.name(a.out, "room"))
         check_new(out)
         w, h = a.marks_m
         if not (w > 0 and h > 0):
@@ -445,6 +527,12 @@ def calibrate_main(a) -> int:
         room = make_room(report, (picture.shape[1], picture.shape[0]), [[0, 0], [w, 0], [w, h], [0, h]], px,
                          a.webcam)
         lost = save(out, room)
+        if not lost:
+            visit.record(out, "calibration", settings={
+                "webcam": a.webcam, "display": a.display, "display_pos": a.display_pos,
+                "asked_size": [a.width, a.height], "picture": room["image_size"], "settle_ms": a.settle_ms,
+                "marks_m": a.marks_m,
+                "marks": "clicked" if a.marks_px is None else "given", "camera": app.camera_line(seen)})
         pw, ph = projected_size(room)
         print(f"reprojection error {report.rms_proj_px:.2f} px (RMS, projector pixels; AC-6.1)\n"
               f"the marks were taken as the corners of a {w:g} x {h:g} m rectangle (other size: --marks-m W,H); "
@@ -566,11 +654,15 @@ class ProjectorView:
         if self.log:
             self.log.close()
 
+    def made(self):
+        """(file, kind, what is wrong with it) after close, or None."""
+        return (self.log.path, "position_log", self.log.problem) if self.log and self.log.rows else None
+
 
 class G2GView:
-    """`app --g2g`: a G2GResponder and the list of the presses it answered. They get into the file `log` at the end. Until
-    then `unfinished(log)` holds them: it is replaced as a whole after every press, so a killed program or a full disk
-    loses the last press at most. It goes when the log is complete, and says of itself that it is none."""
+    """`app --g2g`: a G2GResponder and the list of the presses it answered. They get into the file `log` at the end.
+    Until then `unfinished(log)` holds them: it is replaced as a whole after every press, so a killed program or a full
+    disk loses the last press at most. It goes when the log is complete, and says of itself that it is none."""
     keys = "r learn the dark level again (LED off, no hand near it)  n count from 1 again (when the film starts)"
     slow = "The film shows this delay too. Close other programs"
 
@@ -608,8 +700,8 @@ class G2GView:
         except (OSError, ValueError) as e:
             self.problem = f"WARNING: the last press is not on the disk: {e}"
         if (took := clock() - start) > SLOW_DISK_S:
-            self.problem = (f"WARNING: the disk needed {1000 * took:.0f} ms for a press, so the answer to the next one may "
-                            "be late: film again with --log on the disk of this computer")
+            self.problem = (f"WARNING: the disk needed {1000 * took:.0f} ms for a press, so the answer to the next one "
+                            "may be late: film again with --log on the disk of this computer")
             print(self.problem)
 
     def _end(self) -> None:
@@ -671,6 +763,9 @@ class G2GView:
         if self.presses and not self.lost:
             print("give it to `g2g --video` with --log")
 
+    def made(self):
+        return (self.log, "presses", None) if self.log and self.presses and not self.lost else None
+
 
 def session(frames, view, headless: bool, max_frames=None, live: bool = True, rated_fps: float = 0.0):
     """One projector frame per camera frame until q, a closed window, the end of the source or `max_frames`. Returns
@@ -727,8 +822,14 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
 def app_main(a) -> int:
     """`app --projector FILE` and `app --g2g`."""
     def run():
-        live = a.video is None
+        live, visit = a.video is None, Visit(a.run)
+        settings = {"webcam": a.webcam, "video": a.video and Path(a.video).name, "display": a.display,
+                    "display_pos": a.display_pos, "asked_size": [a.width, a.height]}
+        room_file = a.projector if isinstance(a.projector, str) else (visit.made("room") or [None])[-1]
         if a.projector:
+            if room_file is None:
+                raise ValueError("--projector needs the file that `calibrate` wrote, or --run and a visit that has one")
+            a.projector = room_file
             if a.tracker not in REGISTRY:
                 raise ValueError(f"unknown tracker {a.tracker!r}; known: {', '.join(sorted(REGISTRY))}")
             ms = 1000 * MOTION_TO_PHOTON_S if a.motion_to_photon_ms is None else a.motion_to_photon_ms
@@ -740,9 +841,15 @@ def app_main(a) -> int:
             if live:
                 a.webcam = room["webcam"] if a.webcam is None else a.webcam
             other = live and a.webcam != room["webcam"]
-            log = None if a.log_positions is None else PositionLog(
-                a.log_positions, ms, "assumed" if a.motion_to_photon_ms is None else "given",
+            source = "assumed" if a.motion_to_photon_ms is None else "given"
+            path = visit.name(a.log_positions, "positions", ".csv")
+            log = None if path is None else PositionLog(
+                path, ms, source,
                 f"{Path(a.projector).name} made {made}" + f"; webcam {a.webcam} not {room['webcam']}" * other)
+            if log:
+                evidence.refuse_taken(evidence.manifest_path(path))
+            settings.update(webcam=a.webcam, motion_to_photon_ms=ms, motion_to_photon_source=source, tracker=a.tracker,
+                            calibration=origin(a.projector)[0])
             try:
                 view = ProjectorView(room, ms / 1000, a.tracker, log)
             except ValueError as e:
@@ -760,18 +867,21 @@ def app_main(a) -> int:
                       "error of 10 ms puts the marker 3 cm off a ball at 3 m/s")
             print(f"motion-to-photon {ms:g} ms", *a.notes, sep="\n- ")
         else:
+            a.log = visit.name(a.log, "presses")
             if a.log:
                 check_new(a.log)
                 if os.path.lexists(left := unfinished(a.log)):
-                    raise ValueError(f"{left} is left from a session that did not end, and is not overwritten. `g2g --video` "
-                                     "can read it with --log if you have the film. Else move it away, or give --log "
-                                     "another name")
+                    raise ValueError(f"{left} is left from a session that did not end, and is not overwritten. `g2g "
+                                     "--video` can read it with --log if you have the film. Else move it away, or give "
+                                     "--log another name")
             view = G2GView(a.led_roi, a.log) if a.led_roi else None
             if view is None and a.headless:
                 raise ValueError("--headless needs --led-roi x,y,w,h: nothing can be drawn")
+        used = room_file and evidence.describe(room_file)     # the calibration as it is now, before the session
         if not a.headless:
             open_windows(a)
         cap, live, frames = open_source(a)
+        seen, ended = {}, "the session was broken off"
         try:
             if view is None:
                 picture = None
@@ -787,12 +897,19 @@ def app_main(a) -> int:
                 if max(view.r.led_roi[2:]) > MAX_ROI_SIDE:
                     print(f"WARNING: the LED region is wider than {MAX_ROI_SIDE} px: draw it closer round the LED")
             try:
-                timing, early = session(frames, view, a.headless, a.max_frames or (300 if a.headless else None), live,
-                                        cap.get(cv2.CAP_PROP_FPS))
+                timing, early = session(app.watched(frames, seen), view, a.headless,
+                                        a.max_frames or (300 if a.headless else None), live, cap.get(cv2.CAP_PROP_FPS))
+                ended = early
             finally:
                 view.close()
         finally:
             cap.release()
+            if view and (made := view.made()):
+                path, kind, problem = made
+                if a.g2g:
+                    settings["led_roi"] = view.r.led_roi
+                visit.record(path, kind, problem or ended, calibration=used, settings={
+                    **settings, "picture": seen.get("size"), "camera": app.camera_line(seen)})
         print(f"{timing} | {view.summary()} | no video kept")
         if early or view.lost:
             raise Refused("; ".join(filter(None, (early, view.lost))))
@@ -862,6 +979,8 @@ def latency_verdict(res: dict, made: int | None = None, log: dict | None = None)
                     f"the log does not fit this film ({why}): nothing was left out", why == EVENLY)
         if log and log.get("unfinished"):
             because("log_unfinished", "the log is what a session kept that did not end: its last press may be missing")
+        if log and log.get("changed"):
+            because("log_changed", "the log is not the file that the app wrote, or its manifest cannot be read")
         if len(skip) > LEFT_OUT_WARN * len(rows):
             because("too_many_left_out", f"too many presses left out, {len(skip)} of {len(rows)}: move the button or "
                     "the patch and measure again", True)
@@ -963,19 +1082,34 @@ def lit_picture(path) -> np.ndarray:
     return high
 
 
+def log_of(logs: dict, film_t):
+    """The one of these logs, {path: content}, that belongs to a film with presses at film_t. A visit has several, and
+    the times of the presses tell. None, with a word, if they do not; a film without presses says nothing about them."""
+    fits = [p for p, log in logs.items() if left_out(log, film_t)[1] is None]
+    if len(logs) < 2 or len(fits) == 1:
+        path = (fits or [*logs, None])[0]
+        print(f"log: {path or 'none'}")
+        return path
+    if film_t:
+        print(f"{len(fits) or 'none'} of the logs {', '.join(p.name for p in logs)} fit this film: give the right one "
+              "with --log")
+    return None
+
+
 def g2g_main(a) -> int:
     def run():
         if not Path(a.video).is_file():
             raise ValueError(f"there is no file {a.video}")
+        visit = Visit(a.run)
+        a.out, logs = visit.name(a.out, "latency"), {}
         if a.out is not None:
             check_new(a.out)
-        log = None
-        if a.log:
+        for path in [a.log] if a.log else visit.made("presses"):
             try:
-                log = json.loads(Path(a.log).read_text())
-                [(p["t"] + p["lit_s"], p["counts"]) for p in log["presses"]]
+                logs[path] = json.loads(Path(path).read_text())
+                [(p["t"] + p["lit_s"], p["counts"]) for p in logs[path]["presses"]]
             except (OSError, ValueError, TypeError, KeyError) as e:
-                raise ValueError(f"cannot read the log {a.log}: {e!r}") from e
+                raise ValueError(f"cannot read the log {path}: {e!r}") from e
         rois = {"LED": a.led_roi, "wall patch": a.wall_roi}
         if None in rois.values():
             app.open_window(LAPTOP, instead="give --led-roi and --wall-roi")
@@ -990,9 +1124,18 @@ def g2g_main(a) -> int:
         res = video.analyze_video(str(a.video), rois["LED"], rois["wall patch"], capture_fps=a.capture_fps,
                                   exposure_s=None if a.exposure_ms is None else a.exposure_ms / 1000,
                                   transfer=a.transfer, display_hz=a.display_hz)
-        v = latency_verdict(res, made, log)
+        path = log_of(logs, [e["t_event_s"] for e in res["events"] + res["refused"]])
+        link, made_with = origin(path) if path else (None, {})
+        v = latency_verdict(res, made, path and {**logs[path], "changed": link == "mismatch"})
         print("\n".join(latency_lines(v)))
         lost = None if a.out is None else save(a.out, v)
+        if a.out is not None and not lost:
+            visit.record(a.out, "latency", files={"film": a.video, **({"log": path} if path else {})},
+                         calibration=made_with.get("calibration"), log_link=link, log_trial=made_with.get("trial"),
+                         verdict=v["status"], settings={
+                             "led_roi": rois["LED"], "wall_roi": rois["wall patch"], "presses": made,
+                             "transfer": a.transfer, "capture_fps": a.capture_fps, "exposure_ms": a.exposure_ms,
+                             "display_hz": a.display_hz})
         print(film_line(v, None if lost else a.out))
         if res["reason"] or lost:
             raise Refused(res["reason"] or lost)
