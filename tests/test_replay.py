@@ -447,7 +447,7 @@ def test_all_words_of_the_picture_have_letters():
     assert words and words <= set(draw.TEXTS)                         # no word that the check above does not see
 
 
-# ---------------------------------------------------------------- the wall, for later
+# ---------------------------------------------------------------- the wall
 SKEWED = {"example": {}, "keystone": {"H_cam_from_proj": [[0.7, 0.12, 150.0], [-0.05, 0.75, 90.0], [-2e-4, 3e-4, 1.0]]},
           "other camera": {"H_img_from_world": [[260.0, 30.0, 220.0], [20.0, -250.0, 560.0], [0.05, -0.03, 1.0]]}}
 
@@ -716,7 +716,8 @@ def _imports(f):
 
 def test_the_native_replay_imports_no_referee_and_no_network():
     package = ROOT / "livewall/replay"
-    native = [package / f"{m}.py" for m in ("__init__", "timeline", "playback", "draw", "glyphs", "spatial", "main")]
+    native = [package / f"{m}.py" for m in ("__init__", "timeline", "playback", "draw", "glyphs", "spatial", "check",
+                                             "main")]
 
     def bad(files, names):
         return [(f.name, m) for f in files for m in _imports(f) if any(m == b or m.startswith(b + ".") for b in names)]
@@ -724,4 +725,4 @@ def test_the_native_replay_imports_no_referee_and_no_network():
     assert not bad([*package.rglob("*.py")], (*referee, "PIL"))
     native.append(ROOT / "livewall/projector_lock.py")
     assert not bad(native, ("socket", "asyncio", "http", "urllib", "subprocess"))
-    assert not bad([f for f in native if f.stem in ("timeline", "playback", "draw", "spatial")], ("time",))
+    assert not bad([f for f in native if f.stem in ("timeline", "playback", "draw", "spatial", "check")], ("time",))
