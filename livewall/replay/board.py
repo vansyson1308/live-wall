@@ -89,14 +89,14 @@ def board(rect, *, target=None, later=False, trial: Trial | None = None, part=No
     wide, tall = draw.metres(rect[2]), draw.metres(rect[3])
     glyphs.put(img, wide, ((x0 + x1 - glyphs.width(wide, 24 * s)) / 2, y1 + 38 * s), 24 * s, GREY)
     glyphs.put(img, tall, (x0 - glyphs.width(tall, 24 * s) - 2 * s, (y0 + y1) / 2 + 12 * s), 24 * s, GREY)
-    text(draw.TITLE, 24, 146, 26)
+    text(draw.TITLE, 24, 147, 25)
     if trial:
         left, right, floor = xy(RIGHT[0], 0)[0], xy(RIGHT[1], 0)[0], xy(0, 570)[1]
         for v in (y0, y1):
             line((left, v), (right, v), DIM, 2)
-        line((left, xy(0, 150)[1]), (left, floor), GREY, 3)
+        line((left, xy(0, 156)[1]), (left, floor), GREY, 3)
         line((left, floor), (right, floor), GREY, 3)
-        text(HEIGHT, RIGHT[0] - 14, 136, 24, GREY)
+        text(HEIGHT, RIGHT[0] - 14, 147, 22, GREY)                    # its accents are below the letters of `lines`
         t0, t1 = (trial.start_s, trial.end_s) if whole else (float(trial.t[part[0]]), float(trial.t[part[1] - 1]))
         k = (right - left) / max(t1 - t0, 1e-6)
 

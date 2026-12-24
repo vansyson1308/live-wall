@@ -9,13 +9,23 @@ hand can move like a flight for a third of a second. So `propose` only proposes,
 Looks like a free flight: at least 25 pictures a second in this part, x and y are both a parabola in time, and
 - at least MIN_S long, with MIN_ROWS measurements and no gap longer than GAP_S between two of them,
 - the measurements are off the parabola by at most OFF_M (RMS),
-- downward the acceleration is within DOWN, sideways at most ACROSS (m/s^2).
+- downward the acceleration is within DOWN, sideways at most ACROSS (m/s^2),
+- it does not go on beyond this part as something else. A release, a hit and a catch are sudden. But if the ball also
+  flies towards the camera, it seems to go faster and faster, smoothly: no parabola as a whole, but for half a second a
+  piece of it looks like one, with a top at the wrong place. So the part is followed on both sides for as long as the
+  measurements go on smoothly, and along all of that the acceleration may change by at most BEND.
 Where the limits come from. Simulated throws of the 66 mm ball, 20 to 60 g (its weight is not known), 2.5 to 6 m/s and
 35 to 90 degrees up, with air drag, 2 or 4 mm noise (SD), 30 and 60 pictures per second, 0.3 to 0.9 s long. For 99 % of
 those in the plane of the wall, downward 9.4 to 11.1 and sideways up to 1.1 were found: drag adds to the weight while
 the ball rises. The limits leave some room for the scale of a calibration (3 % of it is 0.3). They are not a measurement
-of g, and were not tuned to a real log. A ball that also flies towards the camera is refused in 26 % of the simulated
-throws with 1 m/s, 87 % with 2 m/s and 98 % with 3 m/s: slower than that is not noticed.
+of g, and were not tuned to a real log.
+
+BEND was chosen with other simulated attempts: a ball in a hand, pushed and let go within 10 to 50 ms, flying 5 to 30 cm
+in front of the wall, caught, bouncing or hitting something, seen from 3 to 5 m. Of the parts that looked like a free
+flight, 99 % of those along the wall are below 2, and 97 % of those with 1 m/s towards the camera or away from it are
+above. Then 300 new attempts for each speed and distance of the camera: `lesson` lets through 94 % of the throws along
+the wall; 7, 22 and 48 % (camera 3, 4 and 5 m away) of those with 0.5 m/s towards the camera or away from it, 2 % with
+1 m/s, 0.2 % with 2 or 3 m/s. So a slow approach is not noticed.
 
 The highest supported measurement. `top` is the row of the highest measurement of the part: a sample, not a fitted top.
 It counts only if the ball was seen to rise to it and to fall from it without a gap: `near` are the measurements round
@@ -23,7 +33,8 @@ it that are lower by no more than BAND times the noise (the noise is how far thi
 them could be the highest one by chance. If they reach a gap or an end of the part, the ball may have been higher there,
 and there is no top. How far they reach sideways, or half a step between two pictures if that is more, is `spread_m`:
 what the distance to a guess is worth. In time that is `spread_s`. In 97 % of the simulated throws the real top was
-within it. It knows nothing of an error of the calibration.
+within it. It knows nothing of an error of the calibration, nor of how far from the wall the ball was: with 5 to 30 cm,
+a camera 4 m away sees the top 5 cm beside its place (median; 95 %: 14 cm).
 """
 from __future__ import annotations
 
@@ -39,10 +50,11 @@ SEED_S, SEED_ROWS = 0.2, 6   # the search begins with parts that are at least as
 STRAY = 3.0                  # an end that is further off the parabola than this many times the RMS is not part of it
 MIN_NOISE_M = 0.001          # a log has 0.1 mm steps, and no camera is this good
 BAND = 2.0
+BEND, ON = 2.0, 4.0          # m/s^3; and a neighbour within this many times the noise goes on smoothly
 G = 9.81
 
 SHORT = "Đoạn này quá ngắn"
-NOT_FREE = "Đoạn này không phải bóng bay tự do"
+NOT_FREE = "Đường đo được không giống bóng bay tự do"
 NO_TOP = "Không đo được bóng ở quanh đỉnh"
 VI = SHORT, NOT_FREE, NO_TOP
 
@@ -79,12 +91,33 @@ def _free(t, xy) -> str | None:
     return None
 
 
+def _bend(t, xy, a: int, b: int) -> float:
+    """How fast the acceleration changes (m/s^3, less 2 SD) along [a, b) and all that goes on from it smoothly."""
+    while True:
+        mid = t[a:b].mean()
+        A = np.vander(t[a:b] - mid, 4)
+        P = np.linalg.pinv(A)
+        c = P @ xy[a:b]
+        noise = max(float(np.sqrt(((xy[a:b] - A @ c) ** 2).sum() / (2 * (b - a) - 8))), MIN_NOISE_M)
+
+        def goes_on(n, end):
+            if not 0 <= n < len(t) or abs(t[n] - t[end]) > GAP_S:
+                return False
+            u = np.vander([t[n] - mid], 4)[0]
+            return bool(np.linalg.norm(xy[n] - u @ c) <= ON * noise * np.sqrt(1 + ((u @ P) ** 2).sum()))
+        before, after = goes_on(a - 1, a), goes_on(b, b - 1)
+        if not before and not after:
+            return float(6 * np.linalg.norm(c[0]) - 2 * 6 * noise * np.sqrt(2) * np.linalg.norm(P[0]))
+        a, b = a - before, b + after
+
+
 def propose(trial: Trial) -> tuple[tuple[int, int], ...]:
-    """Parts that look like a free flight, the longest first. They do not overlap."""
+    """Parts that look like a free flight, the longest first. They do not overlap. If there is none, those that do only
+    without what goes on from them: `examine` says that they are no flight, and why."""
     rows = np.flatnonzero(~np.isnan(trial.xy[:, 0]))
     t, xy = trial.t[rows], trial.xy[rows]
     last = np.flatnonzero(np.r_[np.diff(t) > GAP_S, True]) + 1        # where nothing joins two measurements any more
-    found, i = [], 0
+    found, pieces, i = [], [], 0
     while i < len(t):
         end = int(last[np.searchsorted(last, i, "right")])
         j = i + max(int(np.searchsorted(t[i:end], t[i] + SEED_S)), SEED_ROWS)
@@ -93,11 +126,11 @@ def propose(trial: Trial) -> tuple[tuple[int, int], ...]:
                 j += 1
             a, b = _trim(t, xy, i, j)
             if _long(t[a:b]) and not _free(t[a:b], xy[a:b]):
-                found.append((int(rows[a]), int(rows[b - 1]) + 1))
+                (found if _bend(t, xy, a, b) <= BEND else pieces).append((int(rows[a]), int(rows[b - 1]) + 1))
                 i = b
                 continue
         i += 1
-    return tuple(sorted(found, key=lambda p: trial.t[p[0]] - trial.t[p[1] - 1]))
+    return tuple(sorted(found or pieces, key=lambda p: trial.t[p[0]] - trial.t[p[1] - 1]))
 
 
 def _long(t) -> bool:
@@ -126,6 +159,11 @@ def examine(trial: Trial, first: int, stop: int) -> Flight:
         return Flight(first, stop, str(no), no.vi)
     if why := _free(t, xy):
         return Flight(first, stop, why, NOT_FREE)
+    seen = np.flatnonzero(~np.isnan(trial.xy[:, 0]))
+    bend = _bend(trial.t[seen], trial.xy[seen], *np.searchsorted(seen, (rows[0], rows[-1] + 1)).tolist())
+    if bend > BEND:
+        return Flight(first, stop, f"the acceleration changes by {bend:.0f} m/s^3 along the path: thrown towards the "
+                                   "camera, or still in a hand?", NOT_FREE)
     noise = max(_fit(t, xy)[2], MIN_NOISE_M)
     top = int(rows[xy[:, 1].argmax()])
     near = rows[xy[:, 1] >= trial.xy[top, 1] - BAND * noise]
@@ -137,18 +175,21 @@ def examine(trial: Trial, first: int, stop: int) -> Flight:
                   float(max(abs(trial.t[near] - trial.t[top]).max(), step / 2)))
 
 
-def _step(trial: Trial, rows) -> float:
+def _step(trial: Trial, rows, middle=np.median) -> float:
     """The normal interval between two pictures in this part of the log."""
     steps = np.diff(trial.t[rows])[np.diff(rows) == 1]
-    return float(np.median(steps)) if len(steps) else trial.frame_s
+    return float(middle(steps)) if len(steps) else trial.frame_s
 
 
 def time_dots(trial: Trial, first: int, stop: int) -> tuple[float, tuple[int, ...]]:
     """(step in s, rows): the measurements nearest to equal steps of the original time. A step without one, in a gap, is
-    left out: nothing is filled in. The step is 0.1 s, or longer if the camera's pictures do not fit into that."""
+    left out: nothing is filled in. The step is 0.1 s if a whole number of pictures fits into it, or at least 5, else
+    0.2 s. So a dot is never more than a tenth of a step beside its time, and the distances show the speed."""
     rows = first + np.flatnonzero(~np.isnan(trial.xy[first:stop, 0]))
-    frame_s = _step(trial, rows)
-    step = next((s for s in (0.1, 0.2, 0.5) if abs(s / frame_s - round(s / frame_s)) < 0.15), 1.0)
+    frame_s = _step(trial, rows, np.mean)                             # the median of uneven steps is not the rate
+    n = 0.1 / frame_s
+    step = 0.1 if abs(n - round(n)) < 0.05 or n >= 4.95 else 0.2
     due = np.arange(trial.t[first], trial.t[stop - 1] + step / 2, step)
     near = rows[abs(trial.t[rows][None] - due[:, None]).argmin(axis=1)]
-    return step, tuple(near[abs(trial.t[near] - due) <= frame_s / 2].tolist())
+    unbroken = np.any([(trial.t[a] <= due) & (due <= trial.t[b - 1]) for a, b in trial.runs], axis=0)
+    return step, tuple(near[unbroken | (abs(trial.t[near] - due) <= frame_s / 2)].tolist())

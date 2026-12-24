@@ -20,6 +20,9 @@ A score needs all of this: the operator chose the part, it looks like a free fli
 of its highest point (flight.py), that point is in the diagram, the log was not cut short, and the guess belongs to this
 throw. A guess that was made after the throw is called that in every picture.
 
+The operator can go back and choose another part of the same throw (p). The projector is black then, and his own text
+says what the class has already seen: a part that is chosen after the distance was read is not the same as one before.
+
 A guess can be used once more only if the recording failed and nothing of a throw was shown, also not to the operator.
 """
 from __future__ import annotations
@@ -39,6 +42,7 @@ ASK = "Đỉnh sẽ ở đâu?"
 NO_SPEED, OUTSIDE = "Không đo được vận tốc ở đỉnh", "Đỉnh nằm ngoài sơ đồ"
 STILL_X = 0.15               # m/s; a horizontal velocity below this may be noise (simulated: 0.16 for 95 % at 4 mm)
 ENTER = ("\r", "\n")
+SEEN = "nothing", "the path", "the question", "the velocity", "the fall", "the result"
 MOVES = {"left": (-1, 0), "right": (1, 0), "down": (0, -1), "up": (0, 1)}
 
 
@@ -50,6 +54,7 @@ class State:
     phase: str = "guess"                          # -> "frozen" -> "choose" -> "show", or "failed"; "quit"
     target: tuple[float, float] | None = None     # the guess, wall metres
     kept: str | None = None                       # name of the file with the frozen guess
+    seal: dict | None = None                      # evidence.describe of it when it was written
     trial: Trial | None = None
     no: NotEnough | None = None                   # "failed": why
     unfit: tuple[str, str] | None = None          # why this log gets no score at all: (for the operator, for the class)
@@ -60,6 +65,7 @@ class State:
     step: str = "up"                              # "show": "up", "asked", "told", "down"
     speed: float = 0.25
     dark: bool = False
+    seen: int = 0                                 # SEEN: what of this throw the class has seen at most
 
 
 def begin(rect, capture: bool, origin: str = "", speed: float = 0.25) -> State:
@@ -129,6 +135,8 @@ def _ends(s: State) -> tuple[float, float]:
 
 def _show(s: State, key: str, now: float) -> State:
     s = tick(s, now)
+    if key == "p":
+        return replace(s, phase="choose", play=None, step="up")
     if key in ("1", "4"):
         return replace(s, speed=1 / int(key), play=s.play.at_speed(1 / int(key), now))
     if key == "r" or key == " " and s.step == "down" and s.play.ended(now):
@@ -142,9 +150,12 @@ def _show(s: State, key: str, now: float) -> State:
 
 def tick(s: State, now: float) -> State:
     """At the top, playback has reached its end and stands: that is the moment for the question."""
-    if s.phase == "show" and s.step == "up" and s.play.ended(now):
-        return replace(s, step="down" if s.flight.top is None else "asked")
-    return s
+    if s.phase != "show":
+        return s
+    if s.step == "up" and s.play.ended(now):
+        s = replace(s, step="down" if s.flight.top is None else "asked")
+    seen = 5 if s.step == "down" and s.play.ended(now) else ("up", "asked", "told", "down").index(s.step) + 1
+    return replace(s, seen=max(s.seen, seen))
 
 
 # ---------------------------------------------------------------- what is seen
@@ -209,7 +220,11 @@ def help_lines(s: State, now: float) -> tuple[str, str]:
         return f"no lesson: {s.no}" + dark, ("a record again with the same guess" if s.capture else "") + end
     if s.phase == "choose":
         f, t = s.flight, s.trial.t
-        found = f"part {s.at + 1} of {len(s.parts)}: {t[f.first]:.2f} s to {t[f.stop - 1]:.2f} s   |   "
+        begins, ends = t[f.first], t[f.stop - 1]
+        runs = [r for r in s.trial.runs if r[0] < f.stop and r[1] > f.first]
+        found = f"THE CLASS HAS SEEN {SEEN[s.seen].upper()} of this throw   |   " if s.seen else ""
+        found += (f"part {s.at + 1} of {len(s.parts)}: {begins:.2f} s to {ends:.2f} s, {ends - begins:.2f} s of the "
+                  f"{t[runs[-1][1] - 1] - t[runs[0][0]]:.2f} s measured there   |   ")
         what = f"NO SCORE: {f.why}" if f.top is None else (
             f"free flight, highest measured point at {s.trial.xy[f.top][0]:.2f} m, {s.trial.xy[f.top][1]:.2f} m")
         return found + what + dark, "n next part   left/right start   down/up end   Enter show it to the class" + end
@@ -218,8 +233,9 @@ def help_lines(s: State, now: float) -> tuple[str, str]:
         going = {"asked": "the question: space for the velocity", "told": "space lets it fall"}.get(
             s.step, "playing" if p.running(now) else "at the end: space plays it again" if p.ended(now) else "paused")
         return (f"{p.at(now) - begins:.2f} s   |   speed {p.speed:g}   |   {going}   |   calibration {s.trial.link}"
+                + "   |   ± is only the noise and the time between two pictures" * (words(s, now)[0] == board.HIGHEST)
                 + dark,
-                "space play/pause/next   1 full speed   4 quarter speed   r from the start" + end)
+                "space play/pause/next   1 full speed   4 quarter speed   r from the start   p another part" + end)
     where = "click where the top will be" if s.target is None else f"{s.target[0]:.2f} m, {s.target[1]:.2f} m"
     return (("The guess" if s.capture else "A guess after the throw") + f": {where}" + dark,
             "click again to move it   Enter keeps it" + (", then the camera starts" if s.capture else "") + end)
