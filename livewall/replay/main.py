@@ -115,13 +115,14 @@ def projector(a):
         at = hardware.projector_position(a.display, a.display_pos)
         try:
             w, h = next(d[2:] for d in hardware.displays() if d[:2] == at)
-        except (ValueError, StopIteration):
-            w, h = draw.SIZE
+            screen = f"screen of {w}x{h}"
+        except (ValueError, StopIteration):                           # no known screen starts there
+            (w, h), screen = draw.SIZE, "screen"
         if sys.stdin is None or not sys.stdin.isatty():
             raise Refused("the projector is taken only after a yes at the keyboard")
         try:
-            reply = input(f"Cover the whole screen of {w}x{h} at {at[0]},{at[1]} with the replay? Is it the projector, "
-                          "and does no other program need it now? (y/N) ")
+            reply = input(f"Cover the whole {screen} at {at[0]},{at[1]} with the replay? Is it the projector, and does no "
+                          "other program need it now? (y/N) ")
         except EOFError:
             reply = ""
         if reply.strip().lower() not in ("y", "yes"):

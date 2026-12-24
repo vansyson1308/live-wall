@@ -483,6 +483,13 @@ def test_the_projector_gets_the_picture_without_the_operators_text(monkeypatch, 
     assert "free again" in capsys.readouterr().out and projector_lock.path().read_text() == ""
 
 
+def test_a_size_that_nobody_knows_is_not_said(monkeypatch, tmp_path):
+    """--display-pos may name a place where no known screen starts. The picture is 1280x720 then."""
+    d = Desk(monkeypatch, tmp_path, {1: "q"})
+    assert _run("--example", "--display-pos", "5000,0") == 0
+    assert "whole screen at 5000,0" in d.asked[0] and d.shown[hardware.PROJECTOR][-1][1].shape == (720, 1280, 3)
+
+
 @pytest.mark.parametrize("how, code", [("no", 1), ("no keyboard", 1), ("taken", 2), ("no such screen", 2)])
 def test_the_projector_is_not_taken_without_a_yes(monkeypatch, tmp_path, capsys, how, code):
     d = Desk(monkeypatch, tmp_path, {1: "q"}, reply="n" if how == "no" else "y", tty=how != "no keyboard")
