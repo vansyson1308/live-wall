@@ -123,7 +123,10 @@ def build_parser() -> argparse.ArgumentParser:
     k = sub.add_parser("scale-check", help="are the metres of a calibration right? Compare them with A4 sheets",
                        epilog="Sheets: " + SHEETS)
     k.set_defaults(sheets=SHEETS)
-    k.add_argument("--calib", required=True, metavar="ROOM.JSON", help="file written by `calibrate`; it is not changed")
+    k.add_argument("--calib", default=None, metavar="ROOM.JSON",
+                   help="file written by `calibrate`; it is not changed (default with --run: the visit's last one)")
+    k.add_argument("--out", default=None, metavar="JSON", help="write the numbers to this new file, no picture")
+    _run_folder(k)
     k.add_argument("--webcam", type=int, default=None, metavar="INDEX", help="camera index (default: as calibrated)")
     k.add_argument("--image", default=None, metavar="FILE",
                    help="a still from the camera of the calibration, not moved, instead of the camera")
