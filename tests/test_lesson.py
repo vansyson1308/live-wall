@@ -1,0 +1,584 @@
+"""Unit tests of the lesson "Đoán đỉnh quỹ đạo" (livewall/replay: flight, board, lesson, lesson_main). All throws are
+calculated, the camera and the projector are the simulated ones of test_hardware: nothing here is a measurement."""
+import ast
+import json
+import math
+import re
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+from test_hardware import MARKS_M, Room, _lit, _Nobody, _run, room_file, sim  # noqa: F401 (two of them are fixtures)
+
+from livewall import evidence, hardware, projector_lock
+from livewall.replay import board, draw, flight, glyphs, lesson, lesson_main, timeline
+from livewall.replay.main import EXAMPLE
+from livewall.synth.render import render_clip
+from livewall.synth.scenes import Projectile
+from livewall.synth.suites import CLEAN
+
+ROOT = Path(__file__).resolve().parents[1]
+RECT = {"width_m": 3.0, "height_m": 1.5}
+G = 9.81
+
+
+def _trial(t, xy, seen=None, noise=0.002, seed=0, **room):
+    """A Trial from times and true positions. seen: which rows have a measurement."""
+    t, xy = np.asarray(t, float), np.asarray(xy, float)
+    seen = np.ones(len(t), bool) if seen is None else np.asarray(seen)
+    at = np.where(seen[:, None], xy + np.random.default_rng(seed).normal(0, noise, xy.shape), np.nan)
+    none = np.full(len(t), np.nan)
+    rows = SimpleNamespace(t=t, xy=at, measured=seen, status=["ball" if s else "no ball" for s in seen], marker_t=none,
+                           marker_xy=np.c_[none, none])
+    return timeline.make_trial(rows, {**RECT, **room})
+
+
+def _throw(fps=60, x0=0.6, y0=0.2, vx=1.8, vy=4.4, end=0.85, g=G, ax=0.0):
+    t = np.arange(0, end, 1 / fps)
+    return t, np.c_[x0 + vx * t + ax / 2 * t ** 2, y0 + vy * t - g / 2 * t ** 2]
+
+
+def _hand(fps, s, at=(0.6, 0.2)):
+    """Waves the ball round `at` and ends there."""
+    u = 2 * np.pi * (np.arange(0, s, 1 / fps) - s)
+    return np.c_[at[0] + 0.15 * np.sin(0.7 * u), at[1] + 0.12 * np.sin(0.9 * u)]
+
+
+# ---------------------------------------------------------------- which part is a flight
+@pytest.mark.parametrize("fps", [30, 60])
+def test_the_flight_is_found_between_the_hand_and_the_floor(fps):
+    """Hand, throw, bounce, hand, throw: both flights and the hop after the bounce, the longest first, to one picture."""
+    t, throw = _throw(fps, end=0.95)
+    hop = _throw(fps, *throw[-1], 1.8, 3.0, 0.5)[1]
+    again = _throw(fps, vx=1.2, vy=4.0, end=0.8)[1]
+    parts = [_hand(fps, 1.0), throw, hop, _hand(fps, 1.5), again, _hand(fps, 0.3, again[-1])]
+    ends = np.cumsum([0] + [len(p) for p in parts])
+    trial = _trial(np.arange(ends[-1]) / fps, np.vstack(parts))
+    found = flight.propose(trial)
+    assert len(found) == 3
+    for (a, b), k in zip(found, (1, 4, 2)):
+        assert abs(a - ends[k]) <= 1 and abs(b - ends[k + 1]) <= 2
+        assert flight.examine(trial, a, b).why is None
+    assert all(b <= c for (_, b), (c, _) in zip(sorted(found), sorted(found)[1:]))          # they do not overlap
+
+
+def test_a_ball_that_is_only_carried_is_no_flight():
+    trial = _trial(np.arange(240) / 60, _hand(60, 4.0))
+    assert flight.propose(trial) == ()
+    f = flight.examine(trial, 0, 240)
+    assert f.top is None and "off a parabola" in f.why and f.vi == flight.NOT_FREE
+
+
+@pytest.mark.parametrize("more, why", [
+    ({"g": 7.5}, "7.5 m/s^2 downward"), ({"g": 13.0}, "13.0 m/s^2 downward"), ({"ax": 2.5}, "2.5 m/s^2 sideways"),
+    ({"end": 0.25}, "too few")])
+def test_what_no_free_fall_in_the_plane_of_the_wall_looks_like_is_refused(more, why):
+    """A throw towards the camera seems to fall faster or slower, or to be pushed sideways."""
+    trial = _trial(*_throw(**more))
+    f = flight.examine(trial, 0, len(trial.t))
+    assert why in f.why and f.top is None and f.why.isascii() and f.vi in flight.VI
+    assert flight.propose(trial) == ()
+
+
+def test_the_highest_measured_point_is_a_sample_and_its_reach_covers_the_real_top():
+    held, n = 0, 0
+    for seed in range(60):
+        fps = (30, 60)[seed % 2]
+        t, xy = _throw(fps, vx=1.0 + seed / 30)
+        trial = _trial(t + seed / 7000, xy, seed=seed)
+        f = flight.examine(trial, 0, len(t))
+        assert f.why is None and trial.xy[f.top, 1] == np.nanmax(trial.xy[:, 1])
+        assert f.spread_m >= (1.0 + seed / 30) / fps / 2 * 0.8 and f.spread_s >= trial.frame_s / 2
+        held, n = held + (abs(trial.xy[f.top, 0] - (0.6 + (1.0 + seed / 30) * 4.4 / G)) <= f.spread_m), n + 1
+    assert held >= 0.93 * n                                            # 97 % in the larger simulation of the docstring
+
+
+@pytest.mark.parametrize("gap, ok", [((0.38, 0.52), False), ((0.449, 0.46), False), ((0.3, 0.44), False),
+                                     ((0.47, 0.6), False), ((0.56, 0.66), True), ((0.1, 0.3), True)])
+def test_no_top_when_it_may_be_in_a_gap(gap, ok):
+    """The real top is at 0.449 s. The parabola across the gap would have a top, but nobody measured it."""
+    t, xy = _throw()
+    trial = _trial(t, xy, (t < gap[0]) | (t > gap[1]))
+    f = flight.examine(trial, 0, len(t))
+    assert (f.top is not None) == ok
+    if not ok:
+        assert f.vi == flight.NO_TOP and "both sides of its highest point" in f.why
+
+
+@pytest.mark.parametrize("a, b", [(0.0, 0.42), (0.48, 0.85)])
+def test_no_top_when_the_flight_was_seen_only_before_or_after_it(a, b):
+    t, xy = _throw()
+    trial = _trial(t, xy, (t >= a) & (t <= b))
+    rows = np.flatnonzero((t >= a) & (t <= b))
+    assert flight.examine(trial, int(rows[0]), int(rows[-1]) + 1).vi == flight.NO_TOP
+
+
+def test_time_dots_are_measured_samples_and_gaps_have_none():
+    t, xy = _throw()
+    trial = _trial(t, xy, (t < 0.36) | (t > 0.52))
+    step, rows = flight.time_dots(trial, 0, len(t))
+    assert step == 0.1 and trial.t[list(rows)] == pytest.approx([0, 0.1, 0.2, 0.3, 0.6, 0.7, 0.8])
+    assert not np.isnan(trial.xy[list(rows)]).any()
+    for fps, step in ((30, 0.1), (25, 0.2), (24, 0.5), (50, 0.1)):     # 0.1 s is 2.5 pictures at 25 fps, 2.4 at 24
+        trial = _trial(*_throw(fps))
+        got, rows = flight.time_dots(trial, 0, len(trial.t))
+        assert got == step and np.diff(trial.t[list(rows)]) == pytest.approx(step)
+
+
+# ---------------------------------------------------------------- picture
+def _has(img, colour):
+    return (img == colour).all(axis=2)
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1152, 720), (1920, 1080), (960, 720)])
+@pytest.mark.parametrize("rect", [(0, 0, 3, 1.5), (0.5, 0.4, 2, 2.5)])
+def test_a_click_means_the_metres_that_the_picture_shows_there(size, rect):
+    lay = board.place(rect, size)
+    for xy in ((rect[0], rect[1]), (rect[0] + 1.234, rect[1] + 0.777), (rect[0] + rect[2], rect[1] + rect[3])):
+        uv = lay.px(xy)[0]
+        assert board.clicked(rect, uv, size) == pytest.approx(xy) and board.shows(rect, xy, size)
+        img = board.board(rect, target=xy, size=size)
+        u, v = np.rint(uv).astype(int)
+        assert _has(img, draw.GUESS)[v, u]                             # the cross is where the click was
+    for uv in ((5, 5), (size[0] - 5, size[1] / 2), (size[0] / 3, size[1] - 5), (size[0] / 3, size[1] + 20)):
+        assert board.clicked(rect, uv, size) is None                   # title, graph, legend, the operator's strip
+
+
+def test_the_ball_and_its_height_on_the_right_are_on_one_line():
+    trial = _trial(*_throw())
+    img = board.board(trial.rect, trial=trial, part=(0, len(trial.t)), t=0.3)
+    i = trial.at(0.3).row
+    u, v = np.rint(board.place(trial.rect).px(trial.xy[i])[0]).astype(int)
+    x = board.RIGHT[0] + (board.RIGHT[1] - board.RIGHT[0]) * trial.t[i] / trial.t[-1]
+    white = _has(img, draw.WHITE)
+    assert white[v, u] and white[v, round(x)] and white[v, u + 30:round(x) - 30].all()
+    assert _has(img, draw.PATH)[:, :u + 5].any() and not _has(img, draw.PATH)[110:612, u + 30:850].any()   # no future
+
+
+def test_gaps_stay_open_in_both_panels():
+    t, xy = _throw()
+    trial = _trial(t, xy, (t < 0.5) | (t > 0.7), noise=0)
+    img = board.board(trial.rect, trial=trial, part=(0, len(t)), t=trial.t[-1])
+    u, v = np.rint(board.place(trial.rect).px(xy[36])[0]).astype(int)  # 0.6 s
+    assert not img[v - 15:v + 15, u - 15:u + 15].any()
+    x = round(board.RIGHT[0] + (board.RIGHT[1] - board.RIGHT[0]) * 0.6 / trial.t[-1])
+    assert not img[v - 15:v + 15, x - 15:x + 15].any()
+
+
+def test_everything_the_class_reads_has_letters_and_fits():
+    for f in ("board", "lesson", "flight", "lesson_main"):
+        tree = ast.parse((ROOT / f"livewall/replay/{f}.py").read_text(encoding="utf-8"))
+        words = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        assert not glyphs.missing("".join(w for w in words if not w.isascii() and "\n" not in w))
+    for one in (lesson.TITLE, lesson.QUESTION, lesson.ASK, lesson.NO_SPEED, draw.LOST):
+        assert 24 + glyphs.width(one, 40) < 1276, one
+    for two in (*flight.VI, lesson.OUTSIDE, lesson_main.CUT, lesson_main.FOREIGN, "cách điểm đoán 188 cm (±88 cm)",
+                "Vận tốc thẳng đứng: 12,2 m/s"):
+        assert 24 + glyphs.width(two, 30) < 1276, two
+
+
+# ---------------------------------------------------------------- states
+def _example():
+    return timeline.load(*EXAMPLE)
+
+
+def _shown(trial, target=(1.2, 1.4), capture=True, unfit=None):
+    s = lesson.click(lesson.begin(trial.rect, capture, trial.synthetic), target)
+    s = lesson.loaded(lesson.press(s, "\r", 0), trial, unfit=unfit)
+    return lesson.press(s, "\r", 0)
+
+
+def _play(s, now, until):
+    while now < until:
+        s, now = lesson.tick(s, now), now + 1 / 60
+    return lesson.tick(s, now), now
+
+
+def test_the_whole_order_of_the_lesson():
+    trial = _example()
+    s = lesson.begin(trial.rect, True, True)
+    assert lesson.press(s, "\r", 0).phase == "guess"                   # nothing to freeze yet
+    s = lesson.click(lesson.click(lesson.click(s, (0.5, 0.5)), (1.2, 1.4)), None)          # moved; then a click outside
+    assert s.target == (1.2, 1.4) and not lesson.wall(s, 0).any()
+    s = lesson.press(s, "\r", 0)
+    assert s.phase == "frozen" and lesson.click(s, (0, 0)).target == (1.2, 1.4)            # it is frozen
+    s = lesson.loaded(s, trial)
+    assert s.phase == "choose" and not lesson.wall(s, 0).any()         # the class sees nothing before the choice
+    s = lesson.press(s, "\r", 0)
+    assert s.phase == "show" and lesson.words(s, 0) == (lesson.TITLE,) and not s.play.running(1)
+    s, now = _play(lesson.press(s, " ", 1), 1, 20)
+    top = s.flight.top
+    assert s.step == "asked" and s.play.at(now) == trial.t[top] and s.trial.at(s.play.at(now)).row == top
+    assert lesson.words(s, now) == ("Ở đỉnh, bóng có dừng lại không?",)
+    s = lesson.press(s, " ", now)
+    assert s.step == "told" and lesson.words(s, now) == ("Vận tốc ngang: 2,2 m/s", "Vận tốc thẳng đứng: gần 0")
+    s, now = _play(lesson.press(s, " ", now), now, now + 20)
+    off = 100 * math.dist((1.2, 1.4), trial.xy[top])
+    assert lesson.words(s, now) == ("Điểm cao nhất đo được", f"cách điểm đoán {off:.0f} cm (±11 cm)")
+    again = lesson.press(s, " ", now)
+    assert again.step == "up" and again.play.at(now) == trial.t[s.flight.first] and again.play.running(now)
+    back = lesson.press(s, "r", now)
+    assert back.step == "up" and back.play.at(now + 9) == trial.t[s.flight.first]          # paused at the start
+    new = lesson.press(s, "c", now)
+    assert new == lesson.begin(trial.rect, True, True)                 # nothing of the last throw is left
+
+
+def test_speed_and_pause_do_not_change_what_is_shown():
+    s = _shown(_example())
+    fast = lesson.press(lesson.press(s, "1", 0), " ", 0)
+    slow = lesson.press(s, " ", 0)
+    np.testing.assert_array_equal(lesson.wall(fast, 0.1), lesson.wall(slow, 0.4))
+    held = lesson.press(slow, " ", 0.4)
+    np.testing.assert_array_equal(lesson.wall(held, 99), lesson.wall(slow, 0.4))
+
+
+def test_black_and_quit_work_in_every_phase():
+    trial = _example()
+    guess = lesson.click(lesson.begin(trial.rect, True), (1, 1))
+    for s in (guess, lesson.loaded(guess, trial), _shown(trial),
+              lesson.loaded(guess, None, timeline.NotEnough("why", "Bản ghi quá ngắn"))):
+        dark = lesson.press(s, "b", 1)
+        assert not lesson.wall(dark, 1).any() and not lesson.desk(dark, 1).any() and "BLACK" in lesson.help_lines(dark, 1)[0]
+        assert lesson.press(dark, "b", 1) == s
+        assert lesson.press(s, "q", 1).phase == lesson.press(dark, "\x1b", 1).phase == "quit"
+
+
+def test_the_operator_chooses_the_flight():
+    t, one = _throw()
+    two = _throw(vx=0.9, vy=3.9, end=0.7)[1]
+    parts = [one, _hand(60, 1.0), two]
+    n = [len(p) for p in parts]
+    trial = _trial(np.arange(sum(n)) / 60, np.vstack(parts))
+    s = lesson.loaded(lesson.click(lesson.begin(trial.rect, True), (1, 1)), trial)
+    assert len(s.parts) == 2 and "part 1 of 2" in lesson.help_lines(s, 0)[0]
+    other = lesson.press(s, "n", 0)
+    assert other.flight.first > n[0] and lesson.press(other, "n", 0).flight == s.flight
+    a, b = other.flight.first, other.flight.stop
+    for key, first, stop in (("right", a + 1, b), ("left", a - 1, b), ("down", a, b - 1), ("up", a, min(b + 1, len(trial.t)))):
+        f = lesson.press(other, key, 0).flight
+        assert (f.first, f.stop) == (first, stop)
+    s = other
+    for _ in range(60):                                                # with the hand in it, it is no flight any more
+        s = lesson.press(s, "left", 0)
+    assert s.flight.top is None and "NO SCORE" in lesson.help_lines(s, 0)[0]
+    assert lesson.press(other, "\r", 0).play.start_s == trial.t[a]
+
+
+@pytest.mark.parametrize("case", ["gap", "carried", "outside", "cut"])
+def test_without_a_supported_top_there_is_no_stop_no_question_and_no_score(case):
+    t, xy = _throw(vy=5.6, end=1.1) if case == "outside" else _throw()
+    trial = {"gap": lambda: _trial(t, xy, (t < 0.38) | (t > 0.52)), "carried": lambda: _trial(np.arange(240) / 60, _hand(60, 4)),
+             "outside": lambda: _trial(t, xy + (0, 0.7)), "cut": lambda: _trial(t, xy)}[case]()
+    s = _shown(trial, unfit=("the log ends early", lesson_main.CUT) if case == "cut" else None)
+    why = {"gap": flight.NO_TOP, "carried": flight.NOT_FREE, "outside": lesson.OUTSIDE, "cut": lesson_main.CUT}[case]
+    s, now, said = lesson.press(s, " ", 0), 0.0, set()
+    while not (s.step == "down" and s.play.ended(now)):
+        s, now = lesson.tick(s, now), now + 0.05
+        said.add(lesson.words(s, now))
+        assert now < 30
+    assert said <= {(lesson.TITLE,), (draw.LOST,), ("Chưa đủ dữ liệu", why)} and lesson.words(s, now) == ("Chưa đủ dữ liệu", why)
+    assert not _has(lesson.wall(s, now), board.TOP).any()              # and no point is marked as the highest
+
+
+def test_a_guess_from_after_the_throw_is_called_that_in_every_picture():
+    trial = _example()
+    before, after = _shown(trial), _shown(trial, capture=False)
+    for now in (0, 3):
+        a, b = (lesson.wall(lesson.press(s, " ", 0), now) for s in (before, after))
+        assert (a[620:670, 96:560] != b[620:670, 96:560]).any()
+        a[620:670, 96:560] = b[620:670, 96:560] = 0
+        np.testing.assert_array_equal(a, b)
+    s = lesson.begin(trial.rect, False)
+    assert "after the throw" in lesson.help_lines(s, 0)[0] and lesson.press(_shown(trial, capture=False), "c", 0).phase == "show"
+
+
+def test_velocity_is_that_of_livekinematics_and_near_zero_only_within_the_noise():
+    trial = _example()
+    s = _shown(trial)
+    v = lesson.velocity(s)
+    assert v[0] == trial.v[s.flight.top][0] and v[1] == 0 and 0 < abs(trial.v[s.flight.top][1]) <= G * s.flight.spread_s
+    trial.v.flags.writeable = True
+    trial.v[s.flight.top] = -1.26, 0.9
+    assert lesson.words(lesson.replace(s, step="told"), 0) == ("Vận tốc ngang: 1,3 m/s", "Vận tốc thẳng đứng: 0,9 m/s")
+    short = _trial(*_throw(30, vy=2.2, end=0.45))                      # 7 pictures up to the top: too few for a velocity
+    s = _shown(short)
+    assert s.flight.top is not None and lesson.words(lesson.replace(s, step="told"), 0) == (lesson.NO_SPEED,)
+
+
+def test_a_failed_recording_can_be_repeated_with_the_same_guess_only_while_nothing_was_shown():
+    s = lesson.press(lesson.click(lesson.begin(RECT_, True), (1, 1)), "\r", 0)
+    s = lesson.replace(s, kept="guess1.json")
+    failed = lesson.loaded(s, None, timeline.NotEnough("no ball", "Không đo được vị trí nào của bóng"))
+    np.testing.assert_array_equal(lesson.wall(failed, 0), draw.refusal("Không đo được vị trí nào của bóng"))
+    again = lesson.press(failed, "a", 0)
+    assert (again.phase, again.kept, again.target) == ("frozen", "guess1.json", (1, 1))
+    assert lesson.press(failed, "c", 0).kept is None
+    for s in (lesson.loaded(again, _example()), lesson.press(lesson.loaded(again, _example()), "\r", 0)):
+        assert lesson.press(s, "a", 0).phase == s.phase                # the operator has seen the path: a new guess
+
+
+RECT_ = (0.0, 0.0, 3.0, 1.5)
+
+
+# ---------------------------------------------------------------- the guess's file
+def _guess(path, target, trial, calib, **change):
+    who = {"session": "s", "trial": trial}
+    path.write_text(json.dumps({**lesson_main.guess_file(target, who, calib), **change}))
+    return path
+
+
+def test_only_the_guess_of_this_throw_and_this_calibration_is_used(tmp_path):
+    calib, other = EXAMPLE[1], tmp_path / "other.json"
+    other.write_text("{}")
+    log = {"trial": "t1"}
+    good = _guess(tmp_path / "g1.json", (1.25, 0.8), "t1", calib)
+    assert lesson_main.guess_of(good, log, calib) == ((1.25, 0.8), None)
+    wrong = {"of another throw": (_guess(tmp_path / "g2.json", (1, 1), "t2", calib), log, calib),
+             "another calibration": (good, log, other), "is the guess of": (good, None, calib),
+             "no guess from before": (_guess(tmp_path / "g3.json", (1, 1), "t1", calib, made="afterwards"), log, calib),
+             "KeyError": (_guess(tmp_path / "g4.json", (1, 1), "t1", calib, calibration={}), log, calib),
+             "FileNotFoundError": (tmp_path / "g5.json", log, calib)}
+    for why, args in wrong.items():
+        target, said = lesson_main.guess_of(*args)
+        assert target is None and why in said, why
+
+
+# ---------------------------------------------------------------- the whole lesson, with a simulated camera
+class Stage(Room):
+    """test_hardware's room, and an operator at the lesson's window. picture(t, projector frame) gets the time since the
+    camera was opened. operator: a generator that yields the next key, a click as (u, v), or None for doing nothing."""
+    NAMES = {"\r": 13, "left": 0xFF51, "up": 0xFF52, "right": 0xFF53, "down": 0xFF54}
+
+    def __init__(self, monkeypatch, picture, operator, ends, **more):
+        """ends: how many camera pictures each recording has until q."""
+        super().__init__(monkeypatch, lambda t, out: picture(t - self.opened / 60, out), frames=10 ** 6, **more)
+        self.opened, self.ends, self.now, self.seen, self.mouse = 0, list(ends), 100.0, [], None
+        self.desk = self.beamer = None                                 # what the two windows show now
+        self.operator = operator(self)
+        monkeypatch.setattr(lesson_main, "clock", self._time)
+        monkeypatch.setattr(cv2, "waitKeyEx", self._key_ex)
+        monkeypatch.setattr(cv2, "setMouseCallback", self._mouse)
+        monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+        monkeypatch.setattr("builtins.input", self._answer)
+        self.questions, self.reply = [], "y"
+
+    def _answer(self, question):
+        self.questions.append(question)
+        return self.reply
+
+    def _time(self):
+        return self.now
+
+    def _mouse(self, name, f, *_):
+        self.mouse = f
+
+    def _open(self, index):
+        self.opened = self.i
+        self.keys[self.i + self.ends.pop(0)] = "q"
+        return super()._open(index)
+
+    def _show(self, name, img):
+        super()._show(name, img)
+        self.events.append(("show", name))
+        if name == lesson_main.OPERATOR:
+            self.desk = img.copy()
+        if name == hardware.PROJECTOR:
+            self.beamer = img.copy()
+
+    def _key_ex(self, ms):
+        self.now += max(ms, 5) / 1000
+        act = next(self.operator)
+        if isinstance(act, tuple):
+            self.mouse(cv2.EVENT_LBUTTONDOWN, *act, 0, None)
+            return -1
+        return -1 if act is None else self.NAMES.get(act) or ord(act)
+
+
+@pytest.fixture(scope="module")
+def film(sim):
+    """picture(t, projector frame): one second of empty wall, then a ball that flies and lies where it fell. empty: no
+    ball at all. top: the highest point, in the metres of the room file."""
+    wall = [f.image for f in render_clip(_Nobody(), sim.cam, 60.0, CLEAN, 11)][:20]
+    scene = Projectile("throw", 1.0, x0=0.9, y0=0.7, vx=2.0, vy=4.2, t0=0.0, floor=0.3)
+    ball = [f.image for f in render_clip(scene, sim.cam, 60.0, CLEAN, 11)]
+
+    def picture(t, out):
+        i = round(t * 60)
+        return _lit(wall[i % 20] if i < 60 else ball[min(i - 60, len(ball) - 1)], out, sim, 1.5)
+    top = scene.pos(np.array([4.2 / G]))[0] - (0.5, 0.4)               # the marks begin there: wall metres of the room
+    return SimpleNamespace(picture=picture, empty=lambda t, out: _lit(wall[round(t * 60) % 20], out, sim, 1.5), top=top)
+
+
+@pytest.fixture
+def visit(room_file, tmp_path):
+    """A visit's folder with a calibration."""
+    folder = tmp_path / "visit"
+    folder.mkdir()
+    (folder / "room1.json").write_bytes(room_file.read_bytes())
+    evidence.write_manifest(folder / "room1.json", "calibration", session="visit")
+    return folder
+
+
+def _json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _wait(stage, s):
+    for _ in range(round(s / 0.03) + 1):
+        yield None
+
+
+def _uv(rect, xy):
+    return tuple(int(round(v)) for v in board.place(rect).px(xy)[0])
+
+
+def test_the_whole_lesson_twice(visit, film, monkeypatch, capsys):
+    """Guess, throw, choose, watch, once more. The files, the windows and the two pictures are checked on the way."""
+    rect = timeline.rect_of(hardware.read_room(visit / "room1.json"))
+    first, second = (float(film.top[0]) + 0.3, float(film.top[1])), (0.5, 0.5)
+    pictures = {}
+
+    def operator(st):
+        yield (400, 30)                                                # the title: no place on the wall
+        yield "\r"
+        assert not list(visit.glob("guess*"))
+        yield _uv(rect, (2.0, 1.0))
+        yield _uv(rect, first)
+        yield None
+        pictures["guess"] = st.desk
+        assert ("open", hardware.PROJECTOR) not in st.events           # nothing on the projector before the throw
+        yield "\r"
+        # ---- recorded
+        assert st.released == 1 and st.events[-1] != ("show", hardware.LAPTOP)
+        kept = _json(visit / "guess1.json")
+        assert kept["apex_m"] == pytest.approx(first, abs=0.006) and kept["made"] == "before"
+        assert not st.beamer.any()                                     # black while the operator chooses
+        pictures["choose"] = st.desk
+        yield "\r"
+        yield None
+        yield " "
+        yield from _wait(st, 4)                                        # a quarter of the speed: up to the top
+        pictures["asked"] = st.beamer
+        yield " "
+        yield None
+        pictures["told"] = st.beamer
+        yield " "
+        yield from _wait(st, 6)
+        pictures["end"] = st.beamer
+        yield "c"
+        yield None
+        assert not st.beamer.any()                                     # the guess is not on the wall
+        yield _uv(rect, second)
+        yield "\r"
+        # ---- recorded
+        yield "\r"
+        yield None
+        yield "q"
+
+    stage = Stage(monkeypatch, film.picture, operator, ends=[125, 125])
+    assert _run("lesson", "--run", str(visit), "--display", "1", "--motion-to-photon-ms", "60") == 0
+    assert sorted(p.name for p in visit.iterdir()) == sorted(
+        ["room1.json", "room1.json.manifest.json"]
+        + [f"{s}{n}.{e}" for n in (1, 2) for s, e in (("guess", "json"), ("lesson", "json"), ("positions", "csv"),
+                                                      ("positions", "csv.manifest.json"))])
+    trials = []
+    for n, target in ((1, first), (2, second)):
+        guess, log = _json(visit / f"guess{n}.json"), _json(visit / f"positions{n}.csv.manifest.json")
+        bound = _json(visit / f"lesson{n}.json")
+        assert guess["trial"] == log["trial"] == bound["trial"] and guess["utc"] <= log["started_utc"]
+        assert guess["session"] == log["session"] == bound["session"] == "visit"
+        assert guess["apex_m"] == pytest.approx(target, abs=0.006)
+        assert guess["calibration"] == log["calibration"] == bound["calibration"] == evidence.describe(visit / "room1.json")
+        assert bound["guess"] == evidence.describe(visit / f"guess{n}.json")
+        assert bound["log"] == evidence.describe(visit / f"positions{n}.csv") == log["file"]
+        trials.append(guess["trial"])
+    assert trials[0] != trials[1]
+    out = capsys.readouterr().out
+    assert len(stage.questions) == 1 and "for the lesson" in stage.questions[0] and "projector is free again" in out
+    names = [e for e in stage.events if e[0] in ("open", "close", "camera")]
+    for k in [i for i, e in enumerate(names) if e[0] == "camera"]:     # each recording has the projector for itself
+        assert names[k - 2:k] in ([("open", hardware.LAPTOP), ("open", hardware.PROJECTOR)],
+                                  [("open", hardware.PROJECTOR), ("open", hardware.LAPTOP)])
+        before = names[:k - 2]
+        for w in (hardware.PROJECTOR, lesson_main.OPERATOR):
+            assert before.count(("open", w)) <= before.count(("close", w))
+    # what the lesson says is right for this throw
+    trial = timeline.load(visit / "positions1.csv", visit / "room1.json")
+    f = flight.examine(trial, *flight.propose(trial)[0])
+    assert abs(trial.xy[f.top] - film.top).max() < 0.06 + f.spread_m and abs(trial.xy[f.top, 1] - film.top[1]) < 0.02
+    s = lesson.replace(_shown(trial, tuple(_json(visit / "guess1.json")["apex_m"])), step="asked")
+    np.testing.assert_array_equal(pictures["asked"], lesson.wall(lesson.replace(s, play=s.play.seek(1e9, 0)), 0))
+    assert (pictures["told"] != pictures["asked"]).any() and _has(pictures["end"], board.TOP).any()
+    assert 24 <= 100 * math.dist(first, trial.xy[f.top]) <= 36 and not _has(pictures["asked"], (0, 255, 0)).any()
+
+
+def _session(monkeypatch, film, run):
+    """What `run` prints, writes and shows while the camera is open, without the names of files."""
+    shown = []
+
+    def operator(st):
+        yield (400, 400)
+        yield "\r"
+        while True:
+            yield from _wait(st, 1.2)
+            yield "q"
+    stage = Stage(monkeypatch, film.picture, operator, ends=[110])
+    show = stage._show
+
+    def keep(name, img):
+        if len(stage.events) and any(e[0] == "camera" for e in stage.events) and not stage.released:
+            shown.append((name, img.copy()))
+        show(name, img)
+    monkeypatch.setattr(cv2, "imshow", keep)
+    run()
+    return shown, stage
+
+
+def test_the_recording_is_that_of_app_projector_unchanged(visit, film, monkeypatch, capsys):
+    """The same text, the same log, the same pictures on both screens as `app --projector --log-positions`."""
+    room = str(visit / "room1.json")
+    plain, a = _session(monkeypatch, film, lambda: _run(
+        "app", "--projector", room, "--log-positions", str(visit / "x.csv"), "--display", "1", "--motion-to-photon-ms",
+        "60"))
+    said = capsys.readouterr().out
+    in_lesson, b = _session(monkeypatch, film, lambda: _run(
+        "lesson", "--run", str(visit), "--display", "1", "--motion-to-photon-ms", "60"))
+    out = capsys.readouterr().out
+    assert len(plain) == len(in_lesson) > 150
+    for (n, x), (m, y) in zip(plain, in_lesson):
+        assert n == m and (x == y).all()
+    assert (visit / "x.csv").read_bytes() == (visit / "positions1.csv").read_bytes()
+    assert a.asked == b.asked
+    tidy = [ln for ln in said.replace("x.csv", "positions1.csv").splitlines() if ln and "ms" not in ln.split("|")[0]]
+    assert len(tidy) > 5 and all(ln in out for ln in tidy)
+    x, y = _json(visit / "x.csv.manifest.json"), _json(visit / "positions1.csv.manifest.json")
+    for m in (x, y):
+        for k in ("session", "trial", "started_utc", "written_utc", "file"):
+            m.pop(k)
+    assert x == y
+
+
+def test_a_recording_without_a_ball_can_be_done_again_with_the_same_guess(visit, film, monkeypatch):
+    def operator(st):
+        yield (300, 400)
+        yield "\r"
+        yield None
+        why = "Không đo được vị trí nào của bóng"
+        np.testing.assert_array_equal(st.beamer, draw.refusal(why))
+        yield "a"
+        yield "\r"
+        yield None
+        assert _has(st.beamer, draw.GUESS).any()                       # the throw is shown, with the guess
+        yield from _wait(st, 1.2)
+        yield "q"
+    stage = Stage(monkeypatch, lambda t, out: (film.picture if stage.released else film.empty)(t, out), operator,
+                  ends=[60, 125])
+    assert _run("lesson", "--run", str(visit), "--display", "1") == 0
+    assert not (visit / "guess2.json").exists() and not stage.ends
+    trial = _json(visit / "guess1.json")["trial"]
+    for n in (1, 2):
+        assert _json(visit / f"positions{n}.csv.manifest.json")["trial"] == trial
+        assert _json(visit / f"lesson{n}.json")["guess"] == evidence.describe(visit / "guess1.json")

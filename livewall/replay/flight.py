@@ -137,7 +137,7 @@ def examine(trial: Trial, first: int, stop: int) -> Flight:
 def time_dots(trial: Trial, first: int, stop: int) -> tuple[float, tuple[int, ...]]:
     """(step in s, rows): the measurements nearest to equal steps of the original time. A step without one, in a gap, is
     left out: nothing is filled in. The step is 0.1 s, or longer if the camera's pictures do not fit into that."""
-    step = next((s for s in (0.1, 0.2, 0.5) if abs(s / trial.frame_s - round(s / trial.frame_s)) < 0.2), 1.0)
+    step = next((s for s in (0.1, 0.2, 0.5) if abs(s / trial.frame_s - round(s / trial.frame_s)) < 0.15), 1.0)
     rows = first + np.flatnonzero(~np.isnan(trial.xy[first:stop, 0]))
     due = np.arange(trial.t[first], trial.t[stop - 1] + step / 2, step)
     near = rows[abs(trial.t[rows][None] - due[:, None]).argmin(axis=1)]
