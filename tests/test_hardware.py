@@ -3,8 +3,10 @@ fake cv2 whose camera sees what the commands show on the projector window, a mot
 import copy
 import csv
 import ctypes
+import hashlib
 import io
 import json
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -95,6 +97,30 @@ def _run(*args):
     with pytest.raises(SystemExit) as e:
         main(list(args))
     return e.value.code
+
+
+def _ends(monkeypatch, room, how, at):
+    """The session in this room ends like this in camera frame `at`: a key, a window, the camera, Ctrl-C or a bug."""
+    key = room._key
+
+    def wait(ms):
+        if room.i == at and how in ("ctrl+c", "crash"):
+            raise KeyboardInterrupt if how == "ctrl+c" else RuntimeError("a bug")
+        return key(ms)
+    monkeypatch.setattr(cv2, "waitKey", wait)
+    room.keys.update({at: "q"} if how == "q" else {})
+    room.close.update({at: hardware.PROJECTOR} if how == "window" else {})
+    room.left = at if how == "camera" else room.left
+
+
+def _code(how, *args):
+    if how != "crash":
+        return _run(*args)
+    with pytest.raises(RuntimeError, match="a bug"):
+        main(list(args))
+
+
+ENDS = {"q": 0, "window": 0, "camera": 1, "ctrl+c": 130, "crash": None}
 
 
 @pytest.fixture(scope="module")
@@ -209,18 +235,16 @@ def test_calibrate_takes_no_picture_of_the_pattern_before(sim, monkeypatch):
     (lambda t, out: np.full((540, 960, 3), 80, np.uint8), 40, "the camera stopped")])
 def test_calibrate_refuses_and_writes_nothing(monkeypatch, tmp_path, capsys, picture, frames, why):
     room = Room(monkeypatch, picture, frames=frames)
-    f = tmp_path / "r.json"
-    f.write_text("the last good one")
-    assert _run("calibrate", "--out", str(f)) == 1
+    assert _run("calibrate", "--out", str(tmp_path / "r.json")) == 1
     err = capsys.readouterr().err
     assert why in err and "wide angle" in err and "--settle-ms 500" in err
-    assert f.read_text() == "the last good one" and room.released == 1
+    assert not any(tmp_path.iterdir()) and room.released == 1
 
 
 def test_calibrate_checks_before_the_camera_opens(monkeypatch, tmp_path, capsys):
     for args, why in ((["--out", str(tmp_path / "no" / "r.json")], "no folder"),
                       (["--marks-m", "3,0"], "width and a height"),
-                      (["--out", str(tmp_path)], f"cannot write {tmp_path}"),
+                      (["--out", str(tmp_path)], f"{tmp_path} is there already"),
                       (["--marks-px", "0,0,9,9,0,9,9,0"], "crossed, mirrored"),
                       (["--display", "2"], "no screen 2")):
         room = Room(monkeypatch, None)
@@ -229,6 +253,37 @@ def test_calibrate_checks_before_the_camera_opens(monkeypatch, tmp_path, capsys)
     monkeypatch.setattr(app, "gui_problem", lambda *a, **k: "this OpenCV build has no GUI support")
     monkeypatch.setattr(hardware, "displays", lambda: (_ for _ in ()).throw(AssertionError()))
     assert _run("calibrate", "--out", str(tmp_path / "r.json")) == 2 and "pip install" in capsys.readouterr().err
+
+
+def test_calibrate_does_not_write_over_an_earlier_calibration(sim, monkeypatch, tmp_path, capsys):
+    """Refused before a window or the camera opens. A name that is taken while the patterns run: both files stay."""
+    old, stale, late = tmp_path / "old.json", tmp_path / "stale.json", tmp_path / "late.json"
+    old.write_text("the calibration of this morning")
+    stale.symlink_to(tmp_path / "elsewhere.json")
+    px = ",".join(f"{v:.2f}" for v in sim.cam.to_img(MARKS_M).ravel())
+    for out in (old, stale):
+        room = Room(monkeypatch, None)
+        assert _run("calibrate", "--out", str(out), "--marks-px", px) == 2
+        assert "is not overwritten" in capsys.readouterr().err and not any(
+            e[0] in ("camera", "open") for e in room.events)
+    picture = _patterns(sim)
+    room = Room(monkeypatch, lambda t, out: (late.exists() or late.write_text("theirs")) and picture(t, out))
+    assert _run("calibrate", "--out", str(late), "--marks-px", px) == 1 and room.released == 1
+    got, (kept,) = capsys.readouterr(), tmp_path.glob("late.kept-*.json")
+    assert late.read_text() == "theirs" and hardware.read_room(kept)["image_size"] == [960, 540]
+    assert str(kept) in got.err and "saved" not in got.out and old.read_text() == "the calibration of this morning"
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(["late.json", kept.name, "old.json", "stale.json"])
+
+
+@pytest.mark.parametrize("how, code", [("window", 1), ("camera", 1), ("ctrl+c", 130), ("crash", 1), ("full disk", 1)])
+def test_calibrate_gives_camera_and_windows_back_and_leaves_no_half_file(sim, monkeypatch, tmp_path, capsys, how, code):
+    room, px = Room(monkeypatch, _patterns(sim)), ",".join(f"{v:.2f}" for v in sim.cam.to_img(MARKS_M).ravel())
+    _ends(monkeypatch, room, how, 100)
+    if how == "full disk":
+        monkeypatch.setattr(evidence.os, "fsync", lambda fd: (_ for _ in ()).throw(OSError(28, "No space left")))
+    assert _run("calibrate", "--out", str(tmp_path / "room.json"), "--marks-px", px) == code
+    assert room.released == 1 and not any(tmp_path.iterdir()) and "saved" not in capsys.readouterr().out
+    assert {("close", hardware.PROJECTOR), ("close", hardware.LAPTOP)} <= set(room.events)
 
 
 def test_calibrate_refuses_when_pictures_come_late(sim, monkeypatch, tmp_path, capsys):
@@ -302,10 +357,10 @@ def test_marks_clicked_from_another_corner_are_refused():
 
 
 def test_a_mark_outside_the_picture_is_refused(sim, monkeypatch, tmp_path, capsys):
-    px, f = sim.cam.to_img(MARKS_M), tmp_path / "r.json"
+    px = sim.cam.to_img(MARKS_M)
     right, up = 959.6 - px[:, 0].max(), -0.4 - px[:, 1].min()
-    for shift, code in (([0, 0], 0), ([right, 0], 1), ([0, up], 1)):
-        f.unlink(missing_ok=True)
+    for i, (shift, code) in enumerate((([0, 0], 0), ([right, 0], 1), ([0, up], 1))):
+        f = tmp_path / f"r{i}.json"
         room = Room(monkeypatch, _patterns(sim))
         marks = ",".join(f"{v:.3f}" for v in (px + shift).ravel())
         assert _run("calibrate", "--out", str(f), "--marks-px", marks) == code
@@ -738,12 +793,22 @@ def test_a_full_disk_ends_the_log_and_not_the_projector(room_file, tmp_path, mon
     said = []
     lines = hardware.ProjectorView.lines
     monkeypatch.setattr(hardware.ProjectorView, "lines", lambda v: said.append(lines(v)) or said[-1])
-    assert _run("app", "--projector", str(room_file), "--log-positions", str(f)) == 0 and room.i == 60
-    rows, out = _rows(f), capsys.readouterr().out
+    assert _run("app", "--projector", str(room_file), "--log-positions", str(f)) == 1 and room.i == 60
+    rows, (out, err) = _rows(f), capsys.readouterr()
     assert 5 < len(rows) < 60 and f.read_bytes().endswith(b"\n") and None not in rows[-1].values()
     why = f"WARNING: the position log {f} ends after {len(rows)} rows: the disk is full"
-    assert why in out and "saved" not in out and "marker on 0 of 60 frames" in out
+    assert why in out and "saved" not in out and "marker on 0 of 60 frames" in out and f"refused: {why[9:]}" in err
     assert why in said[-1] and why not in said[0]                          # in the laptop's window, from then on
+
+
+def test_a_position_log_whose_name_is_taken_in_the_meantime_keeps_the_throw(room_file, tmp_path, monkeypatch, capsys):
+    """Another program made the file between the check and the first picture. The ball is thrown once."""
+    f = tmp_path / "p.csv"
+    room = Room(monkeypatch, lambda t, out: (f.exists() or f.write_text("theirs")) and _still(), keys={60: "q"})
+    assert _run("app", "--projector", str(room_file), "--log-positions", str(f)) == 1 and room.i == 60
+    (out, err), (kept,) = capsys.readouterr(), tmp_path.glob("p.kept-*.csv")
+    assert f.read_text() == "theirs" and len(_rows(kept)) == 60 and evidence.manifest_of(kept)["complete"] is True
+    assert f"saved {kept}: 60 rows" in out and f"refused: another program made {f}" in err and str(kept) in err
 
 
 def test_a_disk_that_is_full_from_the_start_leaves_no_file(tmp_path, monkeypatch, capsys):
@@ -755,6 +820,15 @@ def test_a_disk_that_is_full_from_the_start_leaves_no_file(tmp_path, monkeypatch
             log.add(i / 60, _state())
         log.close()
         assert "ends after 0 rows: the disk is full" in capsys.readouterr().out and not any(tmp_path.iterdir())
+
+
+def test_a_session_whose_position_log_was_not_saved_is_no_success(room_file, tmp_path, monkeypatch, capsys):
+    """A script, or somebody who looks at the exit code, must see that the throw is not on the disk."""
+    monkeypatch.setattr(hardware, "open", lambda *a, **k: _FullDisk(open(*a, **k), 0), raising=False)
+    room = Room(monkeypatch, lambda t, out: _still(), keys={20: "q"})
+    f = tmp_path / "p.csv"
+    assert _run("app", "--projector", str(room_file), "--log-positions", str(f)) == 1 and room.i == 20
+    assert "ends after 0 rows: the disk is full" in capsys.readouterr().err and not f.exists()
 
 
 @pytest.mark.parametrize("gone, why", [
@@ -905,11 +979,19 @@ def test_g2g_headless_on_a_recorded_clip(tmp_path, monkeypatch, capsys):
 
 
 def test_g2g_log_is_checked_before_the_camera_opens(monkeypatch, tmp_path, capsys):
-    """It is written after the last press: too late to find out. The check itself leaves nothing behind."""
-    for log, why in ((tmp_path, f"cannot write {tmp_path}"), (tmp_path / "no" / "p.json", "there is no folder")):
+    """It is written after the last press: too late to find out. The check itself leaves nothing behind. A link to a
+    file that is not there counts as taken, and so does what a session that was killed left behind."""
+    left, stale = tmp_path / "left.json", tmp_path / "stale.json"
+    hardware.unfinished(left).write_text("the presses of a session that was killed")
+    stale.symlink_to(tmp_path / "elsewhere.json")
+    before = sorted(p.name for p in tmp_path.iterdir())
+    for log, why in ((tmp_path, "is there already"), (tmp_path / "no" / "p.json", "there is no folder"),
+                     (stale, "is not overwritten"),
+                     (left, "left.unfinished.json is left from a session that did not end")):
         room = _led_room(monkeypatch, lambda i: False, frames=5)
         assert _run("app", "--g2g", "--led-roi", "400,200,40,40", "--log", str(log)) == 2
-        assert why in capsys.readouterr().err and not any(e[0] == "camera" for e in room.events)
+        assert why in capsys.readouterr().err and not any(e[0] in ("camera", "open") for e in room.events)
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
     old, new = tmp_path / "old.json", tmp_path / "new.json"
     old.write_text("the last one")
     for f in (old, new):
@@ -930,25 +1012,229 @@ def test_g2g_log_is_checked_before_the_camera_opens(monkeypatch, tmp_path, capsy
     assert open(new).read() == "not ours"
 
 
-@pytest.mark.parametrize("roi, room, code", [
-    ("5000,10,40,40", {}, 2), ("400,200,40,40", {"frames": 0}, 1), ("400,200,40,40", {"frames": 30}, 1),
-    ("400,200,40,40", {"keys": {20: "ctrl+c"}}, 130), ("400,200,40,40", {"keys": {20: "q"}}, 0)],
-    ids=["region_outside", "no_picture", "camera_stops", "ctrl_c", "q"])
-def test_g2g_log_of_the_last_film_survives_a_start_without_a_press(monkeypatch, tmp_path, capsys, roi, room, code):
-    old, new = tmp_path / "old.json", tmp_path / "new.json"
-    old.write_text("the presses of the film just made")
-    for log in (old, new):
-        r = _led_room(monkeypatch, lambda i: False, **room)
-        key = r._key
+@pytest.mark.parametrize("how, code", [*ENDS.items(), ("no picture", 1), ("region", 2)])
+def test_a_start_without_a_press_leaves_no_file(monkeypatch, tmp_path, capsys, how, code):
+    """It would be in the way of the same command. Camera and windows are given back in every case."""
+    room = _led_room(monkeypatch, lambda i: False)
+    _ends(monkeypatch, room, "camera" if how == "no picture" else how, 0 if how == "no picture" else 20)
+    roi = "5000,10,40,40" if how == "region" else "400,200,40,40"
+    assert _code(how, "app", "--g2g", "--led-roi", roi, "--log", str(tmp_path / "p.json")) == code
+    assert "nothing is written" in capsys.readouterr().out and not any(tmp_path.iterdir())
+    assert room.released == 1 and {("close", hardware.PROJECTOR), ("close", hardware.LAPTOP)} <= set(room.events)
 
-        def wait(ms):
-            if r.keys.get(r.i) == "ctrl+c":
-                raise KeyboardInterrupt
-            return key(ms)
-        monkeypatch.setattr(cv2, "waitKey", wait)
-        assert _run("app", "--g2g", "--led-roi", roi, "--log", str(log)) == code
-        assert "nothing is written" in capsys.readouterr().out and r.released == 1
-    assert old.read_text() == "the presses of the film just made" and not new.exists()
+
+@pytest.mark.parametrize("how, code", ENDS.items())
+def test_the_presses_are_saved_however_the_session_ends(monkeypatch, tmp_path, capsys, how, code):
+    """The checkpoint holds every press that has ended, one frame later, and is gone when the log itself is there. The
+    manifest says whether the session came to its end."""
+    log, part, start = tmp_path / "p.json", tmp_path / "p.unfinished.json", (60, 100, 140)
+    room, held = _led_room(monkeypatch, lambda i: any(s <= i < s + 10 for s in start)), {}
+    get, on_disk = room.grab, lambda: len(json.loads(part.read_text())["presses"]) if part.exists() else 0
+    monkeypatch.setattr(room, "grab", lambda: held.update({room.i: on_disk()}) or get())     # before the next picture
+    _ends(monkeypatch, room, how, 145)                                                        # the LED is on
+    assert _code(how, "app", "--g2g", "--led-roi", "400,200,40,40", "--log", str(log)) == code
+    assert [held[i] for i in (69, 70, 109, 110, 144)] == [0, 1, 1, 2, 2]
+    assert len(json.loads(log.read_text())["presses"]) == 3
+    assert set(tmp_path.iterdir()) == {log, evidence.manifest_path(log)}
+    m, why = evidence.manifest_of(log), {"q": None, "window": None, "camera": "the camera stopped"}
+    assert m["complete"] == (how in ("q", "window")) and (m["problem"] is None) == m["complete"]
+    assert (why.get(how, "broken off") or "") in (m["problem"] or "")
+    assert f"saved {log}" in capsys.readouterr().out and room.released == 1
+    assert {("close", hardware.PROJECTOR), ("close", hardware.LAPTOP)} <= set(room.events)
+
+
+def test_ctrl_c_again_while_the_presses_are_saved_loses_none(monkeypatch, tmp_path, capsys):
+    log, link = tmp_path / "p.json", evidence.os.link
+    room = _led_room(monkeypatch, lambda i: 60 <= i < 70 or 100 <= i < 110)
+    _ends(monkeypatch, room, "ctrl+c", 150)
+    monkeypatch.setattr(evidence.os, "link", lambda *a: monkeypatch.setattr(evidence.os, "link", link) or (
+        _ for _ in ()).throw(KeyboardInterrupt))
+    assert _run("app", "--g2g", "--led-roi", "400,200,40,40", "--log", str(log)) == 130 and room.released == 1
+    (out, err), (kept,) = capsys.readouterr(), tmp_path.glob("p.kept-*.json")
+    assert len(json.loads(kept.read_text())["presses"]) == 2 and f"the whole result is in {kept}" in err
+    assert "no manifest was written" not in out and not log.exists()
+
+
+def test_a_second_session_does_not_write_over_the_presses_of_the_first(monkeypatch, tmp_path, capsys):
+    log, roi = tmp_path / "p.json", ["--led-roi", "400,200,40,40"]
+    _led_room(monkeypatch, lambda i: 60 <= i < 70 or 100 <= i < 110, keys={150: "q"})
+    assert _run("app", "--g2g", *roi, "--log", str(log)) == 0
+    first = log.read_bytes()
+    room = _led_room(monkeypatch, lambda i: 60 <= i < 70, keys={150: "q"})
+    assert _run("app", "--g2g", *roi, "--log", str(log)) == 2 and log.read_bytes() == first
+    assert "is not overwritten" in capsys.readouterr().err and not any(e[0] in ("camera", "open") for e in room.events)
+
+
+def test_a_name_that_is_taken_during_the_session_keeps_both(monkeypatch, tmp_path, capsys):
+    log = tmp_path / "p.json"
+    room = _led_room(monkeypatch, lambda i: i == 120 and log.write_text("theirs") and False or 60 <= i < 70,
+                     keys={150: "q"})
+    assert _run("app", "--g2g", "--led-roi", "400,200,40,40", "--log", str(log)) == 1 and room.released == 1
+    got, (kept,) = capsys.readouterr(), tmp_path.glob("p.kept-*.json")
+    assert log.read_text() == "theirs" and len(json.loads(kept.read_text())["presses"]) == 1 and str(kept) in got.out
+    assert "is there already" in got.err
+
+
+@pytest.mark.parametrize("full_from, held", [(1, 0), (3, 2)])
+def test_a_full_disk_loses_no_press_that_was_on_it(monkeypatch, tmp_path, capsys, full_from, held):
+    """The window says so while there is time to do something. What the disk took stays readable."""
+    log, synced, sync = tmp_path / "p.json", [], evidence.os.fsync
+
+    def fsync(fd):
+        synced.append(fd)
+        if len(synced) >= full_from:
+            raise OSError(28, "No space left on device")
+        sync(fd)
+    monkeypatch.setattr(evidence.os, "fsync", fsync)
+    said, lines = [], hardware.G2GView.lines
+    monkeypatch.setattr(hardware.G2GView, "lines", lambda v: said.append(" ".join(lines(v))) or lines(v))
+    room = _led_room(monkeypatch, lambda i: any(s <= i < s + 10 for s in (60, 100, 140, 180)), keys={220: "q"})
+    assert _run("app", "--g2g", "--led-roi", "400,200,40,40", "--log", str(log)) == 1 and room.released == 1
+    got, files = capsys.readouterr(), {p.name: p.read_text() for p in tmp_path.iterdir()}
+    assert "4 presses answered" in got.out and "No space left" in got.out and "saved" not in got.out
+    assert "No space left" in said[-1] and "No space left" not in said[0]
+    if not held:
+        assert files == {}
+    else:
+        d = json.loads(files.pop("p.unfinished.json"))
+        assert files == {} and len(d["presses"]) == held and d["unfinished"] is True and "p.unfinished.json" in got.out
+
+
+def test_a_disk_that_is_slow_and_fails_says_both(monkeypatch, tmp_path):
+    now = [0.0]
+    monkeypatch.setattr(hardware, "clock", lambda: now[0])
+
+    def fsync(fd):
+        now[0] = 0.5
+        raise OSError(5, "I/O error")
+    monkeypatch.setattr(evidence.os, "fsync", fsync)
+    view = hardware.G2GView((80, 40, 30, 30), tmp_path / "p.json")
+    view.presses, view._new = [{"t": 0.0, "counts": True, "lit_s": 0.1}], True
+    view.shown(0, None)
+    assert "the last press is not in p.unfinished.json: " in view.problem and "needed 500 ms" in view.problem
+
+
+@pytest.mark.parametrize("n_at, before, after, n_during", [(240, 4, 0, 4), (130, 2, 2, 0), (65, 1, 4, 0)])
+def test_the_key_n_loses_no_press(monkeypatch, tmp_path, capsys, n_at, before, after, n_during):
+    """It belongs before the film. Pressed after it, the presses of the film are still there, though nothing uses them;
+    also while the session goes on, and while the LED is on."""
+    log, part, start = tmp_path / "p.json", tmp_path / "p.unfinished.json", (60, 107, 169, 210)
+    room, held = _led_room(monkeypatch, lambda i: any(s <= i < s + 10 for s in start), keys={n_at: "n", 250: "q"}), {}
+    get = room.grab
+    monkeypatch.setattr(room, "grab", lambda: held.update({room.i: part.read_text() if part.exists() else ""}) or get())
+    assert _run("app", "--g2g", "--led-roi", "400,200,40,40", "--log", str(log)) == 0
+    d, out = json.loads(log.read_text()), capsys.readouterr().out
+    assert [len(p) for p in d["before_n"]] == [before] and len(d["presses"]) == after
+    assert f"counting from 1 again: the {before} presses until now stay in the file" in out
+    assert f"{after} presses answered since the last n, {before} before it" in out
+    assert ("no press came after the last n, so this log fits no film" in out) == (not after)
+    if n_during:
+        assert [len(p) for p in json.loads(held[n_at + 2])["before_n"]] == [n_during]
+    why = hardware.latency_verdict(_clean()[0], 50, d)["reasons"][0]["text"]                # does not fit: say so
+    assert f"; {before} presses from before the key n are in it and are not used" in why
+
+
+KILLED = """
+import os, sys
+import numpy as np
+from livewall import evidence, hardware
+view = hardware.G2GView((400, 200, 40, 40), sys.argv[1])
+dark = np.full((540, 960, 3), 90, np.uint8)
+led = dark.copy()
+led[214:226, 414:426] = 250
+for i in range(400):
+    if i == 145:                                   # killed while the third press is on, or while it is written
+        os._exit(9)
+    view.step(i / 60, led if i in range(60, 70) or i in range(100, 110) or i >= 140 else dark)
+    if sys.argv[2] == "writing" and len(view.presses) == 2:
+        evidence.os.replace = lambda *a: os._exit(9)
+    view.shown(i / 60, None)
+"""
+
+
+@pytest.mark.parametrize("when, held", [("between", 2), ("writing", 1)])
+def test_a_killed_program_loses_the_last_press_at_most(tmp_path, capsys, when, held):
+    """A real process that ends without any cleaning up. Its presses can still be used, but never as a finished log."""
+    log = tmp_path / "p.json"
+    done = subprocess.run([sys.executable, "-c", KILLED, str(log), when], cwd=Path(hardware.__file__).parents[1])
+    left = json.loads(hardware.unfinished(log).read_text())
+    assert done.returncode == 9 and not log.exists() and len(left["presses"]) == held and left["unfinished"] is True
+    v = hardware.latency_verdict(_clean()[0], 50, {**_clean()[1], "unfinished": True})
+    assert v["status"] == "open" and [r["code"] for r in v["reasons"]] == ["log_unfinished"]
+
+
+def _buffered(now, shot, picture, n):
+    """A 60 fps camera whose driver keeps 4 pictures, on the clock now[0]. shot[0]: when the picture was taken."""
+    k = -1
+    while k < n:
+        k = max(k + 1, int(now[0] * 60 + 1e-6) - 3)
+        shot[0] = k / 60
+        now[0] = t = max(now[0], shot[0]) + 0.0005
+        yield t, picture(k)
+
+
+@pytest.mark.parametrize("flush_ms, late_ms, press_late_ms", [
+    (5, 0, 0), (20, 5, 0), (50, 35, 0), (250, 52, 0), (320, 55, 25), (400, 52, 102)])
+def test_a_slow_disk_is_paid_between_the_presses(monkeypatch, tmp_path, capsys, flush_ms, late_ms, press_late_ms):
+    """Simulated: presses 0.3 s apart, the shortest that the guide allows. The pictures after a press pay what the wait
+    for the camera does not cover, and the loop has caught up when the next press comes. A disk so slow that it has not
+    is said: the film would show that delay, counted from the LED, as the wall's."""
+    now, shot, seen = [0.0], [0.0], []
+    monkeypatch.setattr(hardware, "clock", lambda: now[0])
+    monkeypatch.setattr(evidence.os, "fsync", lambda fd: now.__setitem__(0, now[0] + flush_ms / 1000))
+    dark, led = _still((108, 192)), _still((108, 192))
+    led[48:60, 88:100] = 250
+
+    class View(hardware.G2GView):
+        def step(self, t, frame):
+            out = super().step(t, frame)
+            now[0] += 0.001
+            seen.append((now[0] - 0.0015, 1000 * (now[0] - shot[0]) - 1.5, bool(self.r.led_on)))
+            return out
+    view = View((80, 40, 30, 30), tmp_path / "p.json")
+    hardware.session(_buffered(now, shot, lambda k: led if k >= 60 and (k - 60) % 25 < 7 else dark, 600), view, True)
+    answered = [60 * t for (t, _, on), (_, _, before) in zip(seen[1:], seen) if on and not before]
+    lit = [1000 / 60 * ((k - 60 + 1e-6) % 25) for k in answered]                              # since the LED went on
+    assert max(late for _, late, _ in seen) == pytest.approx(late_ms, abs=0.6) and len(lit) >= 22
+    assert max(lit) == pytest.approx(press_late_ms, abs=0.6)
+    out = capsys.readouterr().out
+    assert ("the answer to the next one may be late" in out) == (flush_ms > 200) == bool(view.problem)
+    view.close()
+    assert len(json.loads((tmp_path / "p.json").read_text())["presses"]) == len(lit)
+
+
+@pytest.mark.parametrize("row_ms, late_ms", [(1, 0), (5, 0), (20, 58), (50, 58)])
+def test_a_disk_slower_than_the_camera_holds_the_marker_back(monkeypatch, tmp_path, capsys, row_ms, late_ms):
+    """Simulated: 10 ms of work for a picture. A row is written after every picture: the next one pays for it as soon
+    as both together take longer than the camera."""
+    now, shot, late = [0.0], [0.0], []
+    monkeypatch.setattr(hardware, "clock", lambda: now[0])
+
+    class Slow(_FullDisk):
+        def write(self, data):
+            now[0] += row_ms / 1000
+            return super().write(data)
+
+    class View(_View):
+        def step(self, t, frame):
+            now[0] += 0.010
+            late.append(1000 * (now[0] - shot[0]) - 10.5)
+    monkeypatch.setattr(hardware, "open", lambda *a, **k: Slow(open(*a, **k), 10 ** 6), raising=False)
+    view = View(now, 0.0)
+    view.log, view.note, view.r = hardware.PositionLog(tmp_path / "p.csv", 60, "given", "room.json"), "", _state()
+    hardware.session(_buffered(now, shot, lambda k: _still((54, 96)), 600), view, True)
+    view.log.close()
+    assert np.median(late) == pytest.approx(late_ms, abs=0.6) and len(_rows(tmp_path / "p.csv")) == len(late)
+    assert ("this computer is slower than the camera" in capsys.readouterr().out) == bool(late_ms)
+
+
+def test_the_disk_is_used_after_the_picture_is_out(monkeypatch, tmp_path):
+    room, order, keep = _led_room(monkeypatch, lambda i: 60 <= i < 70, keys={90: "q"}), [], evidence.checkpoint
+    monkeypatch.setattr(cv2, "imshow", lambda n, img: order.append((room.i, n)) or room._show(n, img))
+    monkeypatch.setattr(evidence, "checkpoint", lambda *a: order.append((room.i, "disk")) or keep(*a))
+    assert _run("app", "--g2g", "--led-roi", "400,200,40,40", "--log", str(tmp_path / "p.json")) == 0
+    assert [e for e in order if e[0] == 70 and e[1] != hardware.LAPTOP] == [(70, hardware.PROJECTOR), (70, "disk")]
+    assert sum(e[1] == "disk" for e in order) == 1
 
 
 def test_a_camera_that_stops_is_said(monkeypatch, capsys):
@@ -1091,7 +1377,7 @@ def test_presses_at_even_intervals_need_a_new_film():
     v = hardware.latency_verdict(res, 50, _log(t, bad={7}))
     assert v["status"] == "retake" and [r["code"] for r in v["reasons"]] == ["log_ambiguous"]
     assert v["log"] == {"presses": 50, "not_to_count": 1, "problem": hardware.EVENLY, "film_presses_not_in_it": [],
-                        "not_in_the_film_s": []} and v["presses"]["left_out"] == 0
+                        "not_in_the_film_s": [], "unfinished": False} and v["presses"]["left_out"] == 0
 
 
 @pytest.mark.parametrize("keep", [49, 45, 40, 30])
@@ -1348,7 +1634,7 @@ def test_a_result_that_cannot_be_written_is_still_printed_and_the_film_stays(g2g
     monkeypatch.setattr(evidence.os, "fsync", full)
     assert g2g.run("--out", str(g2g.out)) == 1
     got = capsys.readouterr()
-    assert "p95 52.0 (AC-6.2)" in got.out and "COMPLETE" in got.out and "WARNING: the result file was not" in got.out
+    assert "p95 52.0 (AC-6.2)" in got.out and "COMPLETE" in got.out and f"WARNING: {g2g.out} was not written" in got.out
     assert "may be deleted" not in got.out and "keep the film" in got.out and "No space left" in got.err
     assert sorted(p.name for p in g2g.out.parent.iterdir()) == ["log.json", "phone.mp4"]
 
@@ -1428,16 +1714,251 @@ def test_g2g_video_argument_errors(tmp_path, monkeypatch, capsys):
     f, log = tmp_path / "phone.mp4", tmp_path / "log.json"
     f.write_bytes(b"film")
     log.write_text('{"presses": [{"t": 1}]}')
+    odd = tmp_path / "odd.json"
+    odd.write_text('{"presses": [], "before_n": 3}')
     monkeypatch.setattr(hardware.video, "analyze_video", lambda *a, **k: (_ for _ in ()).throw(AssertionError()))
     rois = ["--led-roi", "1,2,30,40", "--wall-roi", "5,6,70,80"]
     assert _run("g2g", "--video", str(tmp_path / "no.mp4"), *rois) == 2 and "no file" in capsys.readouterr().err
-    assert _run("g2g", "--video", str(f), *rois, "--log", str(log)) == 2
-    assert "cannot read the log" in capsys.readouterr().err
+    for bad in (log, odd):
+        assert _run("g2g", "--video", str(f), *rois, "--log", str(bad)) == 2
+        assert f"cannot read the log {bad}" in capsys.readouterr().err
     assert _run("g2g", "--video", str(f)) == 2                          # no region, and no window to draw one in
     err = capsys.readouterr().err
     assert "window" in err and "Or give --led-roi and --wall-roi." in err and "--headless" not in err
     assert _run("calibrate", "--out", str(tmp_path / "r.json")) == 2    # no way without a window
     assert "--headless" not in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- the files of a visit
+@pytest.fixture
+def visit(sim, tmp_path, monkeypatch):
+    """A folder in which commands run: calibrate, app and g2g without a file name."""
+    monkeypatch.chdir(tmp_path)
+
+    def calibrate(run, off_px=0.0):
+        Room(monkeypatch, _patterns(sim))
+        px = ",".join(f"{v + off_px:.2f}" for v in sim.cam.to_img(MARKS_M).ravel())
+        return _run("calibrate", "--run", run, "--marks-px", px)
+
+    def g2g(*more, starts=(60, 107, 169, 210), how="q"):
+        room = _led_room(monkeypatch, lambda i: any(s <= i < s + 10 for s in starts))
+        _ends(monkeypatch, room, how, starts[-1] + 30)
+        return _run("app", "--g2g", "--led-roi", "400,200,40,40", *more)
+
+    def film(starts, *more, start=3.0):
+        res, _ = _clean(4)
+        for e, i in zip(res["events"], starts):
+            e["t_event_s"] = start + i / 60
+        (tmp_path / "phone.mp4").write_bytes(bytes(starts))
+        monkeypatch.setattr(hardware.video, "analyze_video", lambda *a, **k: copy.deepcopy(res))
+        return _run("g2g", "--video", str(tmp_path / "phone.mp4"), "--led-roi", "1,2,30,40", "--wall-roi", "5,6,70,80",
+                    "--presses", "4", *more)
+
+    def projector(*more, keys=None, **k):
+        Room(monkeypatch, lambda t, out: _still(), keys={20: "q"} if keys is None else keys, **k)
+        return _run("app", "--projector", *more)
+    return SimpleNamespace(calibrate=calibrate, g2g=g2g, film=film, projector=projector, root=tmp_path,
+                           folder=lambda: max((tmp_path / "runs").iterdir()))
+
+
+FIRST, SECOND = (60, 107, 169, 210), (60, 130, 171, 239)                   # frames in which the LED goes on
+
+
+def test_a_whole_visit_without_a_file_name(visit, capsys):
+    """calibrate, two latency tests and their films, copied and read in the other order, then the marker."""
+    assert visit.calibrate("new") == 0 and "go on with --run last" in capsys.readouterr().out
+    assert visit.g2g("--run", "last", starts=FIRST) == visit.g2g("--run", "last", starts=SECOND) == 0
+    assert visit.film(SECOND, "--run", "last") == 0 and "presses2.json" in capsys.readouterr().out
+    assert visit.film(FIRST, "--run", "last") == 0 and "presses1.json" in capsys.readouterr().out
+    assert visit.projector("--run", "last", "--motion-to-photon-ms", "70") == 0
+    assert visit.calibrate("last", 1.0) == 0 and visit.projector("--run", str(visit.folder())) == 0
+    files = {p.name for p in visit.folder().iterdir()}
+    names = {"room1.json", "room2.json", "presses1.json", "presses2.json", "latency1.json", "latency2.json",
+             "positions1.csv", "positions2.csv"}
+    assert files == names | {n + ".manifest.json" for n in names} and len(list((visit.root / "runs").iterdir())) == 1
+    m = {n: evidence.manifest_of(visit.folder() / n) for n in names}
+    assert {v["session"] for v in m.values()} == {visit.folder().name} and len({v["trial"] for v in m.values()}) == 8
+    assert all(v["complete"] and v["problem"] is None and v["started_utc"] <= v["written_utc"] for v in m.values())
+    hashes = [evidence.sha256_of(visit.folder() / f"room{i}.json") for i in (1, 2)]
+    used = {n: v["calibration"] and hashes.index(v["calibration"]["sha256"]) + 1 for n, v in m.items()}
+    assert used == dict.fromkeys(names, 1) | {"room1.json": None, "room2.json": None, "positions2.csv": 2}
+    assert evidence.calibration_link(visit.folder() / "positions2.csv", visit.folder() / "room2.json")[0] == "verified"
+    r, p = m["latency1.json"], m["positions1.csv"]["settings"]
+    assert r["log"]["sha256"] == evidence.sha256_of(visit.folder() / "presses2.json")
+    assert r["log_manifest"] == p["calibration_manifest"] == "unchanged since it was written" and r["log_fits_film"]
+    assert r["log_trial"] == m["presses2.json"]["trial"] and r["verdict"] == "retake"
+    assert r["film"] == {"name": "phone.mp4", "bytes": 4, "sha256": hashlib.sha256(bytes(SECOND)).hexdigest()}
+    assert (p["motion_to_photon_ms"], p["motion_to_photon_source"], p["webcam"]) == (70, "given", 0)
+    assert p["picture"] == [960, 540]
+    assert "60.0 fps" in p["camera"] and m["positions2.csv"]["settings"]["motion_to_photon_source"] == "assumed"
+    assert m["presses1.json"]["settings"]["led_roi"] == [400, 200, 40, 40]
+    for n in names:                                                         # no folder, no user, no computer
+        text = evidence.manifest_path(visit.folder() / n).read_text()
+        assert str(visit.root) not in text and "/" not in text.replace("n/a", "") and visit.root.name not in text
+
+
+def test_files_without_a_manifest_work_and_are_called_unverified(visit, room_file, capsys):
+    (visit.root / "old.json").write_bytes(room_file.read_bytes())
+    assert visit.projector("old.json", "--log-positions", "p.csv") == 0
+    assert "old.json has no manifest: unverified" in capsys.readouterr().out
+    m = evidence.manifest_of("p.csv")                                       # it says so, and which file it was
+    assert m["settings"]["calibration_manifest"] == "unverified" and m["calibration"] == evidence.describe("old.json")
+    assert visit.g2g("--log", "a.json") == 0 and evidence.manifest_of("a.json")["calibration"] is None
+    evidence.manifest_path("a.json").unlink()
+    assert visit.film(FIRST, "--log", "a.json", "--out", "r.json") == 0
+    assert "a.json has no manifest: unverified" in capsys.readouterr().out
+    assert evidence.manifest_of("r.json")["log_manifest"] == "unverified"
+
+
+def test_a_log_belongs_to_the_calibration_as_it_was_before_the_session(visit, room_file, monkeypatch):
+    room = visit.root / "room.json"
+    room.write_bytes(room_file.read_bytes())
+    before, step = evidence.sha256_of(room), hardware.ProjectorView.step
+    monkeypatch.setattr(hardware.ProjectorView, "step", lambda *a: room.write_text("{}") and step(*a))
+    assert visit.projector("room.json", "--log-positions", "p.csv") == 0
+    assert evidence.manifest_of("p.csv")["calibration"]["sha256"] == before
+    assert evidence.calibration_link("p.csv", room)[0] == "mismatch"
+
+
+def test_a_log_that_was_changed_is_no_evidence(visit, capsys):
+    assert visit.g2g("--log", "a.json") == 0
+    Path("a.json").write_text(Path("a.json").read_text().replace("true", "false", 1))
+    assert visit.film(FIRST, "--log", "a.json", "--out", "r.json") == 0
+    assert "WARNING: a.json is not the file" in capsys.readouterr().out
+    assert "log_changed" in [r["code"] for r in json.loads(Path("r.json").read_text())["reasons"]]
+    assert evidence.manifest_of("r.json")["log_manifest"] == "mismatch"
+
+
+@pytest.mark.parametrize("starts, said", [
+    ((60, 90, 185, 215), "no log of this visit fits this film, presses1.json (only "),
+    (FIRST, "2 logs of this visit fit this film (presses1.json, presses2.json). Give the right one with --log")])
+def test_a_log_is_not_guessed(visit, capsys, starts, said):
+    """Each log says why not, in the file too: the film may be of another visit."""
+    for _ in range(2):
+        assert visit.g2g("--run", "new" if not (visit.root / "runs").exists() else "last") == 0
+    assert visit.film(starts, "--run", "last") == 0 and said in capsys.readouterr().out
+    r, = [r for r in json.loads((visit.folder() / "latency1.json").read_text())["reasons"] if "log" in r["code"]]
+    assert r["code"] == "no_log_fits" and said in r["text"] and "--log was not given" not in r["text"]
+    m = evidence.manifest_of(visit.folder() / "latency1.json")
+    assert "log" not in m and m["calibration"] is m["log_manifest"] is m["log_fits_film"] is None
+
+
+def test_the_log_of_a_trial_is_not_taken_for_a_film_that_it_fits_by_chance():
+    """Three presses find three of fifty at their distances, here in 7 of 100 trials: no such log is taken."""
+    r = np.random.default_rng(7)
+    t = np.cumsum(r.uniform(0.5, 2, 50))
+    trial, right = Path("presses1.json"), Path("presses2.json")
+    random = [_log(np.cumsum(r.uniform(0.5, 2, 3)), bad={1}) for _ in range(100)]
+    lucky = [log for log in random if hardware.log_shift(log, t)[1] is None]
+    assert len(lucky) == 7
+    for log in lucky:
+        path, why = hardware.log_of({trial: log}, t)
+        assert path is None and "presses1.json (it knows only 3 of the 50 presses of the film)" in why
+        assert hardware.log_of({trial: log, right: _log(t)}, t) == (right, None)
+    assert hardware.log_of({trial: random[0], right: _log(t[10:])}, t) == (right, None)    # 40 of 50: it is this film
+    assert "knows only 39 of the 50" in hardware.log_of({right: _log(t[11:])}, t)[1]
+
+
+def test_a_film_that_the_log_given_does_not_fit_proves_nothing_about_the_calibration(visit):
+    assert visit.calibrate("new") == visit.g2g("--run", "last") == 0
+    log = str(visit.folder() / "presses1.json")
+    assert visit.film((60, 90, 185, 215), "--run", "last", "--log", log) == 0
+    m = evidence.manifest_of(visit.folder() / "latency1.json")
+    assert m["log"]["name"] == "presses1.json" and m["log_manifest"] == "unchanged since it was written"
+    assert m["log_fits_film"] is False and m["calibration"] is None
+
+
+def test_a_film_that_cannot_be_read_does_not_blame_the_logs(visit, monkeypatch, capsys):
+    assert visit.calibrate("new") == visit.g2g("--run", "last") == visit.g2g("--run", "last") == 0
+    refused = {**_clean(0)[0], "reason": "unreadable_file"}
+    monkeypatch.setattr(hardware.video, "analyze_video", lambda *a, **k: refused)
+    (visit.root / "phone.mp4").write_bytes(b"no film")
+    assert _run("g2g", "--video", "phone.mp4", "--led-roi", "1,2,30,40", "--wall-roi", "5,6,70,80",
+                "--run", "last") == 1
+    out = capsys.readouterr()
+    assert "logs of this visit" not in out.out and "unreadable_file" in out.err
+    v = json.loads((visit.folder() / "latency1.json").read_text())
+    assert v["status"] == "refused" and [r["code"] for r in v["reasons"]] == ["unreadable_file",
+                                                                                             "press_count_missing"]
+
+
+def test_a_session_that_ended_early_says_so_in_its_manifest(visit, room_file, monkeypatch, capsys):
+    room = str(room_file)
+    assert visit.projector(room, "--log-positions", "a.csv", frames=30, keys={}) == 1
+    assert visit.g2g("--log", "b.json", how="ctrl+c") == 130 and visit.g2g("--log", "c.json", how="window") == 0
+    monkeypatch.setattr(hardware, "open", lambda *a, **k: _FullDisk(open(*a, **k), 1500), raising=False)
+    full = visit.root / "d.csv"
+    assert visit.projector(room, "--log-positions", str(full)) == 1
+    m = {n: evidence.manifest_of(n) for n in ("a.csv", "b.json", "c.json", "d.csv")}
+    assert [v["complete"] for v in m.values()] == [False, False, True, False]
+    assert "stopped after 30 frames" in m["a.csv"]["problem"] and "broken off" in m["b.json"]["problem"]
+    assert m["d.csv"]["problem"].startswith("the position log d.csv ends after")
+    assert "disk is full" in m["d.csv"]["problem"]
+
+
+def test_a_manifest_that_fails_changes_nothing_for_its_file(visit, monkeypatch, capsys):
+    monkeypatch.setattr(evidence, "write_manifest", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("a bug")))
+    assert visit.calibrate("new") == 0 and visit.g2g("--run", "last") == 0
+    out = capsys.readouterr().out
+    assert out.count("is unverified: a bug") == 2 and out.count("saved ") == 2
+    assert {p.name for p in visit.folder().iterdir()} == {"room1.json", "presses1.json"}
+
+
+def test_a_visit_that_is_not_there_or_a_manifest_that_is_left(visit, room_file, capsys):
+    for args, why in ((["calibrate", "--run", "last"], "begin with `calibrate --run new`"),
+                      (["app", "--g2g", "--run", "nowhere"], "no folder nowhere"),
+                      (["app", "--projector"], "needs the file that `calibrate` wrote"),
+                      (["scale-check"], "needs the file that `calibrate` wrote"),
+                      (["app", "--projector", "--run", "."], "visit . has no calibration yet: `calibrate --run .`")):
+        assert _run(*args) == 2 and why in capsys.readouterr().err
+    evidence.manifest_path("p.csv").write_text("{}")                        # its file was moved away
+    evidence.manifest_path("p.json").write_text("{}")
+    assert visit.projector(str(room_file), "--log-positions", "p.csv") == 2
+    assert visit.g2g("--log", "p.json") == 2 and capsys.readouterr().err.count(".manifest.json is there already") == 2
+    assert _run("app", "--run", "last") == 2 and "--run does not go with this mode" in capsys.readouterr().err
+
+
+def test_last_is_the_visit_just_begun_also_when_its_first_command_failed(visit, sim, monkeypatch, capsys):
+    """The program says "go on with --run last". An empty folder that is passed over leads into yesterday's visit."""
+    old = visit.root / "runs" / "20200101T080000-abcdef"
+    old.mkdir(parents=True)
+    (old / "room1.json").write_text("yesterday")
+    for name in ("Test-1", "zz20990101T080000-abcdef", "20990101T080000-ABCDEF"):          # not of this program
+        (visit.root / "runs" / name).mkdir()
+        (visit.root / "runs" / name / "room1.json").write_text("{}")
+    (visit.root / "runs" / "20990101T080000-abcdef").write_text("a file")
+    Room(monkeypatch, lambda t, out: _still())
+    assert _run("calibrate", "--run", "new", "--marks-px", "100,500,800,500,800,100,100,100") == 1
+    new, = [p for p in (visit.root / "runs").iterdir() if p.is_dir() and not any(p.iterdir())]
+    capsys.readouterr()
+    assert visit.projector("--run", "last") == 2
+    assert f"the visit runs/{new.name} has no calibration yet: `calibrate --run" in capsys.readouterr().err
+    assert visit.calibrate("last") == 0 and (new / "room1.json").is_file()
+    assert [p.name for p in old.iterdir()] == ["room1.json"] and visit.projector("--run", "last") == 0
+
+
+def test_a_name_that_somebody_gave_a_folder_is_not_in_the_manifests(visit):
+    d = visit.root / "Somebody at home"
+    d.mkdir()
+    assert visit.calibrate(str(d)) == visit.g2g("--run", str(d)) == visit.projector("--run", str(d)) == 0
+    text = [p.read_text() for p in d.glob("*.manifest.json")]
+    assert len(text) == 3 and not any("Somebody" in t for t in text)
+    session, = {json.loads(t)["session"] for t in text}                     # one visit, and it can be told
+    assert evidence.is_id(session)
+    (d / "x.csv").write_text("rows")
+    hardware.Visit(str(d)).record(d / "x.csv", "position_log", f"a program made {d / 'y.csv'}: {d / 'x.csv'} ends")
+    assert evidence.manifest_of(d / "x.csv")["problem"] == "a program made y.csv: x.csv ends"
+    (d / "a.json.manifest.json").write_text('{"session": "Somebody"}')
+    (d / "b.json.manifest.json").write_text("[]")
+    assert hardware.Visit(str(d)).session == session
+
+
+def test_the_next_number_is_never_one_that_was_used(visit):
+    """A killed session, a file that was moved away and left its manifest: their numbers are gone."""
+    assert visit.calibrate("new") == 0
+    for name in ("presses1.unfinished.json", "presses3.json.manifest.json"):
+        (visit.folder() / name).write_text("{}")
+    assert visit.g2g("--run", "last") == 0 and (visit.folder() / "presses4.json").is_file()
 
 
 # ---------------------------------------------------------------- screens
