@@ -1,0 +1,74 @@
+"""Set up this computer for a visit (docs/HARDWARE_RUNBOOK.md, section 0): an environment of its own, `.venv-desktop`.
+
+    py -3.11 scripts\\setup_desktop.py        PowerShell or cmd, in the folder of the repository
+
+It needs the network the first time. Then, once in every new PowerShell window, in the same folder:
+
+    $env:Path = "$PWD\\.venv-desktop\\Scripts;$env:Path"
+
+and `python -m livewall ...` uses it. Why not `pip install -e .`: the project depends on opencv-python-headless, which
+cannot open windows, the visit needs opencv-python, and the two write over each other's files. So this installs what
+pyproject.toml asks for with the one instead of the other. The program itself is run from the repository's folder and
+not installed. Nothing outside `.venv-desktop` is changed; to get rid of it all, delete that folder.
+
+It can be run again: what is right stays (no network needed then), and with a second OpenCV in there (from a later
+`pip install -e .`), or one that does not work, all are taken out and one is put back. If that does not help either,
+delete the folder first. Plain Python, so no script has to be allowed in PowerShell and it does the same on every
+system. Not tried on Windows yet.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+VENV = ROOT / ".venv-desktop"
+PYTHON = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+LOOK = """
+import json
+from importlib.metadata import distributions
+names = {(d.metadata["Name"] or "").lower().replace("_", "-") for d in distributions()}
+try:
+    import cv2
+    works = bool(cv2.__version__)
+except Exception:
+    works = False
+print(json.dumps([sorted(n for n in names if n.startswith("opencv-")), works]))
+"""
+
+
+def requirements(pyproject: str) -> list[str]:
+    """What the project needs to run, with the OpenCV that has windows. (No tomllib: Python 3.10 has none.)"""
+    listed = re.search(r"^dependencies = \[(.*?)^\]", pyproject, re.S | re.M)[1]
+    return [r.replace("opencv-python-headless", "opencv-python") for r in re.findall(r'"([^"]+)"', listed)]
+
+
+def run(*args) -> None:
+    print("\n> python " + " ".join(args), flush=True)
+    subprocess.run([PYTHON, *args], cwd=ROOT, check=True)
+
+
+def main() -> int:
+    if not PYTHON.exists():
+        print(f"making {VENV.name} with Python {sys.version.split()[0]}", flush=True)
+        subprocess.run([sys.executable, "-m", "venv", VENV], check=True)
+    there, works = json.loads(subprocess.run([PYTHON, "-"], input=LOOK, cwd=ROOT, stdout=subprocess.PIPE,
+                                             text=True, check=True).stdout)
+    if there and not (works and there == ["opencv-python"]):
+        run("-m", "pip", "uninstall", "-y", *there)
+    run("-m", "pip", "install", "--disable-pip-version-check",
+        *requirements((ROOT / "pyproject.toml").read_text(encoding="utf-8")))
+    print("\n> python -m livewall doctor", flush=True)
+    code = subprocess.run([PYTHON, "-B", "-m", "livewall", "doctor"], cwd=ROOT).returncode
+    print("\nIn every new PowerShell window, in this folder, type this first:\n"
+          '    $env:Path = "$PWD\\.venv-desktop\\Scripts;$env:Path"')
+    return code
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"\nstopped: this step failed (exit code {e.returncode}): {' '.join(map(str, e.cmd))}")
