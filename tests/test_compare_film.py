@@ -482,7 +482,7 @@ def test_marks_that_are_wrong_are_not_taken(scene, original, monkeypatch):
     monkeypatch.setattr(window.Work, "draw", lambda w: (said.append(w.message), draw(w))[1])
     Operator(monkeypatch, original[1], wrong={"first": MARKS[1:] + MARKS[:1], "last": [[x + 5, y] for x, y in MARKS]})
     assert compare(scene)["result"] == "measured"
-    said = [s for s in dict.fromkeys(said) if s]
+    said = [s for s in dict.fromkeys(said) if s and "Press Enter again" not in s]
     assert len(said) == 2 and "another order" in said[0] and "the phone has moved" in said[1]
     assert json.loads((scene / "film.clicks.json").read_text())["film_to_wall"]["marks_moved_cm"] < 0.5
 
@@ -504,13 +504,19 @@ def test_a_ball_that_was_lost_makes_the_median_infinite_and_the_json_still_works
 @pytest.mark.parametrize("make, why", [
     (dict(late=()), "not below a quarter of the median"),
     (dict(motion=lambda t: np.c_[0.9 + 0.4 * np.asarray(t), 0.5 + 0 * np.asarray(t)]), "do not fit together"),
-    (dict(made=MADE + "; the picture was made smaller"), "was not as calibrated"), (dict(lost=[(0, 9)]), "50 of the 200 clicks")])
+    (dict(made="2026-12-24 08:00"), "with a calibration made 2026-12-24 08:00"), (dict(lost=[(0, 9)]), "50 of the 200 clicks")])
 def test_logs_that_give_no_number_leave_a_report_with_the_reason(clicked, capsys, make, why):
     make_log(clicked / "roll.csv", **make)
     r = compare(clicked, code=1)
     assert r["result"] == "refused" and why in r["reason"] and r["score"] is None
     out = capsys.readouterr()
     assert "REFUSED: " in out.out and "RESULT" not in out.out and "refused: no median distance" in out.err
+
+
+def test_a_camera_with_another_number_is_a_warning(clicked, capsys):
+    make_log(clicked / "roll.csv", made=MADE + "; webcam 1 not 0")
+    assert compare(clicked)["result"] == "measured"
+    assert "WARNING: room.json made 2026-12-25 10:00; webcam 1 not 0. That is right only if" in capsys.readouterr().out
 
 
 def test_a_log_with_a_manifest_is_verified_or_refused(clicked, capsys):
@@ -644,6 +650,10 @@ def test_the_operator_can_go_back_correct_and_undo(original, tmp_path):
     assert not w.state.visible
     w.i = 0
     keys("v" + "w" * 40 + "v\r")
+    assert w.stage == "visible" and "Press Enter again" in w.message                # one Enter too many fixes nothing
+    keys("a\r")
+    assert w.stage == "visible"
+    keys("\r")
     assert w.stage == "ball" and w.frames() == selection.choose([[0, len(f.t) - 1]])[0]
     a, b, c, d = w.frames()[:4]
     for px in ([100, 100], [110, 100], [120, 100]):
@@ -665,6 +675,20 @@ def test_the_operator_can_go_back_correct_and_undo(original, tmp_path):
     keys("u" * 30)
     assert w.state.frozen and not w.state.clicks and not w.state.unusable
     assert saved == list(range(1, len(saved) + 1))                                 # on the disk after every event, and nothing is erased
+
+
+def test_the_last_enter_seals_only_when_it_comes_twice(scene, original, monkeypatch):
+    make_log(scene / "roll.csv")
+    op, asked = Operator(monkeypatch, original[1]), []
+    step = op.next
+
+    def careful():
+        if op.work.complete:
+            asked.append(op.work.message)
+            return ["\r", "b", "0", "\r"] if len(asked) == 1 else ["\r"]
+        return step()
+    op.next = careful
+    assert compare(scene)["result"] == "measured" and len(asked) == 2 and "will be sealed" in asked[1]
 
 
 def test_the_command_is_in_the_help_and_says_how_to_film(capsys):

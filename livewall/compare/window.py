@@ -32,7 +32,9 @@ SIZE = 1280, 720
 TEXT_PX = 100                # the strip below the picture
 JUMP, PLAY = 60, 4           # frames: a quarter of a second at 240 fps; a film played at about half speed
 MAX_ZOOM = 16
-MOVE_KEYS = "a/d one frame back/on  s/w a quarter second back/on  space plays  +/- or wheel zoom"
+ZOOM_KEYS = "+/- or wheel zoom  0 all of the picture"
+MOVE_KEYS = "a/d one frame back/on  s/w a quarter second back/on  space plays  " + ZOOM_KEYS
+CODES = {10: "\r", 81: "a", 82: "w", 83: "d", 84: "s"}         # Enter; the arrow keys of some desktops, else Q R S T
 
 
 class View:
@@ -75,6 +77,7 @@ class Work:
         self.view, self.i, self.playing, self.sealing = View(film.size), 0, False, False
         self.points, self.ring, self.begun, self.asking = [], None, None, False
         self.message, self.mouse_at = "", (SIZE[0] / 2, SIZE[1] / 2)
+        self._again = self._twice = False
         self.state = ck.state(events)
         self.go_on()
 
@@ -133,9 +136,11 @@ class Work:
             if self.playing:
                 self.move(PLAY)
             return
-        self.message = ""
+        self.message, self._twice, self._again = "", self._again and k == "\r", False
         try:
-            if k in "+=-":
+            if k == "0":
+                self.view = View(self.film.size)
+            elif k in "+=-":
                 self.view.zoom_at(self.mouse_at, 0.8 if k == "-" else 1.25)
             elif self.asking:
                 self.asking = False
@@ -148,6 +153,12 @@ class Work:
                 getattr(self, "_" + self.stage)(k)
         except Refused as e:
             self.message = str(e)
+
+    def _sure(self, what: str) -> bool:
+        """Enter must be pressed twice, with nothing in between, for what cannot be taken back."""
+        if not self._twice:
+            self._again, self.message = True, what + ". Press Enter again if that is right"
+        return self._twice
 
     def take_back(self) -> None:
         if self.begun is not None:
@@ -201,8 +212,9 @@ class Work:
             if self.begun is not None:
                 raise Refused("press v at the last frame of the visible part first")
             selection.choose(self.state.visible)
-            self.do(do="freeze")
-            self.go_on()
+            if self._sure("the ball is visible in the green parts and nowhere else in the film. After this they cannot be changed"):
+                self.do(do="freeze")
+                self.go_on()
         else:
             self._step(k)
 
@@ -216,7 +228,7 @@ class Work:
                 self.do(do="ring", frame=self.i, px=self.ring)
             self.go_on()
         elif k == "\r" and self.complete:
-            self.sealing = True
+            self.sealing = self._sure("all frames are clicked and will be sealed. After this no click can be changed")
         elif k in "\r " and self.i in self.state.clicks:
             self.go_on()
         elif k == "x":
@@ -241,14 +253,14 @@ class Work:
             total = len(selection.visible_frames(s.visible))
             return ["in which frames can the ball be seen? v at the first one, v again at the last one"
                     + (f"  (begun at {self.begun})" if self.begun is not None else ""), where + MOVE_KEYS,
-                    f"{len(s.visible)} parts, {total} frames  u take the last part back  Enter: these are all (final)  q stop"]
+                    f"{len(s.visible)} parts, {total} frames  u take the last part back  Enter: these are all  q stop"]
         frames = self.frames()
         done = sum(f in s.clicks for f in frames)
         if self.complete and not (self.points or self.ring):
-            return [f"all {done} frames are clicked. Enter: seal them. Nothing can be changed after that, and the log is read",
+            return [f"all {done} frames are clicked. Enter: seal them, then the log is read",
                     where + "b/n look at them again, a new click replaces the old one"]
         return [f"{done} of {len(frames)} done. Click the ball's centre: the circle must fit round the ball. Then Enter or space",
-                where + "x it cannot be clicked  b/n the frame before/after  u undo  +/- or wheel zoom  q stop",
+                where + "x it cannot be clicked  b/n the frame before/after  u undo  " + ZOOM_KEYS + "  q stop",
                 "right button: the centre of the green ring, if there is one (optional)"]
 
     def draw(self) -> np.ndarray:
@@ -291,7 +303,7 @@ def annotate(film_path, room: dict, room_path, sealed_path, capture_fps: float |
     unfinished file, and the same call goes on with it."""
     app.require_gui("")
     unfinished = unfinished_path(sealed_path)
-    print("reading the times of all frames of the film (a minute of film takes about a minute) ...")
+    print("reading the times of all frames of the film (this can take a minute) ...")
     film = scan(film_path, capture_fps)
     head = ck.head_of(film, room, room_path)
     events = ck.resume(unfinished, head) if unfinished.exists() else []
@@ -309,7 +321,7 @@ def annotate(film_path, room: dict, room_path, sealed_path, capture_fps: float |
             if closed(seen, (WINDOW,)) or k in (ord("q"), 27):
                 raise Refused(f"stopped before all frames were clicked. All is kept in {unfinished}: the same command goes on"
                               if work.events else "stopped before anything was clicked")
-            work.key("" if k == 255 else "\r" if k == 10 else chr(k).lower())
+            work.key("" if k == 255 else CODES.get(k, chr(k).lower()))
         ck.seal(sealed_path, head, work.events, film)
     finally:
         reader.close()

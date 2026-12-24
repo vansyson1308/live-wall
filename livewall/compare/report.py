@@ -23,7 +23,7 @@ from livewall import evidence
 from livewall.compare import align, score
 from livewall.compare import rows as rw
 from livewall.compare.marks import to_wall
-from livewall.hardware import Refused
+from livewall.hardware import Refused, read_room
 from livewall.poslog import read_log
 
 FORMAT, VERSION = "livewall.compare", 1
@@ -50,9 +50,10 @@ def compare(sealed: dict, clicks_path, log_path, room_path) -> dict:
     if link == "verified":
         out["trial"] = {k: evidence.manifest_of(log_path)[k] for k in ("session", "trial", "complete", "problem")}
     log = read_log(log_path)
-    out["log_notes"] = sorted(set(log.calibration))
-    if other := [n for n in out["log_notes"] if ";" in n]:
-        return refuse(f"the camera was not as calibrated while the log was written: {other[0]}")
+    out["log_notes"], made = sorted(set(log.calibration)), str(read_room(room_path).get("made"))
+    for note in out["log_notes"]:                             # what the app wrote, also without a manifest
+        if made != (there := note.rpartition(" made ")[2].partition(";")[0]):
+            return refuse(f"the log was written with a calibration made {there}, and {Path(room_path).name} was made {made}")
     try:
         path = rw.path_of(log)
     except Refused as e:
@@ -123,6 +124,8 @@ def lines(r: dict) -> list[str]:
         out.append(f"{len(r['unusable_frames'])} frames replaced: " + "; ".join(f"{k} ({n})" for k, n in why.most_common()))
     if link["state"] != "verified":
         out.append(f"{'WARNING: UNVERIFIED' if link['state'] == 'unverified' else 'MISMATCH'}: {link['why']}")
+    out += [f"WARNING: {n}. That is right only if it is the same camera with a new number, and it was not moved"
+            for n in r["log_notes"] or () if ";" in n]
     if r["trial"] and not r["trial"]["complete"]:
         out.append(f"WARNING: the log ends early: {r['trial']['problem']}")
     if late := r["late_rows"]:
