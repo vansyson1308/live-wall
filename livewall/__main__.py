@@ -44,6 +44,12 @@ def _camera_size(p) -> None:
     p.add_argument("--height", type=int, default=None, help="requested webcam height, px (default 720)")
 
 
+def _run_folder(p) -> None:
+    p.add_argument("--run", default=None, metavar="FOLDER",
+                   help="keep the files of one visit together. new: make a folder in runs/, last: the newest one there."
+                        " The files get their names there (room1.json, presses1.json, ...), so none has to be given")
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="livewall")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -76,8 +82,9 @@ def build_parser() -> argparse.ArgumentParser:
     _camera_size(p)
     hw = p.add_argument_group("projector (docs/HARDWARE_RUNBOOK.md)")
     which = hw.add_mutually_exclusive_group()
-    which.add_argument("--projector", default=None, metavar="ROOM.JSON",
-                       help="show the marker on the ball with the projector, calibrated with `calibrate`")
+    which.add_argument("--projector", default=None, nargs="?", const=True, metavar="ROOM.JSON",
+                       help="show the marker on the ball with the projector, calibrated with `calibrate`. With --run "
+                            "no file is needed: the last calibration of the visit")
     which.add_argument("--g2g", action="store_true",
                        help="latency test: the wall lights up when the camera sees the LED. No tracker runs")
     _projector_screen(hw)
@@ -91,9 +98,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="--g2g: region round the LED in the camera picture, at most 120 px wide; its image must be at "
                          "least 4 px wide (default: draw it)")
     hw.add_argument("--log", default=None, metavar="JSON", help="--g2g: write the presses here, for `g2g --log`")
+    _run_folder(hw)
     c = sub.add_parser("calibrate", help="find where the projector's picture is in the camera's and on the wall")
     c.add_argument("--webcam", type=int, default=0, metavar="INDEX", help="camera index (default 0)")
-    c.add_argument("--out", required=True, metavar="ROOM.JSON", help="file to write; nothing is written if refused")
+    out = c.add_mutually_exclusive_group(required=True)
+    out.add_argument("--out", default=None, metavar="ROOM.JSON", help="new file; nothing is written if refused")
+    _run_folder(out)
     _projector_screen(c)
     _camera_size(c)
     c.add_argument("--marks-m", type=_numbers(2), default=(3.0, 1.5), metavar="W,H",
@@ -104,7 +114,10 @@ def build_parser() -> argparse.ArgumentParser:
     k = sub.add_parser("scale-check", help="are the metres of a calibration right? Compare them with A4 sheets",
                        epilog="Sheets: " + SHEETS)
     k.set_defaults(sheets=SHEETS)
-    k.add_argument("--calib", required=True, metavar="ROOM.JSON", help="file written by `calibrate`; it is not changed")
+    k.add_argument("--calib", default=None, metavar="ROOM.JSON",
+                   help="file written by `calibrate`; it is not changed (default with --run: the visit's last one)")
+    k.add_argument("--out", default=None, metavar="JSON", help="write the numbers to this new file, no picture")
+    _run_folder(k)
     k.add_argument("--webcam", type=int, default=None, metavar="INDEX", help="camera index (default: as calibrated)")
     k.add_argument("--image", default=None, metavar="FILE",
                    help="a still from the camera of the calibration, not moved, instead of the camera")
@@ -125,6 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--display-hz", type=float, default=60.0, help="refresh rate of the projector (default 60)")
     g.add_argument("--out", default=None, metavar="JSON",
                    help="also write the verdict, with its reasons and all numbers, to this new file")
+    _run_folder(g)
     r = sub.add_parser("replay", help="show a recorded throw again, slowly, as a diagram: no camera, no network")
     r.add_argument("--log", default=None, metavar="CSV", help="file of `app --projector --log-positions`")
     r.add_argument("--calib", default=None, metavar="ROOM.JSON", help="the calibration that the log was made with")
@@ -165,7 +179,7 @@ def main(argv=None):
     elif a.cmd == "app":
         for flag, ok in (("display", a.projector or a.g2g), ("display_pos", a.projector or a.g2g), ("led_roi", a.g2g),
                          ("log", a.g2g), ("motion_to_photon_ms", a.projector), ("log_positions", a.projector),
-                         ("calib", not (a.projector or a.g2g))):
+                         ("run", a.projector or a.g2g), ("calib", not (a.projector or a.g2g))):
             if getattr(a, flag) is not None and not ok:
                 ap.error(f"--{flag.replace('_', '-')} does not go with this mode: see `python -m livewall app --help`")
         if a.projector or a.g2g:
