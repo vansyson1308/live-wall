@@ -714,6 +714,13 @@ def test_a_log_that_cannot_be_shown_is_said_on_every_screen(tmp_path, monkeypatc
     assert "refused" in capsys.readouterr().err and len(list(tmp_path.iterdir())) == 1
 
 
+def test_a_mistyped_name_is_a_wrong_argument(tmp_path, monkeypatch, capsys):
+    stage = Stage(monkeypatch, None, lambda st: iter([None, "\r", *[None] * 40, "q"]), ends=[])
+    assert _run("lesson", "--log", str(tmp_path / "thorw.csv"), "--calib", str(EXAMPLE[1]), "--display", "1") == 2
+    np.testing.assert_array_equal(stage.beamer, draw.refusal("Không tìm thấy bản ghi"))
+    assert "there is no file" in capsys.readouterr().err and not list(tmp_path.iterdir())
+
+
 def test_the_lesson_starts_no_thread_and_opens_no_socket():
     """Nothing beside the measurement: the modules know no way to, and no other command loads them."""
     for f in ("lesson", "lesson_main", "board", "flight"):

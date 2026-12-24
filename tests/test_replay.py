@@ -241,6 +241,24 @@ def test_changed_files_are_not_called_another_calibration(tmp_path, capsys, harm
     np.testing.assert_array_equal(cv2.imread(str(tmp_path / "replay_refused.png")), draw.refusal(e.value.vi))
 
 
+def test_a_mistyped_name_is_not_called_a_changed_log(tmp_path, capsys):
+    with pytest.raises(timeline.Damaged) as e:
+        timeline.load(tmp_path / "thorw.csv", ROOM)
+    assert e.value.vi == "Không tìm thấy bản ghi" and not glyphs.missing(e.value.vi)
+    assert _run("--log", tmp_path / "thorw.csv", "--calib", ROOM, "--png", tmp_path) == 2
+    assert "there is no file" in capsys.readouterr().err
+    np.testing.assert_array_equal(cv2.imread(str(tmp_path / "replay_refused.png")), draw.refusal(e.value.vi))
+
+
+def test_a_second_refused_log_gets_its_own_picture_beside_the_first(tmp_path):
+    for n, what in enumerate(("empty", "never a ball", "empty")):
+        f = tmp_path / f"p{n}.csv"
+        f.write_text("") if what == "empty" else _log(f, SHORT[what])
+        assert _run("--log", f, "--calib", ROOM, "--png", tmp_path / "png") == 1
+    a, b, c = (cv2.imread(str(tmp_path / f"png/replay_refused{n}.png")) for n in ("", 2, 3))
+    assert (a == c).all() and (a != b).any() and len(list((tmp_path / "png").iterdir())) == 3
+
+
 @pytest.mark.parametrize("change, ok", [({}, True), ({"marks_m": [[0, 0]] * 4}, False), ({"marks_m": "3 x 1.5"}, False),
                                         ({"marks_m": [[0, 0], [2, 0], [2, 1], [0, 1]]}, False)])
 def test_the_rectangle_is_that_of_the_marks(tmp_path, change, ok):

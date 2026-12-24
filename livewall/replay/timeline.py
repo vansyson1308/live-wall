@@ -28,8 +28,8 @@ projected picture and does not say where the picture is: that is spatial.py.
 
 NotEnough: the log names another calibration (`link` is "unverified" if nobody can say). It has no run of MIN_RUN
 measurements: too few for any velocity, and no path to look at. Or nowhere MIN_RUN of them came at 25 a second (SLOW_S):
-then the path between two measurements is a guess. Damaged: the log is not the one that its manifest was
-written for, or that manifest cannot be used.
+then the path between two measurements is a guess. Damaged: there is no such file, the log is not the one that its
+manifest was written for, or that manifest cannot be used.
 
 `video`: no row says how long the app waited for its picture, as only `app --video` writes it. Such a log comes from a
 film and not from a session at the wall. It can be shown, and the picture says what it is.
@@ -69,7 +69,8 @@ class NotEnough(ValueError):
 
 
 class Damaged(NotEnough):
-    """The log or its manifest is not as it was written: a fault of the files, not a throw that was measured badly."""
+    """The log is not there, or it or its manifest is not as it was written: a fault of the files, not a throw that was
+    measured badly."""
 
 
 @dataclass(frozen=True)
@@ -130,6 +131,8 @@ class Trial:
 def load(log, calib) -> Trial:
     """The Trial of a position log and the calibration it was made with."""
     room, log = hardware.read_room(calib), Path(log)
+    if not log.is_file():
+        raise Damaged(f"there is no file {log}", "Không tìm thấy bản ghi")
     try:
         manifest_of(log)                                      # calibration_link calls these files a mismatch too
     except ValueError as e:

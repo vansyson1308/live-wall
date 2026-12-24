@@ -66,7 +66,7 @@ def main(a) -> int:
                 if shown:
                     print("the projector is free again")
         if make.no:
-            raise Refused(str(make.no))
+            raise make.no if isinstance(make.no, timeline.Damaged) else Refused(str(make.no))
     return hardware._exit("lesson", run)
 
 
