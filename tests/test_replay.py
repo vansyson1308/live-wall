@@ -411,7 +411,7 @@ class Desk:
 
     def __init__(self, monkeypatch, tmp_path, keys, reply="y", tty=True, gone=None):
         self.now, self.keys, self.gone, self.reply = 100.0, dict(keys), dict(gone or {}), reply
-        self.shown, self.open, self.events, self.asked = {}, set(), [], []
+        self.shown, self.open, self.events, self.asked, self.held = {}, set(), [], [], False
         monkeypatch.setattr(command, "clock", lambda: self.now)
         monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
         monkeypatch.setattr(hardware, "displays", lambda: [(0, 0, 1920, 1080), (1920, 0, 1280, 800)])
@@ -421,7 +421,7 @@ class Desk:
         monkeypatch.setattr("socket.socket", self._never)
         for name, f in {"VideoCapture": self._never, "imshow": self._show,
                         "namedWindow": lambda n, *a: self.open.add(n),
-                        "destroyWindow": self.open.discard, "resizeWindow": lambda *a: None, "waitKey": lambda ms: -1,
+                        "destroyWindow": self._close, "resizeWindow": lambda *a: None, "waitKey": lambda ms: -1,
                         "moveWindow": lambda *a: self.events.append(a), "waitKeyEx": self._key,
                         "setWindowProperty": lambda *a: self.events.append(a),
                         "getWindowProperty": lambda n, *a: float(n in self.open)}.items():
@@ -437,6 +437,11 @@ class Desk:
     def _show(self, name, img):
         assert name in self.open
         self.shown.setdefault(name, []).append((self.now - 100, img.copy()))
+
+    def _close(self, name):
+        if name in self.open and name == hardware.PROJECTOR:
+            self.held = projector_lock.path().read_text() != ""        # still ours while the window closes?
+        self.open.discard(name)
 
     def _key(self, ms):
         self.now += ms / 1000
@@ -483,6 +488,13 @@ def test_the_projector_gets_the_picture_without_the_operators_text(monkeypatch, 
     assert "free again" in capsys.readouterr().out and projector_lock.path().read_text() == ""
 
 
+def test_a_size_that_nobody_knows_is_not_said(monkeypatch, tmp_path):
+    """--display-pos may name a place where no known screen starts. The picture is 1280x720 then."""
+    d = Desk(monkeypatch, tmp_path, {1: "q"})
+    assert _run("--example", "--display-pos", "5000,0") == 0
+    assert "whole screen at 5000,0" in d.asked[0] and d.shown[hardware.PROJECTOR][-1][1].shape == (720, 1280, 3)
+
+
 @pytest.mark.parametrize("how, code", [("no", 1), ("no keyboard", 1), ("taken", 2), ("no such screen", 2)])
 def test_the_projector_is_not_taken_without_a_yes(monkeypatch, tmp_path, capsys, how, code):
     d = Desk(monkeypatch, tmp_path, {1: "q"}, reply="n" if how == "no" else "y", tty=how != "no keyboard")
@@ -504,7 +516,7 @@ def test_the_projector_is_free_however_it_ends(monkeypatch, tmp_path, end):
             main(["replay", "--example", "--display", "1"])
     else:
         assert _run("--example", "--display", 1) == 0
-    assert not d.open and d.now < 102
+    assert not d.open and d.now < 102 and (d.held or end == "projector closed")
     with projector_lock.hold("next"):
         pass
 
@@ -554,12 +566,19 @@ def test_png_files_are_chosen_pictures_and_never_overwrite(throw, tmp_path, caps
     assert _run("--example", "--png", tmp_path, "--show-marker") == 0 and len(list(tmp_path.iterdir())) == 3
 
 
+def test_png_makes_its_folder(tmp_path, capsys):
+    assert _run("--example", "--png", tmp_path / "week 3" / "throw 1") == 0
+    assert len(list((tmp_path / "week 3" / "throw 1").glob("*.png"))) == 1
+    assert _run("--example", "--png", tmp_path / "typo", "--at", "99") == 2 and not (tmp_path / "typo").exists()
+    (tmp_path / "file").write_text("")
+    assert _run("--example", "--png", tmp_path / "file") == 2 and str(tmp_path / "file") in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("args, why", [
     ([], "--log and --calib, or --example"), (["--log", "x.csv"], "--log and --calib"),
     (["--example", "--speed", "0"], "--speed 0"), (["--example", "--speed", "nan"], "--speed nan"),
     (["--example", "--at", "1"], "goes with --png"), (["--example", "--png", ".", "--at", "99"], "--at 99"),
-    (["--example", "--png", ".", "--display", "1"], "opens no window"),
-    (["--example", "--png", "nowhere/at/all"], "there is no folder")])
+    (["--example", "--png", ".", "--display", "1"], "opens no window")])
 def test_wrong_arguments_are_named(args, why, capsys):
     assert _run(*args) == 2 and why in capsys.readouterr().err
 

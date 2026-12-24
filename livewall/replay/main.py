@@ -13,7 +13,8 @@ file, the time, the speed and the keys. That strip is never in the picture of th
 with --display or --display-pos, after a yes at the keyboard, and while no other command has it (projector_lock.py). It
 gets the picture only. Its window is closed and the projector is free again when the command ends, however it ends.
 
---png writes pictures at chosen times of the log and opens no window. No camera, in any mode, and no network.
+--png writes pictures at chosen times of the log into a folder, a new one if need be, and opens no window. No camera, in
+any mode, and no network.
 
 --renderer penumbra also sends every state to a Penumbra project on this computer (integrations/penumbra, udp.py). The
 window here keeps the keys and shows the same throw. Penumbra has its own choice of the screen, so --display is refused.
@@ -102,7 +103,7 @@ def say(trial, log: Path, calib: Path) -> None:
 
 
 def pictures(trial, no, options, folder: Path, at) -> None:
-    """--png: one file for each time, or the one that says why there is nothing."""
+    """--png: one file for each time, or the one that says why there is nothing. Makes the folder if it is not there."""
     if no:
         made = {"replay_refused.png": draw.refusal(no.vi)}
     else:
@@ -110,6 +111,7 @@ def pictures(trial, no, options, folder: Path, at) -> None:
         if bad := [t for t in times if not trial.t[0] <= t <= trial.t[-1] + trial.frame_s]:
             raise ValueError(f"--at {bad[0]:g}: the log goes from {trial.t[0]:.2f} s to {trial.t[-1]:.2f} s")
         made = {f"replay_{t:07.3f}s.png": draw.diagram(trial, trial.at(t), options) for t in times}
+    folder.mkdir(parents=True, exist_ok=True)
     for name in made:
         evidence.refuse_taken(folder / name)
     for name, img in made.items():
@@ -126,13 +128,14 @@ def projector(a):
         at = hardware.projector_position(a.display, a.display_pos)
         try:
             w, h = next(d[2:] for d in hardware.displays() if d[:2] == at)
-        except (ValueError, StopIteration):
-            w, h = draw.SIZE
+            screen = f"screen of {w}x{h}"
+        except (ValueError, StopIteration):                           # no known screen starts there
+            (w, h), screen = draw.SIZE, "screen"
         if sys.stdin is None or not sys.stdin.isatty():
             raise Refused("the projector is taken only after a yes at the keyboard")
         try:
-            reply = input(f"Cover the whole screen of {w}x{h} at {at[0]},{at[1]} with the replay? Is it the projector, "
-                          "and does no other program need it now? (y/N) ")
+            reply = input(f"Cover the whole {screen} at {at[0]},{at[1]} with the replay? Is it the projector, and does no "
+                          "other program need it now? (y/N) ")
         except EOFError:
             reply = ""
         if reply.strip().lower() not in ("y", "yes"):
