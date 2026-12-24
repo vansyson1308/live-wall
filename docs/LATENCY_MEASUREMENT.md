@@ -69,6 +69,9 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
    ```
    - Use the webcam and the picture size that `calibrate` used (`--webcam 0`, `1`, …; `--width`, `--height` if you gave them): the
      delay belongs to them.
+   - No command writes over a file. For a second film give another name, for example `--log presses2.json`. Or let the program
+     number them: `calibrate --run new` makes a folder `runs/<date>-…/` for the visit, and `--run last` in place of `--log`,
+     `--out` and the name of the calibration finds it again (`calibrate`, `app`, `g2g`, `scale-check`).
    - It prints the screens it found. If the picture is on the wrong one: `--display N`, or `--display-pos X,Y`.
    - It asks you to draw a rectangle round the LED in the window "LiveWall camera", at least 6 x 6 px and at most 120 px wide. The
      picture stands still; it was taken just after the start. To see the LED lit in it, hold the button while you start the
@@ -96,7 +99,9 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
    in the result, late answers too. If more than one press in ten is not counted, or a message comes again and again, fix the
    cause and film again: where some fingers are noticed, others are not.
 
-   Stop the film, then press `q` at once: the app writes `presses.json`. `camera … at … fps` in its last line is the webcam's real
+   Stop the film, then press `q` at once, **not `n`**: the app writes `presses.json`. After `n` the presses of the film are
+   still in it, as `before_n`, but `g2g` does not use them. If the program or the computer stops in the middle,
+   `presses.unfinished.json` has every press except perhaps the last; `g2g` reads it too. `camera … at … fps` in its last line is the webcam's real
    rate, but only over the last 600 pictures (10 s at 60 fps); the window shows the same while you press. If it is clearly below
    60 fps, there was too little light or the computer was too slow. `WARNING: this computer is slower than the camera` does not
    come every time. This delay is in your film: close other programs and film again.
@@ -107,8 +112,13 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
 
 10. Run
     ```
-    python -m livewall g2g --video phone.mp4 --log presses.json
+    python -m livewall g2g --video phone.mp4 --log presses.json --out latency.json
     ```
+    - In a visit with `--run`, the same without file names: `python -m livewall g2g --video phone.mp4 --run last`. It takes the
+      log whose presses fit the film, and says which one.
+    - `--out` writes the result, with every reason and every press, to a new file. If there is a file with this name already, the
+      command stops before it reads the film: give another name. Without `--log` or `--out` it works too, but then it says
+      `keep the film`.
     - It says `looking for the lit patch (up to half a minute) ...` and puts a picture together from the first seconds of the film
       (1500 pictures, 6 s at 240 fps), so that LED and patch are both lit in it. Then it asks for two rectangles: one close round
       the LED (little dark in it), one **inside** the lit patch.
@@ -119,9 +129,14 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
       app did not see is one of the things to find. The same without a question: `--presses 50`.
 11. If it answers `REFUSED: capture_rate_unknown`, the file does not say how fast the phone filmed. Run it again with the rate you
     set on the phone: `--capture-fps 240`. Never guess it: a wrong rate gives a wrong latency.
-12. Read the output (example below). After `REFUSED` there is no result. `NOT A GATE RESULT YET` means that something is open:
-    - your count is missing, or it is not the number in the film; or the log does not fit the film: solve it, or film again;
-    - there is a line `MAY BE TOO GOOD`: a latency may be shorter than the true one. Remove the cause and film again, or check it by
+12. Read the output (example below). The last lines say what the film is worth, with all reasons:
+    - `COMPLETE`: nothing is open. `MISSED` beside a gate is then a result about the equipment, not a reason to film again.
+    - `NOT A GATE RESULT, FILM AGAIN`: only a new film helps, for example after fewer than 50 presses, or if more than one press
+      in ten was left out.
+    - `NOT A GATE RESULT YET`: something is open. Your count or the log is missing, or does not agree with the film: solve it, or
+      film again (table *your count and the log* below).
+    - `REFUSED`: there is no result. The lines after it say what else is wrong: put that right too before you film again.
+    - A line `MAY BE TOO GOOD`: a latency may be shorter than the true one. Remove the cause and film again, or check it by
       hand. **The command cannot see your check: it says `NOT A GATE RESULT YET` again, and the owner decides.** Without a note the
       numbers do not count for the gates.
 
@@ -132,7 +147,10 @@ cable, close other programs, check the projector's rear / ceiling setting, keep 
     checked:  phone set to 240 fps (photo of the setting); webcam at 60 fps (seen in the window during the presses)
     decision: counts / does not count, date, name
     ```
-    Delete the film only after that. The command says when nothing is open: `Delete the film when you have noted these numbers`.
+    **Keep the film** until somebody has looked at the result and `latency.json` is saved: only the film can show later what was
+    wrong. The command never deletes anything. It says `the film may be deleted after …` only for a `COMPLETE` result that is in
+    a file, else `keep the film`. Keep `latency.json` and `presses.json` with your notes, and the
+    `….manifest.json` beside each: it says what belongs together.
 13. The gates: p95 ≤ 60 ms, SD ≤ 8 ms. No `MAY BE TOO GOOD` does not mean exact: the tool cannot see how the projector's own light
     rises. A DLP projector with a colour wheel makes the latencies 2-3 ms too short, other rises up to about 4 ms (simulation,
     PR #23). If p95 passes its gate by less than that, it is not proven. At 120 fps single presses can be up to 8.5 ms too short.
@@ -174,11 +192,13 @@ press 19 at 12.47 s (camera frame 881): ok
 press 20 at 13.28 s (camera frame 930): NOT COUNTED: the ROI got much brighter again during the last press. …
 press 21 at 13.88 s (camera frame 966): ok
 …
-saved presses.json: give it to `g2g --video` with --log
+saved presses.json
+give it to `g2g --video` with --log
 2181 frames | software ms p50 0.8 p95 1.1 | camera 640x360 at 60.0 fps, longest gap 17 ms | 50 presses answered, not to be counted: 20 | no tracker runs in this mode: its time per frame is not in this latency | no video kept
 ```
-`g2g --video` with `--presses 50 --log presses.json`:
+`g2g --video` with `--presses 50 --log presses.json --out latency.json`:
 ```
+log: presses.json
 clock: 240.0 fps (file), wall on a 60.0 Hz grid, confirmed
 press 1 at 0.00 s: 47.7 ms
 press 2 at 0.81 s: 50.3 ms
@@ -196,15 +216,19 @@ press 50 at 32.94 s: 43.0 ms
 50 presses in the film: 47 timed, 2 refused, 1 left out
 latency ms: median 45.5, p95 54.1 (AC-6.2), SD 6.1 (AC-6.3), max 55.6
 p95 with the 1 unanswered presses as infinitely late: 54.3 ms
-NOT A GATE RESULT YET: AC-6.2 and AC-6.3 need the number of presses really made, the same number in the film, a log that fits the film (if there is one), and a check of every "may be too good" below
+NOT A GATE RESULT YET:
+- 1 presses got no answer from the wall
+- 1 presses could not be timed, each has its reason above
 MAY BE TOO GOOD: 1 of 50 presses got no response or were double: the percentiles leave them out, and if the wall fell behind, later answers may be paired with the wrong press
 MAY BE TOO GOOD: 1 of 50 presses could not be timed (each has its reason): the percentiles leave them out
 measured in latency-test mode: no tracker ran, its time per frame comes on top
+saved latency.json
+keep the film: this measurement is not complete
 ```
 - With windows, the last line of the app says `camera frame -> projector window ms` instead of `software ms`.
 - `press 20`: the finger came two webcam frames before the LED and made it 33 ms too short. It is left out because the log says so.
 - `press 31`: the wall did not answer. The next press is refused too, because its answer may be the late one of press 31. So one
-  unanswered press gives two refused ones and two lines `MAY BE TOO GOOD`.
+  unanswered press gives two refused ones, two reasons and two lines `MAY BE TOO GOOD`.
 - `p95 with the … unanswered presses as infinitely late` is the honest p95 when the wall missed presses. With too many of them it
   is `infinite`.
 - App and film number the presses on their own. If one of them missed a press, the numbers after it differ: compare the times.
@@ -214,7 +238,7 @@ measured in latency-test mode: no tracker ran, its time per frame comes on top
 | Code | Meaning |
 |---|---|
 | 0 | the command finished. **Not** "gate passed": see step 12 |
-| 1 | refused, or stopped with a reason: `livewall g2g: refused: …` |
+| 1 | refused, stopped with a reason, or the result file was not written: `livewall g2g: refused: …` |
 | 2 | cannot start: wrong option, no file, no webcam, no such screen, no window |
 | 130 | you stopped it with Ctrl+C |
 
@@ -274,6 +298,9 @@ short. The tool then says that a press got no answer or was double. Do not judge
 | `cannot open a window: …` | install the build that the message names. `g2g` also runs without a window if you give both regions |
 | `--log does not go with this mode` (or another option) | that option belongs to another mode: see `--help` |
 | `there is no file …`, `cannot write …: there is no folder …` | correct the path |
+| `… is there already and is not overwritten` | give another name. The old file may belong to another film. If it is `….manifest.json`, its file was moved or deleted |
+| `… is left from a session that did not end` | its presses are in there. Give `--log` another name |
+| `the visit … has no calibration yet` | `calibrate --run last` first |
 
 ### The app during the test (window "LiveWall camera")
 The second line says `ready for a press`, `wait`, `the LED is on` or `not ready: …` with the reason. The third line,
@@ -363,12 +390,26 @@ A few are normal: they are left out and counted. If many are refused, film again
 | the lit patch changes along the film | lock the exposure, film again |
 | … of … frames were read | normal for a film trimmed on the phone; else copy the file again |
 
-### The film: your count and the log (`WARNING: …`)
-| Warning | Do |
+### The film: your count and the log (lines that begin with `-`)
+| Line | Do |
 |---|---|
+| `--presses` … was not given | run it again with your own count |
 | … presses were made, the film shows … | fewer in the film: LED too weak in the film, two presses run together, or filming stopped too soon. More: something else flashed in the LED region, or a counting mistake. Film again if you cannot explain it |
-| the log does not fit this film | wrong `presses.json`, fewer than 3 presses, or presses too evenly spaced. Nothing was left out, so presses with a finger may be in the numbers: no gate result |
+| at least 50 presses are needed | film again with more presses |
+| `--log` was not given | run it again with the file that the app wrote. Without it nobody knows whether a finger came before the LED |
+| the log does not fit this film | wrong `presses.json`, fewer than 3 presses, presses too evenly spaced, or more than a fifth of its presses were made before or after the film (`n` not pressed). Nothing was left out, so presses with a finger may be in the numbers: no gate result |
+| no log of this visit fits this film | the same for each log of the visit, with its reason. Perhaps the film is from another visit: `--run runs/…` |
+| the log is what a session kept that did not end | you gave `….unfinished.json`. One more press may be missing: the owner decides |
+| the log is not the file that the app wrote | somebody changed it, or it is another file with this name. No gate result |
+| the log does not know … presses of the film | the app was started, or `n` was pressed, after the film had begun; or the app did not see these presses. Whether a finger came before the LED is not known for them: no gate result. Press `n` before the first press of the film |
+| the log has … presses that the film does not show | a hand hid the LED from the phone, or the app took something else for a press. Look at that time in the film. Presses before the first or after the last one of the film are normal and not reported. So is a press that the webcam saw late: it is one slow press |
+| how fast the film was made is not known | give the rate set on the phone, `--capture-fps 240`, as in step 11 |
+| the film's clock is not confirmed | the presses do not show whether the capture rate is right: check the rate set on the phone; 11 presses or more; `--display-hz` if the projector is not at 60 Hz |
+| no press was timed | the two regions are swapped or beside the LED and the patch: draw them again. Fewer than 2 timed presses have no SD |
 | too many presses left out | more than one in ten: button away from the LED, or patch away from it; film again |
+| … presses got no answer, … could not be timed | see `press 31` in the example, and the table of reasons above |
+
+If the result file was not written, or another program took its name in the meantime, a `WARNING` says so and where the result is.
 
 ## Accuracy
 At 240 fps onset uncertainty is about ±4.2 ms per edge [Warburton 2022, doi:10.3758/s13428-022-01983-5];

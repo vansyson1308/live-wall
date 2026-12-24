@@ -2,7 +2,8 @@
 
 A4 sheets hang flat on the wall, some lying, some upright, one near each tape mark. The user clicks their corners in
 one camera picture (or gives them with --sheets-px, and a still with --image). Exit codes as in hardware.py; 0 means
-measured, whatever the result. Nothing is saved: the last line of the output is for reports/HW_<date>.md.
+measured, whatever the result. --out FILE, or --run with a visit, keeps the numbers (no picture); the last line of the
+output is for reports/HW_<date>.md.
 
 What comes from where. The size of the paper is the only length used (ISO 216, through scale.estimate_scale). Of the
 calibration only its mapping from the picture to wall metres is used, and that is what is being checked: the corners
@@ -42,7 +43,7 @@ import cv2
 import numpy as np
 from scipy import stats
 
-from livewall import app, hardware
+from livewall import app, evidence, hardware
 from livewall.hardware import LAPTOP, MARKS, PROJECTOR, Refused
 from livewall.projector import PROJ_H, PROJ_W
 from livewall.scale import FIX_HINT, estimate_scale, load_catalogue
@@ -329,6 +330,16 @@ def report(sheets, c: Check, wall, made: str = "?") -> list[str]:
                   + f"; {c.verdict}; {corners_again(sheets)}"]
 
 
+def as_data(sheets, c: Check) -> dict:
+    """The same for a file."""
+    return {"verdict": c.verdict, "limit": LIMIT, "corner_sd_px": c.sd_px, "uneven": c.uneven,
+            "marks_without_a_sheet": c.empty,
+            "scales": {k: {"mm_per_px": s.mm_px, "sheets_over_calibration": s.ratio, "ci95": s.ci, "verdict": s.verdict,
+                           "reason": s.reason} for k, s in c.scales.items()},
+            "sheets": [{"corners_px": s.px.tolist(), "at_m": s.at.tolist(), "size_m": s.size.tolist(),
+                        "lying": bool(s.lying), "edges_found": bool(s.found)} for s in sheets]}
+
+
 def corners_again(sheets) -> str:
     """The argument that gives the same corners without clicking."""
     return "--sheets-px " + ",".join(f"{v:.1f}" for s in sheets for v in s.px.ravel())
@@ -414,8 +425,12 @@ def marks_of(room: dict) -> np.ndarray:
 
 def main(a) -> int:
     def run():
-        room = hardware.read_room(a.calib)
+        visit = hardware.Visit(a.run)
+        calib = visit.room("--calib", a.calib)
+        room, used, state = hardware.read_room(calib), evidence.describe(calib), hardware.origin(calib)[0]
         marks = marks_of(room)
+        if out := visit.name(a.out, "scale"):
+            hardware.check_new(out)
         if a.sheets_px is None:
             print(f"Sheets: {a.sheets}")
         if a.image is None:
@@ -438,8 +453,16 @@ def main(a) -> int:
                 except Refused as e:
                     raise Refused(f"sheet {i + 1}: {e}") from e
         try:
-            print("\n".join(report(sheets, assess(sheets, wall), wall, room.get("made", "?"))))
+            c = assess(sheets, wall)
         except Refused:
             print(f"the corners, to try again without clicking: {corners_again(sheets)}")
             raise
+        print("\n".join(report(sheets, c, wall, room.get("made", "?"))))
+        if out and (lost := hardware.save(out, evidence.tagged(as_data(sheets, c)))):
+            raise Refused(lost)
+        if out:
+            visit.record(out, "scale_check", calibration=used, files={"still": a.image} if a.image else {},
+                         verdict=c.verdict, settings={
+                             "webcam": None if a.image else a.webcam, "picture": [w, h],
+                             "calibration_manifest": state, "corners": "clicked" if a.sheets_px is None else "given"})
     return hardware._exit("scale-check", run)
