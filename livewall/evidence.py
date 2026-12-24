@@ -3,6 +3,7 @@
     refuse_taken(path)            before a device opens: is there something with this name already?
     write_new(path, data)         a finished result under a new name
     checkpoint(path, data)        a file that is rewritten while work goes on (never a finished result)
+    forget(path)                  remove a checkpoint: the finished file is there
     write_manifest(path, ...)     what the result rests on, in `<name>.manifest.json` beside it
     manifest_of(path)             that text again, checked against the file
     calibration_link(log, room)   was this log made with this calibration? "verified", "unverified" or "mismatch"
@@ -22,11 +23,15 @@ import hashlib
 import json
 import math
 import os
+import re
 import secrets
 import time
 from pathlib import Path
 
 FORMAT, VERSION = "livewall.manifest", 1
+WINDOWS = os.name == "nt"
+SHORT_S = 0.01, 0.02, 0.04    # waits for a program that holds the file: a latency test pays them between two presses
+LONG_S = 0.05, 0.1, 0.2, 0.4, 0.8                             # ... and for a result, at the end
 
 
 class Taken(ValueError):
@@ -46,51 +51,127 @@ def refuse_taken(path) -> Path:
 def write_new(path, data) -> Path:
     """Write text or bytes to a new file, at the end of the work: `refuse_taken` is for before. Taken if the name is in
     use by now; OSError if the disk refuses, nothing is left under the name then. `data` cannot be made again, so
-    whenever all of it is on the disk it stays there, and the message says where."""
-    p = Path(path)
-    part = _part(p, data)
+    whenever all of it is on the disk it stays there, also after Ctrl-C, and the message says where (a note of the
+    KeyboardInterrupt)."""
+    p, data = Path(path), data.encode("utf-8") if isinstance(data, str) else data
+    part, kept = _passing(p), p.with_name(f"{p.stem}.kept-{secrets.token_hex(3)}{p.suffix}")
     try:
-        _publish(part, p)
-    except FileExistsError:
-        kept = p.with_name(f"{p.stem}.kept-{secrets.token_hex(3)}{p.suffix}")
-        os.replace(part, kept)
-        raise Taken(f"{p} is there already and is not overwritten. This result is in {kept}") from None
-    except OSError as e:
-        raise OSError(e.errno, f"{e.strerror or e}: {p} was not made, but the whole result is in {part}") from e
-    except BaseException:
-        part.unlink(missing_ok=True)
+        _save(data, p, part, kept)
+    except KeyboardInterrupt as e:                            # at any moment, also while _save deals with a failure
+        if found := _settle(data, p, part, kept):
+            e.add_note(f"the whole result is in {found}")
         raise
     return p
+
+
+def _save(data: bytes, p: Path, part: Path, kept: Path) -> None:
+    try:
+        _write(part, data)
+    except OSError:                                           # the disk says that it is not whole
+        _remove(part)
+        raise
+    try:
+        _publish(part, p)
+    except OSError as e:
+        found = _settle(data, p, part, kept)
+        if found is None:
+            raise
+        if isinstance(e, FileExistsError):
+            raise Taken(f"{p} is there already and is not overwritten. This result is in {found}") from None
+        raise OSError(e.errno, f"{e.strerror or e}: {p} was not made, but the whole result is in {found}") from e
+
+
+def _settle(data: bytes, p: Path, part: Path, kept: Path) -> Path | None:
+    """After a failure: the file that holds the whole result, if possible under a name that is seen, None if there is
+    none. Nothing else is removed than half a file, or a second one."""
+    found = next((f for f in (p, kept, part) if _holds(f, data)), None)
+    if found == part:
+        try:
+            _while_held(os.replace, part, kept, waits=LONG_S)
+            return kept
+        except OSError:                                       # then it stays under its passing name
+            return part
+    _remove(part)
+    return found
+
+
+def _holds(p: Path, data: bytes) -> bool:
+    try:
+        return p.stat().st_size == len(data) and p.read_bytes() == data
+    except OSError:
+        return False
 
 
 def checkpoint(path, data) -> Path:
-    """Replace the file as a whole: a reader, or a crash, finds the old state or the new one. Never for a result, and never
-    through a link."""
-    p = Path(path)
+    """Replace the file as a whole: a reader, or a crash, finds the old state or the new one. Never for a result, and
+    never through a link. OSError says where the newest state is if another program holds the file: it stays there until
+    the next checkpoint, which puts all that away."""
+    p, part = Path(path), _passing(path)
     if p.is_symlink():
         raise Taken(f"{p} is a link and is not written through")
-    os.replace(_part(p, data), p)
+    data = data.encode("utf-8") if isinstance(data, str) else data
+    try:
+        _write(part, data)
+    except BaseException:
+        _remove(part)                                         # the file itself still has the last state
+        raise
+    older = [q for q in _parts(p) if q != part]
+    try:
+        _while_held(os.replace, part, p)
+    except OSError as e:
+        raise OSError(e.errno, f"{e.strerror or e}: {p} cannot be replaced, the newest state is in {part}") from e
+    finally:                                                  # the new state is whole, here or there
+        for q in older:
+            _remove(q)
     return p
 
 
-def _part(p: Path, data) -> Path:
-    """`data` on the disk under a passing name in the same folder."""
-    part = p.with_name(f".{p.name}.{secrets.token_hex(4)}.part")
+def forget(path) -> None:
+    """Remove a checkpoint, and what is left of one that could not be replaced: the finished file is there now."""
+    for q in (Path(path), *_parts(Path(path))):
+        q.unlink(missing_ok=True)
+
+
+def _passing(path) -> Path:
+    """A new passing name in the same folder."""
+    p = Path(path)
+    return p.with_name(f".{p.name}.{secrets.token_hex(4)}.part")
+
+
+def _parts(p: Path) -> list[Path]:
+    return [q for q in p.parent.iterdir() if re.fullmatch(rf"\.{re.escape(p.name)}\.[0-9a-f]{{8}}\.part", q.name)]
+
+
+def _remove(p: Path) -> None:
+    """Of what is no use any more. That it cannot be removed must not hide why."""
     try:
-        with open(part, "xb") as f:
-            f.write(data.encode("utf-8") if isinstance(data, str) else data)
-            f.flush()
-            os.fsync(f.fileno())
-    except BaseException:
-        part.unlink(missing_ok=True)
-        raise
-    return part
+        p.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _write(part: Path, data: bytes) -> None:
+    with open(part, "xb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _while_held(act, *a, waits=SHORT_S):
+    """A virus scanner or a sync folder on Windows holds a new file for a moment: PermissionError. Try again, not for
+    ever."""
+    for s in waits:
+        try:
+            return act(*a)
+        except PermissionError:
+            time.sleep(s)
+    return act(*a)
 
 
 def _publish(part: Path, p: Path) -> None:
     """Give `part` the name `p`. FileExistsError if it is taken, also since a moment ago."""
-    if os.name == "nt":
-        os.rename(part, p)                                    # refuses to replace, unlike everywhere else
+    if WINDOWS:
+        _while_held(os.rename, part, p, waits=LONG_S)         # refuses to replace, unlike everywhere else
         return
     try:
         os.link(part, p)
@@ -99,20 +180,21 @@ def _publish(part: Path, p: Path) -> None:
     except OSError:                                           # a USB stick (FAT) or a share that has no hard links
         _claim(part, p)
         return
-    try:
-        part.unlink()
-    except OSError:                                           # the result has its name: a second one does no harm
-        pass
+    _remove(part)                                             # if not: a second name does no harm
 
 
 def _claim(part: Path, p: Path) -> None:
     """The name first, for an empty file that is ours, then the whole file in one step. A second copy might not fit, and
-    could end half written."""
-    open(p, "xb").close()
+    could end half written. If that fails, or Ctrl-C comes, only the empty file is taken away again: never one that was
+    there before, and none with the result in it."""
+    there = os.path.lexists(p)
     try:
+        open(p, "xb").close()
         os.replace(part, p)
-    except BaseException:
-        p.unlink(missing_ok=True)
+    except BaseException as e:
+        ours = not there and not isinstance(e, FileExistsError)
+        if ours and part.exists() and p.exists() and p.stat().st_size == 0:
+            p.unlink()
         raise
 
 
@@ -185,9 +267,9 @@ def utc() -> str:
 
 
 def manifest_of(path) -> dict | None:
-    """The manifest of a file, None if it has none. ValueError if it cannot be used, or if the file is not the one that
-    it was written for."""
-    m = manifest_path(path)
+    """The manifest of a file, None if it has none. ValueError if it cannot be used, if the file is not the one that it
+    was written for, or if there is no such file."""
+    m, now = manifest_path(path), _sha(path)
     if not os.path.lexists(m):
         return None
     try:
@@ -199,9 +281,16 @@ def manifest_of(path) -> dict | None:
         raise ValueError(f"cannot use {m.name}: {type(e).__name__}: {e}") from e
     if not ok:
         raise ValueError(f"cannot use {m.name}: not a {FORMAT} of version {VERSION}")
-    if text["file"]["sha256"] != sha256_of(path):
+    if text["file"]["sha256"] != now:
         raise ValueError(f"{Path(path).name} is not the file that {m.name} was written for: it was changed or exchanged")
     return text
+
+
+def _sha(path) -> str:
+    try:
+        return sha256_of(path)
+    except OSError as e:
+        raise ValueError(f"cannot read {Path(path).name}: {e.strerror or e}") from e
 
 
 def _no_constant(name):
@@ -214,7 +303,10 @@ def _is_file(d) -> bool:
 
 
 def calibration_link(log, room) -> tuple[str, str]:
-    """Was `log` made with the calibration file `room`? ("verified" | "unverified" | "mismatch", why)."""
+    """Was `log` made with the calibration file `room`? ("verified" | "unverified" | "mismatch", why). ValueError if one
+    of the two cannot be read: that says nothing about the other."""
+    _sha(log)
+    now = _sha(room)
     try:
         m = manifest_of(log)
     except ValueError as e:
@@ -223,6 +315,6 @@ def calibration_link(log, room) -> tuple[str, str]:
         return "unverified", f"{Path(log).name} has no manifest: nobody can say which calibration it was made with"
     if m["calibration"] is None:
         return "unverified", f"the manifest of {Path(log).name} names no calibration"
-    if m["calibration"]["sha256"] != sha256_of(room):
+    if m["calibration"]["sha256"] != now:
         return "mismatch", f"{Path(log).name} was made with another calibration than {Path(room).name}"
     return "verified", "the calibration has the SHA-256 that the log's manifest names"
