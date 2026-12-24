@@ -51,9 +51,12 @@ def hold(command: str):
         try:
             yield
         finally:
-            _write(fd, "")
+            try:
+                _write(fd, "")
+            finally:
+                _unlock(fd)
     finally:
-        os.close(fd)                                          # this gives the lock back too
+        os.close(fd)
 
 
 def _lock(fd: int) -> bool:
@@ -70,6 +73,14 @@ def _lock(fd: int) -> bool:
             return False
         raise ValueError(f"cannot find out whether the projector is in use: {e.strerror or e}") from e
     return True
+
+
+def _unlock(fd: int) -> None:
+    """Closing the file gives the lock back too, on Windows perhaps only some time later: say it there."""
+    if os.name == "nt":
+        import msvcrt
+        os.lseek(fd, _FAR, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
 
 
 def _read(fd: int) -> str:
