@@ -398,6 +398,8 @@ def check_writable(path) -> None:
 
 def check_new(path) -> None:
     """ValueError if a result or its manifest cannot get its name after the work. To be asked before a window opens."""
+    if not str(path):
+        raise ValueError("cannot write a file without a name")
     check_writable(evidence.refuse_taken(path))
     evidence.refuse_taken(evidence.manifest_path(path))
 
@@ -420,24 +422,42 @@ def unfinished(log) -> Path:
 
 
 class Visit:
-    """The names of the files of one command (--run: numbered in the folder of the visit) and their manifests."""
+    """The names of the files of one command (--run: numbered in the folder of the visit) and their manifests. A command
+    asks for the names, checks what it can, and calls `begin` right before its first window or camera."""
 
     def __init__(self, run: str | None):
         self.folder, self.trial, self.started = None, evidence.new_id(), evidence.utc()
-        if run == "new":
-            self.folder = evidence.new_run()
-            print(f"the files of this visit are in {self.folder}: go on with --run last")
-        elif run == "last":                                   # also an empty one, if its first command was refused
-            found = [p for p in Path("runs").glob("*") if evidence.is_id(p.name) and p.is_dir()]
-            if not found:
-                raise ValueError("there is no visit in the folder runs: begin with `calibrate --run new`")
-            self.folder = max(found)                          # the names begin with the time
+        self._new, self._earlier = run == "new", []
+        if self._new:
+            self.folder = Path("runs") / evidence.new_id()    # only the name, until `begin`
+        elif run == "last":
+            self.folder, self._earlier = self._last()
             print(f"visit {self.folder}")
         elif run is not None:
             self.folder = Path(run)
             if not self.folder.is_dir():
                 raise ValueError(f"there is no folder {run}: `--run new` makes one in runs")
         self.session = self._session()
+
+    def _last(self) -> tuple[Path, list[Path]]:
+        """The newest visit, also if it is empty because its first command was refused, and those before it. One that
+        somebody renamed ("<id> class 5A") is passed over, and that is said if it is the newest."""
+        n = len(self.trial)
+        found = sorted(p for p in Path("runs").glob("*") if evidence.is_id(p.name[:n]) and p.is_dir())      # by time
+        ours = [p for p in found if evidence.is_id(p.name)]
+        if found and (not ours or found[-1].name[:n] > ours[-1].name):
+            print(f"WARNING: somebody renamed the newest visit, so `last` does not find it: --run \"{found[-1]}\"")
+        if not ours:
+            raise ValueError("there is no visit in the folder runs: begin with `calibrate --run new`")
+        return ours[-1], ours[:-1]
+
+    def begin(self) -> None:
+        """Make the folder of --run new. Not earlier: a mistake in the command would leave an empty visit, and that is
+        `last` then. Not later: after a calibration that was refused, `last` must not be the visit of yesterday."""
+        if self._new:
+            self.folder.mkdir(parents=True)
+            self._new = False
+            print(f"the files of this visit are in {self.folder}: go on with --run last")
 
     def _session(self) -> str:
         """The name of the folder if it is an id. A name that somebody gave stays out of the manifests: then the id in
@@ -455,14 +475,19 @@ class Visit:
 
     def _numbers(self, stem: str) -> list[int]:
         """The numbers in use, also by what is left of a file: presses2.unfinished.json, presses3.json.manifest.json."""
-        names = (p.name for p in (self.folder.iterdir() if self.folder else ()))
+        names = (p.name for p in (self.folder.iterdir() if self.folder and not self._new else ()))
         return sorted({int(m[1]) for n in names if (m := re.match(rf"{stem}(\d+)\.", n))})
 
     def name(self, given, stem: str, suffix: str = ".json"):
-        """The name for a new file: the one given, else the next number, None without --run."""
-        if given is not None or not self.folder:
-            return given
-        return self.folder / f"{stem}{1 + max(self._numbers(stem), default=0)}{suffix}"
+        """The name for a new file: the one given, else the next number, None without --run. ValueError if it cannot
+        be used (check_new)."""
+        if given is None and self.folder:
+            given = self.folder / f"{stem}{1 + max(self._numbers(stem), default=0)}{suffix}"
+            if self._new:                                     # nothing is in its way there, and nothing can be tried
+                return given
+        if given is not None:
+            check_new(given)
+        return given
 
     def made(self, stem: str) -> list[Path]:
         """The files of this kind in the folder, the first one first; of a killed session, what it kept."""
@@ -475,8 +500,14 @@ class Visit:
             return given
         if not self.folder:
             raise ValueError(f"{option} needs the file that `calibrate` wrote, or --run and a visit that has one")
+        if self._new:
+            raise ValueError("a new visit has no calibration yet: `calibrate --run new` begins one, --run last goes on "
+                             "with the newest")
         if not (found := self.made("room")):
-            raise ValueError(f"the visit {self.folder} has no calibration yet: `calibrate --run {self.folder}`")
+            other = next((p for p in reversed(self._earlier) if Visit(str(p)).made("room")), None)
+            raise ValueError(f"the visit {self.folder} has no calibration yet: `calibrate --run {self.folder}`" + (
+                f". The visit {other} has one: --run {other}, if camera and projector were not moved since" if other
+                else ""))
         return found[-1]
 
     def record(self, path, kind: str, problem: str | None = None, files: dict | None = None, **more) -> None:
@@ -484,10 +515,16 @@ class Visit:
         try:
             evidence.write_manifest(
                 path, kind, session=self.session, trial=self.trial, started_utc=self.started, complete=problem is None,
-                problem=problem and problem.replace(f"{Path(path).parent}{os.sep}", ""), versions=versions(), **more,
+                problem=problem and _no_folder(problem, Path(path)), versions=versions(), **more,
                 **{k: evidence.describe(p) for k, p in (files or {}).items()})
         except Exception as e:                                # whatever it is: the file itself is there and stays
             print(f"WARNING: no manifest was written, so {path} is unverified: {e}")
+
+
+def _no_folder(text: str, path) -> str:
+    """The text without the folder of this path, which can be somebody's name. It must name the file as the Path does,
+    not as it was typed: "Nguyen//b.csv", or on Windows "Nguyen/b.csv", would not be found."""
+    return text.replace(str(path)[:-len(path.name)], "")
 
 
 def versions() -> dict:
@@ -519,12 +556,12 @@ def calibrate_main(a) -> int:
     def run():
         visit = Visit(a.run)
         out = Path(visit.name(a.out, "room"))
-        check_new(out)
         w, h = a.marks_m
         if not (w > 0 and h > 0):
             raise ValueError("--marks-m needs a width and a height in metres")
         if a.marks_px is not None and (why := marks_problem(np.reshape(a.marks_px, (4, 2)))):
             raise ValueError(why)
+        visit.begin()
         open_windows(a)
         cap, _, frames = open_source(a)
         try:
@@ -578,17 +615,14 @@ def calibrate_main(a) -> int:
 
 # ---------------------------------------------------------------- app --projector, app --g2g
 class PositionLog:
-    """The file of --log-positions (module docstring). ValueError if it is there already or cannot be written. It is
-    made with the first camera frame; if another program has taken the name by then, all rows go to evidence.kept_name.
+    """The file of --log-positions (module docstring), under a name that was checked (Visit.name). It is made with the
+    first camera frame; if another program has taken the name by then, all rows go to evidence.kept_name.
     A row is one write, without a buffer: a session that is killed keeps them all. A write that fails (disk full, USB
     stick gone) ends the log. The projector goes on in both cases, `problem` says what happened, and the command ends
     with 1: the file that was asked for is not there, or not whole."""
 
     def __init__(self, path, motion_to_photon_ms: float, source: str, calibration: str):
-        if os.path.lexists(path):
-            raise ValueError(f"{path} is there already and is not overwritten: give --log-positions another name")
-        check_writable(path)
-        self.path, self.rows, self.problem, self.ended = path, 0, None, False
+        self.path, self.rows, self.problem, self.ended = Path(path), 0, None, False
         self._file, self._t0, self._mtp_s = None, 0.0, motion_to_photon_ms / 1000
         self._origin = f"{motion_to_photon_ms:g}", source, calibration
 
@@ -727,11 +761,13 @@ class G2GView:
         self.before_n: list[list[dict]] = []
         self._now = None
         self._new, self._held = False, None                   # something to keep? how many presses the checkpoint has
+        self._over = False                                    # n was pressed in the middle of this press
         self.problem = self.lost = None                       # with the last checkpoint, with the log
 
     def step(self, t, frame) -> np.ndarray:
         out = self.r.render(t, frame)
-        if self.r.led_on:
+        self._over &= self.r.led_on is not False
+        if self.r.led_on and not self._over:
             if self._now is None:
                 self._now = {"t": t, "frame": self.r.counter, "first": self.r.reason, "later": None, "counts": True}
             p = self._now
@@ -785,6 +821,7 @@ class G2GView:
         elif k == "n":
             if self._now is not None:
                 self._end()
+                self._over = True                             # it belongs to those before, and is not one more
             if self.presses:
                 self.before_n.append(self.presses)
                 print(f"counting from 1 again: the {len(self.presses)} presses until now " + (
@@ -916,8 +953,6 @@ def app_main(a) -> int:
             log = None if path is None else PositionLog(
                 path, ms, source,
                 f"{Path(a.projector).name} made {made}" + f"; webcam {a.webcam} not {room['webcam']}" * other)
-            if log:
-                evidence.refuse_taken(evidence.manifest_path(path))
             settings.update(webcam=a.webcam, motion_to_photon_ms=ms, motion_to_photon_source=source, tracker=a.tracker,
                             calibration_manifest=origin(a.projector)[0])
             try:
@@ -938,16 +973,15 @@ def app_main(a) -> int:
             print(f"motion-to-photon {ms:g} ms", *a.notes, sep="\n- ")
         else:
             a.log = visit.name(a.log, "presses")
-            if a.log:
-                check_new(a.log)
-                if os.path.lexists(left := unfinished(a.log)):
-                    raise ValueError(f"{left} is left from a session that did not end, and is not overwritten. `g2g "
-                                     "--video` can read it with --log if you have the film. Else move it away, or give "
-                                     "--log another name")
+            if a.log and os.path.lexists(left := unfinished(a.log)):
+                raise ValueError(f"{left} is left from a session that did not end, and is not overwritten. `g2g "
+                                 "--video` can read it with --log if you have the film. Else move it away, or give "
+                                 "--log another name")
             view = G2GView(a.led_roi, a.log) if a.led_roi else None
             if view is None and a.headless:
                 raise ValueError("--headless needs --led-roi x,y,w,h: nothing can be drawn")
         used = room_file and evidence.describe(room_file)     # the calibration as it is now, before the session
+        visit.begin()
         if not a.headless:
             open_windows(a)
         cap, live, frames = open_source(a)
@@ -1244,14 +1278,13 @@ def g2g_main(a) -> int:
             raise ValueError(f"there is no file {a.video}")
         visit = Visit(a.run)
         a.out, logs = visit.name(a.out, "latency"), {}
-        if a.out is not None:
-            check_new(a.out)
         for path in [a.log] if a.log else visit.made("presses"):
             try:
                 logs[path] = json.loads(Path(path).read_text())
                 [(p["t"] + p["lit_s"], p["counts"]) for p in logs[path]["presses"]], _before(logs[path])
             except (OSError, ValueError, TypeError, KeyError) as e:
                 raise ValueError(f"cannot read the log {path}: {e!r}") from e
+        visit.begin()
         rois = {"LED": a.led_roi, "wall patch": a.wall_roi}
         if None in rois.values():
             app.open_window(LAPTOP, instead="give --led-roi and --wall-roi")

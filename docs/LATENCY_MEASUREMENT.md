@@ -301,7 +301,8 @@ short. The tool then says that a press got no answer or was double. Do not judge
 | `… is there already and is not overwritten` | give another name. The old file may belong to another film. If it is `….manifest.json`, its file was moved or deleted |
 | `… is left from a session that did not end` | its presses are in there. Give `--log` another name |
 | `the projector is in use by …` | another LiveWall command shows something there, and it would be in the film. End that one: the message names it |
-| `the visit … has no calibration yet` | `calibrate --run last` first |
+| `the visit … has no calibration yet` | `calibrate --run last` first. If an earlier visit is named: use it only if camera and projector were not moved since |
+| `somebody renamed the newest visit` | `--run last` knows a folder only by the name that the program gave it. Give the one in the message with `--run "runs/…"` |
 
 ### The app during the test (window "LiveWall camera")
 The second line says `ready for a press`, `wait`, `the LED is on` or `not ready: …` with the reason. The third line,

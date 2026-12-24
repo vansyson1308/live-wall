@@ -7,9 +7,10 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
 import cv2
@@ -1115,10 +1116,10 @@ def test_a_disk_that_is_slow_and_fails_says_both(monkeypatch, tmp_path):
     assert "the last press is not in p.unfinished.json: " in view.problem and "needed 500 ms" in view.problem
 
 
-@pytest.mark.parametrize("n_at, before, after, n_during", [(240, 4, 0, 4), (130, 2, 2, 0), (65, 1, 4, 0)])
+@pytest.mark.parametrize("n_at, before, after, n_during", [(240, 4, 0, 4), (130, 2, 2, 0), (65, 1, 3, 0)])
 def test_the_key_n_loses_no_press(monkeypatch, tmp_path, capsys, n_at, before, after, n_during):
     """It belongs before the film. Pressed after it, the presses of the film are still there, though nothing uses them;
-    also while the session goes on, and while the LED is on."""
+    also while the session goes on. Pressed while the LED is on, that press is one from before it and not two."""
     log, part, start = tmp_path / "p.json", tmp_path / "p.unfinished.json", (60, 107, 169, 210)
     room, held = _led_room(monkeypatch, lambda i: any(s <= i < s + 10 for s in start), keys={n_at: "n", 250: "q"}), {}
     get = room.grab
@@ -1936,6 +1937,82 @@ def test_last_is_the_visit_just_begun_also_when_its_first_command_failed(visit, 
     assert f"the visit runs/{new.name} has no calibration yet: `calibrate --run" in capsys.readouterr().err
     assert visit.calibrate("last") == 0 and (new / "room1.json").is_file()
     assert [p.name for p in old.iterdir()] == ["room1.json"] and visit.projector("--run", "last") == 0
+
+
+def test_a_mistake_in_the_command_leaves_no_empty_visit(visit, room_file, capsys):
+    """It would be `last`, and hide the visit that has the calibration."""
+    assert visit.calibrate("new") == 0
+    first, taken = visit.folder(), visit.root / "taken.json"
+    taken.write_text("{}")
+    px, room = ["--marks-px", "100,500,800,500,800,100,100,100"], str(room_file)
+    capsys.readouterr()
+    for args, why in ((["calibrate", *px, "--marks-m", "3,0"], "--marks-m needs"),
+                      (["calibrate", "--marks-px", "1,2,3,4,5,6,7,8"], "marks"),
+                      (["app", "--projector"], "a new visit has no calibration yet: `calibrate --run new` begins one"),
+                      (["app", "--projector", room, "--motion-to-photon-ms", "0.06"], "it is in milliseconds"),
+                      (["app", "--projector", room, "--log-positions", "taken.json"], "is there already"),
+                      (["app", "--g2g", "--log", "taken.json"], "is there already"),
+                      (["app", "--g2g", "--log", ""], "without a name"),
+                      (["app", "--g2g", "--headless"], "needs --led-roi"),
+                      (["scale-check"], "a new visit has no calibration yet"),
+                      (["scale-check", "--calib", room, "--image", "none.png"], "cannot read the picture"),
+                      (["g2g", "--video", "none.mp4"], "there is no file")):
+        assert _run(*args, "--run", "new") == 2 and why in capsys.readouterr().err, args
+        assert list((visit.root / "runs").iterdir()) == [first], args
+    with projector_lock.hold("replay"):
+        assert visit.calibrate("new") == visit.g2g("--run", "new") == 2
+    assert list((visit.root / "runs").iterdir()) == [first] and visit.projector("--run", "last") == 0
+
+
+def test_an_empty_visit_names_the_one_before_that_has_a_calibration(visit, capsys):
+    runs = visit.root / "runs"
+    for day in (1, 2, 3, 4):
+        (runs / f"2020010{day}T080000-aaaaaa").mkdir(parents=True)
+    (runs / "20200101T080000-aaaaaa" / "room1.json").write_text("{}")
+    (runs / "20200102T080000-aaaaaa" / "room2.json").write_text("{}")
+    (runs / "20200103T080000-aaaaaa" / "room1.json.manifest.json").write_text("{}")            # its file is gone
+    assert visit.projector("--run", "last") == 2
+    err = capsys.readouterr().err
+    assert "the visit runs/20200104T080000-aaaaaa has no calibration yet: `calibrate --run runs/20200104" in err
+    assert "The visit runs/20200102T080000-aaaaaa has one: --run runs/20200102T080000-aaaaaa, if camera and pro" in err
+    assert visit.projector("--run", "runs/20200103T080000-aaaaaa") == 2                        # asked for by its name
+    assert "has one" not in capsys.readouterr().err
+
+
+def test_a_visit_that_somebody_renamed_is_not_passed_over_without_a_word(visit, capsys):
+    assert visit.calibrate("new") == 0
+    old = visit.folder()
+    old.rename(old.with_name(old.name + " class 5A"))
+    capsys.readouterr()
+    assert visit.projector("--run", "last") == 2
+    out, err = capsys.readouterr()
+    assert f"so `last` does not find it: --run \"runs/{old.name} class 5A\"" in out and "there is no visit" in err
+    (visit.root / "runs" / "20200101T080000-aaaaaa").mkdir()                                   # an older one is there
+    assert visit.projector("--run", "last") == 2 and "class 5A" in capsys.readouterr().out
+    assert visit.projector("--run", f"runs/{old.name} class 5A") == 0
+    (visit.root / "runs" / "20990101T080000-aaaaaa").mkdir()                                   # and now a newer one
+    (visit.root / "runs" / "20990101T080000-aaaaaa - Copy").mkdir()
+    capsys.readouterr()
+    assert visit.projector("--run", "last") == 2 and "WARNING" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("typed", ["Nguyen//class/b.csv", "./Nguyen/class/b.csv", "Nguyen/class/../class/b.csv"])
+def test_no_folder_gets_into_the_manifest_however_the_path_was_typed(visit, room_file, monkeypatch, typed):
+    (visit.root / "Nguyen" / "class").mkdir(parents=True)
+    monkeypatch.setattr(hardware, "open", lambda *a, **k: _FullDisk(open(*a, **k), 1500), raising=False)
+    assert visit.projector(str(room_file), "--log-positions", typed) == 1
+    problem = evidence.manifest_of(typed)["problem"]
+    assert re.fullmatch(r"the position log b\.csv ends after \d+ rows: the disk is full", problem)
+
+
+@pytest.mark.parametrize("typed", ["C:/Users/Nguyen/b.csv", "C:\\Users\\Nguyen\\b.csv", "Nguyen/b.csv", "b.csv",
+                                   "//server/Nguyen/b.csv", "C:b.csv"])
+def test_no_folder_gets_into_the_manifest_on_windows(monkeypatch, typed):
+    """There / works too, and a Path writes it as \\."""
+    monkeypatch.setattr(hardware, "Path", PureWindowsPath)
+    log = hardware.PositionLog(typed, 60, "given", "room.json")
+    log._end("ends after 3 rows")
+    assert hardware._no_folder(log.problem, log.path) == "the position log b.csv ends after 3 rows"
 
 
 def test_a_name_that_somebody_gave_a_folder_is_not_in_the_manifests(visit):
