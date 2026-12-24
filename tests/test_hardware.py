@@ -6,6 +6,7 @@ import ctypes
 import hashlib
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ import numpy as np
 import pytest
 import yaml
 
-from livewall import app, evidence, hardware
+from livewall import app, evidence, hardware, projector_lock
 from livewall.__main__ import build_parser, main
 from livewall.projector import calibrate_report, patterns
 from livewall.synth.projcam import PROJ_H, PROJ_W, ProjectorCameraSim
@@ -1959,6 +1960,119 @@ def test_the_next_number_is_never_one_that_was_used(visit):
     for name in ("presses1.unfinished.json", "presses3.json.manifest.json"):
         (visit.folder() / name).write_text("{}")
     assert visit.g2g("--run", "last") == 0 and (visit.folder() / "presses4.json").is_file()
+
+
+# ---------------------------------------------------------------- one command at a time has the projector
+@pytest.fixture
+def commands(sim, room_file, tmp_path, monkeypatch):
+    """{name for the lock: start(how it ends) -> (room, exit code)} of the commands that show something there."""
+    def start(picture, args, how="q", at=60):
+        room = Room(monkeypatch, picture)
+        _ends(monkeypatch, room, how, at)
+        return room, _run(*args) if args[0] == "calibrate" else _code(how, *args)
+    px = ",".join(f"{v:.2f}" for v in sim.cam.to_img(MARKS_M).ravel())
+    calibrate = ["calibrate", "--out", str(tmp_path / "new.json"), "--marks-px", px]
+    return {"calibrate": lambda how="q": start(_patterns(sim), calibrate, "" if how == "q" else how),
+            "app --projector": lambda how="q", *more: start(lambda t, out: _still(), [
+                "app", "--projector", str(room_file), "--log-positions", str(tmp_path / "p.csv"), *more], how),
+            "app --g2g": lambda how="q", *more: start(lambda t, out: _still(), [
+                "app", "--g2g", "--led-roi", "400,200,40,40", "--log", str(tmp_path / "p.json"), *more], how)}
+
+
+COMMANDS = pytest.mark.parametrize("name", ["calibrate", "app --projector", "app --g2g"])
+
+
+@COMMANDS
+def test_a_projector_in_use_is_left_alone(commands, tmp_path, capsys, name):
+    with projector_lock.hold("replay"):
+        before = projector_lock.path().read_text()
+        room, code = commands[name]()
+        assert code == 2 and not room.events and not any(tmp_path.iterdir())
+        assert projector_lock.path().read_text() == before
+    err = capsys.readouterr().err
+    assert f"the projector is in use by `livewall replay`, process {os.getpid()}, since" in err
+    assert "Close that command first" in err
+    assert commands[name]()[1] == 0
+
+
+@COMMANDS
+@pytest.mark.parametrize("how", ENDS)
+def test_the_projector_is_kept_until_the_last_window_is_closed(commands, monkeypatch, name, how):
+    """However it ends. From before the first window: a replay that starts in between would be on the film."""
+    free, had = [], []
+
+    def look(event):
+        def act(*a):
+            try:
+                with projector_lock.hold("replay"):
+                    free.append((event, a))
+            except projector_lock.Busy as e:
+                had.append(event)
+                assert f"`livewall {name}`" in str(e)
+        return act
+    real = Room.__init__
+
+    def init(room, *a, **k):
+        real(room, *a, **k)
+        for f, event in (("namedWindow", "open"), ("destroyWindow", "close")):
+            monkeypatch.setattr(cv2, f, look(event))
+        monkeypatch.setattr(cv2, "VideoCapture", lambda i: look("camera")() or room._open(i))
+        release = room.release
+        monkeypatch.setattr(room, "release", lambda: (look("release")(), release()))
+    monkeypatch.setattr(Room, "__init__", init)
+    code = {**ENDS, **({"window": 1, "crash": 1} if name == "calibrate" else {})}[how]
+    assert commands[name](how)[1] == code and not free
+    assert had == ["open", "open", "camera", "release", "close", "close"]
+    with projector_lock.hold("replay"):
+        pass
+    assert projector_lock.path().read_text() == ""
+
+
+def test_a_command_that_shows_nothing_there_needs_no_projector(commands, monkeypatch, capsys):
+    with projector_lock.hold("replay"):
+        for name in ("app --projector", "app --g2g"):
+            assert commands[name]("", "--headless", "--max-frames", "5")[1] == 0
+        assert _run("g2g", "--video", "nothing.mp4") == 2 and "there is no file" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("fails", ["no folder", "full disk", "no locks", "not given back"])
+def test_a_lock_that_fails_costs_no_measurement(commands, tmp_path, monkeypatch, capsys, fails):
+    if fails == "no folder":
+        monkeypatch.setattr(projector_lock.tempfile, "gettempdir", lambda: str(tmp_path / "gone"))
+    elif fails == "no locks":
+        monkeypatch.setattr(projector_lock, "_lock", lambda fd: (_ for _ in ()).throw(ValueError("no locks here")))
+    else:
+        write = projector_lock._write
+
+        def fail(fd, text):
+            if bool(text) is (fails == "full disk"):
+                raise OSError(28, "No space left on device")
+            write(fd, text)
+        monkeypatch.setattr(projector_lock, "_write", fail)
+    room, code = commands["app --projector"]()
+    out = capsys.readouterr().out
+    assert code == 0 and room.i == 60 and len(_rows(tmp_path / "p.csv")) == 60
+    assert ("WARNING: the projector is not kept for this command" in out) is (fails != "not given back")
+    monkeypatch.undo()
+    with projector_lock.hold("replay"):                                 # and it is not locked for ever
+        pass
+
+
+def test_what_a_killed_command_left_does_not_block_the_next_one(commands, capsys):
+    """A real process, killed with SIGKILL in the middle: the operating system gives its lock back."""
+    code = "import time\nfrom livewall import hardware as h\nh._exit('app', lambda: print('has it', flush=True) or " \
+           "time.sleep(60), projector='app --g2g')"
+    other = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
+                             cwd=Path(hardware.__file__).parents[1])
+    try:
+        assert other.stdout.readline() == "has it\n"
+        room, code = commands["calibrate"]()
+        assert code == 2 and not room.events and f"process {other.pid}" in capsys.readouterr().err
+    finally:
+        other.kill()
+        other.wait()
+        other.stdout.close()
+    assert commands["calibrate"]()[1] == 0 and "did not end cleanly" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------- screens

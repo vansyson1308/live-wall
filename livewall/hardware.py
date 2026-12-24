@@ -9,7 +9,8 @@ What can be checked (files, regions, screens, windows) is checked before the cam
 file: a name that is taken is refused then, and one that is taken by the end leaves both files (evidence.py). Exit
 codes: 0 done, 1 refused, stopped with a reason or not saved, 2 cannot start. The projector window gets the projector
 frame of a camera frame first; the laptop window (camera picture, status, keys) comes after it and only every
-PREVIEW_EVERY frames.
+PREVIEW_EVERY frames. One command at a time has the projector (projector_lock.py): from before its first window opens
+until the last one is closed, however it ends. Another one cannot start in between; nothing is closed for it.
 
 calibrate. projector.calibrate gives camera <- projector. The metres come from four tape marks, clicked in the
 camera picture (or --marks-px), in the order MARKS; by default the corners of a 3 x 1.5 m rectangle. Wall
@@ -75,12 +76,13 @@ import sys
 import textwrap
 import time
 from collections import Counter, deque
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from livewall import app, evidence
+from livewall import app, evidence, projector_lock
 from livewall.app import DO_NOT_COUNT, G2GResponder, ProjectorRenderer
 from livewall.geometry import apply_h, estimate_homography
 from livewall.latency import video
@@ -571,7 +573,7 @@ def calibrate_main(a) -> int:
               "the ball at one or two other measured points, for example the middle of the rectangle")
         if lost:
             raise Refused(lost)
-    return _exit("calibrate", run)
+    return _exit("calibrate", run, projector="calibrate")
 
 
 # ---------------------------------------------------------------- app --projector, app --g2g
@@ -981,7 +983,7 @@ def app_main(a) -> int:
         print(f"{timing} | {view.summary()} | no video kept")
         if early or view.lost:
             raise Refused("; ".join(filter(None, (early, view.lost))))
-    return _exit("app", run)
+    return _exit("app", run, projector=None if a.headless else "app --g2g" if a.g2g else "app --projector")
 
 
 # ---------------------------------------------------------------- g2g --video
@@ -1288,11 +1290,40 @@ def g2g_main(a) -> int:
     return _exit("g2g", run)
 
 
-def _exit(cmd: str, run) -> int:
+@contextmanager
+def keep_projector(command: str | None):
+    """No other LiveWall command gets the projector during the block. projector_lock.Busy, a ValueError, if one has it.
+    The lock is there for the measurement and must not cost one: if the lock itself fails, that is said and the work
+    goes on. command: the name that others are told. None: nothing is shown there. Not to be used inside itself."""
+    lock = command and projector_lock.hold(command)
+    try:
+        if lock:
+            lock.__enter__()
+    except projector_lock.Busy:
+        raise
+    except (ValueError, OSError) as e:
+        lock = None
+        print(f"WARNING: the projector is not kept for this command ({e}). It goes on: start no other LiveWall command "
+              "now")
+    try:
+        yield
+    finally:
+        if lock:
+            with suppress(OSError):                           # the file could not be emptied, but it is unlocked
+                lock.__exit__(None, None, None)
+
+
+def _exit(cmd: str, run, projector: str | None = None) -> int:
+    """Run a command and give its exit code. projector: its name for others, if it shows something there."""
     if hasattr(sys.stdout, "reconfigure"):                    # a letter that the terminal does not know ends no session
         sys.stdout.reconfigure(errors="replace")
     try:
-        run()
+        with keep_projector(projector):
+            try:
+                run()
+            finally:                                          # first dark, then free for the next one
+                for name in (PROJECTOR, LAPTOP):
+                    app._close_window(name)
         return 0
     except Refused as e:
         print(f"livewall {cmd}: refused: {e}", file=sys.stderr)
@@ -1303,6 +1334,3 @@ def _exit(cmd: str, run) -> int:
     except KeyboardInterrupt as e:
         print(f"livewall {cmd}: interrupted" + (f": {e}" if str(e) else ""), file=sys.stderr)
         return 130
-    finally:
-        for name in (PROJECTOR, LAPTOP):
-            app._close_window(name)

@@ -701,7 +701,7 @@ def test_the_owners_command_parses():
 def test_other_commands_do_not_load_the_replay():
     code = ("import sys\nfrom livewall.__main__ import build_parser\nbuild_parser()\n"
             "import livewall.app, livewall.hardware, livewall.scalecheck, livewall.poslog\n"
-            "bad = [m for m in sys.modules if m.startswith('livewall.replay') or m == 'livewall.projector_lock']\n"
+            "bad = [m for m in sys.modules if m.startswith('livewall.replay')]\n"
             "assert not bad, bad")
     subprocess.run([sys.executable, "-c", code], check=True, cwd=ROOT)
 
