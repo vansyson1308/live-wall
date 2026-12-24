@@ -411,7 +411,7 @@ class Desk:
 
     def __init__(self, monkeypatch, tmp_path, keys, reply="y", tty=True, gone=None):
         self.now, self.keys, self.gone, self.reply = 100.0, dict(keys), dict(gone or {}), reply
-        self.shown, self.open, self.events, self.asked = {}, set(), [], []
+        self.shown, self.open, self.events, self.asked, self.held = {}, set(), [], [], False
         monkeypatch.setattr(command, "clock", lambda: self.now)
         monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
         monkeypatch.setattr(hardware, "displays", lambda: [(0, 0, 1920, 1080), (1920, 0, 1280, 800)])
@@ -421,7 +421,7 @@ class Desk:
         monkeypatch.setattr("socket.socket", self._never)
         for name, f in {"VideoCapture": self._never, "imshow": self._show,
                         "namedWindow": lambda n, *a: self.open.add(n),
-                        "destroyWindow": self.open.discard, "resizeWindow": lambda *a: None, "waitKey": lambda ms: -1,
+                        "destroyWindow": self._close, "resizeWindow": lambda *a: None, "waitKey": lambda ms: -1,
                         "moveWindow": lambda *a: self.events.append(a), "waitKeyEx": self._key,
                         "setWindowProperty": lambda *a: self.events.append(a),
                         "getWindowProperty": lambda n, *a: float(n in self.open)}.items():
@@ -437,6 +437,11 @@ class Desk:
     def _show(self, name, img):
         assert name in self.open
         self.shown.setdefault(name, []).append((self.now - 100, img.copy()))
+
+    def _close(self, name):
+        if name in self.open and name == hardware.PROJECTOR:
+            self.held = projector_lock.path().read_text() != ""        # still ours while the window closes?
+        self.open.discard(name)
 
     def _key(self, ms):
         self.now += ms / 1000
@@ -511,7 +516,7 @@ def test_the_projector_is_free_however_it_ends(monkeypatch, tmp_path, end):
             main(["replay", "--example", "--display", "1"])
     else:
         assert _run("--example", "--display", 1) == 0
-    assert not d.open and d.now < 102
+    assert not d.open and d.now < 102 and (d.held or end == "projector closed")
     with projector_lock.hold("next"):
         pass
 
