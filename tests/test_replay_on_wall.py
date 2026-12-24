@@ -308,6 +308,20 @@ def test_anything_else_is_the_diagram_as_before(monkeypatch, tmp_path, capsys, k
     assert f"shown as a diagram, not at its place on the wall: {why}" in capsys.readouterr().out
 
 
+def test_another_webcam_number_is_said_before_the_question(tmp_path, capsys):
+    """The crosses are right also if the positions come from another camera."""
+    for note, warned in ("; webcam 2 not 1", True), ("", False):
+        folder = tmp_path / str(warned)
+        folder.mkdir()
+        files, before = _files(folder, note=note), []
+
+        def ask(img, text):
+            before.append(capsys.readouterr().out)
+            return False
+        check.on_wall(timeline.load(*files), *files, SCREEN, SIDES, ask)
+        assert ("WARNING: the log was made with another webcam number" in before[0]) == warned
+
+
 def test_a_closed_projector_ends_it_and_the_answer_is_kept(monkeypatch, tmp_path, capsys):
     files = _files(tmp_path)
     d = _desk(monkeypatch, tmp_path, {1: "y"}, gone={2: hardware.PROJECTOR})

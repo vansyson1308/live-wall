@@ -51,11 +51,15 @@ def on_wall(trial: Trial, log, calib, screen, points, question, visit: hardware.
     projector and asks the operator."""
     room, points = hardware.read_room(calib), np.reshape(np.asarray(points, float), (2, 2))
     at, lost, answers = None, None, []
-    why = unfit_files(trial, room, read_log(log).calibration, screen)
+    notes = read_log(log).calibration
+    why = unfit_files(trial, room, notes, screen)
     if not why:
         at = spatial.on_wall(trial, room, spatial.picture_size(screen))
         why = unfit_points(trial, at, points)
     if not why:
+        if any("; webcam " in n for n in notes):                  # app wrote it
+            print("WARNING: the log was made with another webcam number than the calibration. The crosses cannot show "
+                  "whether it was the same webcam at the same place: if you are not sure, answer n")
         try:
             for i, p in enumerate(points, 1):
                 said = question(crosses(at, points),
