@@ -152,8 +152,8 @@ def board(rect, *, target=None, later=False, trial: Trial | None = None, part=No
     if len(lines) == 1:
         text(lines[0], 24, 66, 40)
     elif lines:
-        text(lines[0], 24, 38, 30)
-        text(lines[1], 24, 91, 30)
+        text(lines[0], 24, 46, 30)
+        text(lines[1], 24, 97, 30)
     if target is not None:
         _guess(img, xy(60, 646), 0.8 * s)
         text(LATER if later else GUESSED, 96, 656)

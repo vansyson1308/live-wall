@@ -5,15 +5,19 @@
 
 Source time is `picture_time_s` of the log: seconds from the first picture. Nothing here knows how fast it is played.
 
-What was measured. Only a row with status "ball" has a position. The normal interval, `frame_s`, is the median step from
-one such row to the next row, if that has a ball too: how slow the app was without a ball says nothing about the throw.
-An unbroken run is a row of measurements, each at most GAP_STEPS normal intervals and never more than MAX_STEP_S after
-the one before. So one picture that is missing, or one without a measured ball, ends the run: no line joins two runs and
-nothing is filled in. At 60 fps that is a step of more than 25 ms.
+What was measured. Only a row with status "ball" has a position. An unbroken run is a row of measurements, each at most
+GAP_STEPS normal intervals and never more than MAX_STEP_S after the one before. So one picture that is missing, or one
+without a measured ball, ends the run: no line joins two runs and nothing is filled in. At a steady 60 fps that is a
+step of more than 25 ms.
 
-How long a measurement stands. Inside a run until the next row, so for MAX_STEP_S at most. At the end of a run for one
-normal interval, and not past the next row. After that State has no position, but a reason. The position
-is the measured one, not one between two rows: a cursor moves in steps of the camera's pictures, also in slow motion.
+The normal interval of a step is the median of the NEAR steps up to it, or of the NEAR from it on if that is longer. It
+is not one number for the log, because a camera goes from 60 to 30 pictures a second when the ball leaves the light, and
+a computer can be slow for a while. For a few steps after such a change one missing picture can go unnoticed. Rows
+without a ball do not count: how slow it was then says nothing about the throw.
+
+How long a measurement stands. Inside a run until the next row, at the end of a run for the normal interval and not past
+the next row; never longer than MAX_STEP_S. After that State has no position, but a reason. The position is the measured
+one, not one between two rows: a cursor moves in steps of the camera's pictures, also in slow motion.
 
 Velocity. LiveKinematics gets the measured rows of the log with their own times, and is reset at the start of every run.
 So there is none in the first samples of a run (its warm-up, 9 samples), and none from across a gap. It is in metres per
@@ -23,9 +27,9 @@ The marked rectangle (`rect`) is the one of the 4 tape marks of the calibration,
 projected picture and does not say where the picture is: that is spatial.py.
 
 NotEnough: the log names another calibration (`link` is "unverified" if nobody can say). It has no run of MIN_RUN
-measurements: too few for any velocity, and no path to look at. Or its normal interval is above SLOW_S: then the path
-between two measurements is a guess. Damaged: the log is not the one that its manifest was written for, or that manifest
-cannot be used.
+measurements: too few for any velocity, and no path to look at. Or nowhere MIN_RUN of them came at 25 a second (SLOW_S):
+then the path between two measurements is a guess. Damaged: the log is not the one that its manifest was
+written for, or that manifest cannot be used.
 
 `video`: no row says how long the app waited for its picture, as only `app --video` writes it. Such a log comes from a
 film and not from a session at the wall. It can be shown, and the picture says what it is.
@@ -49,6 +53,7 @@ from livewall.projector import MAX_COORD_M
 GAP_STEPS = 1.5              # one missing picture makes 2; a camera's jitter does not reach half an interval
 MAX_STEP_S = 0.050           # whatever is normal for the log: a ball at 3 m/s flies 15 cm in this time
 SLOW_S = 0.040               # to the millisecond: at least 25 pictures a second
+NEAR = 9
 MIN_RUN = LiveKinematics().window
 LEAD_S = 0.5                 # the replay starts this long before the first measurement, if the log does
 OLD = "the last measurement is too old"
@@ -92,7 +97,7 @@ class Trial:
     v_why: tuple[str | None, ...]
     marker_t: np.ndarray                          # only the rows with a marker: the moment it was for ...
     marker_xy: np.ndarray                         # ... and where the ball was expected then: a prediction
-    frame_s: float                                # the normal interval between two pictures
+    frame_s: float                                # the normal interval between two pictures of the runs
     rect: tuple[float, float, float, float]       # x, y of the bottom left mark, width, height (m)
     start_s: float                                # what is worth playing: LEAD_S before the first measurement ...
     end_s: float                                  # ... until the last one no longer stands
@@ -152,24 +157,25 @@ def make_trial(rows: PositionRows, room: dict, link=("unverified", "nobody said 
     if np.nanmax(np.abs(xy)) > MAX_COORD_M:
         raise ValueError(f"a position more than {MAX_COORD_M:g} m away: these are not wall metres")
     steps, both = np.diff(t), ball[:-1] & ball[1:]
-    if not (steps > 0).any():
-        raise NotEnough("all rows of the log have the same time", "Bản ghi quá ngắn")
-    normal = steps[both & (steps > 0)]
-    frame_s = float(np.median(normal if len(normal) else steps[steps > 0]))
-    if round(frame_s, 3) > SLOW_S:
-        fps = round(1 / frame_s, 1)
-        raise NotEnough(f"only {fps:g} pictures a second while the ball was seen, {1 / SLOW_S:.0f} are needed: was the "
-                        "computer busy with something else?",
-                        f"Máy chỉ kịp {fps:g} hình mỗi giây, cần ít nhất {1 / SLOW_S:.0f}".replace(".", ","))
-    joined = both & (steps <= min(GAP_STEPS * frame_s, MAX_STEP_S) + 1e-9)
+    moved = both & (steps > 0)
+    normal = np.full(len(steps), np.nan)
+    normal[moved] = _normal(steps[moved])
+    joined = both & (steps <= np.fmin(GAP_STEPS * normal, MAX_STEP_S) + 1e-9)       # one that came twice is no gap
     first, last = ball & ~np.r_[False, joined], ball & ~np.r_[joined, False]
     runs = tuple(zip(np.flatnonzero(first).tolist(), (np.flatnonzero(last) + 1).tolist()))
-    longest = max(b - a for a, b in runs)
-    if longest < MIN_RUN:
-        raise NotEnough(f"at most {longest} measured positions without a gap, {MIN_RUN} are needed",
-                        f"Bóng chỉ được đo {longest} lần liên tiếp, cần ít nhất {MIN_RUN} lần")
+    longest, n = max(b - a for a, b in runs), MIN_RUN - 1
+    if longest <= n:
+        raise (too_slow(np.median(steps[moved])) if moved.any() else None) or NotEnough(
+            f"at most {longest} measured positions without a gap, {MIN_RUN} are needed",
+            f"Bóng chỉ được đo {longest} lần liên tiếp, cần ít nhất {MIN_RUN} lần")
+    if no := too_slow(min((t[a + n:b] - t[a:b - n]).min() / n for a, b in runs if b - a > n)):
+        raise no
+    if not (joined & moved).any():
+        raise NotEnough("the measurements all have the same time", "Bản ghi quá ngắn")
+    frame_s = float(np.median(steps[joined & moved]))
+    stands = np.r_[frame_s, np.where(moved, np.fmin(normal, MAX_STEP_S), frame_s)]
     until = np.r_[t[1:], np.inf]
-    until[last] = np.minimum(until[last], t[last] + frame_s)
+    until[last] = np.minimum(until, t + stands)[last]
     until[~ball] = t[~ball]
     v, v_why = _velocities(t, xy, runs)
     due = np.isfinite(rows.marker_t)
@@ -182,6 +188,25 @@ def make_trial(rows: PositionRows, room: dict, link=("unverified", "nobody said 
                  start_s=max(float(t[0]), float(t[seen[0]]) - LEAD_S), end_s=float(until[seen[-1]]),
                  link=link[0], link_why=link[1], synthetic=bool(room.get("synthetic")),
                  video=not np.isfinite(rows.waited_ms).any())
+
+
+def too_slow(step_s: float) -> NotEnough | None:
+    """The reason, if this mean interval between two pictures is too long for a path."""
+    if round(step_s, 3) <= SLOW_S:
+        return None
+    fps = round(1 / step_s, 1)
+    return NotEnough(f"only {fps:g} pictures a second where the ball was measured, {1 / SLOW_S:.0f} are needed: is the "
+                     "computer busy, or the light too dim for the camera?",
+                     f"Máy chỉ kịp {fps:g} hình mỗi giây, cần ít nhất {1 / SLOW_S:.0f}".replace(".", ","))
+
+
+def _normal(steps: np.ndarray) -> np.ndarray:
+    """The normal interval at each of these steps."""
+    if not len(steps):
+        return steps
+    k, i = min(NEAR, len(steps)), np.arange(len(steps))
+    block = np.median(np.lib.stride_tricks.sliding_window_view(steps, k), axis=1)
+    return np.maximum(block[np.maximum(i - k + 1, 0)], block[np.minimum(i, len(block) - 1)])
 
 
 def _velocities(t, xy, runs):

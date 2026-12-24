@@ -6,7 +6,7 @@
 A log also has the ball in a hand, on the floor, and more than one throw. A computer cannot know what the ball did: a
 hand can move like a flight for a third of a second. So `propose` only proposes, and the operator chooses.
 
-Looks like a free flight: x and y are both a parabola in time, and
+Looks like a free flight: at least 25 pictures a second in this part, x and y are both a parabola in time, and
 - at least MIN_S long, with MIN_ROWS measurements and no gap longer than GAP_S between two of them,
 - the measurements are off the parabola by at most OFF_M (RMS),
 - downward the acceleration is within DOWN, sideways at most ACROSS (m/s^2).
@@ -31,11 +31,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from livewall.replay.timeline import Trial
+from livewall.replay.timeline import Trial, too_slow
 
 MIN_S, MIN_ROWS, GAP_S = 0.3, 9, 0.3
 OFF_M, DOWN, ACROSS = 0.010, (8.8, 11.8), 1.5
-SEED_S, SEED_ROWS = 0.2, 6   # the search begins with parts of this length
+SEED_S, SEED_ROWS = 0.2, 6   # the search begins with parts that are at least as long as both
 STRAY = 3.0                  # an end that is further off the parabola than this many times the RMS is not part of it
 MIN_NOISE_M = 0.001          # a log has 0.1 mm steps, and no camera is this good
 BAND = 2.0
@@ -87,8 +87,8 @@ def propose(trial: Trial) -> tuple[tuple[int, int], ...]:
     found, i = [], 0
     while i < len(t):
         end = int(last[np.searchsorted(last, i, "right")])
-        j = i + int(np.searchsorted(t[i:end], t[i] + SEED_S))
-        if j < end and j - i >= SEED_ROWS and not _free(t[i:j], xy[i:j]):
+        j = i + max(int(np.searchsorted(t[i:end], t[i] + SEED_S)), SEED_ROWS)
+        if j < end and not _free(t[i:j], xy[i:j]):
             while j < end and _fit(t[i:j + 1], xy[i:j + 1])[3][-1] <= 2 * OFF_M and not _free(t[i:j + 1], xy[i:j + 1]):
                 j += 1
             a, b = _trim(t, xy, i, j)
@@ -121,6 +121,9 @@ def examine(trial: Trial, first: int, stop: int) -> Flight:
     t, xy = trial.t[rows], trial.xy[rows]
     if not _long(t):
         return Flight(first, stop, f"{len(t)} measurements are too few: at least {MIN_ROWS} in {MIN_S:g} s", SHORT)
+    step = _step(trial, rows)
+    if no := too_slow(step):
+        return Flight(first, stop, str(no), no.vi)
     if why := _free(t, xy):
         return Flight(first, stop, why, NOT_FREE)
     noise = max(_fit(t, xy)[2], MIN_NOISE_M)
@@ -131,14 +134,21 @@ def examine(trial: Trial, first: int, stop: int) -> Flight:
         return Flight(first, stop, "the ball was not measured on both sides of its highest point", NO_TOP)
     x, y = trial.xy[near, 0] - trial.xy[top, 0], trial.xy[top - 1:top + 2, 0]
     return Flight(first, stop, None, None, top, float(max(abs(x).max(), abs(np.diff(y)).max() / 2)),
-                  float(max(abs(trial.t[near] - trial.t[top]).max(), trial.frame_s / 2)))
+                  float(max(abs(trial.t[near] - trial.t[top]).max(), step / 2)))
+
+
+def _step(trial: Trial, rows) -> float:
+    """The normal interval between two pictures in this part of the log."""
+    steps = np.diff(trial.t[rows])[np.diff(rows) == 1]
+    return float(np.median(steps)) if len(steps) else trial.frame_s
 
 
 def time_dots(trial: Trial, first: int, stop: int) -> tuple[float, tuple[int, ...]]:
     """(step in s, rows): the measurements nearest to equal steps of the original time. A step without one, in a gap, is
     left out: nothing is filled in. The step is 0.1 s, or longer if the camera's pictures do not fit into that."""
-    step = next((s for s in (0.1, 0.2, 0.5) if abs(s / trial.frame_s - round(s / trial.frame_s)) < 0.15), 1.0)
     rows = first + np.flatnonzero(~np.isnan(trial.xy[first:stop, 0]))
+    frame_s = _step(trial, rows)
+    step = next((s for s in (0.1, 0.2, 0.5) if abs(s / frame_s - round(s / frame_s)) < 0.15), 1.0)
     due = np.arange(trial.t[first], trial.t[stop - 1] + step / 2, step)
     near = rows[abs(trial.t[rows][None] - due[:, None]).argmin(axis=1)]
-    return step, tuple(near[abs(trial.t[near] - due) <= trial.frame_s / 2].tolist())
+    return step, tuple(near[abs(trial.t[near] - due) <= frame_s / 2].tolist())

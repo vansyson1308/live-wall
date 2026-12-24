@@ -89,6 +89,21 @@ def test_what_no_free_fall_in_the_plane_of_the_wall_looks_like_is_refused(more, 
     assert flight.propose(trial) == ()
 
 
+@pytest.mark.parametrize("held, thrown, ok", [(15, 60, True), (60, 30, True), (60, 25, True), (60, 15, False)])
+def test_the_rate_of_the_flight_itself_counts(held, thrown, ok):
+    """Not that of the time in which the ball was held: a dim room, or a busy computer for a while."""
+    t, xy = _throw(thrown)
+    before = np.arange(-60, 0) / held
+    trial = _trial(np.r_[before, t] - before[0], np.vstack([np.repeat(xy[:1], 60, axis=0), xy]))
+    f = flight.examine(trial, 60, len(trial.t))
+    if ok:
+        assert f.why is None and abs(trial.xy[f.top, 1] - (0.2 + 4.4 ** 2 / 2 / G)) < 0.01
+        assert f.spread_s >= 0.5 / thrown and flight.propose(trial)[0][1] == len(trial.t)
+    else:
+        assert "only 15 pictures a second" in f.why and f.vi == "Máy chỉ kịp 15 hình mỗi giây, cần ít nhất 25"
+        assert not glyphs.missing(f.vi) and 24 + glyphs.width(f.vi, 30) < 1276
+
+
 def test_the_highest_measured_point_is_a_sample_and_its_reach_covers_the_real_top():
     held, n = 0, 0
     for seed in range(60):
@@ -184,6 +199,8 @@ def test_everything_the_class_reads_has_letters_and_fits():
     for two in (*flight.VI, lesson.OUTSIDE, lesson_main.CUT, lesson_main.FOREIGN, "cách điểm đoán 188 cm (±88 cm)",
                 "Vận tốc thẳng đứng: 12,2 m/s"):
         assert 24 + glyphs.width(two, 30) < 1276, two
+    dark = ~board.board((0, 0, 3, 1.5), lines=("Điểm cao nhất đo được", "cách điểm đoán 50 cm")).any(axis=(1, 2))
+    assert dark[:6].all() and dark[46:97].any() and dark[97:146].any()      # off the edge, and off each other
 
 
 # ---------------------------------------------------------------- states
@@ -490,7 +507,7 @@ def test_the_whole_lesson_twice(visit, film, monkeypatch, capsys):
         yield "\r"
         # ---- recorded
         for _ in range(30):
-            yield "q"                                                  # the one that ended the recording, still held down
+            yield "q"                                                  # the one that ended the recording: still held
         yield "\r"
         yield from _wait(st, 1.1)
         yield "q"
@@ -571,8 +588,9 @@ def test_the_recording_is_that_of_app_projector_unchanged(visit, film, monkeypat
     assert (visit / "x.csv").read_bytes() == (visit / "positions1.csv").read_bytes()
     assert a.asked == b.asked
     text = [t.replace("x.csv", "positions1.csv").splitlines() for t in (said, out)]
-    text = [t[[ln.startswith("calibration ") for ln in t].index(True):["no video kept" in ln for ln in t].index(True) + 1]
+    ends = [[next(i for i, ln in enumerate(t) if word in ln) for word in ("calibration ", "no video kept")]
             for t in text]
+    text = [t[i:j + 1] for t, (i, j) in zip(text, ends)]
     assert text[0] == text[1] and len(text[0]) > 5
     x, y = _json(visit / "x.csv.manifest.json"), _json(visit / "positions1.csv.manifest.json")
     for m in (x, y):
