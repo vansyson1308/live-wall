@@ -443,13 +443,16 @@ def film(sim):
     return SimpleNamespace(picture=picture, empty=lambda t, out: _lit(wall[round(t * 60) % 20], out, sim, 1.5), top=top)
 
 
+SESSION = "20261224T200000-abc123"
+
+
 @pytest.fixture
 def visit(room_file, tmp_path):
     """A visit's folder with a calibration."""
     folder = tmp_path / "visit"
     folder.mkdir()
     (folder / "room1.json").write_bytes(room_file.read_bytes())
-    evidence.write_manifest(folder / "room1.json", "calibration", session="visit")
+    evidence.write_manifest(folder / "room1.json", "calibration", session=SESSION)
     return folder
 
 
@@ -523,7 +526,7 @@ def test_the_whole_lesson_twice(visit, film, monkeypatch, capsys):
         guess, log = _json(visit / f"guess{n}.json"), _json(visit / f"positions{n}.csv.manifest.json")
         bound = _json(visit / f"lesson{n}.json")
         assert guess["trial"] == log["trial"] == bound["trial"] and guess["utc"] <= log["started_utc"]
-        assert guess["session"] == log["session"] == bound["session"] == "visit"
+        assert guess["session"] == log["session"] == bound["session"] == SESSION
         assert guess["apex_m"] == pytest.approx(target, abs=0.006)
         room = evidence.describe(visit / "room1.json")
         assert guess["calibration"] == log["calibration"] == bound["calibration"] == room
