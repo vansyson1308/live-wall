@@ -294,23 +294,23 @@ def _has(img, colour):
 
 
 def test_the_picture_is_black_with_the_path_where_it_was_measured(throw):
-    s, (px, k, box) = throw.at(2.1), draw.layout(throw)
+    s, at = throw.at(2.1), draw.layout(throw.rect)
     img = draw.diagram(throw, s)
     assert img.shape == (720, 1280, 3) and img.dtype == np.uint8 and (img.max(axis=2) == 0).mean() > 0.9
     (a, b), (c, d) = s.trail
     for i in [*range(a, b, 9), *range(c, d - 3)]:
-        u, v = np.rint(px(throw.xy[i])[0]).astype(int)
+        u, v = np.rint(at.px(throw.xy[i])[0]).astype(int)
         assert _has(img, draw.PATH)[v, u]
-    u, v = np.rint(px((throw.xy[b - 1] + throw.xy[c]) / 2)[0]).astype(int)      # the middle of the gap
+    u, v = np.rint(at.px((throw.xy[b - 1] + throw.xy[c]) / 2)[0]).astype(int)      # the middle of the gap
     assert not img[v - 12:v + 13, u - 12:u + 13].any()
-    u, v = np.rint(px(s.xy_m)[0]).astype(int)
+    u, v = np.rint(at.px(s.xy_m)[0]).astype(int)
     assert _has(img, draw.WHITE)[v, u] and _has(img, draw.WHITE)[v, u + 24] and not img[v, u + 15].any()
-    assert k == pytest.approx(320) and box == pytest.approx((160, 120, 1120, 600), abs=0.5)     # one scale
+    assert at.k == pytest.approx(320) and at.frame == pytest.approx((160, 120, 1120, 600), abs=0.5)     # one scale
 
 
 def test_no_cursor_without_a_measurement(throw):
     """In the gap and at the end the cursor is gone, and only in the gap the picture says why."""
-    u, v = np.rint(draw.layout(throw)[0](throw.xy[114])[0]).astype(int)
+    u, v = np.rint(draw.layout(throw.rect).px(throw.xy[114])[0]).astype(int)
     for t in (1.93, throw.end_s):
         img = draw.diagram(throw, throw.at(t))
         assert not _has(img, draw.WHITE)[v - 40:v + 40, u - 40:u + 40].any() and _has(img, draw.PATH)[v, u]
@@ -320,7 +320,7 @@ def test_no_cursor_without_a_measurement(throw):
 
 def test_a_ball_outside_is_said_and_not_moved_to_the_edge(tmp_path):
     t = _trial(tmp_path, [(k, (1.0 + 0.2 * k, 0.75)) for k in range(30)])
-    last = max(i for i in range(30) if draw.layout(t)[0](t.xy[i])[0, 0] < 1280)
+    last = max(i for i in range(30) if draw.layout(t.rect).px(t.xy[i])[0, 0] < 1280)
     inside, outside = (draw.diagram(t, t.at((last + n) / 60 + 1e-3)) for n in (-2, 1))
     assert _has(inside, draw.WHITE)[300:420, 1000:].any() and not _has(outside, draw.WHITE)[300:420, 170:].any()
     assert not inside[30:100, 400:950].any() and outside[30:100, 400:950].any()
@@ -333,7 +333,7 @@ def test_no_text_is_cut_and_the_frame_is_round_the_middle(throw, size):
         assert img.shape == (size[1], size[0], 3)
         for edge in (img[:4], img[-4:], img[:, :4], img[:, -4:]):
             assert not edge.any()
-    left, top, right, bottom = draw.layout(throw, size)[2]
+    left, top, right, bottom = draw.layout(throw.rect, size).frame
     assert left + right == pytest.approx(size[0]) and top + bottom == pytest.approx(size[1])
     assert (right - left) / (bottom - top) == pytest.approx(2)
 

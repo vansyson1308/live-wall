@@ -1,0 +1,144 @@
+"""Which part of a log is a free flight, and where its highest measured point is. Agent-owned (system side).
+
+    parts = propose(trial)            rows (first, stop) that look like a free flight, the longest first
+    f = examine(trial, first, stop)   a Flight. f.why: why this part gets no score, None if it gets one
+
+A log also has the ball in a hand, on the floor, and more than one throw. A computer cannot know what the ball did: a
+hand can move like a flight for a third of a second. So `propose` only proposes, and the operator chooses.
+
+Looks like a free flight: x and y are both a parabola in time, and
+- at least MIN_S long, with MIN_ROWS measurements and no gap longer than GAP_S between two of them,
+- the measurements are off the parabola by at most OFF_M (RMS),
+- downward the acceleration is within DOWN, sideways at most ACROSS (m/s^2).
+Where the limits come from. Simulated throws of the 66 mm ball, 20 to 60 g (its weight is not known), 2.5 to 6 m/s and
+35 to 90 degrees up, with air drag, 2 or 4 mm noise (SD), 30 and 60 pictures per second, 0.3 to 0.9 s long. For 99 % of
+those in the plane of the wall, downward 9.4 to 11.1 and sideways up to 1.1 were found: drag adds to the weight while the
+ball rises. The limits leave some room for the scale of a calibration (3 % of it is 0.3). They are not a measurement of
+g, and were not tuned to a real log. A ball that also flies towards the camera is refused in 26 % of the simulated throws
+with 1 m/s, 87 % with 2 m/s and 98 % with 3 m/s: slower than that is not noticed.
+
+The highest supported measurement. `top` is the row of the highest measurement of the part: a sample, not a fitted top.
+It counts only if the ball was seen to rise to it and to fall from it without a gap: `near` are the measurements round
+it that are lower by no more than BAND times the noise (the noise is how far this part is off its parabola). Each of
+them could be the highest one by chance. If they reach a gap or an end of the part, the ball may have been higher there,
+and there is no top. How far they reach sideways, or half a step between two pictures if that is more, is `spread_m`:
+what the distance to a guess is worth. In time that is `spread_s`. In 97 % of the simulated throws the real top was
+within it. It knows nothing of an error of the calibration.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from livewall.replay.timeline import Trial
+
+MIN_S, MIN_ROWS, GAP_S = 0.3, 9, 0.3
+OFF_M, DOWN, ACROSS = 0.010, (8.8, 11.8), 1.5
+SEED_S, SEED_ROWS = 0.2, 6   # the search begins with parts of this length
+STRAY = 3.0                  # an end that is further off the parabola than this many times the RMS is not part of it
+MIN_NOISE_M = 0.001          # a log has 0.1 mm steps, and no camera is this good
+BAND = 2.0
+G = 9.81
+
+SHORT = "Đoạn này quá ngắn"
+NOT_FREE = "Đoạn này không phải bóng bay tự do"
+NO_TOP = "Không đo được bóng ở quanh đỉnh"
+VI = SHORT, NOT_FREE, NO_TOP
+
+
+@dataclass(frozen=True)
+class Flight:
+    first: int                                    # rows of the trial, [first, stop); both ends are measurements
+    stop: int
+    why: str | None                               # why there is no score, for the operator
+    vi: str | None                                # ... and for the class
+    top: int | None = None                        # row of the highest supported measurement
+    spread_m: float = 0.0
+    spread_s: float = 0.0
+
+
+def _fit(t, xy):
+    """(downward acceleration, sideways acceleration, RMS off the parabola in m, how far off each one is)"""
+    s = t - t.mean()
+    A = np.c_[s * s, s, np.ones_like(s)]
+    c, *_ = np.linalg.lstsq(A, xy, rcond=None)
+    off = np.linalg.norm(xy - A @ c, axis=1)
+    return -2 * c[0, 1], 2 * c[0, 0], float(np.sqrt((off ** 2).sum() / max(2 * len(t) - 6, 1))), off
+
+
+def _free(t, xy) -> str | None:
+    """Why these measurements are no free flight."""
+    down, across, off, _ = _fit(t, xy)
+    if off > OFF_M:
+        return f"the measurements are {1000 * off:.0f} mm off a parabola, more than {1000 * OFF_M:.0f}"
+    if not DOWN[0] <= down <= DOWN[1]:
+        return f"not like a free fall: {down:.1f} m/s^2 downward"
+    if abs(across) > ACROSS:
+        return f"not like a free fall: {abs(across):.1f} m/s^2 sideways"
+    return None
+
+
+def propose(trial: Trial) -> tuple[tuple[int, int], ...]:
+    """Parts that look like a free flight, the longest first. They do not overlap."""
+    rows = np.flatnonzero(~np.isnan(trial.xy[:, 0]))
+    t, xy = trial.t[rows], trial.xy[rows]
+    last = np.flatnonzero(np.r_[np.diff(t) > GAP_S, True]) + 1            # where nothing joins two measurements any more
+    found, i = [], 0
+    while i < len(t):
+        end = int(last[np.searchsorted(last, i, "right")])
+        j = i + int(np.searchsorted(t[i:end], t[i] + SEED_S))
+        if j < end and j - i >= SEED_ROWS and not _free(t[i:j], xy[i:j]):
+            while j < end and _fit(t[i:j + 1], xy[i:j + 1])[3][-1] <= 2 * OFF_M and not _free(t[i:j + 1], xy[i:j + 1]):
+                j += 1
+            a, b = _trim(t, xy, i, j)
+            if _long(t[a:b]) and not _free(t[a:b], xy[a:b]):
+                found.append((int(rows[a]), int(rows[b - 1]) + 1))
+                i = b
+                continue
+        i += 1
+    return tuple(sorted(found, key=lambda p: trial.t[p[0]] - trial.t[p[1] - 1]))
+
+
+def _long(t) -> bool:
+    return len(t) >= MIN_ROWS and t[-1] - t[0] >= MIN_S
+
+
+def _trim(t, xy, a: int, b: int) -> tuple[int, int]:
+    """Without the measurements at the two ends that are off the parabola of the others: the hand, or the floor."""
+    while b - a > MIN_ROWS:
+        *_, rms, off = _fit(t[a:b], xy[a:b])
+        limit = STRAY * max(rms, MIN_NOISE_M)
+        if max(off[0], off[-1]) <= limit:
+            break
+        a, b = (a + 1, b) if off[0] > off[-1] else (a, b - 1)
+    return a, b
+
+
+def examine(trial: Trial, first: int, stop: int) -> Flight:
+    """Is this part a free flight, and does it have a highest supported measurement?"""
+    rows = first + np.flatnonzero(~np.isnan(trial.xy[first:stop, 0]))
+    t, xy = trial.t[rows], trial.xy[rows]
+    if not _long(t):
+        return Flight(first, stop, f"{len(t)} measurements are too few: at least {MIN_ROWS} in {MIN_S:g} s", SHORT)
+    if why := _free(t, xy):
+        return Flight(first, stop, why, NOT_FREE)
+    noise = max(_fit(t, xy)[2], MIN_NOISE_M)
+    top = int(rows[xy[:, 1].argmax()])
+    near = rows[xy[:, 1] >= trial.xy[top, 1] - BAND * noise]
+    a, b = next((a, b) for a, b in trial.runs if a <= top < b)
+    if near[0] <= max(a, first) or near[-1] >= min(b, stop) - 1:
+        return Flight(first, stop, "the ball was not measured on both sides of its highest point", NO_TOP)
+    x, y = trial.xy[near, 0] - trial.xy[top, 0], trial.xy[top - 1:top + 2, 0]
+    return Flight(first, stop, None, None, top, float(max(abs(x).max(), abs(np.diff(y)).max() / 2)),
+                  float(max(abs(trial.t[near] - trial.t[top]).max(), trial.frame_s / 2)))
+
+
+def time_dots(trial: Trial, first: int, stop: int) -> tuple[float, tuple[int, ...]]:
+    """(step in s, rows): the measurements nearest to equal steps of the original time. A step without one, in a gap, is
+    left out: nothing is filled in. The step is 0.1 s, or longer if the camera's pictures do not fit into that."""
+    step = next((s for s in (0.1, 0.2, 0.5) if abs(s / trial.frame_s - round(s / trial.frame_s)) < 0.2), 1.0)
+    rows = first + np.flatnonzero(~np.isnan(trial.xy[first:stop, 0]))
+    due = np.arange(trial.t[first], trial.t[stop - 1] + step / 2, step)
+    near = rows[abs(trial.t[rows][None] - due[:, None]).argmin(axis=1)]
+    return step, tuple(near[abs(trial.t[near] - due) <= trial.frame_s / 2].tolist())

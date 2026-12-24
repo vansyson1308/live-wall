@@ -155,7 +155,7 @@ def make_trial(rows: PositionRows, room: dict, link=("unverified", "nobody said 
         a.setflags(write=False)
     t, xy, until, v, marker_t, marker_xy = arrays
     return Trial(t=t, xy=xy, status=tuple(rows.status), until=until, runs=runs, v=v, v_why=v_why, marker_t=marker_t,
-                 marker_xy=marker_xy, frame_s=frame_s, rect=_rect(room),
+                 marker_xy=marker_xy, frame_s=frame_s, rect=rect_of(room),
                  start_s=max(float(t[0]), float(t[seen[0]]) - LEAD_S), end_s=float(until[seen[-1]]),
                  link=link[0], link_why=link[1], synthetic=bool(room.get("synthetic")))
 
@@ -174,8 +174,8 @@ def _velocities(t, xy, runs, frame_s):
     return v, tuple(why)
 
 
-def _rect(room: dict) -> tuple[float, float, float, float]:
-    """x, y, width and height of the rectangle of the tape marks."""
+def rect_of(room: dict) -> tuple[float, float, float, float]:
+    """x, y of the bottom left tape mark, width and height of the rectangle of the 4 marks (m)."""
     try:
         marks = room["marks_m"] if "marks_m" in room else [[0, 0], [room["width_m"], room["height_m"]]]
         marks = np.asarray(marks, float)

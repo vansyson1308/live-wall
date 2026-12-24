@@ -52,10 +52,10 @@ def black(size=SIZE) -> np.ndarray:
 
 def diagram(trial: Trial, state: State, options: Options = Options(), size=SIZE) -> np.ndarray:
     img, (W, H) = black(size), size
-    s, (px, _, box) = min(W / SIZE[0], H / SIZE[1]), layout(trial, size)
-    x0, y0, x1, y1 = box
+    s, at = min(W / SIZE[0], H / SIZE[1]), layout(trial.rect, size)
+    px, (x0, y0, x1, y1) = at.px, at.frame
     cv2.rectangle(img, (round(x0), round(y0)), (round(x1), round(y1)), GREY, _px(4 * s), cv2.LINE_AA)
-    small, wide, tall = 28 * s, _metres(trial.rect[2]), _metres(trial.rect[3])
+    small, wide, tall = 28 * s, metres(trial.rect[2]), metres(trial.rect[3])
     glyphs.put(img, wide, ((x0 + x1 - glyphs.width(wide, small)) / 2, y1 + 42 * s), small, GREY)
     glyphs.put(img, tall, (x0 - glyphs.width(tall, small) - 4 * s, (y0 + y1) / 2 + 14 * s), small, GREY)
 
@@ -93,13 +93,30 @@ def diagram(trial: Trial, state: State, options: Options = Options(), size=SIZE)
     return img
 
 
-def layout(trial: Trial, size=SIZE):
-    """(px, scale, (left, top, right, bottom)): px(n x 2 wall metres) -> n x 2 pixels, pixels per metre, the frame."""
-    (x, y, w, h), (W, H) = trial.rect, size
-    k = min(AREA[0] * W / w, AREA[1] * H / h)
-    left, bottom = (W - k * w) / 2, (H + k * h) / 2
-    box = left, bottom - k * h, left + k * w, bottom
-    return (lambda xy: (np.reshape(xy, (-1, 2)) - (x, y)) * (k, -k) + (left, bottom)), k, box
+@dataclass(frozen=True)
+class Layout:
+    """Where the rectangle of the marks is in a picture, with one scale in both directions."""
+    rect: tuple[float, float, float, float]       # Trial.rect
+    k: float                                      # pixels per metre
+    frame: tuple[float, float, float, float]      # left, top, right, bottom of the rectangle, px
+
+    def px(self, xy) -> np.ndarray:
+        """n x 2 wall metres -> n x 2 pixels."""
+        return (np.reshape(xy, (-1, 2)) - self.rect[:2]) * (self.k, -self.k) + (self.frame[0], self.frame[3])
+
+    def metres(self, uv) -> tuple[float, float]:
+        """The wall position of a pixel."""
+        x, y = (np.subtract(uv, (self.frame[0], self.frame[3])) / (self.k, -self.k) + self.rect[:2]).tolist()
+        return x, y
+
+
+def layout(rect, size=SIZE, box=None) -> Layout:
+    """The rectangle, as large as it fits in the middle of box (left, top, right, bottom px; None: AREA of the size)."""
+    (W, H), (_, _, w, h) = size, rect
+    l, t, r, b = box or ((1 - AREA[0]) / 2 * W, (1 - AREA[1]) / 2 * H, (1 + AREA[0]) / 2 * W, (1 + AREA[1]) / 2 * H)
+    k = min((r - l) / w, (b - t) / h)
+    left, bottom = (l + r - k * w) / 2, (t + b + k * h) / 2
+    return Layout(tuple(rect), k, (left, bottom - k * h, left + k * w, bottom))
 
 
 def refusal(why: str, size=SIZE) -> np.ndarray:
@@ -116,7 +133,7 @@ def refusal(why: str, size=SIZE) -> np.ndarray:
     return img
 
 
-def _metres(v: float) -> str:
+def metres(v: float) -> str:
     return f"{v:.2f}".rstrip("0").rstrip(".").replace(".", ",") + " m"
 
 
