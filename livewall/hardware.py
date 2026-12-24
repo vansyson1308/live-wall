@@ -21,6 +21,11 @@ answer is real delay and stays in. `app --g2g --log FILE` writes when each press
 counts; `g2g --log FILE` finds the time shift between the two clocks that fits most presses and leaves out
 the marked ones. A log that does not fit the film leaves nothing out, and the output says so.
 
+What a film is worth (`g2g --video`). latency_verdict decides and latency_lines prints what it decided; --out FILE keeps
+it. "complete": at least MIN_PRESSES presses, and nothing is open. "open": something is missing or must be checked.
+"retake": only a new film helps. "refused": no latency can be told. Whether the wall is fast enough is another question
+(`targets`): a slow wall in a complete measurement is a result, not a reason to film again.
+
 Delay for `app --projector`. --motion-to-photon-ms takes the median of `g2g --video`. The two are not the same
 thing: a press waits half a camera frame on average for the camera (8 ms at 60 fps), and no tracker runs in the
 latency test (its time per frame is printed at the end of `app --projector`). The two differences nearly cancel
@@ -64,7 +69,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from livewall import app
+from livewall import app, evidence
 from livewall.app import DO_NOT_COUNT, G2GResponder, ProjectorRenderer
 from livewall.geometry import apply_h, estimate_homography
 from livewall.latency import video
@@ -91,6 +96,9 @@ LOG_MIN_COST_S = 0.012       # ... and a wrong pairing is off by more than camer
 LIT_FRAMES, LIT_STEP = 1500, 5       # the picture to draw regions on: 6 s of a film at 240 fps
 LIT_RISE = 30                # grey levels between lit and dark; noise of SD 3 gives 18 over 300 pictures
 LEFT_OUT_WARN = 0.1          # more presses than this left out: the set-up is wrong, not the presses
+MIN_PRESSES = 50             # for AC-6.2 and AC-6.3: really made, and seen in the film
+TARGETS = {"AC-6.2": ("p95", 60.0), "AC-6.3": ("sd", 8.0)}           # ms, at most
+EVENLY = "the presses are too evenly spaced to tell which is which: press at uneven intervals"
 LOG_COLUMNS = ("frame", "picture_time_s", "waited_for_picture_ms", "status", "measured_x_m", "measured_y_m",
                "marker_time_s", "marker_x_m", "marker_y_m", "no_marker_reason", "motion_to_photon_ms",
                "motion_to_photon_source", "calibration")
@@ -734,75 +742,193 @@ def app_main(a) -> int:
 
 
 # ---------------------------------------------------------------- g2g --video
-def left_out(log: dict, film_t) -> tuple[list[int], str | None]:
-    """Indices of the film's presses (times film_t) that the app marked DO_NOT_COUNT, and why the log cannot be used.
-    The two clocks differ by a shift: the one with the smallest mean distance from a press in the log to the nearest
-    one in the film. People press in a rhythm, so a shift by whole presses fits almost as well: refused unless
-    every other shift is clearly worse."""
+def log_shift(log: dict, film_t) -> tuple[float, str | None]:
+    """The film's clock minus the log's, and why the log cannot be used. The shift with the smallest mean distance from
+    a press in the log to the nearest one in the film (times film_t). People press in a rhythm, so a shift by whole
+    presses fits almost as well: refused unless every other shift is clearly worse."""
     lit = [p for p in log["presses"] if np.isfinite(p["t"])]
     film_t, t = np.asarray(film_t, float), np.array([p["t"] for p in lit], float)
     if len(lit) < 3 or len(film_t) < 3:
-        return [], "fewer than 3 presses to compare"
+        return np.nan, "fewer than 3 presses to compare"
     shifts = (film_t[:, None] - t).ravel()
     off = np.abs(film_t[None, :, None] - t - shifts[:, None, None]).min(1)              # shift x press in the log
     cost = np.minimum(off, LOG_TOL_S).mean(1)
     best = int(np.argmin(cost))
     found = int((off[best] < LOG_TOL_S).sum())
     if found < LOG_MIN_SHARE * len(t):
-        return [], f"only {found} of its {len(t)} presses are found in the film"
+        return np.nan, f"only {found} of its {len(t)} presses are found in the film"
     if cost[np.abs(shifts - shifts[best]) > 2 * LOG_TOL_S].min(initial=np.inf) < max(2 * cost[best], LOG_MIN_COST_S):
-        return [], "the presses are too evenly spaced to tell which is which: press at uneven intervals"
-    return [j for j, x in enumerate(film_t - shifts[best]) for p in lit
-            if not p["counts"] and p["t"] - LOG_TOL_S <= x <= p["t"] + p["lit_s"]], None
+        return np.nan, EVENLY
+    return float(shifts[best]), None
 
 
-def latency_lines(res: dict, made: int | None = None, log: dict | None = None) -> list[str]:
-    """The report of analyze_video's result, for the owner."""
-    s, clock = res["summary"], res["clock"] or {}
+def _same_press(p: dict, x: float) -> bool:
+    """Is the film's press at x, on the log's clock, the log's press p? A finger lights the wall before the LED does."""
+    return p["t"] - LOG_TOL_S <= x <= p["t"] + p["lit_s"]
+
+
+def left_out(log: dict, film_t) -> tuple[list[int], str | None]:
+    """Indices of the film's presses (times film_t) that the app marked DO_NOT_COUNT, and why the log cannot be used."""
+    shift, why = log_shift(log, film_t)
+    return [j for j, t in enumerate(film_t) if any(not p["counts"] and _same_press(p, t - shift)
+                                                   for p in log["presses"])], why
+
+
+def without_partner(log: dict, film_t, latency_ms=None) -> tuple[list[int], list[float]]:
+    """What one of the two saw and the other did not: indices of the film's presses that are not in the log, and the
+    times in the film of the log's presses that are not in it. Presses that the app saw before the first one of the film
+    or after the last one are normal. ([], []) if the log cannot be used.
+    One press can be left over on both sides: the camera skipped pictures and the app saw it late, or it was so short
+    that one picture has it. It is no contradiction if no other press lies between the two and the app saw it before
+    the wall answered (latency_ms; without one, within a second). One that the app marked is never explained away."""
+    shift, why = log_shift(log, film_t)
+    if why:
+        return [], []
+    x, logged = [t - shift for t in film_t], sorted(log["presses"], key=lambda p: p["t"])
+    unlogged = [j for j, v in enumerate(x) if not any(_same_press(p, v) for p in logged)]
+    unfilmed = [p for p in logged if not any(_same_press(p, v) for v in x)]
+    for j in list(unlogged):                                  # both left over, and next to each other: one press
+        p, ms = next((p for p in logged if p["t"] > x[j] - LOG_TOL_S), None), latency_ms[j] if latency_ms else None
+        answered = 1.0 if ms is None else ms / 1000
+        if (p in unfilmed and p["counts"] and not any(min(x[j], p["t"]) < v < max(x[j], p["t"]) for v in x)
+                and p["t"] - x[j] < answered + LOG_TOL_S):
+            unlogged.remove(j)
+            unfilmed.remove(p)
+    return unlogged, [p["t"] + shift for p in unfilmed if min(x) < p["t"] < max(x)]
+
+
+def latency_verdict(res: dict, made: int | None = None, log: dict | None = None) -> dict:
+    """What the film is worth (module docstring), from analyze_video's result, the presses really made and the app's
+    log. Plain data, ready for JSON: a number that JSON cannot hold is a word (evidence.tagged), None is not known.
+    `reasons`: all that keeps it from being complete, each {"code", "retake": only a new film helps, "text"}. `refused`
+    counts all presses without a latency, `silent` those of them that the wall never answered. `met` stays None unless
+    the measurement is complete."""
+    s, clock, reasons = res["summary"], res["clock"] or {}, []
     rows = sorted([(e["t_event_s"], e["latency_ms"], None) for e in res["events"]]
                   + [(e["t_event_s"], None, e["reason"]) for e in res["refused"]], key=lambda r: r[0])
-    fps, hz = (f"{v:.1f}" if (v := clock.get(k)) else "?" for k in ("capture_fps", "refresh_hz"))
-    out = [f"clock: {fps} fps ({clock.get('source') or 'not known'}), wall on a {hz} Hz grid, "
-           + ("confirmed" if clock.get("confirmed") else "NOT confirmed")]
-    skip, why = left_out(log, [r[0] for r in rows]) if log is not None else ([], None)
-    for j, (t, ms, reason) in enumerate(rows):
-        out.append(f"press {j + 1} at {t - rows[0][0]:.2f} s: " + (f"{ms:.1f} ms" if ms is not None else reason)
-                   + ("  left out: the app said " + DO_NOT_COUNT if j in skip else ""))
+    film_t = [r[0] for r in rows]
+    skip, why = left_out(log, film_t) if log is not None else ([], None)
+    unlogged, unfilmed = ([], []) if log is None else without_partner(log, film_t, [r[1] for r in rows])
     counted = [r for j, r in enumerate(rows) if j not in skip]
     ms = np.array([r[1] for r in counted if r[1] is not None])
-    silent = sum(r[2] == "no_response" for r in counted)
-    out.append(f"{s['n_presses']} presses in the film: {len(ms)} timed, {len(counted) - len(ms)} refused, "
-               f"{len(skip)} left out")
+    silent, shown, refused = sum(r[2] == "no_response" for r in counted), s["n_presses"], bool(res["reason"])
+
+    def because(code, text, retake=False):                    # a refused film cannot say what a new one would show
+        reasons.append({"code": code, "retake": retake and not refused, "text": text})
+
+    if refused:
+        hint = {"capture_rate_unknown": ". The file does not say how fast it was filmed: give the phone's rate, for "
+                "example --capture-fps 240", "led_never_lights_up": ". Is the LED region right?"}
+        because(res["reason"], f"{res['reason']}: no latency can be told from this film" + hint.get(res["reason"], ""))
+    looked = bool(rows) or not refused                        # else it was refused before anybody looked for presses
     if made is None:
-        out.append("--presses N (how many were really made) was not given: whether the film misses some is not known")
-    elif made != s["n_presses"]:
-        out.append(f"WARNING: {made} presses were made, the film shows {s['n_presses']}")
-    if why:
-        out.append(f"WARNING: the log does not fit this film ({why}): nothing was left out")
-    elif len(skip) > LEFT_OUT_WARN * len(rows):
-        out.append("WARNING: too many presses left out: move the button or the patch and measure again")
+        because("press_count_missing", "--presses N (how many were really made) was not given: whether the film "
+                "misses some is not known")
+    elif looked and made != shown:
+        because("press_count_mismatch", f"{made} presses were made, the film shows {shown}")
+    if looked and min(shown, shown if made is None else made) < MIN_PRESSES:
+        because("too_few_presses", f"at least {MIN_PRESSES} presses are needed, made and seen in the film", True)
+    if looked and not (clock.get("capture_fps") and clock.get("source")):
+        because("clock_unknown", "how fast the film was made is not known")
+    elif looked and not clock.get("confirmed"):
+        because("clock_not_confirmed", "the film's clock is not confirmed: check the rate set on the phone")
+    if log is None:
+        because("log_missing", "--log was not given: whether the app said not to count some presses is not known")
+    if why and looked:
+        because("log_ambiguous" if why == EVENLY else "log_does_not_fit",
+                f"the log does not fit this film ({why}): nothing was left out", why == EVENLY)
+    if unlogged:
+        because("presses_not_in_log", f"the log does not know {len(unlogged)} presses of the film (press "
+                f"{_some(j + 1 for j in unlogged)}): whether the app said not to count them is not known. Was the app "
+                "started, or n pressed, after the film had begun?")
+    if unfilmed:
+        at = _some(f"{t - film_t[0]:.2f}" for t in unfilmed)
+        because("log_press_not_in_film", f"the log has {len(unfilmed)} presses that the film does not show, between "
+                f"presses that it does show (at {at} s): did a hand hide the LED, or did the app take something else "
+                "for a press?")
+    if len(skip) > LEFT_OUT_WARN * len(rows):
+        because("too_many_left_out", f"too many presses left out, {len(skip)} of {len(rows)}: move the button or "
+                "the patch and measure again", True)
+    if silent:
+        because("silent_presses", f"{silent} presses got no answer from the wall")
+    if other := len(counted) - len(ms) - silent:
+        because("refused_presses", f"{other} presses could not be timed, each has its reason above")
+    if not len(ms) and not refused:
+        because("nothing_timed", "no press was timed. Are the two regions right, and not swapped?")
+    if len(ms) < 2 and not refused:
+        because("no_sd", "fewer than 2 presses were timed: there is no SD")
+    for w in s["may_be_too_good"]:
+        because("may_be_too_good", w)
+    status = ("refused" if refused else "retake" if any(r["retake"] for r in reasons)
+              else "open" if reasons else "complete")
+    num = dict.fromkeys(("median", "p95", "sd", "max", "p95_silent_as_infinite"))
     if len(ms):
-        both = np.percentile(np.r_[ms, np.full(silent, np.inf)], 95, method="higher")
-        out += [f"latency ms: median {np.median(ms):.1f}, p95 {np.percentile(ms, 95, method='higher'):.1f} (AC-6.2), "
-                f"SD {ms.std(ddof=1) if len(ms) > 1 else float('nan'):.1f} (AC-6.3), max {ms.max():.1f}",
-                f"p95 with the {silent} unanswered presses as infinitely late: "
-                + (f"{both:.1f} ms" if np.isfinite(both) else "infinite")]
-    final = len(ms) and made == s["n_presses"] and not (why or s["may_be_too_good"] or res["reason"])
-    if not final and not res["reason"]:
-        out.append("NOT A GATE RESULT YET: " + ("AC-6.2 and AC-6.3 need the number of presses really made, the same "
-                   "number in the film, a log that fits the film (if there is one), and a check of every \"may be too "
-                   "good\" below" if len(ms) else "no press was timed. Are the two regions right, and not swapped?"))
-    if res["reason"]:
-        out.append(f"REFUSED: {res['reason']}: no latency can be told from this film")
-        if res["reason"] == "capture_rate_unknown":
-            out.append("the file does not say how fast it was filmed: give the phone's rate, for example "
-                       "--capture-fps 240")
-        if res["reason"] == "led_never_lights_up":
-            out.append("is the LED region right?")
-    out += [f"MAY BE TOO GOOD: {w}" for w in s["may_be_too_good"]]
-    out += [f"warning: {w}" for w in res["warnings"] if w not in s["may_be_too_good"]]
-    return out + ["measured in latency-test mode: no tracker ran, its time per frame comes on top"
-                  + (". Delete the film when you have noted these numbers" if final else "")]
+        num.update(median=np.median(ms), p95=np.percentile(ms, 95, method="higher"), max=ms.max(),
+                   sd=ms.std(ddof=1) if len(ms) > 1 else None,
+                   p95_silent_as_infinite=np.percentile(np.r_[ms, np.full(silent, np.inf)], 95, method="higher"))
+    return evidence.tagged({
+        "format": "livewall.latency", "version": 1, "status": status, "reasons": reasons,
+        "targets": {k: {"what": what, "ms": num[what], "limit_ms": limit,
+                        "met": num[what] <= limit if status == "complete" else None}
+                    for k, (what, limit) in TARGETS.items()},
+        "latency_ms": num,
+        "presses": {"made": made, "shown": shown, "left_out": len(skip), "timed": len(ms),
+                    "refused": len(counted) - len(ms), "silent": silent},
+        "log": None if log is None else {"presses": len(log["presses"]), "problem": why,
+                                         "not_to_count": sum(not p["counts"] for p in log["presses"]),
+                                         "film_presses_not_in_it": [j + 1 for j in unlogged],
+                                         "not_in_the_film_s": unfilmed},
+        "clock": res["clock"], **{k: res.get(k) for k in ("transfer", "exposure_drift", "rolling_shutter_ms_max",
+                                                          "unmatched_wall_rises", "warnings")},
+        "each": [{"film_s": t, "latency_ms": m, "reason": r, "left_out": j in skip}
+                 for j, (t, m, r) in enumerate(rows)]})
+
+
+def _some(x) -> str:
+    x = [str(v) for v in x]
+    return ", ".join(x[:10]) + (", ..." if len(x) > 10 else "")
+
+
+def latency_lines(v: dict) -> list[str]:
+    """A latency_verdict for the owner. Nothing is decided here."""
+    clock, each, n, ms = v["clock"] or {}, v["each"], v["presses"], v["latency_ms"]
+
+    def text(x, unit="", unknown="?"):
+        return unknown if x is None else x if isinstance(x, str) else f"{x:.1f}{unit}"
+    out = [f"clock: {text(clock.get('capture_fps'))} fps ({clock.get('source') or 'not known'}), wall on a "
+           f"{text(clock.get('refresh_hz'))} Hz grid, " + ("confirmed" if clock.get("confirmed") else "NOT confirmed")]
+    out += [f"press {j + 1} at {p['film_s'] - each[0]['film_s']:.2f} s: "
+            + (p["reason"] or text(p["latency_ms"], " ms"))
+            + ("  left out: the app said " + DO_NOT_COUNT if p["left_out"] else "") for j, p in enumerate(each)]
+    out.append(f"{n['shown']} presses in the film: {n['timed']} timed, {n['refused']} refused, "
+               f"{n['left_out']} left out")
+    if n["timed"]:
+        out += [f"latency ms: median {text(ms['median'])}, p95 {text(ms['p95'])} (AC-6.2), SD "
+                f"{text(ms['sd'], unknown='none')} (AC-6.3), max {text(ms['max'])}",
+                f"p95 with the {n['silent']} unanswered presses as infinitely late: "
+                + text(ms["p95_silent_as_infinite"], " ms")]
+    out += {"complete": ["COMPLETE: nothing is open in this measurement"], "refused": [],
+            "open": ["NOT A GATE RESULT YET:"], "retake": ["NOT A GATE RESULT, FILM AGAIN:"]}[v["status"]]
+    out += [f"{k}: {t['what']} {t['ms']:.2f} ms, at most {t['limit_ms']:g} ms: " + (
+            "met" if t["met"] else "MISSED. This is a result about the equipment, no reason to film again")
+            for k, t in v["targets"].items() if t["met"] is not None]
+    out += [("REFUSED: " if v["status"] == "refused" and not i else
+             "MAY BE TOO GOOD: " if r["code"] == "may_be_too_good" else
+             "- film again: " if r["retake"] else "- ") + r["text"] for i, r in enumerate(v["reasons"])]
+    said = {r["text"] for r in v["reasons"]}
+    return out + [f"warning: {w}" for w in v["warnings"] if w not in said] + [
+        "measured in latency-test mode: no tracker ran, its time per frame comes on top"]
+
+
+def film_line(v: dict, saved=None, lost: str | None = None) -> str:
+    """May the film go? Only somebody who has looked at it all can say so. saved: the file that holds the verdict. lost:
+    what went wrong with it."""
+    if v["status"] != "complete":
+        return "keep the film: this measurement is not complete"
+    if saved is None:
+        return "keep the film: " + ("the result is not in the file you asked for, see above" if lost else
+                                    "this result is in no file (--out FILE)")
+    return f"the film may be deleted after somebody has reviewed this result, if {saved} is kept"
 
 
 def lit_picture(path) -> np.ndarray:
@@ -834,6 +960,8 @@ def g2g_main(a) -> int:
     def run():
         if not Path(a.video).is_file():
             raise ValueError(f"there is no file {a.video}")
+        if a.out is not None:
+            check_writable(evidence.refuse_taken(a.out))
         log = None
         if a.log:
             try:
@@ -852,12 +980,25 @@ def g2g_main(a) -> int:
         if made is None and sys.stdin is not None and sys.stdin.isatty():
             reply = input("How many times did you press the button while filming? (Enter: I do not know) ").strip()
             made = int(reply) if reply.isdigit() else None
+        used = None if a.out is None else {
+            "film": evidence.describe(a.video), "log": evidence.describe(a.log) if a.log else None,
+            "led_roi": rois["LED"], "wall_roi": rois["wall patch"], "capture_fps": a.capture_fps,
+            "exposure_ms": a.exposure_ms, "transfer": a.transfer, "display_hz": a.display_hz}
         res = video.analyze_video(str(a.video), rois["LED"], rois["wall patch"], capture_fps=a.capture_fps,
                                   exposure_s=None if a.exposure_ms is None else a.exposure_ms / 1000,
                                   transfer=a.transfer, display_hz=a.display_hz)
-        print("\n".join(latency_lines(res, made, log)))
-        if res["reason"]:
-            raise Refused(res["reason"])
+        v, saved, lost = latency_verdict(res, made, log), None, None
+        print("\n".join(latency_lines(v)))
+        if a.out is not None:
+            try:
+                saved = evidence.write_new(a.out, evidence.to_json({**v, "made_from": evidence.tagged(used)}))
+                print(f"saved {saved}")
+            except (OSError, ValueError) as e:                # the text above is all there is: keep the film
+                lost = f"the result file was not written: {e}"
+                print(f"WARNING: {lost}")
+        print(film_line(v, saved, lost))
+        if res["reason"] or lost:
+            raise Refused(res["reason"] or lost)
     return _exit("g2g", run)
 
 
@@ -873,8 +1014,8 @@ def _exit(cmd: str, run) -> int:
     except (ValueError, OSError, app.GuiUnavailable, cv2.error) as e:
         print(f"livewall {cmd}: {str(e).strip()}", file=sys.stderr)
         return 2
-    except KeyboardInterrupt:
-        print(f"livewall {cmd}: interrupted", file=sys.stderr)
+    except KeyboardInterrupt as e:
+        print(f"livewall {cmd}: interrupted" + (f": {e}" if str(e) else ""), file=sys.stderr)
         return 130
     finally:
         for name in (PROJECTOR, LAPTOP):

@@ -123,6 +123,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--exposure-ms", type=float, default=None, help="shutter time of the phone, if known")
     g.add_argument("--transfer", default=None, help="colour curve of the film, if the file does not say (bt709, srgb)")
     g.add_argument("--display-hz", type=float, default=60.0, help="refresh rate of the projector (default 60)")
+    g.add_argument("--out", default=None, metavar="JSON",
+                   help="also write the verdict, with its reasons and all numbers, to this new file")
     r = sub.add_parser("replay", help="show a recorded throw again, slowly, as a diagram: no camera, no network")
     r.add_argument("--log", default=None, metavar="CSV", help="file of `app --projector --log-positions`")
     r.add_argument("--calib", default=None, metavar="ROOM.JSON", help="the calibration that the log was made with")
