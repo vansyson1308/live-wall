@@ -335,6 +335,119 @@ def test_reset_forgets_the_ball_found_by_its_outline():
     assert tr.half is None and tr.update(_wall(), 0.0) is None
 
 
+# ---------- the size after a first view of only a part of the ball ----------
+def _peep(img, at, hole):
+    """`img` behind a hand with a gap of radius `hole` between its fingers, at `at`."""
+    hand = cv2.circle(img.copy(), at, 24, ARM, -1)
+    yy, xx = np.mgrid[0:img.shape[0], 0:img.shape[1]]
+    gap = np.hypot(xx - at[0] - 1, yy - at[1] - 1) <= hole
+    hand[gap] = img[gap]
+    return hand
+
+
+@pytest.mark.parametrize("nearer", [0.9, 1.0, 1.35, 1.6])
+def test_a_size_learnt_from_a_part_of_the_ball_yields_to_the_first_whole_view(nearer):
+    """The ball between the fingers of a hand, then the hand opens (as S2 951081 and 930165, S3 962117). Without the
+    radius on the wall the whole ball is too large for the track, for 25 frames. In front of the wall it looks larger."""
+    known, learns = OutlineTracker(R), BallTracker()
+    ball = _ball(_wall(), (150, 120), r=nearer * R)
+    for i in range(30):
+        img = _peep(ball, (150, 120), 4) if i < 4 else ball
+        det, other = known.update(img, i / 60), learns.update(img, i / 60)
+        assert det is not None and np.linalg.norm(det.px - (150, 120)) < 2
+        assert (other is None) == (4 <= i < 29)
+        assert known.part == (i < 4) and (i < 4) == (known.r < 0.6 * R)
+    assert known.r == pytest.approx(nearer * R, rel=0.05)
+
+
+@pytest.mark.parametrize("what", ["mark", "bright side"])
+def test_the_whole_ball_comes_before_a_small_thing_that_is_uncovered_with_it(what):
+    """The hand also covered a small orange mark beside the ball; or the ball is lit from the side, and only its bright
+    side was seen. Either is more like the part of the ball that was seen than the whole ball is."""
+    if what == "mark":
+        img = _ball(_ball(_wall(), (150, 120)), (166, 120), r=3.5)
+    else:
+        img = _ball(_ball(_wall(), (150, 120), colour=(67, 111, 200)), (151, 121), r=5.3, colour=(18, 89, 230))
+    tr = OutlineTracker(R)
+    for i in range(12):
+        det = tr.update(_peep(img, (150, 120), 5 if i < 4 else 24), i / 60)
+        assert np.linalg.norm(det.px - (150, 120)) < (2 if i < 4 else 0.5)
+    assert tr.r == pytest.approx(R, rel=0.05)
+
+
+def test_a_part_is_still_known_as_a_part_after_the_track_is_lost():
+    """The hand closes until the track is dropped, half of the gap opens (the cut disc of the last track), then all."""
+    ball, tr = _ball(_wall(), (150, 120)), OutlineTracker(R)
+    gap = _peep(ball, (150, 120), 4)
+    half = gap.copy()
+    half[:, 152:175] = _peep(ball, (150, 120), 0)[:, 152:175]
+    for i in range(50):
+        det = tr.update(gap if i < 4 else _peep(ball, (150, 120), 0) if i < 34 else half if i < 38 else ball, i / 60)
+        assert (det is None) == (4 <= i < 34) and tr.part == (i < 28 or 34 <= i < 38)
+    assert tr.r == pytest.approx(R, rel=0.05)
+
+
+def test_what_stood_beside_the_part_is_not_the_whole_ball():
+    """The part is covered: an orange disc that has been beside it for a while does not take over the live track."""
+    disc, tr = _ball(_wall(), (190, 120), colour=(40, 115, 235)), OutlineTracker(R)
+    frames = [_peep(_ball(disc, (150, 120)), (150, 120), 4)] * 10 + [cv2.circle(disc.copy(), (150, 120), 24, ARM, -1)] * 5
+    shown = [tr.update(img, i / 60) for i, img in enumerate(frames)]
+    assert all(np.linalg.norm(d.px - (150, 120)) < 2 for d in shown[:10]) and shown[10:] == [None] * 5
+
+
+def test_the_whole_ball_is_found_elsewhere_as_soon_as_the_part_is_lost():
+    """The hand closes again and the ball appears in another place: within the time a live track lasts, not four times
+    that."""
+    ball, tr = _ball(_wall(), (60, 120)), OutlineTracker(R)
+    frames = [_peep(ball, (60, 120), 4)] * 4 + [_wall()] * 2 + [_ball(_wall(), (260, 120), r=1.3 * R)] * 24
+    shown = [tr.update(img, i / 60) for i, img in enumerate(frames)]
+    found = next(i for i in range(6, 30) if shown[i] is not None and shown[i].px[0] > 200)
+    assert 4 + tr.max_coast - 1 <= found <= 4 + tr.max_coast and tr.r == pytest.approx(1.3 * R, rel=0.05)
+
+
+def _alike(frames):
+    """Is the same shown with the radius on the wall and without it, and the same learnt?"""
+    known, learns = OutlineTracker(R), BallTracker()
+    for i, img in enumerate(frames):
+        a, b = known.update(img, i / 60), learns.update(img, i / 60)
+        if (a is None) != (b is None) or a is not None and not np.array_equal(a.px, b.px) or known.r != learns.r:
+            return False
+    return known.part
+
+
+def test_until_a_whole_view_a_small_thing_is_followed_as_before():
+    """The radius on the wall widens no gate and shows no prediction longer: a small orange dot, or a scrap of noise in a
+    poster, must not lead from one such thing to the next."""
+    rng, dot, frames = np.random.default_rng(3), (40, 60), []
+    for i in range(40):
+        img = _ball(_wall(), (60 + 4 * i, 120), r=3.5)
+        if i >= 20:
+            img = _ball(_ball(_wall(), dot, r=3.5), (150 + 25 * (i % 2), 100), r=3)
+        frames.append(np.clip(img + rng.normal(0, 3, img.shape), 0, 255).astype(np.uint8))
+    assert _alike(frames)
+
+
+@pytest.mark.parametrize("what", ["fist", "stripe", "square", "egg"])
+def test_what_is_no_whole_ball_does_not_set_the_size(what):
+    """After a part of the ball: a fist in warm light closes there, or the edge of something orange comes there."""
+    fist = tuple(int(v) for v in cv2.cvtColor(np.uint8([[[12, 160, 225]]]), cv2.COLOR_HSV2BGR)[0, 0])
+    other = {"fist": _ball(_wall(), (151, 121), r=1.3 * R, colour=fist),
+             "stripe": cv2.line(_wall(), (120, 121), (180, 121), ORANGE, 14),
+             "square": cv2.rectangle(_wall(), (143, 113), (158, 128), ORANGE, -1),
+             "egg": cv2.ellipse(_wall(), (151, 121), (11, 8), 0, 0, 360, ORANGE, -1)}[what]
+    part = _peep(_ball(_wall(), (150, 120)), (150, 120), 4)
+    assert _alike([part] * 4 + [other] * 12)
+
+
+def test_a_part_is_told_by_the_radius_at_its_place():
+    """Seen from the side: the same view is the whole ball at the far end of the wall and half of it at the near end."""
+    size = lambda xy: 4.5 + 0.02 * xy[0]
+    for x, part in ((20, False), (280, True)):
+        tr = OutlineTracker(size)
+        assert tr.update(_ball(_wall(), (x, 120), r=4.9), 0.0) is not None
+        assert tr.part == part and tr.r == pytest.approx(4.8, abs=0.3)
+
+
 def test_make_tracker_gives_the_size_only_to_the_tracker_that_uses_it():
     size = wall_radius(np.diag([200.0, -200.0, 1.0]), 0.033)
     assert make_tracker("baseline", size).wall_r((10, 10)) == pytest.approx(6.6)
