@@ -220,6 +220,26 @@ def test_calibrate_reports_and_opens_the_right_screen(sim, monkeypatch, tmp_path
     assert room.asked[0][0] == cv2.CAP_PROP_FOURCC                     # before size and rate
 
 
+@pytest.mark.parametrize("where, size", [(("--display", "1"), [1280, 720]), (("--display", "0"), [1920, 1080]),
+                                         (("--display-pos=5,5",), None)])
+def test_calibrate_keeps_the_size_of_the_projectors_screen_and_no_number_changes(sim, monkeypatch, tmp_path, where,
+                                                                                 size):
+    Room(monkeypatch, _patterns(sim))
+    kept, make = {}, hardware.make_room
+    monkeypatch.setattr(hardware, "make_room", lambda *a: kept.update(make(*a)) or dict(kept))
+    f = tmp_path / "r.json"
+    px = ",".join(f"{v:.2f}" for v in sim.cam.to_img(MARKS_M).ravel())
+    assert _run("calibrate", *where, "--out", str(f), "--marks-px", px) == 0
+    room = json.loads(f.read_text())
+    assert room.pop("projector_screen") == size and room == json.loads(json.dumps(kept))
+    old = tmp_path / "old.json"                                        # as it was written before there was this key
+    old.write_text(json.dumps(room))
+    then, now = hardware.read_room(old), hardware.read_room(f)
+    assert "projector_screen" not in then and {**then, "projector_screen": size} == now
+    for a, b in zip(hardware.room_at(then, 960, 540), hardware.room_at(now, 960, 540)):
+        assert np.array_equal(getattr(a, "H_img_from_world", a), getattr(b, "H_img_from_world", b))
+
+
 def test_calibrate_takes_no_picture_of_the_pattern_before(sim, monkeypatch):
     """A slow projector: the picture of a pattern is taken when that pattern is on the wall."""
     room = Room(monkeypatch, _patterns(sim), delay=0.15)
