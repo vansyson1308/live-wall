@@ -18,7 +18,6 @@ manifests, or made by hand, have none. Then nobody can know what they belong to,
 """
 from __future__ import annotations
 
-import errno
 import hashlib
 import json
 import math
@@ -28,8 +27,6 @@ import time
 from pathlib import Path
 
 FORMAT, VERSION = "livewall.manifest", 1
-_NO_LINKS = {errno.EPERM, errno.EACCES, errno.ENOSYS, errno.EXDEV, errno.EINVAL, errno.EMLINK,
-             getattr(errno, "EOPNOTSUPP", errno.ENOSYS), getattr(errno, "ENOTSUP", errno.ENOSYS)}
 
 
 class Taken(ValueError):
@@ -47,16 +44,19 @@ def refuse_taken(path) -> Path:
 
 
 def write_new(path, data) -> Path:
-    """Write text or bytes to a new file. OSError if the disk refuses: nothing is left under the name then. Taken if the
-    name is in use, or was taken in the meantime: the message then says where the result was kept."""
-    p = refuse_taken(path)
+    """Write text or bytes to a new file, at the end of the work: `refuse_taken` is for before. Taken if the name is in
+    use by now; OSError if the disk refuses, nothing is left under the name then. `data` cannot be made again, so
+    whenever all of it is on the disk it stays there, and the message says where."""
+    p = Path(path)
     part = _part(p, data)
     try:
         _publish(part, p)
     except FileExistsError:
         kept = p.with_name(f"{p.stem}.kept-{secrets.token_hex(3)}{p.suffix}")
         os.replace(part, kept)
-        raise Taken(f"{p} appeared while the work went on and is not overwritten. This result is in {kept}") from None
+        raise Taken(f"{p} is there already and is not overwritten. This result is in {kept}") from None
+    except OSError as e:
+        raise OSError(e.errno, f"{e.strerror or e}: {p} was not made, but the whole result is in {part}") from e
     except BaseException:
         part.unlink(missing_ok=True)
         raise
@@ -94,25 +94,26 @@ def _publish(part: Path, p: Path) -> None:
         return
     try:
         os.link(part, p)
-    except OSError as e:
-        if e.errno not in _NO_LINKS:                          # EEXIST is one of these: it goes to the caller
-            raise
-        _copy_new(part, p)                                    # a USB stick: FAT has no hard links
+    except FileExistsError:
+        raise
+    except OSError:                                           # a USB stick (FAT) or a share that has no hard links
+        _claim(part, p)
+        return
     try:
         part.unlink()
     except OSError:                                           # the result has its name: a second one does no harm
         pass
 
 
-def _copy_new(part: Path, p: Path) -> None:
-    with open(p, "xb") as f:
-        try:
-            f.write(part.read_bytes())
-            f.flush()
-            os.fsync(f.fileno())
-        except BaseException:
-            p.unlink(missing_ok=True)                         # ours: "xb" has just made it
-            raise
+def _claim(part: Path, p: Path) -> None:
+    """The name first, for an empty file that is ours, then the whole file in one step. A second copy might not fit, and
+    could end half written."""
+    open(p, "xb").close()
+    try:
+        os.replace(part, p)
+    except BaseException:
+        p.unlink(missing_ok=True)
+        raise
 
 
 def to_json(x) -> str:
