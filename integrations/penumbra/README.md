@@ -17,46 +17,52 @@ It is a diagram and says "Sơ đồ". Its places are not the places on the wall.
 
 ## On the Windows laptop (PowerShell)
 
-Steps 1 to 3 once. Nothing in this section has been tried on Windows yet.
+Steps 1 and 2 once, 3 and 4 every time, in the folder of LiveWall. Nothing in this section has been tried on Windows yet.
 
-1. Download `penumbra-0.12.0-windows-x64.zip` (or later) from
-   <https://github.com/alexanderalber/penumbra/releases/latest>, unpack it, for example to `C:\penumbra`. The program is
-   not signed: "More info", "Run anyway". It needs Windows 10 or 11 and a graphics card with DirectX 12 or Vulkan.
-2. Copy the project out of this repository. Penumbra writes into the folder that it opens (the place of the window, for
-   example):
+1. Download `penumbra-0.12.0-windows-x64.zip` from <https://github.com/alexanderalber/penumbra/releases>: version 0.12.0,
+   the only one that was tested. "Extract all" to `C:\penumbra`. Everything in the zip is in one folder, so the program is
+   `C:\penumbra\penumbra-0.12.0-windows-x64\penumbra.exe`. It is not signed: "More info", "Run anyway". It needs Windows 10
+   or 11 and a graphics card with DirectX 12 or Vulkan.
+2. Test it with this project, on your graphics card. No window opens and no display is used. It takes about five minutes:
    ```
-   Copy-Item -Recurse integrations\penumbra\project $HOME\livewall-diagram
-   ```
-3. Test this version with it, on your graphics card. No window opens and no display is used. It takes about five minutes:
-   ```
-   $env:PENUMBRA = "C:\penumbra\penumbra.exe"
+   $env:PENUMBRA = "C:\penumbra\penumbra-0.12.0-windows-x64\penumbra.exe"
    $env:PENUMBRA_ARGS = "--size 640x360"
    $env:PENUMBRA_PICTURES = "$HOME\penumbra-pictures"
    python -m pytest -s integrations/penumbra
    ```
-   (`pip install pytest` if it is missing.) If a test fails, do not use this version for a class. Keep the output and the
+   (`pip install pytest` if it is missing.) If a test fails, do not use Penumbra for a class. Keep the output and the
    pictures.
-4. Start Penumbra. Its editor opens, and a second window with "Chờ dữ liệu":
+3. Start Penumbra, always with these three lines. Its editor opens, and a second window with "Chờ dữ liệu":
    ```
-   C:\penumbra\penumbra.exe --project $HOME\livewall-diagram
+   $copy = "$HOME\livewall-diagram-$(Get-Date -Format yyyyMMdd-HHmmss)"
+   Copy-Item -Recurse integrations\penumbra\project $copy
+   C:\penumbra\penumbra-0.12.0-windows-x64\penumbra.exe --project $copy
    ```
-5. In a second PowerShell, in the folder of LiveWall:
+   Penumbra writes into the project that is open, also which display you chose and that it is on. A new copy knows no
+   display, its projector is off and its preview is on. Old copies are small, delete them when you like.
+4. In a second PowerShell:
    ```
    python -m livewall replay --log throw.csv --calib room.json --speed 0.25 --renderer penumbra --port 7000
    ```
-   The keys are the ones of the native replay and work in the LiveWall window. The Penumbra window must show "Sơ đồ", the
-   frame and the ball. LiveWall says how many packets it sent. That is no proof of a picture: look.
+   It starts paused: the Penumbra window shows "Sơ đồ", "Tạm dừng" and the frame, but no ball. Press the space bar in the
+   LiveWall window. "Chưa thấy bóng" stays until the first measurement, then the ball must be there. All keys are the ones
+   of the native replay and work in the LiveWall window. LiveWall says how many packets it sent. That is no proof of a
+   picture: look.
 
 **On the projector.** End every other LiveWall command first. In the editor of Penumbra select the node `projector`, open
 the list of `display`, choose the projector by its name, then turn on `active`. The id there (`EPSON PJ [SECA519] @ ...`)
-is the one that Penumbra's `output.list` shows. It is not the number of LiveWall's `--display 1`. The project comes with no
-display, and Penumbra opens none by itself. Turn off `active` before the next recording: only one program may use the
-projector.
+is the one that Penumbra's `output.list` shows. It is not the number of LiveWall's `--display 1`. Turn off `active` before
+the next recording and before you quit: only one program may use the projector.
+
+**A start that takes the projector without a question.** Penumbra does that with a copy that was used before: `display` and
+`active` are saved in it. A double click on `penumbra.exe` opens the project of last time, and so does its list of recent
+projects. So use step 3 and nothing else, above all before a recording. If the preview window was closed, that is saved too:
+turn on `active` of the node `preview`, or start again with step 3.
 
 **It shows "Chờ dữ liệu" while the replay runs.** The two programs do not meet. Ask Penumbra, while it runs:
 ```
-C:\penumbra\penumbra-cli.exe ctl net.status
-C:\penumbra\penumbra-cli.exe ctl node.list problems=true
+C:\penumbra\penumbra-0.12.0-windows-x64\penumbra-cli.exe ctl net.status
+C:\penumbra\penumbra-0.12.0-windows-x64\penumbra-cli.exe ctl node.list problems=true
 ```
 `net.status` must say `"open": true`, and `bytes_in` must grow. If the port is in use, end the other program or change
 `port` on the node `packets` and `--port` together. An `"error"` on `receiver` or `diagram` means that this version of
@@ -69,12 +75,12 @@ a stopped clock nobody can tell whether data is still coming, so the picture goe
 ## What is tested, and what is not
 
 Tested on Linux with Penumbra 0.12.0, commit 06a93443dc, built from source, with software rendering (llvmpipe) and without
-a window. It needs 0.12.0 or later: older versions have no shader with two outputs and no `format` on a shader.
-`test_engine.py` does it again, with the real sender:
+a window. No other version was tried. `test_engine.py` does it again, with the real sender:
 
 | | what was checked |
 |---|---|
-| Pictures (1920 x 1080) | nobody sends yet, a position, a moved one with its line, a gap, the line after the gap, pause, outside, reset, black, calculated data and data from a film (each called so), arrow with and without a valid speed, killed sender: the place of the ball to 1.5 pixels, the frame, the line, every word |
+| Pictures (1920 x 1080) | nobody sends yet, no ball yet, a position, a moved one with its line, a gap, the line after the gap, pause, outside, reset, black, calculated data and data from a film (each called so), arrow with and without a valid speed, killed sender: the place of the ball to 1.5 pixels, the frame, the line, every word |
+| Lines | none to another run or epoch when the packets between got lost. None of the throw before when the picture was off while the throws changed |
 | Packets | late, doubled, out of order, the count that starts again at 0, an older session, a newer one, another version of the format, a goodbye, a reset of the receiver |
 | Time | a killed sender: empty 183 to 200 ms after the last packet in five runs at 60 pictures per second (small picture). A paused one stays. A goodbye: at once. A stopped clock: empty when looked at after five seconds (it takes 100 more packets, so two to four seconds) |
 | Program | replies, `net.status`, `node.list` with problems, the log, a port that is in use, every node and parameter that the project uses (`-k this_version`) |
@@ -93,8 +99,12 @@ Limits that stay:
   rendering) an old picture was still there three seconds after the sender was killed.
 - If the clock of Penumbra is stopped and LiveWall is killed within those seconds, the last picture stays.
 - Every program on this computer can send to the port. The receiver ignores late, doubled and older packets, not a liar.
-- While you drag the LiveWall window, Windows stops its loop. No packet comes, so Penumbra says "Chờ dữ liệu" until you let
-  go, and the line starts again.
+- Fewer than about 5.5 packets per second (one in 0.18 s, `hold` of `receiver`) make the picture flicker to "Chờ dữ liệu"
+  and lose its line: LiveWall on a very busy computer, for example. While you drag the LiveWall window, Windows stops its
+  loop and no packet comes at all until you let go.
+- A session is the second in which the replay was started. Two replays started in the same second look like one: they
+  alternate and are joined by lines. A replay that is started again within that second stays invisible until its count of
+  packets passes the one before.
 
 ## Licences
 
