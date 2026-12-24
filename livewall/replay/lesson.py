@@ -1,12 +1,12 @@
 """The lesson "Đoán đỉnh quỹ đạo" as a state and what a key, a click and the time make of it. Agent-owned (system side).
 
-    s = begin(rect, capture=True)                                       phase "guess"
-    s = click(s, (1.5, 1.2)); s = press(s, "\\r", now)                   phase "frozen": the caller writes the guess down,
-                                                                        and records a throw or not
-    s = loaded(s, trial)                                                phase "choose", or "failed" with s.no
-    s = press(s, "\\r", now)                                             phase "show"; press(s, " ", now) plays
-    s = tick(s, now)                                                    in every turn: playback stops at the top
-    wall(s, now), desk(s, now), help_lines(s, now)                      the picture for the class, the operator's, his text
+    s = begin(rect, capture=True)                                   phase "guess"
+    s = click(s, (1.5, 1.2)); s = press(s, "\\r", now)               phase "frozen": the caller writes the guess down,
+                                                                    and records a throw or not
+    s = loaded(s, trial)                                            phase "choose", or "failed" with s.no
+    s = press(s, "\\r", now)                                         phase "show"; press(s, " ", now) plays
+    s = tick(s, now)                                                in every turn: playback stops at the top
+    wall(s, now), desk(s, now), help_lines(s, now)                  the class's picture, the operator's, his text
 
 Pure: no clock, no window, no file. lesson_main.py has those.
 
@@ -37,7 +37,7 @@ from livewall.replay.timeline import NotEnough, Trial
 TITLE, QUESTION = "Đoán đỉnh quỹ đạo", "Ở đỉnh, bóng có dừng lại không?"
 ASK = "Đỉnh sẽ ở đâu?"
 NO_SPEED, OUTSIDE = "Không đo được vận tốc ở đỉnh", "Đỉnh nằm ngoài sơ đồ"
-STILL_X = 0.15               # m/s; a horizontal velocity below this is within the noise (simulated: 0.16 for 95 % at 4 mm)
+STILL_X = 0.15               # m/s; a horizontal velocity below this may be noise (simulated: 0.16 for 95 % at 4 mm)
 ENTER = ("\r", "\n")
 MOVES = {"left": (-1, 0), "right": (1, 0), "down": (0, -1), "up": (0, 1)}
 
@@ -149,8 +149,8 @@ def tick(s: State, now: float) -> State:
 
 # ---------------------------------------------------------------- what is seen
 def velocity(s: State) -> tuple[float, float] | None:
-    """At the highest measured point, None if it is not known. The vertical part is 0.0 if it is as small as it can be by
-    chance: the ball is slower than G times the time in which it could have been at the top."""
+    """At the highest measured point, None if it is not known. The vertical part is 0.0 if it is as small as it can be
+    by chance: the ball is slower than G times the time in which it could have been at the top."""
     x, y = s.trial.v[s.flight.top].tolist()
     if s.trial.v_why[s.flight.top]:
         return None
@@ -217,7 +217,8 @@ def help_lines(s: State, now: float) -> tuple[str, str]:
         p, begins = s.play, float(s.trial.t[s.flight.first])
         going = {"asked": "the question: space for the velocity", "told": "space lets it fall"}.get(
             s.step, "playing" if p.running(now) else "at the end: space plays it again" if p.ended(now) else "paused")
-        return (f"{p.at(now) - begins:.2f} s   |   speed {p.speed:g}   |   {going}   |   calibration {s.trial.link}" + dark,
+        return (f"{p.at(now) - begins:.2f} s   |   speed {p.speed:g}   |   {going}   |   calibration {s.trial.link}"
+                + dark,
                 "space play/pause/next   1 full speed   4 quarter speed   r from the start" + end)
     where = "click where the top will be" if s.target is None else f"{s.target[0]:.2f} m, {s.target[1]:.2f} m"
     return (("The guess" if s.capture else "A guess after the throw") + f": {where}" + dark,

@@ -12,10 +12,10 @@ Looks like a free flight: x and y are both a parabola in time, and
 - downward the acceleration is within DOWN, sideways at most ACROSS (m/s^2).
 Where the limits come from. Simulated throws of the 66 mm ball, 20 to 60 g (its weight is not known), 2.5 to 6 m/s and
 35 to 90 degrees up, with air drag, 2 or 4 mm noise (SD), 30 and 60 pictures per second, 0.3 to 0.9 s long. For 99 % of
-those in the plane of the wall, downward 9.4 to 11.1 and sideways up to 1.1 were found: drag adds to the weight while the
-ball rises. The limits leave some room for the scale of a calibration (3 % of it is 0.3). They are not a measurement of
-g, and were not tuned to a real log. A ball that also flies towards the camera is refused in 26 % of the simulated throws
-with 1 m/s, 87 % with 2 m/s and 98 % with 3 m/s: slower than that is not noticed.
+those in the plane of the wall, downward 9.4 to 11.1 and sideways up to 1.1 were found: drag adds to the weight while
+the ball rises. The limits leave some room for the scale of a calibration (3 % of it is 0.3). They are not a measurement
+of g, and were not tuned to a real log. A ball that also flies towards the camera is refused in 26 % of the simulated
+throws with 1 m/s, 87 % with 2 m/s and 98 % with 3 m/s: slower than that is not noticed.
 
 The highest supported measurement. `top` is the row of the highest measurement of the part: a sample, not a fitted top.
 It counts only if the ball was seen to rise to it and to fall from it without a gap: `near` are the measurements round
@@ -83,7 +83,7 @@ def propose(trial: Trial) -> tuple[tuple[int, int], ...]:
     """Parts that look like a free flight, the longest first. They do not overlap."""
     rows = np.flatnonzero(~np.isnan(trial.xy[:, 0]))
     t, xy = trial.t[rows], trial.xy[rows]
-    last = np.flatnonzero(np.r_[np.diff(t) > GAP_S, True]) + 1            # where nothing joins two measurements any more
+    last = np.flatnonzero(np.r_[np.diff(t) > GAP_S, True]) + 1        # where nothing joins two measurements any more
     found, i = [], 0
     while i < len(t):
         end = int(last[np.searchsorted(last, i, "right")])

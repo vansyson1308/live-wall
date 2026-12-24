@@ -9,9 +9,9 @@ session of `app --projector` runs, exactly as that command does, until q. When i
 its windows, the throw is there at once: nothing is typed or edited. lesson.py says what the class sees when, and
 flight.py what a score needs.
 
-The projector. The operator is asked once, at the start, for the whole lesson. Until the recording ends no window of this
-file is on it: while the throw is measured, the wall gets the ring of `app --projector` and nothing else, no guess, no
-diagram. Afterwards a black window of the lesson takes the place of the session's, until the next recording or the end.
+The projector. The operator is asked once, at the start, for the whole lesson. Until the recording ends no window of
+this file is on it: while the throw is measured, the wall gets the ring of `app --projector` and nothing else, no guess,
+no diagram. Afterwards a black window of the lesson takes its place, until the next recording or the end.
 
 Files, in the folder of the visit, none ever changed or written over:
 - guess<N>.json   the frozen guess: wall position, UTC time, trial, calibration (SHA-256). It is on the disk before the
@@ -40,7 +40,7 @@ from livewall.replay.timeline import NotEnough
 
 OPERATOR = "LiveWall lesson"
 FAILED = "Không ghi được lần ném này"
-QUIT, HELD_S = ("q", "\x1b"), 1.0             # q also ends the recording: one that is still held must not end the lesson
+QUIT, HELD_S = ("q", "\x1b"), 1.0             # q ends the recording too: one that is still held must not end the lesson
 CUT, FOREIGN = "Bản ghi bị ngắt giữa chừng", "Điểm đoán không thuộc về lần ném này"
 
 clock = time.perf_counter
@@ -58,8 +58,8 @@ def main(a) -> int:
             raise ValueError("--motion-to-photon-ms goes with --run")
         make = Throws(a) if a.run else Recorded(*(EXAMPLE if a.example else (Path(a.log), Path(a.calib))), a.example)
         with projector_lock.hold("lesson") if shown else nullcontext():
-            at, size = ask(a, "for the lesson: while a throw is recorded with the ring on the ball, afterwards with the "
-                              "diagram") if shown else (None, draw.SIZE)
+            at, size = ask(a, "for the lesson: with the ring on the ball while a throw is recorded, with the diagram "
+                              "afterwards") if shown else (None, draw.SIZE)
             try:
                 _teach(make, at, size)
             finally:
@@ -152,13 +152,10 @@ class Throws:
         args += [f"--display-pos={self.a.display_pos[0]},{self.a.display_pos[1]}"] if self.a.display_pos else []
         self.visit.started = evidence.utc()
         print("\nthe camera starts. Throw when the ring is on the ball; q ends the recording")
-        code = hardware.app_main(build_parser().parse_args(args), self.visit)
-        if code == 130:
+        if hardware.app_main(build_parser().parse_args(args), self.visit) == 130:
             raise KeyboardInterrupt
-        if code == 2:
-            raise ValueError("the recording could not start: the reason is above")
-        if not log.is_file():
-            return lesson.loaded(s, None, NotEnough("the recording has no picture", FAILED))
+        if not log.is_file():                                 # no camera, for example: the guess is still a guess
+            return lesson.loaded(s, None, NotEnough("nothing was recorded, the reason is in the terminal", FAILED))
         try:
             hardware.save(self.visit.name(None, "lesson"), {
                 "format": "livewall.lesson", "version": 1, "session": self.visit.session, "trial": self.visit.trial,
@@ -207,8 +204,8 @@ def guess_of(path, manifest: dict | None, calib) -> tuple[tuple[float, float] | 
 
 
 def windows(s: lesson.State, make, at, size) -> lesson.State:
-    """The lesson's windows until the guess is frozen and a throw is due, or until the end. at: the projector's screen, or
-    None. A log that is there already is looked at without closing them."""
+    """The lesson's windows until the guess is frozen and a throw is due, or until the end. at: the projector's screen,
+    or None. A log that is there already is looked at without closing them."""
     clicks, shown, seen, held_until = [], None, set(), clock() + HELD_S
 
     def mouse(event, u, v, *_):

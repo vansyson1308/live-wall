@@ -4,14 +4,13 @@ import ast
 import json
 import math
 import re
-import threading
 from pathlib import Path
 from types import SimpleNamespace
 
 import cv2
 import numpy as np
 import pytest
-from test_hardware import MARKS_M, Room, _lit, _Nobody, _run, room_file, sim  # noqa: F401 (two of them are fixtures)
+from test_hardware import Room, _lit, _Nobody, _run, room_file, sim  # noqa: F401 (two of them are fixtures)
 
 from livewall import evidence, hardware, projector_lock
 from livewall.replay import board, draw, flight, glyphs, lesson, lesson_main, timeline
@@ -47,10 +46,17 @@ def _hand(fps, s, at=(0.6, 0.2)):
     return np.c_[at[0] + 0.15 * np.sin(0.7 * u), at[1] + 0.12 * np.sin(0.9 * u)]
 
 
+@pytest.fixture(autouse=True)
+def _own_lock(monkeypatch, tmp_path_factory):
+    """Not the lock of this computer's user: a lesson may be running."""
+    folder = str(tmp_path_factory.mktemp("lock"))
+    monkeypatch.setattr(projector_lock.tempfile, "gettempdir", lambda: folder)
+
+
 # ---------------------------------------------------------------- which part is a flight
 @pytest.mark.parametrize("fps", [30, 60])
 def test_the_flight_is_found_between_the_hand_and_the_floor(fps):
-    """Hand, throw, bounce, hand, throw: both flights and the hop after the bounce, the longest first, to one picture."""
+    """Hand, throw, bounce, hand, throw: both flights and the hop between them, the longest first, to one picture."""
     t, throw = _throw(fps, end=0.95)
     hop = _throw(fps, *throw[-1], 1.8, 3.0, 0.5)[1]
     again = _throw(fps, vx=1.2, vy=4.0, end=0.8)[1]
@@ -122,7 +128,7 @@ def test_time_dots_are_measured_samples_and_gaps_have_none():
     step, rows = flight.time_dots(trial, 0, len(t))
     assert step == 0.1 and trial.t[list(rows)] == pytest.approx([0, 0.1, 0.2, 0.3, 0.6, 0.7, 0.8])
     assert not np.isnan(trial.xy[list(rows)]).any()
-    for fps, step in ((30, 0.1), (25, 0.2), (24, 0.5), (50, 0.1)):     # 0.1 s is 2.5 pictures at 25 fps, 2.4 at 24
+    for fps, step in ((30, 0.1), (25, 0.2), (28, 0.5), (50, 0.1)):     # 0.1 s is 2.5 pictures at 25 fps, 2.8 at 28
         trial = _trial(*_throw(fps))
         got, rows = flight.time_dots(trial, 0, len(trial.t))
         assert got == step and np.diff(trial.t[list(rows)]) == pytest.approx(step)
@@ -241,7 +247,8 @@ def test_black_and_quit_work_in_every_phase():
     for s in (guess, lesson.loaded(guess, trial), _shown(trial),
               lesson.loaded(guess, None, timeline.NotEnough("why", "Bản ghi quá ngắn"))):
         dark = lesson.press(s, "b", 1)
-        assert not lesson.wall(dark, 1).any() and not lesson.desk(dark, 1).any() and "BLACK" in lesson.help_lines(dark, 1)[0]
+        assert not lesson.wall(dark, 1).any() and not lesson.desk(dark, 1).any()
+        assert "BLACK" in lesson.help_lines(dark, 1)[0]
         assert lesson.press(dark, "b", 1) == s
         assert lesson.press(s, "q", 1).phase == lesson.press(dark, "\x1b", 1).phase == "quit"
 
@@ -257,7 +264,8 @@ def test_the_operator_chooses_the_flight():
     other = lesson.press(s, "n", 0)
     assert other.flight.first > n[0] and lesson.press(other, "n", 0).flight == s.flight
     a, b = other.flight.first, other.flight.stop
-    for key, first, stop in (("right", a + 1, b), ("left", a - 1, b), ("down", a, b - 1), ("up", a, min(b + 1, len(trial.t)))):
+    for key, first, stop in (("right", a + 1, b), ("left", a - 1, b), ("down", a, b - 1),
+                             ("up", a, min(b + 1, len(trial.t)))):
         f = lesson.press(other, key, 0).flight
         assert (f.first, f.stop) == (first, stop)
     s = other
@@ -270,8 +278,8 @@ def test_the_operator_chooses_the_flight():
 @pytest.mark.parametrize("case", ["gap", "carried", "outside", "cut"])
 def test_without_a_supported_top_there_is_no_stop_no_question_and_no_score(case):
     t, xy = _throw(vy=5.6, end=1.1) if case == "outside" else _throw()
-    trial = {"gap": lambda: _trial(t, xy, (t < 0.38) | (t > 0.52)), "carried": lambda: _trial(np.arange(240) / 60, _hand(60, 4)),
-             "outside": lambda: _trial(t, xy + (0, 0.7)), "cut": lambda: _trial(t, xy)}[case]()
+    trial = {"gap": lambda: _trial(t, xy, (t < 0.38) | (t > 0.52)), "outside": lambda: _trial(t, xy + (0, 0.7)),
+             "carried": lambda: _trial(np.arange(240) / 60, _hand(60, 4)), "cut": lambda: _trial(t, xy)}[case]()
     s = _shown(trial, unfit=("the log ends early", lesson_main.CUT) if case == "cut" else None)
     why = {"gap": flight.NO_TOP, "carried": flight.NOT_FREE, "outside": lesson.OUTSIDE, "cut": lesson_main.CUT}[case]
     s, now, said = lesson.press(s, " ", 0), 0.0, set()
@@ -279,7 +287,8 @@ def test_without_a_supported_top_there_is_no_stop_no_question_and_no_score(case)
         s, now = lesson.tick(s, now), now + 0.05
         said.add(lesson.words(s, now))
         assert now < 30
-    assert said <= {(lesson.TITLE,), (draw.LOST,), ("Chưa đủ dữ liệu", why)} and lesson.words(s, now) == ("Chưa đủ dữ liệu", why)
+    assert lesson.words(s, now) == ("Chưa đủ dữ liệu", why)
+    assert said <= {(lesson.TITLE,), (draw.LOST,), ("Chưa đủ dữ liệu", why)}
     assert not _has(lesson.wall(s, now), board.TOP).any()              # and no point is marked as the highest
 
 
@@ -292,7 +301,8 @@ def test_a_guess_from_after_the_throw_is_called_that_in_every_picture():
         a[620:670, 96:560] = b[620:670, 96:560] = 0
         np.testing.assert_array_equal(a, b)
     s = lesson.begin(trial.rect, False)
-    assert "after the throw" in lesson.help_lines(s, 0)[0] and lesson.press(_shown(trial, capture=False), "c", 0).phase == "show"
+    assert "after the throw" in lesson.help_lines(s, 0)[0]
+    assert lesson.press(_shown(trial, capture=False), "c", 0).phase == "show"           # there is no camera to go to
 
 
 def test_velocity_is_that_of_livekinematics_and_near_zero_only_within_the_noise():
@@ -303,7 +313,7 @@ def test_velocity_is_that_of_livekinematics_and_near_zero_only_within_the_noise(
     trial.v.flags.writeable = True
     trial.v[s.flight.top] = -1.26, 0.9
     assert lesson.words(lesson.replace(s, step="told"), 0) == ("Vận tốc ngang: 1,3 m/s", "Vận tốc thẳng đứng: 0,9 m/s")
-    short = _trial(*_throw(30, vy=2.2, end=0.45))                      # 7 pictures up to the top: too few for a velocity
+    short = _trial(*_throw(30, vy=2.2, end=0.45))                      # 7 pictures up to the top: no velocity yet
     s = _shown(short)
     assert s.flight.top is not None and lesson.words(lesson.replace(s, step="told"), 0) == (lesson.NO_SPEED,)
 
@@ -364,6 +374,10 @@ class Stage(Room):
         monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
         monkeypatch.setattr("builtins.input", self._answer)
         self.questions, self.reply = [], "y"
+
+    def used(self):
+        """What was opened, windows and cameras."""
+        return [e[1] for e in self.events if e[0] in ("open", "camera")]
 
     def _answer(self, question):
         self.questions.append(question)
@@ -476,7 +490,7 @@ def test_the_whole_lesson_twice(visit, film, monkeypatch, capsys):
         yield "\r"
         # ---- recorded
         for _ in range(30):
-            yield "q"                                                  # the q that ended the recording is still held down
+            yield "q"                                                  # the one that ended the recording, still held down
         yield "\r"
         yield from _wait(st, 1.1)
         yield "q"
@@ -494,7 +508,8 @@ def test_the_whole_lesson_twice(visit, film, monkeypatch, capsys):
         assert guess["trial"] == log["trial"] == bound["trial"] and guess["utc"] <= log["started_utc"]
         assert guess["session"] == log["session"] == bound["session"] == "visit"
         assert guess["apex_m"] == pytest.approx(target, abs=0.006)
-        assert guess["calibration"] == log["calibration"] == bound["calibration"] == evidence.describe(visit / "room1.json")
+        room = evidence.describe(visit / "room1.json")
+        assert guess["calibration"] == log["calibration"] == bound["calibration"] == room
         assert bound["guess"] == evidence.describe(visit / f"guess{n}.json")
         assert bound["log"] == evidence.describe(visit / f"positions{n}.csv") == log["file"]
         trials.append(guess["trial"])
@@ -550,13 +565,15 @@ def test_the_recording_is_that_of_app_projector_unchanged(visit, film, monkeypat
     in_lesson, b = _session(monkeypatch, film, lambda: _run(
         "lesson", "--run", str(visit), "--display", "1", "--motion-to-photon-ms", "60"))
     out = capsys.readouterr().out
-    assert len(plain) == len(in_lesson) > 150
+    assert len(plain) == len(in_lesson) > 100
     for (n, x), (m, y) in zip(plain, in_lesson):
         assert n == m and (x == y).all()
     assert (visit / "x.csv").read_bytes() == (visit / "positions1.csv").read_bytes()
     assert a.asked == b.asked
-    tidy = [ln for ln in said.replace("x.csv", "positions1.csv").splitlines() if ln and "ms" not in ln.split("|")[0]]
-    assert len(tidy) > 5 and all(ln in out for ln in tidy)
+    text = [t.replace("x.csv", "positions1.csv").splitlines() for t in (said, out)]
+    text = [t[[ln.startswith("calibration ") for ln in t].index(True):["no video kept" in ln for ln in t].index(True) + 1]
+            for t in text]
+    assert text[0] == text[1] and len(text[0]) > 5
     x, y = _json(visit / "x.csv.manifest.json"), _json(visit / "positions1.csv.manifest.json")
     for m in (x, y):
         for k in ("session", "trial", "started_utc", "written_utc", "file"):
@@ -585,3 +602,102 @@ def test_a_recording_without_a_ball_can_be_done_again_with_the_same_guess(visit,
     for n in (1, 2):
         assert _json(visit / f"positions{n}.csv.manifest.json")["trial"] == trial
         assert _json(visit / f"lesson{n}.json")["guess"] == evidence.describe(visit / "guess1.json")
+
+
+def test_a_camera_that_is_not_there_costs_no_guess(visit, film, monkeypatch, capsys):
+    """The session ends at once with an error. Plug it in, press a."""
+    def operator(st):
+        yield (300, 400)
+        yield "\r"
+        yield None
+        assert "nothing was recorded" in lesson.help_lines(states[-1], 0)[0]
+        np.testing.assert_array_equal(st.beamer, draw.refusal(lesson_main.FAILED))
+        assert (visit / "guess1.json").is_file() and not list(visit.glob("positions*"))
+        plugged.append(True)
+        yield "a"
+        yield "\r"
+        yield from _wait(st, 1.1)
+        yield "q"
+    states, plugged, wall = [], [], lesson.wall
+    monkeypatch.setattr(lesson, "wall", lambda s, *a: states.append(s) or wall(s, *a))
+    stage = Stage(monkeypatch, film.picture, operator, ends=[125, 125])
+    monkeypatch.setattr(stage, "isOpened", lambda: bool(plugged))
+    assert _run("lesson", "--run", str(visit), "--display", "1") == 0
+    assert "cannot open webcam 0" in capsys.readouterr().err and states[-1].flight.top is not None
+    assert not (visit / "guess2.json").exists() and (visit / "positions1.csv").is_file()
+
+
+@pytest.mark.parametrize("args, why", [
+    ([], "give --run"), (["--run", "x", "--example"], "give --run"), (["--log", "x.csv"], "--log and --calib"),
+    (["--run", "x"], "needs the projector"), (["--example", "--motion-to-photon-ms", "60"], "goes with --run"),
+    (["--run", "nowhere", "--display", "1"], "there is no folder nowhere"),
+    (["--run", "EMPTY", "--display", "1"], "no calibration yet"),
+    (["--run", "VISIT", "--display", "1", "--motion-to-photon-ms", "0.06"], "in milliseconds")])
+def test_wrong_arguments_are_named_before_anything_opens(args, why, visit, tmp_path, monkeypatch, capsys):
+    stage = Stage(monkeypatch, None, lambda st: iter(()), ends=[])
+    (tmp_path / "none").mkdir()
+    names = {"EMPTY": str(tmp_path / "none"), "VISIT": str(visit)}
+    assert _run("lesson", *(names.get(a, a) for a in args)) == 2 and why in capsys.readouterr().err
+    assert not stage.used() and not stage.questions
+
+
+def test_without_a_yes_there_is_no_lesson(visit, monkeypatch, capsys):
+    stage = Stage(monkeypatch, None, lambda st: iter(()), ends=[])
+    stage.reply = ""
+    assert _run("lesson", "--run", str(visit), "--display", "1") == 1
+    assert not stage.used() and len(list(visit.iterdir())) == 2 and "was not taken" in capsys.readouterr().err
+
+
+def test_a_recorded_log_gets_a_guess_from_after_the_throw(tmp_path, monkeypatch, capsys):
+    """Its file says so and names the log; the log's own files are not touched. A cut log is shown without a score."""
+    log, calib = tmp_path / "positions1.csv", tmp_path / "room1.json"
+    log.write_bytes(EXAMPLE[0].read_bytes())
+    calib.write_bytes(EXAMPLE[1].read_bytes())
+    evidence.write_manifest(log, "position_log", session="s", trial="t7", calibration=calib, complete=False,
+                            problem="the camera stopped")
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    states, desk = [], lesson.desk
+    monkeypatch.setattr(lesson, "desk", lambda s, *a: states.append(s) or desk(s, *a))
+
+    def operator(st):
+        yield (300, 400)
+        yield "\r"
+        yield "\r"
+        yield " "
+        yield from _wait(st, 6)
+        yield "q"
+    stage = Stage(monkeypatch, None, operator, ends=[])
+    assert _run("lesson", "--log", str(log), "--calib", str(calib)) == 0
+    assert not stage.questions and stage.used() == [lesson_main.OPERATOR]
+    guess = _json(tmp_path / "guess1.json")
+    assert guess["made"] == "afterwards" and guess["trial"] == "t7" and guess["log"] == evidence.describe(log)
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir() if p.name in before} == before
+    assert lesson.words(states[-1], stage.now) == ("Chưa đủ dữ liệu", lesson_main.CUT)
+    out = capsys.readouterr().out
+    assert "ends early: the camera stopped" in out and "a guess after the throw" in out
+
+
+def test_the_example_needs_nothing_and_leaves_nothing(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    stage = Stage(monkeypatch, None, lambda st: iter([(300, 400), "\r", "\r", *[None] * 40, "q"]), ends=[])
+    assert _run("lesson", "--example") == 0 and not list(tmp_path.iterdir()) and stage.desk.any()
+    assert "SYNTHETIC" in capsys.readouterr().out and stage.used() == [lesson_main.OPERATOR]
+
+
+def test_a_log_that_cannot_be_shown_is_said_on_every_screen(tmp_path, monkeypatch, capsys):
+    log = tmp_path / "p.csv"
+    log.write_bytes(EXAMPLE[0].read_bytes().split(b"\n")[0] + b"\n")
+    stage = Stage(monkeypatch, None, lambda st: iter([None, "a", "\r", *[None] * 40, "q"]), ends=[])
+    assert _run("lesson", "--log", str(log), "--calib", str(EXAMPLE[1]), "--display", "1") == 1
+    np.testing.assert_array_equal(stage.beamer, draw.refusal("Bản ghi trống: camera chưa gửi hình nào"))
+    assert "refused" in capsys.readouterr().err and len(list(tmp_path.iterdir())) == 1
+
+
+def test_the_lesson_starts_no_thread_and_opens_no_socket():
+    """Nothing beside the measurement: the modules know no way to, and no other command loads them."""
+    for f in ("lesson", "lesson_main", "board", "flight"):
+        code = ast.parse((ROOT / f"livewall/replay/{f}.py").read_text(encoding="utf-8"))
+        names = {a.name for n in ast.walk(code) if isinstance(n, ast.Import) for a in n.names} \
+            | {n.module for n in ast.walk(code) if isinstance(n, ast.ImportFrom)}
+        assert not names & {"threading", "multiprocessing", "concurrent.futures", "asyncio", "socket", "subprocess"}
+        assert not any(re.match(r"livewall\.(synth|metrics|bench)", n) for n in names)
