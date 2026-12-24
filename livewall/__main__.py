@@ -16,8 +16,8 @@ FILMING = (                            # in the help and at the start of `compar
     "on a tripod, within 10 cm of the webcam: the two see a ball in front of the wall against different places of it, 0.3 cm "
     "apart at 10 cm, 1.7 cm at 50 cm. 240 fps, all four tape marks in the picture, the original file. In every film the ball "
     "must turn back or fly, best from rest: held still, then let go. Before a throw or a roll wave it to and fro by hand for "
-    "two seconds. Start the app before the film and stop it after, and in every log make the computer very busy once, for a "
-    "second")
+    "three or four seconds. Start the app before the film and stop it after, and in every log make the computer very busy "
+    "once, for a second, before the film begins")
 
 
 def _numbers(n: int, kind=float, least=None, each=None):
