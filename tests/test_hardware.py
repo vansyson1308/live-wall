@@ -6,6 +6,7 @@ import ctypes
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -1803,6 +1804,7 @@ def test_files_without_a_manifest_work_and_are_called_unverified(visit, room_fil
     assert "old.json has no manifest: unverified" in capsys.readouterr().out
     m = evidence.manifest_of("p.csv")                                       # it says so, and which file it was
     assert m["settings"]["calibration_manifest"] == "unverified" and m["calibration"] == evidence.describe("old.json")
+    assert re.search(r"ms p50 [\d.]+ p95 [\d.]+ max [\d.]+ \| camera ", m["settings"]["loop_not_the_latency"])
     assert visit.g2g("--log", "a.json") == 0 and evidence.manifest_of("a.json")["calibration"] is None
     evidence.manifest_path("a.json").unlink()
     assert visit.film(FIRST, "--log", "a.json", "--out", "r.json") == 0

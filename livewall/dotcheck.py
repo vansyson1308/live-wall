@@ -186,13 +186,9 @@ def lines(res: dict) -> list[str]:
 def main(a) -> int:
     def run():
         visit = hardware.Visit(a.run)
-        calib = a.calib or (visit.made("room") or [None])[-1] if visit.folder else a.calib
-        if calib is None:
-            raise ValueError("--calib needs the file that `calibrate` wrote, or --run a visit that has one")
-        room, used = hardware.read_room(calib), evidence.describe(calib)
-        hardware.origin(calib)
-        out = visit.name(a.out, "dots")
-        if out:
+        calib = visit.room("--calib", a.calib)
+        room, used, state = hardware.read_room(calib), evidence.describe(calib), hardware.origin(calib)[0]
+        if out := visit.name(a.out, "dots"):
             hardware.check_new(out)
         a.webcam = room["webcam"] if a.webcam is None else a.webcam
         if a.width is None and a.height is None:                       # the pixels must be those of the calibration
@@ -212,7 +208,7 @@ def main(a) -> int:
         if out and not (lost := hardware.save(out, res)):
             visit.record(out, "dots", res["reason"], calibration=used, settings={
                 "webcam": a.webcam, "display": a.display, "display_pos": a.display_pos, "picture": res["image_size"],
-                "settle_ms": a.settle_ms, "camera": app.camera_line(seen)})
+                "settle_ms": a.settle_ms, "calibration_manifest": state, "camera": app.camera_line(seen)})
         if res["reason"] or lost:
             raise Refused("; ".join(filter(None, (res["reason"], lost))))
     return hardware._exit("dot-check", run)

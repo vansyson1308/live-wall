@@ -562,7 +562,7 @@ def calibrate_main(a) -> int:
                 "marks": "clicked" if a.marks_px is None else "given", "camera": app.camera_line(seen)})
         pw, ph = projected_size(room)
         print(f"fit: the projected lines agree within {report.rms_proj_px:.2f} projector px (RMS). They made the "
-              "calibration, so this is not AC-6.1: for that `dot-check` shows dots it did not use\n"
+              "calibration, so this is not AC-6.1: `dot-check` measures with dots it did not use (a diagnostic)\n"
               f"the marks were taken as the corners of a {w:g} x {h:g} m rectangle (other size: --marks-m W,H); "
               "x,y = 0,0 is the bottom left one\n"
               f"measure this with the tape: expected size of the projected picture {pw:.2f} x {ph:.2f} m")
@@ -886,7 +886,7 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
     early = f"the camera stopped after {n} frames" if live and not quit_ and n != max_frames else None
     what = "software" if headless else "camera frame -> projector window"
     p50, p95 = np.percentile(ms, (50, 95))
-    return (f"{n} frames | {what} ms p50 {p50:.1f} p95 {p95:.1f} | {app.camera_line(seen)}"
+    return (f"{n} frames | {what} ms p50 {p50:.1f} p95 {p95:.1f} max {max(ms):.1f} | {app.camera_line(seen)}"
             + (" | this computer was slower than the camera" if slow else "")), early
 
 
@@ -950,7 +950,7 @@ def app_main(a) -> int:
         if not a.headless:
             open_windows(a)
         cap, live, frames = open_source(a)
-        seen, ended = {}, "the session was broken off"
+        seen, ended, timing = {}, "the session was broken off", None
         try:
             if view is None:
                 picture = None
@@ -978,7 +978,8 @@ def app_main(a) -> int:
                 if a.g2g:
                     settings["led_roi"] = view.r.led_roi
                 visit.record(path, kind, problem or ended, calibration=used, settings={
-                    **settings, "picture": seen.get("size"), "camera": app.camera_line(seen)})
+                    **settings, "picture": seen.get("size"), "camera": app.camera_line(seen),
+                    "loop_not_the_latency": timing})
         print(f"{timing} | {view.summary()} | no video kept")
         if early or view.lost:
             raise Refused("; ".join(filter(None, (early, view.lost))))

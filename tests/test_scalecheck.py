@@ -426,7 +426,7 @@ def test_the_result_says_what_to_do_next(monkeypatch):
         wall = _wall(marks)
         s = _read(wall, places, edges=edges, monkeypatch=monkeypatch)
         return " ".join(sc.report(s, sc.assess(s, wall), wall))
-    assert "RESULT: OK. The metres of the calibration are right within 2 % (AC-6.6: " in text()
+    assert "RESULT: OK. The metres of the calibration are right within 2 %, in both directions. This is one" in text()
     faint = text(places=NEAR_MARKS[:2], edges=False)
     assert "RESULT: CANNOT TELL. An interval reaches over 2 %." in faint and "more light" in faint
     assert "the edges of sheet 1, 2 were not found" in faint
@@ -470,13 +470,25 @@ def test_sheets_of_another_size_of_the_same_shape_are_named(monkeypatch):
         assert c.verdict == ("OK" if f == 1 else "NOT OK") and ("--marks-m W,H" in text) == (f != 1)
 
 
+def test_ac_6_6_is_the_worse_direction_and_not_the_mean():
+    """Marks that are really 2.94 m apart and not 3: 2 % left to right, nothing up and down, 1 % over all edges."""
+    def scales(all_, across, up):
+        return dict(zip(sc.GROUPS, (sc.Scale(3.2, v, (v - 0.004, v + 0.004), "") for v in (all_, across, up))))
+    c = sc.Check(scales(0.99, 0.98, 1.0), 0.3, None)
+    rows = [line for line in sc.report([], c, _wall()) if "(AC-6.6)" in line]
+    assert c.worse == "left to right" and len(rows) == 1
+    assert rows[0].startswith("left to right (AC-6.6)") and "-2.0" in rows[0]
+    assert sc.Check(scales(1.0, 1.002, 0.985), 0.3, None).worse == "up and down"
+
+
 def test_a_scale_that_estimate_scale_refuses_is_shown_as_unknown():
     s = sc.Scale(3.2, None, None, "95% interval +-6.2% is wider than +-5%")
     assert s.verdict == "cannot tell"
     c = sc.Check(dict.fromkeys(sc.GROUPS, s), 0.3, None)
     assert c.verdict == "CANNOT TELL"
     out = "\n".join(sc.report([], c, _wall()))
-    assert "all edges (AC-6.6)        3.200 mm             -   -  " in out
+    assert c.worse is None and "AC-6.6" not in out
+    assert "all edges                 3.200 mm             -   -  " in out
     assert "\nleft to right: 95% interval +-6.2% is wider" in out
 
 
