@@ -26,8 +26,13 @@ With a sealed file there is nothing to click, no window opens, and the same inpu
 beside the film, or where --clicks and --out say. No file is overwritten but the first. Exit codes as in
 hardware.py; 0 means measured, whatever the result.
 
-What the number contains: errors of the system, of the clicks (3 to 5 mm), of the marks clicked in film and
-calibration, and of the two cameras seeing a ball in front of the wall from different places (parallax: 0.3 cm for a ball 10 cm in
+What the number contains: errors of the system, of the clicks (3 to 5 mm), of the marks clicked in film and calibration (one mark
+clicked 5 px beside its centre, in a film where the marks fill 60 % of the width: up to 1.4 cm in 1920x1080 and 2.1 cm in
+1280x720), and of the two cameras seeing a ball in front of the wall from different places (parallax: 0.3 cm for a ball 10 cm in
 front of a wall 3 m away and a phone 10 cm from the webcam, 1.7 cm at 50 cm). Nothing in here can tell these from an error of
 the system, so all of them count as one.
+
+What the number does NOT contain: a constant delay of the whole chain, the tracker's included. Film and log have no common clock,
+so the delay goes into the time offset (align). A tracker that shows the ball where it was 80 ms ago is 8 cm off at 1 m/s and can
+look perfect here. How late the light is, is measured by `g2g` and by the green ring in the film. The report says so.
 """

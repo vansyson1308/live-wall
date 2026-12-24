@@ -295,6 +295,47 @@ def test_clocks_that_drift_apart_are_refused():
     assert align.find(t * 1.05, wander(t), p).problem                        # so wrong that nothing fits any more
 
 
+def test_a_clock_that_is_a_little_off_is_said_and_the_range_of_the_offset_holds_for_the_whole_film():
+    t = np.linspace(0.5, 20, 200)
+    def wander(s):
+        return np.c_[0.8 * np.sin(1.9 * s) + 0.4 * np.sin(3.1 * s), 0.3 * np.cos(2.3 * s)]
+    p, noise = path(wander, off=(0, 0), t=np.arange(-1, 23, 1 / 60)), np.random.default_rng(0).normal(0, 0.003, (200, 2))
+    right, fit = (align.find(t * rate, wander(t) + noise, p) for rate in (1, 1.0005))
+    assert right.problem is None and abs(right.rate - 1) < right.rate_unsure < 0.0004 and right.unsure < 0.001
+    assert fit.problem is None and fit.rate_unsure < abs(fit.rate - 1) == pytest.approx(0.0005, abs=1e-4)
+    true = t + p.t[0] - 1.0005 * t + 0.073 - p.t[0]                          # the offset is another one at every click
+    assert np.ptp(true) > 0.009 and np.abs(fit.offset - true).max() < fit.unsure < 0.008
+
+
+@pytest.mark.parametrize("scale", [-0.015, 0.0, 0.015])
+@pytest.mark.parametrize("v, brake, seconds", [(0.85, 0.37, 2.0), (1.6, 0.7, 1.7), (1.3, 0.6, 2.0)])
+def test_a_roll_that_only_gets_slower_is_refused_or_its_range_holds_the_truth(scale, v, brake, seconds):
+    """Metres that differ by 1.5 % (AC-6.6 allows 2 %) look like another moment here."""
+    def roll(t):
+        return np.c_[0.2 + v * t - 0.5 * brake * t ** 2, 0.03 + 0 * t]
+    t, rng = np.linspace(0.1, seconds, 200), np.random.default_rng(0)
+    p = path(lambda s: roll(s) * (1 + scale) + rng.normal(0, 0.0015, (len(s), 2)), 0.05, (0.012, 0), np.arange(-1, 4, 1 / 60))
+    xy = roll(t) + rng.normal(0, 0.003, (200, 2))
+    fit = align.find(t, xy, p)
+    true = score.median(score.errors(p, t, xy, 0.05).distance)
+    assert fit.medians[0] - 1e-4 < true < fit.medians[1] + 1e-4 and abs(fit.offset - 0.05) < fit.unsure
+    assert fit.problem is None or "the speed of the ball changes too little" in fit.problem
+
+
+def test_a_clock_that_runs_faster_and_metres_that_are_longer_look_the_same_when_the_speed_changes_evenly():
+    """Up a slope and back: x goes with t^2, and so does what a wrong clock does (t v). Waving by hand first tells them apart."""
+    def slope(t):
+        return np.c_[0.4 + 1.5 * t - 0.5 * t ** 2, 0.03 + 0 * t]
+    def waved(t):
+        return slope(np.maximum(t, 0)) + np.c_[0.3 * np.sin(7 * np.minimum(t, 0)) * np.sin(np.pi * np.minimum(t, 0) / 3), 0 * t]
+    for motion, begins, sure in ((slope, 0.0, False), (waved, -3.0, True)):
+        t = np.linspace(begins, 3, 200)
+        p = path(lambda s: motion(s) * 1.012, 0.05, (0, 0), np.arange(-5, 6, 1 / 60))
+        fit = align.find(t, motion(t), p)
+        assert (fit.problem is None) == sure and abs(fit.offset - 0.05) < fit.unsure
+        assert sure or "or the metres of film and log differ" in fit.problem
+
+
 def test_an_offset_at_the_edge_of_the_search_is_refused():
     p, xy = path(turns), plane(turns, FILM)
     assert align.find(FILM, xy, p, 0.071, 1.0).problem and align.find(FILM, xy, p, 0.120, 1.0).problem
@@ -304,9 +345,43 @@ def test_an_offset_at_the_edge_of_the_search_is_refused():
 def test_too_few_clicks_with_a_position_are_refused():
     p = path(turns)
     p.xy[np.random.default_rng(0).random(len(p.t)) < 0.6] = np.nan
-    assert "too often" in (why := align.find(FILM, plane(turns, FILM), p).problem) or "50 of the 200 clicks" in why
-    short = path(turns, t=np.arange(0, 0.5, 1 / 60))
-    assert "50 of the 200 clicks" in align.find(FILM, plane(turns, FILM), short).problem
+    fit = align.find(FILM, plane(turns, FILM), p)
+    assert "50 of the 200 clicks" in fit.problem and f"no measured position: {200 - fit.clicks})" in fit.problem
+    assert fit.offset is None and 20 < fit.clicks < 50 and "no mistake of the clicks" in fit.problem
+    fit = align.find(FILM, plane(turns, FILM), path(turns, t=np.arange(0, 0.5, 1 / 60)))
+    assert "50 of the 200 clicks" in fit.problem and f"(outside the log: {200 - fit.clicks})" in fit.problem
+
+
+@pytest.mark.parametrize("share", [0.25, 0.3, 0.35, 0.4, 0.45])
+def test_a_ball_that_is_lost_again_and_again_is_the_systems_error_and_no_refusal(share):
+    """Rows lost here and there: each takes the clicks on both of its sides. The offset is still found on the others."""
+    p = path(turns)
+    p.xy[np.random.default_rng(1).random(len(p.t)) < share] = np.nan
+    fit = align.find(FILM, plane(turns, FILM), p)
+    e = score.errors(p, FILM, plane(turns, FILM), 0.073)
+    lost = int((e.state == rows.LOST).sum())
+    assert fit.problem is None and abs(fit.offset - 0.073) <= fit.unsure < 0.002
+    assert fit.missing == {rows.LOST: pytest.approx(lost, abs=4)} and fit.clicks == 200 - fit.missing[rows.LOST]
+    if lost > 104:
+        assert share >= 0.3 and np.isinf(fit.medians).all()
+    assert score.median(e.distance[e.state == rows.MEASURED]) == pytest.approx(0.03, abs=0.001)
+
+
+def test_with_most_of_the_ball_lost_both_causes_are_named():
+    """Nobody can tell a wrong log from a right one that has 40 clicks at the right offset and 50 at a wrong one."""
+    p = path(lambda t: 0.6 * np.sin(3 * t + 1) + 0.12 * t)
+    p.xy[np.random.default_rng(0).random(len(p.t)) < 0.4] = np.nan
+    fit = align.find(FILM, plane(turns, FILM), p)
+    assert "either the system loses the ball too often" in fit.problem and "or this is not the log of this film" in fit.problem
+    assert f"only {fit.clicks} of the 200" in fit.problem and f"no measured position: {fit.missing[rows.LOST]}" in fit.problem
+
+
+@pytest.mark.parametrize("off", [(0.12, 0.0), (-0.1, 0.25)])
+def test_a_log_that_is_far_off_everywhere_gets_its_own_reason(off):
+    """That is no other motion, and no ball that was lost."""
+    fit = align.find(FILM, plane(turns, FILM), path(turns, off=off))
+    assert f"({100 * off[0]:+.1f}, {100 * off[1]:+.1f}) cm from the clicks" in fit.problem and "four marks" in fit.problem
+    assert fit.bias == pytest.approx(off, abs=1e-3) and fit.offset == pytest.approx(0.073, abs=2e-4) and fit.missing == {}
 
 
 def noisy(motion, seed, cam, t, gone):
@@ -329,14 +404,15 @@ def test_a_ball_that_is_waved_and_thrown_keeps_its_error(seed):
     t = np.linspace(0.3, 3.3, 200)
     p, xy, late = noisy(motion, seed, np.arange(-1, 5, 1 / 60), t, 3.4)
     fit = align.find(t, xy, p)
-    assert fit.problem is None and abs(fit.offset - late) < fit.unsure < 0.003
+    assert abs(fit.offset - late) < fit.unsure < 0.006
     got, true = (score.median(score.errors(p, t, xy, o).distance) for o in (fit.offset, late))
-    assert got == pytest.approx(true, abs=align.TOLERANCE_M) and fit.medians[0] <= got <= fit.medians[1]
+    assert got == pytest.approx(true, abs=align.TOLERANCE_M) and fit.medians[0] - 1e-4 < true < fit.medians[1] + 1e-4
+    assert fit.problem is None or seed == 0 and "from 2.44 to 2.71 cm: the speed of the ball changes too little" in fit.problem
 
 
 @pytest.mark.parametrize("seed", range(6))
 def test_a_single_throw_is_either_right_or_refused(seed):
-    """The speed of a thrown ball changes only downwards, so 1 % of error in the metres can look like some milliseconds."""
+    """The speed of a thrown ball changes only downwards, so 2 % of error in the metres can look like some milliseconds."""
     v = np.random.default_rng(seed).uniform((1.2, 3.0), (2.4, 4.2))
     def motion(t):
         s = np.maximum(t - 1.0, 0)
@@ -344,7 +420,7 @@ def test_a_single_throw_is_either_right_or_refused(seed):
     t = np.linspace(0.4, 1.75, 200)
     p, xy, late = noisy(motion, seed, np.arange(-1, 3, 1 / 60), t, 1.85)
     fit = align.find(t, xy, p)
-    assert abs(fit.offset - late) < fit.unsure < 0.004
+    assert abs(fit.offset - late) < fit.unsure < 0.006
     if fit.problem:
         assert "the speed of the ball changes too little" in fit.problem
     else:

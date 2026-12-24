@@ -128,7 +128,7 @@ def uneven(seconds):
 
 
 # ---------------------------------------------------------------- the log and the calibration
-def make_log(path, off=(0.0, 0.0), begins=-1.0, seconds=6.0, lost=(), late=((0.1, 5),), motion=ball, made=MADE):
+def make_log(path, off=(0.0, 0.0), begins=-1.0, seconds=6.0, lost=(), late=((0.1, 5),), motion=ball, made=" made " + MADE):
     """60 pictures a second from the moment `begins` on, which is 0 on the log's clock. off: how far it is wrong, m. lost:
     [from, to] on the log's clock without a ball. late: (at, n): n rows from then on, each with a picture that is 25 ms older than
     the others' and was there at once. Returns what must be added to a time of the film to get the log's."""
@@ -141,7 +141,7 @@ def make_log(path, off=(0.0, 0.0), begins=-1.0, seconds=6.0, lost=(), late=((0.1
     for k, (t, xy) in enumerate(zip(i / 60 + LAG, motion(taken) + off)):
         there = not any(a <= t < b for a, b in lost)
         rows.append(f"{k},{t:.4f},{'' if k == 0 else f'{wait[k]:.1f}'}," + (f"ball,{xy[0]:.4f},{xy[1]:.4f}" if there else "no ball,,")
-                    + f",,,,the ball has just come,62,given,room.json made {made}")
+                    + f",,,,the ball has just come,62,given,room.json{made}")
     path.write_text("\n".join(rows) + "\n")
     return START - begins + LAG
 
@@ -220,6 +220,8 @@ class Operator:
     def next(self):
         w = self.work
         assert self.shown.shape == (720 + window.TEXT_PX, 1280, 3)
+        if "Press y" in w.message:
+            return ["y"]
         if w.stage == "marks":
             w.points.clear()                                                   # of a set that was refused
             for m in self.wrong.pop(w.end, MARKS):
@@ -355,6 +357,48 @@ def test_with_sealed_clicks_no_window_opens_and_the_report_is_the_same_every_tim
     assert (clicked / "film.roll.compare.json").read_bytes() == first
 
 
+def test_a_delay_that_is_always_the_same_is_not_in_the_distance_and_the_report_says_so(clicked, capsys):
+    """A tracker that shows where the ball was 80 ms ago. Film and log have no common clock, so nobody can see it here."""
+    shift = make_log(clicked / "roll.csv", (0.005, 0), motion=lambda t: ball(t - 0.08))
+    r = compare(clicked)
+    assert r["score"]["median"]["cm"] < 0.8 and r["offset"]["seconds"] == pytest.approx(shift + 0.08, abs=0.0015)
+    assert "the tracker" in clicks.__doc__ + align.__doc__ and "80 ms" in align.__doc__
+    out = capsys.readouterr().out.splitlines()
+    for text in (r["offset"]["delay"], *out[-4:-3]):
+        assert "a constant delay of the whole chain" in text and "NOT in the distance" in text and "measured by g2g" in text
+    assert "a constant delay not counted; limit 2 cm: within the limit" in out[-2]
+
+
+def test_a_film_that_is_clicked_again_after_a_result_says_so(clicked, original, monkeypatch, capsys):
+    """The ball is lost in the last part of the film. The second time only the part before it is marked as visible."""
+    make_log(clicked / "roll.csv", (0.005, 0), lost=[(2.6, 6)])
+    first = compare(clicked)
+    whole, said = (clicked / "film.roll.compare.json").read_bytes(), capsys.readouterr().out
+    assert first["score"]["median"]["infinite"] and first["clicked"]["earlier"] == [] and "again after" not in said
+    last = len(original[1]) - 1
+    assert first["clicked"]["visible_parts"] == [[0, last]] and f"visible in 100 % of the film, frames 0 to {last}\n" in said
+    assert first["clicked"]["sealed_utc"] in said
+    op = Operator(monkeypatch, original[1])
+    step = op.next
+    op.next = lambda: ["v", *"w" * 6, "v"] if op.work.stage == "visible" and not op.work.state.visible else step()
+    more = "--clicks", str(clicked / "good.json"), "--out", str(clicked / "good.compare.json")
+    compare(clicked, *more)
+    said, second = capsys.readouterr().out, json.loads((clicked / "good.compare.json").read_text())
+    assert second["score"]["within_limit"] and second["clicked"]["visible_share_of_the_film"] == pytest.approx(361 / (last + 1))
+    assert [(f["name"], f["sha256"]) for f in second["clicked"]["earlier"]] == [
+        (n, evidence.sha256_of(clicked / n)) for n in ("film.clicks.json", "film.roll.compare.json")]
+    assert "WARNING: clicked again after an earlier result: film.clicks.json, film.roll.compare.json" in said
+    assert "visible in 39 % of the film, frames 0 to 360" in said
+    again = (clicked / "good.compare.json").read_bytes()
+    for name in ("good.compare.json", "film.roll.compare.json"):               # what lies there now changes neither report
+        (clicked / name).unlink()
+    compare(clicked, *more)
+    compare(clicked)
+    assert (clicked / "good.compare.json").read_bytes() == again and (clicked / "film.roll.compare.json").read_bytes() == whole
+    compare(clicked, "--clicks", str(clicked / "more.txt"), code=2)
+    assert "must end in .json" in capsys.readouterr().err
+
+
 def test_an_app_that_was_started_during_the_film_costs_the_clicks_before_it(clicked):
     """Then the log's clock is behind the film's: a negative offset."""
     shift = make_log(clicked / "roll.csv", begins=0.7)
@@ -372,7 +416,7 @@ def test_an_error_of_2_cm_is_neither_within_nor_over_the_limit(clicked, monkeypa
     (clicked / "film.roll.compare.json").unlink()
     monkeypatch.setattr(align, "LIMIT_M", (low + high) / 200)
     capsys.readouterr()
-    assert compare(clicked)["score"]["within_limit"] is None and "at the limit: the clocks" in capsys.readouterr().out
+    assert compare(clicked)["score"]["within_limit"] is None and "at the limit: within what the clocks can do" in capsys.readouterr().out
 
 
 WATCH: dict = {}
@@ -482,7 +526,7 @@ def test_marks_that_are_wrong_are_not_taken(scene, original, monkeypatch):
     monkeypatch.setattr(window.Work, "draw", lambda w: (said.append(w.message), draw(w))[1])
     Operator(monkeypatch, original[1], wrong={"first": MARKS[1:] + MARKS[:1], "last": [[x + 5, y] for x, y in MARKS]})
     assert compare(scene)["result"] == "measured"
-    said = [s for s in dict.fromkeys(said) if s and "Press Enter again" not in s]
+    said = [s for s in dict.fromkeys(said) if s and "Press y" not in s]
     assert len(said) == 2 and "another order" in said[0] and "the phone has moved" in said[1]
     assert json.loads((scene / "film.clicks.json").read_text())["film_to_wall"]["marks_moved_cm"] < 0.5
 
@@ -501,22 +545,67 @@ def test_a_ball_that_was_lost_makes_the_median_infinite_and_the_json_still_works
     assert less["median"]["cm"] > less["diagnostic_median_of_the_measured_ones_cm"]
 
 
+def test_a_ball_that_is_lost_in_two_rows_of_five_gives_an_infinite_median_and_no_excuse(clicked, capsys):
+    make_log(clicked / "roll.csv", (0.005, 0), lost=[(k / 12 + 0.02, k / 12 + 0.05) for k in range(72)])
+    s = compare(clicked)["score"]
+    assert s["median"]["infinite"] and s["within_limit"] is False and 0.5 < s["missed_share"] < 0.7
+    out = capsys.readouterr().out
+    assert "median distance infinite (whatever the clocks can do)" in out and "REFUSED" not in out and "Is it the log" not in out
+
+
+def test_a_refused_film_also_says_how_often_the_ball_was_lost(clicked, capsys):
+    make_log(clicked / "roll.csv", (0.12, 0), lost=[(2.0, 2.8)])
+    r = compare(clicked, code=1)
+    assert "the whole log is moved" in r["reason"] and r["offset"]["constant_part_cm"] == pytest.approx([12, 0], abs=0.2)
+    assert 0.15 < r["score"]["missed_share"] < 0.25
+    assert f"{r['score']['missed']} of them ({100 * r['score']['missed_share']:.1f} %) have no measured position at the offset that " \
+        "fits best; no measured position: " in capsys.readouterr().out
+
+
+def test_a_clock_that_is_a_little_off_is_a_warning(clicked, capsys):
+    make_log(clicked / "roll.csv", motion=lambda t: ball(t * 0.998))
+    r = compare(clicked)
+    assert r["offset"]["log_seconds_per_film_second"] == pytest.approx(1 / 0.998, abs=4e-4) and r["offset"]["unsure_ms"] > 3
+    assert "WARNING: the clocks do not run equally fast: a second of the film is 1.002" in capsys.readouterr().out
+
+
+def test_many_clicks_beside_late_rows_are_a_warning(clicked, capsys):
+    make_log(clicked / "roll.csv", late=((0.1, 5), (2.0, 40)))
+    s = compare(clicked)["score"]
+    assert 20 < s["beside_a_late_row"] < 50 and "WARNING: " + str(s["beside_a_late_row"]) + " of 200 clicks lie" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("make, why", [
     (dict(late=()), "not below a quarter of the median"),
     (dict(motion=lambda t: np.c_[0.9 + 0.4 * np.asarray(t), 0.5 + 0 * np.asarray(t)]), "do not fit together"),
-    (dict(made="2026-12-24 08:00"), "with a calibration made 2026-12-24 08:00"), (dict(lost=[(0, 9)]), "50 of the 200 clicks")])
+    (dict(made=" made 2026-12-24 08:00"), "with a calibration made 2026-12-24 08:00"), (dict(lost=[(0, 9)]), "50 of the 200 clicks")])
 def test_logs_that_give_no_number_leave_a_report_with_the_reason(clicked, capsys, make, why):
     make_log(clicked / "roll.csv", **make)
     r = compare(clicked, code=1)
-    assert r["result"] == "refused" and why in r["reason"] and r["score"] is None
+    assert r["result"] == "refused" and why in r["reason"] and "median" not in (r["score"] or {})
     out = capsys.readouterr()
     assert "REFUSED: " in out.out and "RESULT" not in out.out and "refused: no median distance" in out.err
 
 
-def test_a_camera_with_another_number_is_a_warning(clicked, capsys):
-    make_log(clicked / "roll.csv", made=MADE + "; webcam 1 not 0")
-    assert compare(clicked)["result"] == "measured"
-    assert "WARNING: room.json made 2026-12-25 10:00; webcam 1 not 0. That is right only if" in capsys.readouterr().out
+def test_another_camera_number_or_picture_size_is_a_warning_of_its_own(clicked, capsys):
+    make_log(clicked / "roll.csv", made=f" made {MADE}; webcam 1 not 0; pictures of 960x540 not 1280x720")
+    assert len(compare(clicked)["warnings"]) == 3                                # and the missing manifest
+    out = capsys.readouterr().out
+    assert "WARNING: room.json made 2026-12-25 10:00, and the log says: webcam 1 not 0. That is right only if it is the same camera " \
+        "with a new number" in out
+    assert "the log says: pictures of 960x540 not 1280x720. That is right only if both sizes show the same part of the wall" in out
+
+
+def test_a_calibration_without_a_date_is_none_of_another_date(scene, original, monkeypatch):
+    """hardware.read_room takes it, and the app then writes "at an unknown time"."""
+    room = json.loads((scene / "room.json").read_text())
+    del room["made"]
+    (scene / "room.json").write_text(json.dumps(room))
+    make_log(scene / "roll.csv", made=" made at an unknown time")
+    Operator(monkeypatch, original[1])
+    assert compare(scene)["result"] == "measured"
+    make_log(scene / "dated.csv")
+    assert "room.json was made at an unknown time" in compare(scene, log="dated.csv", code=1)["reason"]
 
 
 def test_a_log_with_a_manifest_is_verified_or_refused(clicked, capsys):
@@ -548,7 +637,7 @@ def test_a_sealed_file_cannot_be_changed_or_used_for_something_else(clicked, cap
         again(d)
     for change, code, why in ((lambda d: d["frames"][3]["px"].__setitem__(0, 1.0), 2, "was changed after it was sealed"),
                               (moved, 2, "contradicts itself"), (one_less, 1, "1 of 200 frames are not clicked"),      # 199 clicks
-                              (lambda d: d.update(version=2), 2, "version 2")):
+                              (lambda d: d.update(version=1), 2, "of version 1")):
         d = json.loads(good)
         change(d)
         sealed.write_text(json.dumps(d))
@@ -557,7 +646,7 @@ def test_a_sealed_file_cannot_be_changed_or_used_for_something_else(clicked, cap
         assert why in capsys.readouterr().err
     sealed.write_text(good)
     compare(clicked, "--capture-fps", "120", code=1)
-    assert "were sealed with" in capsys.readouterr().err
+    assert "were sealed with" in (said := capsys.readouterr().err) and "the new report will name it" in said
     make_room(clicked / "room.json", "2026-12-26 09:00")
     compare(clicked, code=1)
     assert "made with another calibration (room.json)" in capsys.readouterr().err
@@ -650,10 +739,11 @@ def test_the_operator_can_go_back_correct_and_undo(original, tmp_path):
     assert not w.state.visible
     w.i = 0
     keys("v" + "w" * 40 + "v\r")
-    assert w.stage == "visible" and "Press Enter again" in w.message                # one Enter too many fixes nothing
-    keys("a\r")
+    assert w.stage == "visible" and "Press y if" in w.message
+    keys("\r" * 50)                                                                # Enter held down fixes nothing
+    keys("ay")                                                                     # nor a y that nobody asked for
     assert w.stage == "visible"
-    keys("\r")
+    keys("\ry")
     assert w.stage == "ball" and w.frames() == selection.choose([[0, len(f.t) - 1]])[0]
     a, b, c, d = w.frames()[:4]
     for px in ([100, 100], [110, 100], [120, 100]):
@@ -677,7 +767,7 @@ def test_the_operator_can_go_back_correct_and_undo(original, tmp_path):
     assert saved == list(range(1, len(saved) + 1))                                 # on the disk after every event, and nothing is erased
 
 
-def test_the_last_enter_seals_only_when_it_comes_twice(scene, original, monkeypatch):
+def test_nothing_is_sealed_while_enter_is_held_down(scene, original, monkeypatch):
     make_log(scene / "roll.csv")
     op, asked = Operator(monkeypatch, original[1]), []
     step = op.next
@@ -685,10 +775,12 @@ def test_the_last_enter_seals_only_when_it_comes_twice(scene, original, monkeypa
     def careful():
         if op.work.complete:
             asked.append(op.work.message)
-            return ["\r", "b", "0", "\r"] if len(asked) == 1 else ["\r"]
+            if len(asked) == 2:                                                    # a last correction, and y without Enter
+                op.press(op.px[op.work.i] + [0.5, 0])
+            return [["\r"] * 50 + ["b", "y", "0", "\r"], ["y", " ", "\r"], ["y"]][len(asked) - 1]
         return step()
     op.next = careful
-    assert compare(scene)["result"] == "measured" and len(asked) == 2 and "will be sealed" in asked[1]
+    assert compare(scene)["result"] == "measured" and len(asked) == 3 and "will be sealed" in asked[1] and asked[2] == asked[1]
 
 
 def test_the_command_is_in_the_help_and_says_how_to_film(capsys):

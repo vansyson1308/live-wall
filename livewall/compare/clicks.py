@@ -19,6 +19,10 @@ clock, calibration and rule are the same as now. The sealed one (`seal`) is writ
 frames are clicked. It holds everything that the comparison needs, with a SHA-256 over its content, and only after that
 does anybody look at the log. The hash tells an accident or an edit in a text editor. It cannot stop somebody who
 wants to cheat and computes a new one.
+
+A film can be clicked twice, and the second time the operator may know the result of the first. So the sealed file names what
+else of the same film (by its SHA-256) lies beside it and beside the film when it is written: other sealed clicks, and reports
+(`earlier`). Every report made from it repeats that. Files that were deleted or moved away before leave no trace.
 """
 from __future__ import annotations
 
@@ -36,8 +40,8 @@ from livewall.compare import marks as mk
 from livewall.compare import selection
 from livewall.hardware import Refused
 
-SEALED, UNFINISHED = "livewall.clicks", "livewall.clicks.unfinished"
-VERSION = 1                  # goes up with every change of what is clicked, chosen or computed in here: no older file is taken
+SEALED, UNFINISHED, REPORT = "livewall.clicks", "livewall.clicks.unfinished", "livewall.compare"
+VERSION = 2                  # goes up with every change of what is clicked, chosen or computed in here: no older file is taken
 ENDS = "first", "last"
 
 
@@ -168,8 +172,22 @@ def moved_or_refused(H, px, marks_m) -> float:
 def seal(path, head: dict, events: list, film) -> Path:
     """Write the sealed file, once."""
     c = content(head, events, lambda f: (float(film.file_s[f]), float(film.t[f])))
-    c |= {"made_with": {"opencv": cv2.__version__, "numpy": np.__version__}, "sealed_utc": evidence.utc()}
+    c |= {"earlier": earlier({Path(p).resolve().parent for p in (path, film.path)}, head["film"]["sha256"]),
+          "made_with": {"opencv": cv2.__version__, "numpy": np.__version__}, "sealed_utc": evidence.utc()}
     return evidence.write_new(path, evidence.to_json(c | {"sha256": _hash(c)}))
+
+
+def earlier(folders, film_sha256: str) -> list[dict]:
+    """Sealed clicks and reports of this film in these folders: with a report, the operator may know what the log says."""
+    out = []
+    for p in sorted(p for folder in folders for p in folder.glob("*.json")):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if d["format"] in (SEALED, REPORT) and d["film"]["sha256"] == film_sha256:
+                out.append({"format": d["format"], **evidence.describe(p)})
+        except (OSError, ValueError, KeyError, TypeError):    # something else
+            continue
+    return out
 
 
 def _hash(c: dict) -> str:

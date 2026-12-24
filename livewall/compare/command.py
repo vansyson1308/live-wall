@@ -17,7 +17,11 @@ def main(a) -> int:
             if not p.is_file():
                 raise ValueError(f"there is no file {p}")
         sealed = Path(a.clicks) if a.clicks else film.with_name(f"{film.stem}.clicks.json")
-        out = evidence.refuse_taken(a.out or film.with_name(f"{film.stem}.{log.stem}.compare.json"))
+        out = Path(a.out) if a.out else film.with_name(f"{film.stem}.{log.stem}.compare.json")
+        for p in (sealed, out):
+            if p.suffix != ".json":                           # clicks.earlier looks for them by it
+                raise ValueError(f"{p}: the names of clicks and report must end in .json")
+        evidence.refuse_taken(out)
         room = hardware.read_room(calib)
         if os.path.lexists(sealed):
             print(f"using the sealed clicks in {sealed}: nothing is clicked again")
@@ -34,8 +38,8 @@ def result(sealed, film, log, calib, out, capture_fps: float | None = None) -> N
     d = clicks.read_sealed(sealed, film, calib)
     if capture_fps is not None and abs(capture_fps / d["clock"]["capture_fps"] - 1) > RATE_TOL:
         raise Refused(f"--capture-fps {capture_fps:g}, but the clicks in {sealed} were sealed with "
-                      f"{d['clock']['capture_fps']:.1f} pictures per second. If that was wrong, the film must be clicked again "
-                      "under another name (--clicks)")
+                      f"{d['clock']['capture_fps']:.1f} pictures per second. If that was wrong, these clicks cannot be used. "
+                      "Keep the file, and tell the owner why the film is clicked again (--clicks): the new report will name it")
     r = report.compare(d, sealed, log, calib)
     evidence.write_new(out, evidence.to_json(r))
     print("\n".join(report.lines(r)), f"saved {out}", sep="\n")

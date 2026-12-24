@@ -6,7 +6,9 @@ pieces of tape in both, clicked in the order hardware.MARKS.
 
 Four points fix the mapping exactly and leave no residual to judge it by. What can be checked is checked: the order (not
 crossed, mirrored or started at another corner), different points, and what a click that is off by one pixel does to the
-metres (CLICK_CM): a small, far or very slanted rectangle, or three marks nearly on a line, makes that large.
+metres (CLICK_CM): a small, far or very slanted rectangle, or three marks nearly on a line, makes that large. What cannot be
+checked is one mark clicked beside its centre in the same way both times: 5 px are worth up to 1.4 cm in 1920x1080 and
+2.1 cm in 1280x720 (at that mark, when the marks fill 60 % of the width). So: zoom in for the marks.
 The phone must stand still. The marks are clicked at the beginning and at the end of the film, and the second clicks, put
 through the mapping of the first ones, must come out where the marks are.
 """

@@ -13,6 +13,10 @@ not fit together is refused: no rate, two that differ, a film that changes its s
 slow-motion export plays its ends at normal speed). A rate that is wrong all the same shows when film and log are
 compared: align.py refuses a film whose clock runs faster or slower than the log's.
 
+Known hole: a film with parts in slow motion and parts not, exported again with an even 30 frames per second, has even
+times and passes every check in here once --capture-fps is given. Only align.py can catch it, by paths that do not fit. So: the
+phone's original file.
+
 Reader(film) finds a picture by its time. The seek of OpenCV is up to some frames off in a film with uneven times, but the
 time it gives for the picture that it then reads is right; so that time decides, and never the number of a seek.
 """

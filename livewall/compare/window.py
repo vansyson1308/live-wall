@@ -77,7 +77,7 @@ class Work:
         self.view, self.i, self.playing, self.sealing = View(film.size), 0, False, False
         self.points, self.ring, self.begun, self.asking = [], None, None, False
         self.message, self.mouse_at = "", (SIZE[0] / 2, SIZE[1] / 2)
-        self._again = self._twice = False
+        self._then = None
         self.state = ck.state(events)
         self.go_on()
 
@@ -120,6 +120,7 @@ class Work:
         if event == cv2.EVENT_MOUSEWHEEL:
             self.view.zoom_at(self.mouse_at, 1.25 if flags > 0 else 0.8)
         elif y < SIZE[1] and event in (cv2.EVENT_LBUTTONDOWN, cv2.EVENT_RBUTTONDOWN):
+            self._then, self.message = None, ""               # a y now would seal without this click
             px = [float(v) for v in self.view.to_film((x, y))]
             if not (0 <= px[0] <= self.film.size[0] - 1 and 0 <= px[1] <= self.film.size[1] - 1):
                 return
@@ -136,9 +137,11 @@ class Work:
             if self.playing:
                 self.move(PLAY)
             return
-        self.message, self._twice, self._again = "", self._again and k == "\r", False
+        self.message, then, self._then = "", self._then, None
         try:
-            if k == "0":
+            if k == "y" and then:
+                then()
+            elif k == "0":
                 self.view = View(self.film.size)
             elif k in "+=-":
                 self.view.zoom_at(self.mouse_at, 0.8 if k == "-" else 1.25)
@@ -154,11 +157,16 @@ class Work:
         except Refused as e:
             self.message = str(e)
 
-    def _sure(self, what: str) -> bool:
-        """Enter must be pressed twice, with nothing in between, for what cannot be taken back."""
-        if not self._twice:
-            self._again, self.message = True, what + ". Press Enter again if that is right"
-        return self._twice
+    def _sure(self, what: str, then) -> None:
+        """For what cannot be taken back: only y, as the next key, does it. Not Enter: that repeats when it is held down."""
+        self._then, self.message = then, what + ". Press y if that is right"
+
+    def _freeze(self) -> None:
+        self.do(do="freeze")
+        self.go_on()
+
+    def _seal(self) -> None:
+        self.sealing = True
 
     def take_back(self) -> None:
         if self.begun is not None:
@@ -212,9 +220,8 @@ class Work:
             if self.begun is not None:
                 raise Refused("press v at the last frame of the visible part first")
             selection.choose(self.state.visible)
-            if self._sure("the ball is visible in the green parts and nowhere else in the film. After this they cannot be changed"):
-                self.do(do="freeze")
-                self.go_on()
+            self._sure("the ball is visible in the green parts and nowhere else in the film. After this they cannot be "
+                       "changed", self._freeze)
         else:
             self._step(k)
 
@@ -228,7 +235,7 @@ class Work:
                 self.do(do="ring", frame=self.i, px=self.ring)
             self.go_on()
         elif k == "\r" and self.complete:
-            self.sealing = self._sure("all frames are clicked and will be sealed. After this no click can be changed")
+            self._sure("all frames are clicked and will be sealed. After this no click can be changed", self._seal)
         elif k in "\r " and self.i in self.state.clicks:
             self.go_on()
         elif k == "x":
