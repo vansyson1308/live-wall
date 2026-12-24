@@ -8,7 +8,6 @@ import re
 import shlex
 import subprocess
 import sys
-from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,12 +28,12 @@ GUI = "opencv-python"
 class Camera:
     """gaps: seconds before each picture. What it was asked for is in `asked`, how it was left in `released`."""
 
-    def __init__(self, gaps, size=(1280, 720), repeat=0, code="MJPG", nominal=60.0, opens=0.4):
-        self.gaps, self.size, self.repeat, self.code, self.nominal = list(gaps), size, repeat, code, nominal
-        self.t, self.i, self.opens, self.asked, self.released, self.index = 100.0, 0, opens, {}, 0, None
+    def __init__(self, gaps, size=(1280, 720), repeat=0, nominal=60.0):
+        self.gaps, self.size, self.repeat, self.nominal = list(gaps), size, repeat, nominal
+        self.t, self.i, self.asked, self.released, self.index = 100.0, 0, {}, 0, None
 
     def open(self, index):
-        self.index, self.t = index, self.t + self.opens
+        self.index = index
         return self
 
     def isOpened(self):
@@ -44,8 +43,7 @@ class Camera:
         self.asked[prop] = value
 
     def get(self, prop):
-        return {cv2.CAP_PROP_FPS: self.nominal,
-                cv2.CAP_PROP_FOURCC: float(cv2.VideoWriter_fourcc(*self.code)) if self.code else -1.0}[prop]
+        return {cv2.CAP_PROP_FPS: self.nominal}[prop]
 
     def getBackendName(self):
         return "FAKE"
@@ -61,7 +59,7 @@ class Camera:
 
     def retrieve(self):
         w, h = self.size
-        shown = self.i - self.i % self.repeat if self.repeat else self.i
+        shown = self.i - self.i % self.repeat if self.repeat else self.i              # repeat=9999: never another one
         return True, np.roll(NOISE, shown, 1)[:h, :w].copy()
 
     def release(self):
@@ -102,13 +100,15 @@ def run(capsys, tmp_path):
         states = [r["status"] for r in rep["checks"]]
         assert set(states) <= set(doctor.STATUSES) and rep["counts"] == {s: states.count(s) for s in doctor.STATUSES}
         assert code == ("failed" in states)
-        assert rep["result"] == next((s for s in ("failed", "warning") if s in states), "ok")
+        assert rep["result"] == next((word for s, word in (("failed", "failed"), ("warning", "warning"),
+                                                           ("unavailable", "incomplete")) if s in states), "ok")
         for r in rep["checks"]:
             assert set(r) == {"check", "status", "found", "action", "values"} and r["found"]
             assert r["action"] or r["status"] == "ok", r
         for private in (str(tmp_path), str(Path.home()), sys.prefix, str(ROOT)):
             assert private not in out and json.dumps(private)[1:-1] not in out
         text = "\n".join(doctor.lines(rep))
+        assert f"\nResult: {rep['result']} (" in text                  # the same word in both
         assert all(r["found"] in text and (r["action"] or "") in text for r in rep["checks"])
         assert "\n" not in "".join(r["found"] for r in rep["checks"])
         names = [r["check"] for r in rep["checks"]]
@@ -206,10 +206,24 @@ def test_options_that_make_no_sense(ready, capsys, args, why):
 
 
 def test_a_check_that_breaks_off_leaves_the_others_alone(ready, run):
+    """It failed if it was asked for: the visit would stop there. Else nobody knows."""
     ready.setattr(hardware, "displays", lambda: 1 / 0)
-    found = run("--display", 1)
-    assert found["screens"]["status"] == "unavailable" and "ZeroDivisionError" in found["screens"]["found"]
-    assert found["camera"] and found["operator"]
+    for args, status in ((), "unavailable"), (("--display", 1), "failed"):
+        found = run(*args)
+        assert found["screens"]["status"] == status and "ZeroDivisionError" in found["screens"]["found"]
+        assert found["camera"] and found["operator"]
+    cam = _camera(ready, [1 / 60] * 100 + [RuntimeError("boom")] * 2)
+    assert run("--webcam", 1)["camera"]["status"] == "failed" and cam.released == 1
+
+
+def test_the_whole_is_not_ok_while_something_is_not_known(ready, run, capsys):
+    run()
+    with pytest.raises(SystemExit) as e:
+        main(["doctor"])
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert e.value.code == 0 and last.startswith("Result: incomplete (") and "means not known, not ok" in last
+    known = doctor.report([doctor.result("x", "ok", "y")])
+    assert known["result"] == "ok" and "All of it was looked at" in doctor.lines(known)[-1]
 
 
 # ---------------------------------------------------------------- what is installed
@@ -271,14 +285,29 @@ def test_python_and_packages(ready, run, tmp_path):
     assert r["status"] == "failed" and r["values"]["pyyaml"] is None and "reinstall pyyaml\"" in r["action"]
 
 
+def test_versions_are_compared_with_what_the_project_asks_for(ready, run):
+    needs = dict(re.findall(r'^  "([\w-]+)>=([\d.]+)"', (ROOT / "pyproject.toml").read_text(), re.M))
+    assert set(needs) >= {"numpy", "scipy", "pyyaml", "opencv-python-headless"}
+    ready.setattr(np, "__version__", needs["numpy"])
+    assert run()["packages"]["status"] == "ok"
+    ready.setattr(np, "__version__", "1.9.3")                          # as text it would be newer than 1.24
+    r = run()["packages"]
+    assert r["status"] == "failed" and f"numpy 1.9.3 (too old: the program needs {needs['numpy']})" in r["found"]
+    assert r["action"] == 'type "python -m pip install --upgrade numpy"'
+    ready.setattr(cv2, "__version__", "4.5.1")
+    r = run()["opencv"]
+    assert r["status"] == "failed" and f"needs {needs['opencv-python-headless']}" in r["found"]
+    assert r["action"] == 'type "python -m pip install --upgrade opencv-python"'
+
+
 def test_the_output_folder_is_judged_without_writing(ready, run, tmp_path):
     free = 50e9
     ready.setattr(doctor.shutil, "disk_usage", lambda p: SimpleNamespace(free=free))
     r = run()["output folder"]
-    assert r["status"] == "ok" and "not tried" in r["found"] and r["values"] == {"may_write": True, "free_gb": 50}
+    assert r["status"] == "ok" and "not tried" in r["found"] and r["values"] == {"may_write": True}
     free = 0.4e9
     r = run()["output folder"]
-    assert r["status"] == "warning" and "0.4 GB" in r["found"]
+    assert r["status"] == "warning" and "less than 1 GB" in r["found"]
     (tmp_path / "runs").write_text("a file where the folder of the visits should be")
     assert run()["output folder"]["status"] == "failed"
     (tmp_path / "runs").unlink()
@@ -397,6 +426,10 @@ def test_refresh_rate_and_scaling_as_an_imitation_of_windows_tells_them(ready, r
     assert r["status"] == "warning" and "told 2880x1620 there" in r["found"] and "60 Hz" in r["action"]
     assert [s["scale_percent"] for s in r["values"]["screens"]] == [150, 100] and "--show" in r["action"]
     assert run()[name]["status"] == "ok"                               # which one is the projector was not said
+    _windows(ready, [LAPTOP, (1920, 0, 1920, 1080)], [(1920, 1080, 60)] * 2, dpi=144, awareness=2)
+    r = run("--display", 1)[name]                                      # real pixels say nothing of the scaling
+    assert r["status"] == "unavailable" and [s["scale_percent"] for s in r["values"]["screens"]] == [None, None]
+    assert "60 Hz, scaling not known" in r["found"] and "the projector's own menu" in r["action"]
     _windows(ready, [LAPTOP, BEAMER], [(1920, 1080, 60), (1280, 720, 1)])
     r = run("--display", 1)[name]
     assert r["status"] == "unavailable" and r["values"]["screens"][1]["hz"] is None
@@ -415,8 +448,8 @@ def test_a_camera_at_60_fps(ready, run):
     assert r["status"] == "ok" and cam.index == 2 and cam.released == 1
     assert v["left_out_before"] == 30 and v["pictures"] == 300         # the slow start is not in the numbers
     assert v["gap_ms"] == {"p50": 16.7, "p95": 16.7, "max": 50.0} and v["arrival_per_s"] == 59.6
-    assert v["asked_size"] == v["size"] == [1280, 720] and v["format"] == "MJPG" and v["backend"] == "FAKE"
-    assert v["opened_s"] == 0.4 and v["same_as_before"] == 0 and v["nominal_fps"] == 60
+    assert v["asked_size"] == v["size"] == [1280, 720] and v["backend"] == "FAKE"
+    assert v["same_as_before"] == 0 and v["nominal_fps"] == 60
     assert "when a picture arrives" in v["clock"] and "arrived at 59.6 per second" in r["found"]
     assert "proves nothing" in r["found"] and not re.search("photon|unique|latency", json.dumps(r))
 
@@ -434,14 +467,14 @@ def test_the_camera_is_asked_like_in_the_visit(ready, run, args):
 
 
 def test_a_slow_camera_gets_advice(ready, run):
-    _camera(ready, [1 / 30] * 500, code="YUY2")
+    _camera(ready, [1 / 30] * 500)
     r = run("--webcam", 1)["camera"]
     assert r["status"] == "warning" and r["values"]["arrival_per_s"] == 30.0 and r["values"]["nominal_fps"] == 60
     for word in ("light", "exposure", "USB port", "other programs", "MJPG", "--width 960 --height 540 to every"):
         assert word in r["action"]
     _camera(ready, [1 / 30] * 500, size=(960, 540))
     r = run("--webcam", 1, "--width", 960, "--height", 540)["camera"]
-    assert "--width" not in r["action"] and "MJPG" not in r["action"]
+    assert "--width" not in r["action"]
     _camera(ready, [1 / 54] * 500)
     assert run("--webcam", 1)["camera"]["status"] == "warning"
     _camera(ready, [1 / 56] * 500)
@@ -455,12 +488,23 @@ def test_repeated_pictures_are_counted_and_not_taken_for_new_ones(ready, run):
     assert r["status"] == "warning" and "light" in r["action"] and "149 the same as the one before" in r["found"]
 
 
+def test_a_picture_that_never_changes_is_no_camera(ready, run, tmp_path):
+    """A covered lens, a virtual camera or a placeholder of the driver: it opens, has the right size and 60 fps."""
+    cam = _camera(ready, [1 / 60] * 500, repeat=9999)
+    found = run("--webcam", 1, "--calib", _room(tmp_path))
+    r = found["camera"]
+    assert r["status"] == "failed" and "never changes: 299 of 299" in r["found"] and cam.released == 1
+    for word in ("virtual camera", "cover", "another program", "another number: --webcam 0, 1 or 2"):
+        assert word in r["action"]
+    assert "light" not in r["action"] and "no picture from the camera" in found["calibration and camera"]["found"]
+
+
 def test_a_camera_with_another_size(ready, run):
-    _camera(ready, [1 / 60] * 500, size=(640, 480), nominal=float("nan"), code=None)
+    _camera(ready, [1 / 60] * 500, size=(640, 480), nominal=float("nan"))
     r = run("--webcam", 1)["camera"]
     assert r["status"] == "warning" and "asked for 1280x720, got 640x480;" in r["found"]
     assert "in every command the same" in r["action"]
-    assert r["values"]["nominal_fps"] is None and r["values"]["format"] is None
+    assert r["values"]["nominal_fps"] is None
 
 
 def test_a_camera_that_does_not_open_or_sends_nothing(ready, run):
@@ -471,16 +515,31 @@ def test_a_camera_that_does_not_open_or_sends_nothing(ready, run):
     for sent in ([], [1 / 60] * 20, [1 / 60] * 31, [0.0] * 400):       # the last: a clock that stands still
         cam = _camera(ready, sent)
         r = run("--webcam", 0)["camera"]
-        assert r["status"] == "failed" and "pictures" in r["found"] and cam.released == 1
-    cam = _camera(ready, [1 / 60] * 130)
+        assert r["status"] == "failed" and "picture" in r["found"] and cam.released == 1
+
+
+@pytest.mark.parametrize("sent", [1, 31, 33, 130, 329])
+def test_a_camera_that_stops_fails_and_has_no_rate(ready, run, sent):
+    cam = _camera(ready, [1 / 60] * sent)
     r = run("--webcam", 0)["camera"]
-    assert r["status"] == "warning" and r["values"]["pictures"] == 100 and "not all 300" in r["found"]
+    assert r["status"] == "failed" and f"stopped after {sent} pictures" in r["found"] and "USB port" in r["action"]
+    assert "p50" not in r["found"] and "gap_ms" not in r["values"] and cam.released == 1
+
+
+def test_a_healthy_camera_is_not_blamed_for_the_30_seconds(ready, run):
+    _camera(ready, [1 / 60] * 5000)
+    r = run("--webcam", 0, "--frames", 3000)["camera"]
+    assert r["status"] == "ok" and "30 s were over before all 3000 came" in r["found"] and r["action"] is None
+    assert 1770 <= r["values"]["pictures"] <= 1773 and r["values"]["arrival_per_s"] == 60.0
+    _camera(ready, [1.0] * 100)
+    r = run("--webcam", 0)["camera"]
+    assert r["status"] == "failed" and "only 32 pictures in 30 s" in r["found"]
 
 
 def test_a_very_slow_camera_does_not_hold_the_visit_up(ready, run):
     cam = _camera(ready, [0.25] * 5000)
     r = run("--webcam", 0)["camera"]
-    assert r["status"] == "warning" and r["values"]["pictures"] == 92 and cam.t - 100.4 < 31
+    assert r["status"] == "warning" and r["values"]["pictures"] == 92 and cam.t - 100 < 31
 
 
 def test_the_camera_is_released_when_the_operator_stops_it(ready, capsys):
@@ -492,17 +551,15 @@ def test_the_camera_is_released_when_the_operator_stops_it(ready, capsys):
 
 
 def test_the_other_windows_driver_is_named_only_there(ready, run):
-    _camera(ready, [1 / 60] * 500, opens=20)
-    assert run("--webcam", 0)["camera"]["status"] == "ok"
+    _camera(ready, [])
+    assert "OPENCV_VIDEOIO" not in run("--webcam", 0)["camera"]["action"]
     _windows(ready, [LAPTOP], [(1920, 1080, 60)])
-    r = run("--webcam", 0)["camera"]
-    assert r["status"] == "warning" and "$env:OPENCV_VIDEOIO_PRIORITY_MSMF=0" in r["action"]
+    assert "$env:OPENCV_VIDEOIO_PRIORITY_MSMF=0" in run("--webcam", 0)["camera"]["action"]
 
 
 # ---------------------------------------------------------------- calibration
-def _room(tmp_path, made=None, webcam=1, **change) -> Path:
+def _room(tmp_path, made="2026-12-20 19:30", webcam=1, **change) -> Path:
     """A camera that sees a wall of 4 x 2.25 m, and a projector whose picture fills it."""
-    made = made or (datetime.now() - timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M")
     room = {"image_size": [1280, 720], "webcam": webcam, "made": made, "width_m": 3.0, "height_m": 1.5,
             "H_img_from_world": [[300, 0, 40], [0, -300, 700], [0, 0, 1]],
             "H_cam_from_proj": [[0.9, 0, 60], [0, 0.9, 35], [0, 0, 1]], **change}
@@ -515,10 +572,9 @@ def test_a_calibration_that_fits_still_proves_no_view(ready, run, tmp_path):
     _camera(ready, [1 / 60] * 500)
     found = run("--calib", _room(tmp_path), "--webcam", 1, "--display", 1)
     r = found["calibration"]
-    assert r["status"] == "ok" and "0.5 h ago" in r["found"]
-    assert r["found"].startswith("room.json: webcam 1, 1280x720, made ")
+    assert r["status"] == "ok" and r["found"].endswith("room.json: webcam 1, 1280x720, made 2026-12-20 19:30")
     r = found["calibration and camera"]
-    assert r["status"] == "ok" and "does not prove" in r["found"] and "two extra marks" in r["action"]
+    assert r["status"] == "unavailable" and "do not prove" in r["found"] and "two extra marks" in r["action"]
     r = found["calibration and projector"]                             # the file does not say what the projector was
     assert r["status"] == "unavailable" and "3.84 x 2.16 m" in r["found"] and "now 1280x720" in r["found"]
     assert "with the tape" in r["action"] and "scale-check" in r["action"] and r["values"]["screen_then"] is None
@@ -544,23 +600,37 @@ def test_another_size_or_webcam_must_be_checked_or_calibrated_again(ready, run, 
     _camera(ready, [1 / 60] * 500, size=(640, 480))
     r = run("--calib", f, "--webcam", 1)[name]
     assert r["status"] == "failed" and "another aspect ratio" in r["found"]
+    assert r["action"] == doctor.REDO                                  # it was asked for that size just now
+    _camera(ready, [1 / 60] * 500, size=(640, 480))
+    r = run("--calib", f, "--webcam", 1, "--width", 640)[name]
     assert "add --width 1280 --height 720, or calibrate again, then scale-check" in r["action"]
     r = run("--calib", f)[name]                                        # no camera was asked for
-    assert r["status"] == "unavailable" and "--webcam 1" in r["action"]
+    assert r["status"] == "unavailable" and "it was 1" in r["action"]
 
 
-@pytest.mark.parametrize("hours, status", [(1, "ok"), (30, "warning"), (-30, "unavailable")])
-def test_the_age_of_a_calibration(ready, run, tmp_path, hours, status):
-    made = (datetime.now() - timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M")
-    r = run("--calib", _room(tmp_path, made))["calibration"]
-    assert r["status"] == status and made in r["found"] and abs(r["values"]["age_h"] - hours) < 0.2
+def test_a_file_that_does_not_say_which_camera(ready, run, tmp_path):
+    """An old one: hardware.read_room puts a 0 there, which nobody ever said."""
+    f = _room(tmp_path)
+    room = json.loads(f.read_text())
+    del room["webcam"]
+    f.write_text(json.dumps(room))
+    for number in 0, 1:
+        _camera(ready, [1 / 60] * 500)
+        found = run("--calib", f, "--webcam", number)
+        r = found["calibration and camera"]
+        assert r["status"] == "unavailable" and "does not say which camera" in r["found"] and "0" not in r["found"]
+        assert r["values"]["webcam_then"] is None and r["values"]["webcam_now"] == number
+        assert "does not say which webcam" in found["calibration"]["found"]
+    assert "add --webcam N" in run("--calib", f)["calibration and camera"]["action"]
 
 
 @pytest.mark.parametrize("change, status, why", [
-    ({"made": 5}, "unavailable", "does not say when"), ({"H_cam_from_proj": None}, "failed", "H_cam_from_proj"),
+    ({"H_cam_from_proj": None}, "failed", "H_cam_from_proj"),
     ({"image_size": None}, "failed", "no projector calibration"), ({"webcam": "x"}, "failed", "camera index"),
     ({"H_cam_from_proj": [[0.9, 0, 9000], [0, 0.9, 35], [0, 0, 1]]}, "failed", "")])
 def test_a_calibration_that_the_app_would_refuse(ready, run, tmp_path, change, status, why):
+    r = run("--calib", _room(tmp_path, made=5))["calibration"]
+    assert r["status"] == "ok" and "does not say when" in r["found"] and r["values"]["made"] is None
     r = run("--calib", _room(tmp_path, **change))["calibration"]
     assert r["status"] == status and why in r["found"] and "calibrate again" in r["action"]
 
@@ -581,6 +651,16 @@ def test_folders_are_left_out_also_as_windows_and_repr_write_them():
     known = [r"C:\Users\Name\wall", r"C:\Users\Name"]
     text = r"no 'C:\\Users\\Name\\wall\\room.json' and c:\users\name\x.json" + "\n or C:\\Users\\Name\\wall"
     assert doctor.without_folders(text, known) == "no 'room.json' and x.json or"
+    assert doctor.without_folders("no 'C:/Users/Name//wall/room.json'", known) == "no 'room.json'"
+
+
+@pytest.mark.parametrize("typed", ["C:/Users/Lan Nguyen/room.json", r"..\Lan Nguyen\room.json", "An/room.json",
+                                   "/tmp//Lan Nguyen//room.json", "./Lan Nguyen/../Lan Nguyen/room.json"])
+def test_the_folder_of_a_file_is_left_out_as_it_was_typed(ready, run, typed):
+    found = run("--calib", typed)["calibration"]["found"]
+    assert found.startswith("cannot read calibration room.json: ") and "Lan" not in found and "An/" not in found
+    text = f"no {typed}: {typed!r}"
+    assert doctor.without_folders(text, [], typed) == "no room.json: 'room.json'"
 
 
 # ---------------------------------------------------------------- the operator
@@ -613,14 +693,14 @@ class Operator:
 
 def test_the_operator_says_what_only_he_can_see(ready, run, capsys):
     cam = _camera(ready, [1 / 60] * 500)
-    op = Operator(ready, "yYnn")
+    op = Operator(ready, "yYynn")
     args = ["doctor", "--webcam", "1", "--display", "1", "--show", "--json"]
     with pytest.raises(SystemExit) as e:
         main(args)
     said = capsys.readouterr()
     found = {r["check"]: r for r in json.loads(said.out)["checks"]}
     assert e.value.code == 0 and "operator" not in found
-    assert [found[n]["status"] for n, *_ in doctor.QUESTIONS] == ["ok", "ok", "warning", "warning"]
+    assert [found[n]["status"] for n, *_ in doctor.QUESTIONS] == ["ok", "ok", "ok", "warning", "warning"]
     for n, question, _, do in doctor.QUESTIONS:
         r = found[n]
         assert question in said.err and r["found"].startswith("operator said ") and question in r["found"]
@@ -648,7 +728,8 @@ def test_the_picture_for_the_projector_has_its_line_at_the_very_edge_and_a_round
 
 @pytest.mark.parametrize("keys, want", [
     ("n", {"right screen": "failed", "edges": "unavailable", "circle": "unavailable"}),
-    ("yq", {"right screen": "ok", "edges": "unavailable", "circle": "unavailable"}),
+    ("yn", {"right screen": "ok", "not a copy": "failed", "edges": "unavailable", "circle": "unavailable"}),
+    ("yq", {"right screen": "ok", "not a copy": "unavailable", "edges": "unavailable", "circle": "unavailable"}),
     ([hardware.LAPTOP], {"right screen": "unavailable", "edges": "unavailable", "circle": "unavailable"})])
 def test_what_the_operator_did_not_answer_stays_unknown(ready, run, keys, want):
     op = Operator(ready, [*keys, *keys])                               # `run` runs it once: with --json
@@ -659,17 +740,41 @@ def test_what_the_operator_did_not_answer_stays_unknown(ready, run, keys, want):
     assert ("close", hardware.PROJECTOR) in op.events
 
 
+def test_the_wrong_camera_does_not_stop_the_questions_about_the_screen(ready, run):
+    _camera(ready, [1 / 60] * 500)
+    Operator(ready, "nyyyy")
+    found = run("--webcam", 1, "--display", 1, "--show")
+    assert [found[n]["status"] for n, *_ in doctor.QUESTIONS] == ["failed", "ok", "ok", "ok", "ok"]
+
+
+def test_ctrl_c_at_a_question_keeps_what_was_found_before(ready, run):
+    _camera(ready, [1 / 60] * 500)
+    op = Operator(ready, "y")
+    press = op._key
+
+    def key(ms):
+        if not op.keys:
+            raise KeyboardInterrupt
+        return press(ms)
+    ready.setattr(cv2, "waitKey", key)
+    found = run("--webcam", 1, "--display", 1, "--show")
+    assert found["camera"]["status"] == found["right camera"]["status"] == "ok"
+    assert found["right screen"]["status"] == found["circle"]["status"] == "unavailable"
+    assert ("close", hardware.PROJECTOR) in op.events
+
+
 def test_the_test_picture_where_the_screens_are_not_listed(ready, run):
     ready.setattr(hardware, "displays", lambda: (_ for _ in ()).throw(ValueError("cannot find the screens")))
-    op = Operator(ready, "yyy")
+    op = Operator(ready, "yyyy")
     found = run("--display-pos=-1280,0", "--show")
     assert found["right screen"]["status"] == "ok" and ("move", hardware.PROJECTOR, -1240, 40) in op.events
 
 
 def test_no_test_picture_without_a_window_or_on_a_missing_screen(ready, run):
     op = Operator(ready, "")
-    r = run("--display", 5, "--show")["operator"]
-    assert r["status"] == "failed" and "no screen 5" in r["found"]
+    for where in ("--display", 5), ("--display-pos=9000,500",):
+        r = run(*where, "--show")["operator"]
+        assert r["status"] == "failed" and "no such screen" in r["found"] and not op.events
     ready.setattr(app, "gui_problem", lambda *a, **k: "this OpenCV build has no GUI support")
     r = run("--display", 1, "--show")["operator"]
     assert r["status"] == "failed" and "cannot open a window" in r["found"] and not op.shown

@@ -12,15 +12,14 @@ CHECKS is the table of what is looked at. Every line of the result has one statu
 - ok
 - warning: the visit can go on, but its numbers may suffer. It does not change the exit code.
 - failed: the visit would stop here. The exit code is 1, otherwise 0 (2: the options make no sense).
-- unavailable: not known, and why. That is no "ok": nobody looked, or this system does not tell.
-The number of a camera or a screen says nothing about which one it is, so --webcam 1 and --display 1 are never taken
-for the right ones: only the operator can see that (--show), and the answers are kept as what the operator said.
+- unavailable: not known, and why. That is no "ok": nobody looked, or nothing here can tell.
+The whole is "failed", "warning", "incomplete" (nothing worse, but something is not known) or "ok". The number of a
+camera or a screen says nothing about which one it is: only the operator can see that (--show).
 
-Camera. It is opened by hardware.open_source, as in `calibrate`, `app --projector` and `app --g2g`, so this is what the
-visit gets. The rate is how fast pictures arrive in this program, by the clock of this computer (time.perf_counter,
-read when grab returns). It is not when a picture was taken, so it says nothing about the delay from the wall to the
-screen (docs/LATENCY_MEASUREMENT.md). Two pictures that are the same, bit by bit, are counted; that the others differ
-does not prove that the camera took each of them anew.
+The camera is opened as in `calibrate`, `app --projector` and `app --g2g`. The rate is how fast pictures arrive in this
+program, by the clock of this computer. It is not when a picture was taken, so it says nothing about the delay from the
+wall to the screen (docs/LATENCY_MEASUREMENT.md). Pictures that are the same, bit by bit, as the one before are
+counted; that the others differ does not prove that the camera took each of them anew.
 
 This module must also work where OpenCV does not: it is what tells so. Therefore cv2 and what needs it are imported in
 the checks. Nothing here has run on Windows yet; the calls for the refresh rate and the scaling are tested against an
@@ -40,7 +39,6 @@ import shutil
 import struct
 import sys
 from ctypes import wintypes
-from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 from types import SimpleNamespace
@@ -48,14 +46,11 @@ from types import SimpleNamespace
 OK, WARNING, FAILED, UNAVAILABLE = STATUSES = "ok", "warning", "failed", "unavailable"
 PYTHON = 3, 10                # as in pyproject.toml
 WHEEL = re.compile(r"opencv(-contrib)?-python(-headless)?")           # they all bring the same folder cv2
-MIN_FREE_GB = 1.0             # a film of one minute at 240 fps is about half of that
 WARM_UP = 30                  # pictures left out at the start, as `app --g2g` does: the exposure settles
-MIN_FRAMES = 30
+MIN_FRAMES = 30               # fewer say nothing about the rate
 LIMIT_S = 30                  # a camera at 60 fps needs 6 s for 330 pictures: no use to wait for ever
 MIN_FPS = 55                  # runbook, section 0
-SLOW_OPEN_S = 5               # opening takes longer: worth trying the other Windows driver (runbook, section 0)
 MIN_HZ = 59                   # Windows says 59 for 59.94
-OLD_H = 12                    # a calibration of another day: somebody has probably touched something
 CLOCK = "time.perf_counter of this computer when a picture arrives, not when it was taken"
 PATH = 'type first, in every new PowerShell window: $env:Path = "$PWD\\.venv-desktop\\Scripts;$env:Path"'
 OTHER_DRIVER = 'type "$env:OPENCV_VIDEOIO_PRIORITY_MSMF=0" first: it selects another camera driver'
@@ -68,6 +63,7 @@ QUESTIONS = (                 # name, question, status if the answer is no, what
      "try another number: --webcam 0, 1 or 2"),
     ("right screen", "Is the test picture (a circle, a number) on the projector?", FAILED,
      "try another number: --display 0, 1 or 2, or give its position with --display-pos=X,Y"),
+    ("not a copy", "Is the test picture only on the projector, and not on the laptop's screen too?", FAILED, EXTEND),
     ("edges", "Can you see the white line along all four edges?", WARNING,
      "switch off overscan, zoom and keystone in the projector's menu, and set the screen to the projector's own "
      "resolution"),
@@ -99,18 +95,33 @@ def python(a, seen):
     yield result("python", *said, version=version, own_environment=own)
 
 
+def too_old(version: str, package: str) -> str:
+    """" (too old: ...)" if pyproject.toml asks for a newer one, else "". The file is read because the program runs from
+    the folder of the repository: pip has no metadata of it there."""
+    def numbers(v: str) -> list[int]:
+        return [int(n) for n in re.findall(r"\d+", v)[:3]]
+    with contextlib.suppress(OSError):
+        text = (Path(__file__).parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+        need = re.search(rf'"{package}>=([\d.]+)"', text)
+        if need and numbers(version) < numbers(need[1]):
+            return f" (too old: the program needs {need[1]})"
+    return ""
+
+
 def packages(a, seen):
-    found, text = {}, []
+    found, text, missing, old = {}, [], [], []
     for name, package in ("numpy", "numpy"), ("scipy", "scipy"), ("yaml", "pyyaml"):
         try:
             found[package] = importlib.import_module(name).__version__
-            text.append(f"{package} {found[package]}")
+            text.append(f"{package} {found[package]}{(why := too_old(found[package], package))}")
+            old += [package] * bool(why)
         except Exception as e:                                # a broken package raises whatever it likes
             found[package] = None
             text.append(f"{package} cannot be imported ({type(e).__name__}: {e})")
-    missing = " ".join(k for k, v in found.items() if v is None)
-    yield result("packages", FAILED if missing else OK, "; ".join(text),
-                 f'type "python -m pip install --force-reinstall {missing}"' if missing else None, **found)
+            missing.append(package)
+    do = [f'type "python -m pip install {how} {" ".join(which)}"'
+          for how, which in (("--force-reinstall", missing), ("--upgrade", old)) if which]
+    yield result("packages", FAILED if do else OK, "; ".join(text), "; ".join(do) or None, **found)
 
 
 def wheels() -> list[tuple[str, str]]:
@@ -144,6 +155,8 @@ def opencv(a, seen):
     elif not there:
         yield result("opencv", UNAVAILABLE, f"OpenCV {cv2.__version__} works, but pip does not know where it is from",
                      "nothing, if the next line is ok", **values)
+    elif why := too_old(cv2.__version__, "opencv-python-headless"):
+        yield result("opencv", FAILED, text + why, f'type "python -m pip install --upgrade {there[0][0]}"', **values)
     else:
         yield result("opencv", OK, f"{text}, and no other OpenCV package", **values)
 
@@ -162,7 +175,6 @@ def folder(a, seen):
     here = Path.cwd()
     places = [p for p in (here, here / "runs") if os.path.lexists(p)]
     may = all(p.is_dir() and os.access(p, os.W_OK | os.X_OK) for p in places)
-    free = round(shutil.disk_usage(here).free / 1e9, 1)
     if not may:
         status, text, do = FAILED, "its permissions allow no new files", "work in a folder of your own"
     elif sys.platform == "win32":                             # os.access says yes to every folder there
@@ -171,15 +183,15 @@ def folder(a, seen):
         do = "save any small file in this folder once, and delete it"
     else:
         status, text, do = OK, "its permissions allow new files (not tried: nothing is written here)", None
-    if free < MIN_FREE_GB and status != FAILED:
-        status, do = WARNING, "make room on the disk: the films and logs of a visit need some GB"
-    yield result("output folder", status, f"the current folder: {text}; {free:g} GB free", do, may_write=may,
-                 free_gb=free)
+    if shutil.disk_usage(here).free < 1e9 and status != FAILED:
+        status, text, do = WARNING, "less than 1 GB is free", "make room: the films and logs of a visit need some GB"
+    yield result("output folder", status, f"the current folder: {text}", do, may_write=may)
 
 
 # ---------------------------------------------------------------- screens
 def screens(a, seen):
-    """seen["screen"] = (its number or None, its rectangle or None) of the screen that is meant to be the projector."""
+    """seen["screen"] = (its number or None, its rectangle or None) of the screen that is meant to be the projector, and
+    seen["no screen"]: the list is known, and it is not in there."""
     from livewall import hardware
     hardware._real_pixels()
     try:
@@ -200,7 +212,7 @@ def screens(a, seen):
         px, py = a.display_pos
         n = next((i for i, (x, y, w, h) in enumerate(found) if x <= px < x + w and y <= py < y + h), None)
     mine = found[n] if n is not None and 0 <= n < len(found) else None
-    seen["screen"] = n, mine
+    seen["screen"], seen["no screen"] = (n, mine), bool(found) and mine is None
     yield projector_screen(a, n, mine, len(found))
     yield refresh(found, n if mine else None)
 
@@ -258,7 +270,9 @@ def windows_scaling() -> tuple[int, str]:
 
 def refresh(found, mine) -> dict:
     """The refresh rate and the scaling of all screens; only the projector's, number `mine`, is judged."""
-    name, look = "refresh rate and scaling", "look in the display settings: 60 Hz and the same scaling for all screens"
+    name = "refresh rate and scaling"
+    look = ("look in the display settings: 60 Hz and the same scaling for all screens; and compare the rate with what "
+            "the projector's own menu says that it gets")
     if sys.platform != "win32":
         return result(name, UNAVAILABLE, "not known: they are only read on Windows", look, screens=None)
     try:
@@ -273,8 +287,9 @@ def refresh(found, mine) -> dict:
             text.append(f"screen {i}: not known")
             values.append(None)
             continue
-        scale = round(100 * dpi / 96 * mode[0] / w)
-        text.append(f"screen {i}: {_size(mode[:2])}, {f'{hz} Hz' if hz else 'refresh rate not known'}, {scale} %")
+        scale = None if told == "each screen" else round(100 * dpi / 96 * mode[0] / w)      # then w says nothing of it
+        text.append(f"screen {i}: {_size(mode[:2])}, {f'{hz} Hz' if hz else 'refresh rate not known'}, "
+                    + (f"{scale} %" if scale else "scaling not known"))
         values.append({"signal": list(mode[:2]), "hz": hz, "scale_percent": scale})
         if i == mine and hz and hz < MIN_HZ:
             do.append("set the projector's screen to 60 Hz (advanced display settings)")
@@ -282,7 +297,7 @@ def refresh(found, mine) -> dict:
             text.append(f"this program is told {w}x{h} there, so Windows scales its picture once more")
             do.append("look with --show whether the picture fills that screen; if not, set the same scaling for all "
                       "screens, then sign out and in again")
-    unknown = not any(values) or mine is not None and not (values[mine] or {}).get("hz")
+    unknown = not any(values) or mine is not None and not all((values[mine] or {"hz": None}).values())
     status = WARNING if do else UNAVAILABLE if unknown else OK
     return result(name, status, "; ".join(text) + f" (Windows tells this program the scaling of {told})",
                   "; ".join(do) or (look if unknown else None), screens=values, scaling_told_of=told)
@@ -299,11 +314,11 @@ def camera_request(a) -> SimpleNamespace:
     return SimpleNamespace(webcam=a.webcam, width=size[0], height=size[1])
 
 
-def arrivals(frames, n: int) -> tuple[list[float], int, int, object]:
+def arrivals(frames, n: int) -> tuple[list[float], int, int, object, bool]:
     """Arrival times of `n` pictures, how many were left out before them, how many of the `n` are the same as the one
-    before, and the last picture. Fewer if the camera stops, or after LIMIT_S."""
+    before, the last picture, and whether the camera stopped. There are fewer than `n` then, or after LIMIT_S."""
     import numpy as np
-    t, early, same, last, first = [], 0, 0, None, None
+    t, early, same, last, first, stopped = [], 0, 0, None, None, True
     for at, frame in frames:
         first = at if first is None else first
         if early < WARM_UP:
@@ -314,12 +329,13 @@ def arrivals(frames, n: int) -> tuple[list[float], int, int, object]:
             t.append(at)
         last = frame
         if len(t) == n or at - first > LIMIT_S:
+            stopped = False
             break
-    return t, early, int(same), last
+    return t, early, int(same), last, stopped
 
 
 def camera(a, seen):
-    """seen["size"], seen["picture"]: of the last picture."""
+    """seen["size"], seen["picture"]: of the last picture, if the camera works."""
     if a.webcam is None:
         yield result("camera", UNAVAILABLE, "not asked: no camera was opened",
                      "add --webcam N; the USB webcam of a laptop is often 1", webcam=None)
@@ -327,25 +343,33 @@ def camera(a, seen):
     import cv2
     import numpy as np
     from livewall import hardware
-    asked, name, windows = camera_request(a), f"webcam {a.webcam}", sys.platform == "win32"
+    asked, name = camera_request(a), f"webcam {a.webcam}"
     broken = ("close every other program that uses a camera, try the numbers 0, 1 and 2 and another USB port"
-              + f"; if that does not help, {OTHER_DRIVER}" * windows)
+              + f"; if that does not help, {OTHER_DRIVER}" * (sys.platform == "win32"))
     print(f"taking pictures from {name}: some seconds")
-    began, cap = hardware.clock(), None
+    cap = None
     try:
         cap, _, frames = hardware.open_source(asked)
-        opened = hardware.clock() - began
-        backend, nominal, code = cap.getBackendName(), cap.get(cv2.CAP_PROP_FPS), cap.get(cv2.CAP_PROP_FOURCC)
-        t, early, same, last = arrivals(frames, a.frames)
+        backend, nominal = cap.getBackendName(), cap.get(cv2.CAP_PROP_FPS)
+        t, early, same, last, stopped = arrivals(frames, a.frames)
     except (ValueError, cv2.error) as e:
         yield result("camera", FAILED, f"{name}: {e}", broken, webcam=a.webcam)
         return
     finally:
         if cap is not None:
             cap.release()
-    if len(t) < 2 or not t[-1] > t[0]:
-        yield result("camera", FAILED, f"{name} opened ({backend}), but sent only {early + len(t)} pictures", broken,
-                     webcam=a.webcam, backend=backend, pictures=early + len(t))
+    n, bad = early + len(t), None
+    if stopped:
+        bad = f"stopped after {n} pictures" if n else "opened, but sent no picture", broken
+    elif len(t) < MIN_FRAMES or not t[-1] > t[0]:
+        bad = f"sent only {n} pictures in {LIMIT_S} s", broken
+    elif same == len(t) - 1:
+        bad = (f"sends a picture that never changes: {same} of {same} are the same as the one before",
+               "it is a virtual camera, its lens is covered, or another program has it: take the cover off, close "
+               "other programs, or try another number: --webcam 0, 1 or 2")
+    if bad:
+        yield result("camera", FAILED, f"{name} ({backend}) {bad[0]}", bad[1], webcam=a.webcam, backend=backend,
+                     pictures=n)
         return
     seen["picture"], seen["size"] = last, last.shape[1::-1]
     size, want = seen["size"], (asked.width, asked.height) if asked.width or asked.height else (1280, 720)
@@ -353,33 +377,25 @@ def camera(a, seen):
     p50, p95, longest = (round(float(v), 1) for v in np.percentile(gaps, (50, 95, 100)))
     rate = (len(t) - 1) / (t[-1] - t[0])
     nominal = round(float(nominal), 1) if np.isfinite(nominal) and nominal > 0 else None
-    code = int(code) if np.isfinite(code) and code > 0 else 0
-    code = "".join(chr(code >> s & 255) for s in (0, 8, 16, 24))
-    code = code if re.fullmatch(r"\w{4}", code, re.A) else None                  # some drivers give another number
-    text = [f"{name} ({backend}) opened in {opened:.1f} s",
-            f"asked for {_size(want)}, got {_size(size)}" + (f" as {code}" if code else ""),
-            f"{len(t)} pictures arrived at {rate:.1f} per second, {early} before them are left out",
+    text = [f"{name} ({backend}): asked for {_size(want)}, got {_size(size)}",
+            f"{len(t)} pictures arrived at {rate:.1f} per second, {early} before them are left out"
+            + f" ({LIMIT_S} s were over before all {a.frames} came)" * (len(t) < a.frames),
             f"gaps p50 {p50} p95 {p95} max {longest} ms by the clock of this computer",
             f"{same} the same as the one before",
             f"the driver says {nominal:g} fps, which proves nothing" if nominal else "the driver names no rate"]
     do = []
     if rate * (1 - same / len(gaps)) < MIN_FPS:               # a repeated picture is no new one
         do.append("give the camera more light or a shorter exposure, plug it into another USB port without a hub, "
-                  "close other programs that use it" + ", choose MJPG in its own program" * (code != "MJPG")
+                  "close other programs that use it, choose MJPG in its own program"
                   + (", or take a smaller picture: add --width 960 --height 540 to every command that opens the webcam"
                      if size[0] > 960 else ""))
     if any(w and w != s for w, s in zip(want, size)):
         do.append("this camera does not have that picture size: ask for one that it has, in every command the same, "
                   "before you calibrate")
-    if len(t) < a.frames:
-        text.append(f"that is not all {a.frames}: it stopped, or they took more than {LIMIT_S} s")
-        do = do or ["try another USB port, and look whether the pictures go on for a minute"]
-    if opened > SLOW_OPEN_S and windows:
-        do.append(f"if the slow start is in the way, {OTHER_DRIVER}")
     yield result("camera", WARNING if do else OK, "; ".join(text), "; ".join(do) or None,
-                 webcam=a.webcam, backend=backend, opened_s=round(opened, 1), asked_size=list(want), size=list(size),
-                 format=code, pictures=len(t), left_out_before=early, arrival_per_s=round(rate, 1),
-                 gap_ms={"p50": p50, "p95": p95, "max": longest}, same_as_before=same, nominal_fps=nominal, clock=CLOCK)
+                 webcam=a.webcam, backend=backend, asked_size=list(want), size=list(size), pictures=len(t),
+                 left_out_before=early, arrival_per_s=round(rate, 1), same_as_before=same, nominal_fps=nominal,
+                 gap_ms={"p50": p50, "p95": p95, "max": longest}, clock=CLOCK)
 
 
 # ---------------------------------------------------------------- calibration
@@ -392,21 +408,20 @@ def calibration(a, seen):
     from livewall.projector import MOTION_TO_PHOTON_S
     try:
         room = hardware.read_room(a.calib)
+        if "webcam" not in json.loads(Path(a.calib).read_text()):                    # read_room puts a 0 there
+            room["webcam"] = None
         view = hardware.ProjectorView(room, MOTION_TO_PHOTON_S, "baseline")         # all checks of `app --projector`
         width, height = (round(v, 2) for v in hardware.projected_size(room))
     except Exception as e:                                    # whatever it is, `app --projector` stops there too
         why = str(e) if isinstance(e, ValueError) else f"{type(e).__name__}: {e}"
         yield result("calibration", FAILED, why, f"give another file, or {REDO}", made=None)
         return
-    made, age, status, when = room.get("made"), None, UNAVAILABLE, "it does not say when it was made"
-    with contextlib.suppress(TypeError, ValueError):
-        age = round((datetime.now() - datetime.strptime(made, "%Y-%m-%d %H:%M")).total_seconds() / 3600, 1)
-        status, when = OK if age <= OLD_H else WARNING, f"made {made}, {age:g} h ago"
-        if age < 0:
-            status, when = UNAVAILABLE, f"made {made}, which is still to come: is the clock of this computer right?"
-    yield result("calibration", status, f"{Path(a.calib).name}: webcam {room['webcam']}, {_size(room['image_size'])}, "
-                 + when, None if status == OK else f"if anybody touched the webcam or the projector since, {REDO}",
-                 made=None if age is None else made, age_h=age, webcam=room["webcam"], size=room["image_size"])
+    made, which = room.get("made"), room["webcam"]
+    yield result("calibration", OK, f"the program can use {Path(a.calib).name}: "
+                 + ("the file does not say which webcam" if which is None else f"webcam {which}")
+                 + f", {_size(room['image_size'])}, "
+                 + (f"made {made}" if isinstance(made, str) else "it does not say when it was made"),
+                 made=made if isinstance(made, str) else None, webcam=which, size=room["image_size"])
     yield same_camera(a, seen, room, view)
     now = seen.get("screen", (None, None))[1]
     yield result("calibration and projector", UNAVAILABLE,
@@ -418,27 +433,33 @@ def calibration(a, seen):
 
 
 def same_camera(a, seen, room: dict, view) -> dict:
-    """Compared with the pictures just taken, by the same code that looks at the first picture of `app --projector`."""
-    name, size, said = "calibration and camera", seen.get("size"), io.StringIO()
+    """Compared with the pictures just taken, by the same code that looks at the first picture of `app --projector`.
+    Never "ok": nothing in the file and nothing in a picture tells whether the camera still looks at the same place."""
+    name, size, then, said = "calibration and camera", seen.get("size"), room["webcam"], io.StringIO()
     if size is None:
         return result(name, UNAVAILABLE, "not compared: there is no picture from the camera",
-                      f"add --webcam {room['webcam']}, or the number that this camera has now", size_now=None)
-    values = dict(size_then=room["image_size"], size_now=list(size), webcam_then=room["webcam"], webcam_now=a.webcam)
+                      "add --webcam N" + f": it was {then}, if no camera was plugged in or out" * (then is not None),
+                      size_now=None)
+    values = dict(size_then=room["image_size"], size_now=list(size), webcam_then=then, webcam_now=a.webcam)
     try:
         with contextlib.redirect_stdout(said):                # it prints its warning
             view._fit(size)
-    except ValueError as e:
-        wanted = "add --width {} --height {}".format(*room["image_size"])
-        return result(name, FAILED, str(e), f"{wanted}, or {REDO}", **values)
+    except ValueError as e:                                   # no use to ask again for a size that was refused just now
+        asked, wanted = camera_request(a), "add --width {} --height {}, or ".format(*room["image_size"])
+        refused = [asked.width, asked.height] == room["image_size"]
+        return result(name, FAILED, str(e), wanted * (not refused) + REDO, **values)
     text = [said.getvalue().removeprefix("WARNING: ")] if said.getvalue() else []
-    if a.webcam != room["webcam"]:
-        text.append(f"webcam {a.webcam} is not the number of the calibration, {room['webcam']}: that is right only if "
-                    "it is the same camera, not moved")
-    check = "hold the ball at one of the two extra marks: the position shown must agree with the tape"
-    if text:
-        return result(name, WARNING, "; ".join(text), f"{check}; if not, {REDO}", **values)
-    return result(name, OK, "the same number and picture size. That does not prove that it is the same camera, or that "
-                  "it still looks at the same part of the wall", check, **values)
+    if then not in (None, a.webcam):
+        text.append(f"webcam {a.webcam} is not the number of the calibration, {then}: that is right only if it is the "
+                    "same camera, not moved")
+    status = WARNING if text else UNAVAILABLE
+    if then is None:
+        text.append("the file does not say which camera it was")
+    elif not text:
+        text = ["not known: the same number and picture size do not prove that it is the same camera, or that it still "
+                "looks at the same part of the wall"]
+    return result(name, status, "; ".join(text), "hold the ball at one of the two extra marks: the "
+                  f"position shown must agree with the tape; if not, {REDO}", **values)
 
 
 # ---------------------------------------------------------------- the operator
@@ -460,7 +481,7 @@ def screen_picture(title: str, size: str):
 
 def ask(question: str, wall, laptop, windows: set) -> bool | None:
     """The answer, pressed in one of the two windows: typing it in the terminal would leave them frozen meanwhile. None
-    if the operator gives up (q, Esc, a closed window)."""
+    if the operator gives up (q, Esc, Ctrl-C, a closed window)."""
     import cv2
     from livewall import app, hardware
     how = "y yes   n no   q stop"
@@ -470,12 +491,14 @@ def ask(question: str, wall, laptop, windows: set) -> bool | None:
         picture = picture.copy()
         app.draw_hud(picture, [question, how])
         cv2.imshow(name, picture)
-    while True:
-        key = chr(cv2.waitKey(20) & 0xFF).lower()
-        if key in "yn":
-            return key == "y"
-        if key in "q\x1b" or hardware.closed(windows):
-            return None
+    with contextlib.suppress(KeyboardInterrupt):              # what was found before is still told
+        while True:
+            key = chr(cv2.waitKey(20) & 0xFF).lower()
+            if key in "yn":
+                return key == "y"
+            if key in "q\x1b" or hardware.closed(windows):
+                break
+    return None
 
 
 def operator(a, seen):
@@ -483,6 +506,10 @@ def operator(a, seen):
         yield result("operator", UNAVAILABLE, "not asked: only somebody in the room can see whether these are the "
                      "right camera and the right screen, and whether the picture is whole",
                      "add --show to --webcam N --display N, and answer the questions", source="operator", answer=None)
+        return
+    if seen.get("no screen"):
+        yield result("operator", FAILED, "no test picture: there is no such screen", EXTEND, source="operator",
+                     answer=None)
         return
     import numpy as np
     from livewall import app, hardware
@@ -508,7 +535,7 @@ def operator(a, seen):
             else:
                 yield result(name, OK if yes else if_no, f"operator said {values['answer']}: {question}",
                              None if yes else what, **values)
-            if yes is False and if_no == FAILED:              # the next answers would be about another thing
+            if yes is False and name in ("right screen", "not a copy"):       # the next would be about another thing
                 stop = f'after the "no" to "{name}"'
     except (ValueError, app.GuiUnavailable) as e:
         yield result("operator", FAILED, f"the test picture cannot be shown: {e}", "see the lines above",
@@ -519,15 +546,16 @@ def operator(a, seen):
 
 
 # ---------------------------------------------------------------- the report
-CHECKS = (                    # what is looked at, in this order, and whether it needs a cv2 that works
-    (python, False), (packages, False), (opencv, False), (window, True), (folder, False), (screens, True),
-    (camera, True), (calibration, True), (operator, True))
+CHECKS = (                    # in this order: what is looked at, whether that needs a cv2 that works, who asks for it
+    (python, False, None), (packages, False, None), (opencv, False, None), (window, True, None), (folder, False, None),
+    (screens, True, "display"), (camera, True, "webcam"), (calibration, True, "calib"), (operator, True, "show"))
 
 
 def examine(a) -> list[dict]:
-    """All lines of the report. A check that breaks off leaves the others alone, and what it looked for unknown."""
+    """All lines of the report. A check that breaks off leaves the others alone. What it looked for is unknown, but if
+    it was asked for, the visit would stop there."""
     out, seen = [], {}
-    for check, needs_cv2 in CHECKS:
+    for check, needs_cv2, option in CHECKS:
         name = check.__name__
         if needs_cv2 and not seen.get("cv2"):
             out.append(result(name, UNAVAILABLE, "not known: this needs an OpenCV that works",
@@ -537,26 +565,36 @@ def examine(a) -> list[dict]:
             for r in check(a, seen):
                 out.append(r)
         except Exception as e:
-            out.append(result(name, UNAVAILABLE, f"not known: this check broke off ({type(e).__name__}: {e})",
+            asked = option and getattr(a, option) not in (None, False)
+            out.append(result(name, FAILED if asked else UNAVAILABLE, f"this check broke off ({type(e).__name__}: {e})",
                               "send this line to whoever looks after the program"))
     known = [Path.cwd(), Path.home(), sys.prefix, sys.base_prefix, *([Path(a.calib).parent] if a.calib else [])]
-    return [{**r, "found": without_folders(r["found"], known)} for r in out]
+    return [{**r, "found": without_folders(r["found"], known, a.calib)} for r in out]
 
 
-def without_folders(text: str, known) -> str:
+def without_folders(text: str, known, typed=None) -> str:
     """The text on one line, without the folders of this computer: a report is sent around, and a folder can hold the
-    name of its owner."""
+    name of its owner. typed: the path of a file as it was typed in, of which only the name stays."""
+    def pattern(path) -> str:                                 # with / or \, one or, as repr writes it, two
+        return r"[\\/]+".join(re.escape(part) for part in re.split(r"[\\/]+", str(path)))
+    if typed:
+        name = "(a folder)" if os.path.isdir(typed) else re.split(r"[\\/]", str(typed))[-1]
+        text = re.sub(pattern(typed), lambda m: name, text)
     for f in sorted({str(f) for p in known for f in (p, Path(p).resolve())}, key=len, reverse=True):
         if len(f) > 3:                                        # not "/", "C:\\" or "."
-            for form in f.replace("\\", "\\\\"), f:           # as repr writes it, as it is
-                text = re.sub(re.escape(form) + r"[\\/]*", "", text, flags=re.I)
+            text = re.sub(pattern(f) + r"[\\/]*", "", text, flags=re.I)
     return " ".join(text.split())
+
+
+SAID = {FAILED: "NOT READY: put right what failed",
+        WARNING: "The visit can go on, but its numbers may suffer: read the warnings first",
+        "incomplete": "Nothing failed, but not all is known", OK: "All of it was looked at"}
 
 
 def report(results: list[dict]) -> dict:
     n = {s: sum(r["status"] == s for r in results) for s in STATUSES}
-    worst = FAILED if n[FAILED] else WARNING if n[WARNING] else OK
-    return {"format": "livewall.doctor", "version": 1, "result": worst, "counts": n, "checks": results}
+    whole = FAILED if n[FAILED] else WARNING if n[WARNING] else "incomplete" if n[UNAVAILABLE] else OK
+    return {"format": "livewall.doctor", "version": 1, "result": whole, "counts": n, "checks": results}
 
 
 def lines(rep: dict) -> list[str]:
@@ -567,10 +605,8 @@ def lines(rep: dict) -> list[str]:
         if r["action"]:
             out.append(f"{'':12}   -> {r['action']}")
     n = rep["counts"]
-    said = {FAILED: "NOT READY: put right what failed", OK: "Nothing failed",
-            WARNING: "Nothing failed. The visit can go on, but its numbers may suffer: read the warnings first"}
-    return [*out, "", ", ".join(f"{n[s]} {s}" for s in STATUSES) + f". {said[rep['result']]}."
-            + " Unavailable means not known, not ok." * bool(n[UNAVAILABLE])]
+    return [*out, "", f"Result: {rep['result']} (" + ", ".join(f"{n[s]} {s}" for s in STATUSES)
+            + f"). {SAID[rep['result']]}." + " Unavailable means not known, not ok." * bool(n[UNAVAILABLE])]
 
 
 def main(a) -> int:
