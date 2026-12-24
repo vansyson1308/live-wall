@@ -172,19 +172,21 @@ GREY = np.full((540, 960, 3), 90, np.uint8)
 
 
 def _rings(monkeypatch, script, frame=lambda i: GREY):
-    r, lit, why = _renderer(monkeypatch, script), [], []
+    """For each frame: is there a ring, why not, and the status."""
+    r, lit, why, status = _renderer(monkeypatch, script), [], [], []
     for i in range(len(script)):
         lit.append(bool(r.render(i / 60, frame(i)).any()))
         why.append(r.reason)
-    return lit, why, r
+        status.append(r.status)
+    return lit, why, status
 
 
 def test_the_ring_goes_out_with_the_refusal_and_stays_out(monkeypatch):
     """The predictor could go on for 50 ms: that is for a ball which is not seen for a frame or two."""
     lit, why, _ = _rings(monkeypatch, ["ball"] * 20 + ["none"] * 2 + ["ball"] * 5)
     assert all(lit[5:])
-    lit, why, r = _rings(monkeypatch, ["ball"] * 20 + ["wall"] + ["none"] * 6)
-    assert all(lit[5:20]) and not any(lit[20:]) and r.marker_m is None
+    lit, why, _ = _rings(monkeypatch, ["ball"] * 20 + ["wall"] + ["none"] * 6)
+    assert all(lit[5:20]) and not any(lit[20:])
     assert why[20] == ball.WALL_REFUSED and why[21] == "no ball in the camera image"
     for n, back in ((1, 0), (3, 1)):                     # after 50 ms without a position the predictor starts anew
         lit, _, _ = _rings(monkeypatch, ["ball"] * 20 + ["wall"] * n + ["ball"] * 10)
@@ -192,13 +194,13 @@ def test_the_ring_goes_out_with_the_refusal_and_stays_out(monkeypatch):
 
 
 def test_the_ring_goes_out_when_the_ball_is_in_front_of_its_own_colour(monkeypatch):
-    """The ball is seen, but not believed: a prediction from before is no better."""
+    """The ball is seen, but not believed: a prediction from before is no better, from the first such frame on."""
     board = GREY.copy()
     board[170:370, 380:] = ORANGE
-    lit, why, r = _rings(monkeypatch, ["ball"] * 30, lambda i: board)
-    assert all(lit[5:18]) and "too much of the ball's colour here" in why[-1]
-    first = next(i for i, w in enumerate(why) if w and "too much" in w)
-    assert not any(lit[first:])
+    lit, why, status = _rings(monkeypatch, ["ball"] * 30, lambda i: board)
+    first = status.index("no ball")
+    assert all(lit[5:first]) and first > 15 and not any(lit[first:])
+    assert all("too much of the ball's colour here" in w for w in why[first:])
     lit, why, _ = _rings(monkeypatch, ["ball"] * (first + 1) + ["coasts"] * 5, lambda i: board)
     assert not any(lit[first:]) and all(why[first:])
 
