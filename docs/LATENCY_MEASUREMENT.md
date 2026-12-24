@@ -192,11 +192,13 @@ press 19 at 12.47 s (camera frame 881): ok
 press 20 at 13.28 s (camera frame 930): NOT COUNTED: the ROI got much brighter again during the last press. …
 press 21 at 13.88 s (camera frame 966): ok
 …
-saved presses.json: give it to `g2g --video` with --log
+saved presses.json
+give it to `g2g --video` with --log
 2181 frames | software ms p50 0.8 p95 1.1 | camera 640x360 at 60.0 fps, longest gap 17 ms | 50 presses answered, not to be counted: 20 | no tracker runs in this mode: its time per frame is not in this latency | no video kept
 ```
 `g2g --video` with `--presses 50 --log presses.json --out latency.json`:
 ```
+log: presses.json
 clock: 240.0 fps (file), wall on a 60.0 Hz grid, confirmed
 press 1 at 0.00 s: 47.7 ms
 press 2 at 0.81 s: 50.3 ms
