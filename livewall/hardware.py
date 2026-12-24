@@ -57,8 +57,9 @@ no more than that. A spreadsheet with a decimal comma must import it as English 
 Files of a visit (--run FOLDER). One folder in runs/ for each visit: `calibrate --run new` makes it, `--run last` finds
 it again, and the files are named and numbered there. With or without --run, every file that a command writes gets a
 manifest beside it (evidence.py): which visit and which start of a command it is from, the calibration as it was before
-the session, the settings, the versions, and whether it ended early. A file from before that, or made by hand, works as
-well and is called unverified. A manifest that cannot be written changes nothing for its file.
+the session, the settings, the versions, and whether the file ends early. A file from before that, or made by hand,
+works as well and is called unverified. A manifest that cannot be written changes nothing for its file. No name of a
+folder is in it: people put their names there.
 
 Not tested on hardware: the positions of the screens (Windows API, xrandr) and full screen on a second one. The
 screens found are printed; --display-pos X,Y sets the position by hand.
@@ -101,7 +102,7 @@ NO_WAIT = 0.25               # the camera's next picture is there within this sh
 RATE_KEPT = 0.97             # ... which does not matter if the camera's own rate is kept to this share
 MAX_ROI_SIDE = 120           # px; a larger LED region costs time and takes in hands
 LOG_TOL_S = 0.05             # a press in the film and in the log are the same one within this ...
-LOG_MIN_SHARE = 0.8          # ... if this share of the presses in the log is found in the film ...
+LOG_MIN_SHARE = 0.8          # ... if this share of the presses in the log is found in the film (log_of: both ways) ...
 LOG_MIN_COST_S = 0.012       # ... and a wrong pairing is off by more than camera frames alone explain (30 fps)
 LIT_FRAMES, LIT_STEP = 1500, 5       # the picture to draw regions on: 6 s of a film at 240 fps
 LIT_RISE = 30                # grey levels between lit and dark; noise of SD 3 gives 18 over 300 pictures
@@ -109,6 +110,7 @@ SLOW_DISK_S = 0.2            # a press is written in the 0.3 s before the next o
 LEFT_OUT_WARN = 0.1          # more presses than this left out: the set-up is wrong, not the presses
 MIN_PRESSES = 50             # for AC-6.2 and AC-6.3: really made, and seen in the film
 TARGETS = {"AC-6.2": ("p95", 60.0), "AC-6.3": ("sd", 8.0)}           # ms, at most
+UNCHANGED = "unchanged since it was written"
 EVENLY = "the presses are too evenly spaced to tell which is which: press at uneven intervals"
 LOG_COLUMNS = ("frame", "picture_time_s", "waited_for_picture_ms", "status", "measured_x_m", "measured_y_m",
                "marker_time_s", "marker_x_m", "marker_y_m", "no_marker_reason", "motion_to_photon_ms",
@@ -423,8 +425,8 @@ class Visit:
         if run == "new":
             self.folder = evidence.new_run()
             print(f"the files of this visit are in {self.folder}: go on with --run last")
-        elif run == "last":
-            found = [p for p in Path("runs").glob("*T*-*") if p.is_dir() and any(p.iterdir())]
+        elif run == "last":                                   # also an empty one, if its first command was refused
+            found = [p for p in Path("runs").glob("*") if evidence.is_id(p.name) and p.is_dir()]
             if not found:
                 raise ValueError("there is no visit in the folder runs: begin with `calibrate --run new`")
             self.folder = max(found)                          # the names begin with the time
@@ -433,7 +435,21 @@ class Visit:
             self.folder = Path(run)
             if not self.folder.is_dir():
                 raise ValueError(f"there is no folder {run}: `--run new` makes one in runs")
-        self.session = self.folder.resolve().name if self.folder else evidence.new_id()
+        self.session = self._session()
+
+    def _session(self) -> str:
+        """The name of the folder if it is an id. A name that somebody gave stays out of the manifests: then the id in
+        those that are there, or a new one."""
+        if self.folder:
+            if evidence.is_id(name := self.folder.resolve().name):
+                return name
+            for p in sorted(self.folder.glob("*.manifest.json")):
+                try:
+                    if evidence.is_id(session := json.loads(p.read_text(encoding="utf-8"))["session"]):
+                        return session
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
+        return evidence.new_id()
 
     def _numbers(self, stem: str) -> list[int]:
         """The numbers in use, also by what is left of a file: presses2.unfinished.json, presses3.json.manifest.json."""
@@ -450,6 +466,16 @@ class Visit:
         """The files of this kind in the folder, the first one first; of a killed session, what it kept."""
         names = [self.folder / f"{stem}{n}.json" for n in self._numbers(stem)]
         return [q for p in names if (q := p if p.is_file() else unfinished(p)).is_file()]
+
+    def room(self, option: str, given=None):
+        """The calibration of a command: the file given, else the last one of the visit."""
+        if given is not None:
+            return given
+        if not self.folder:
+            raise ValueError(f"{option} needs the file that `calibrate` wrote, or --run and a visit that has one")
+        if not (found := self.made("room")):
+            raise ValueError(f"the visit {self.folder} has no calibration yet: `calibrate --run {self.folder}`")
+        return found[-1]
 
     def record(self, path, kind: str, problem: str | None = None, files: dict | None = None, **more) -> None:
         """Write the manifest of a file that is finished. files: others that belong to it, {what: path}."""
@@ -474,7 +500,8 @@ def versions() -> dict:
 
 
 def origin(path) -> tuple[str, dict]:
-    """("verified" | "unverified" | "mismatch", manifest) of a file from an earlier command. The last two are said."""
+    """(UNCHANGED | "unverified" | "mismatch", manifest) of a file from an earlier command. The last two are said. It
+    says nothing about what the file fits to: that is evidence.calibration_link."""
     try:
         m = evidence.manifest_of(path)
     except (OSError, ValueError) as e:
@@ -483,7 +510,7 @@ def origin(path) -> tuple[str, dict]:
     if m is None:
         print(f"{path} has no manifest: unverified, nobody can say what it was made with")
         return "unverified", {}
-    return "verified", m
+    return UNCHANGED, m
 
 
 def calibrate_main(a) -> int:
@@ -550,26 +577,28 @@ def calibrate_main(a) -> int:
 # ---------------------------------------------------------------- app --projector, app --g2g
 class PositionLog:
     """The file of --log-positions (module docstring). ValueError if it is there already or cannot be written. It is
-    made with the first camera frame. A row is one write, without a buffer: a session that is killed keeps them all. A
-    write that fails (disk full, USB stick gone) ends the log: `problem` says why, the projector goes on."""
+    made with the first camera frame; if another program has taken the name by then, all rows go to evidence.kept_name.
+    A row is one write, without a buffer: a session that is killed keeps them all. A write that fails (disk full, USB
+    stick gone) ends the log. The projector goes on in both cases, `problem` says what happened, and the command ends
+    with 1: the file that was asked for is not there, or not whole."""
 
     def __init__(self, path, motion_to_photon_ms: float, source: str, calibration: str):
         if os.path.lexists(path):
             raise ValueError(f"{path} is there already and is not overwritten: give --log-positions another name")
         check_writable(path)
-        self.path, self.rows, self.problem = path, 0, None
+        self.path, self.rows, self.problem, self.ended = path, 0, None, False
         self._file, self._t0, self._mtp_s = None, 0.0, motion_to_photon_ms / 1000
         self._origin = f"{motion_to_photon_ms:g}", source, calibration
 
     def add(self, t: float, r, waited_s: float | None = None, note: str = "") -> None:
         """The row of the camera frame of time t, which the ProjectorRenderer r has just answered. waited_s: how long
         the app waited for it, None if that says nothing. note: what is not as in the calibration."""
-        if self.problem:
+        if self.ended:
             return
         try:
             head = ""
             if self._file is None:
-                self._file, self._t0, head = open(self.path, "xb", buffering=0), t, ",".join(LOG_COLUMNS) + "\n"
+                self._file, self._t0, head = self._open(), t, ",".join(LOG_COLUMNS) + "\n"
             at = t - self._t0
             ball = r.ball_m if r.status == "ball" and r.ball_m is not None else [None] * 2
             marker = [None] * 3 if r.marker_m is None else [at + self._mtp_s, *r.marker_m]
@@ -584,7 +613,19 @@ class PositionLog:
                 raise OSError("the disk is full")
             self.rows += 1
         except OSError as e:
-            self.problem = f"WARNING: the position log {self.path} ends after {self.rows} rows: {e.strerror or e}"
+            self._end(f"ends after {self.rows} rows: {e.strerror or e}")
+
+    def _open(self):
+        try:
+            return open(self.path, "xb", buffering=0)
+        except FileExistsError:                               # since the check: this throw cannot be repeated
+            taken, self.path = self.path, evidence.kept_name(self.path)
+            self.problem = f"another program made {taken} in the meantime: the position log is {self.path}"
+            return open(self.path, "xb", buffering=0)
+
+    def _end(self, why: str) -> None:
+        self.ended = True
+        self.problem = "; ".join(filter(None, (self.problem, f"the position log {self.path} {why}")))
 
     def close(self) -> None:
         try:
@@ -595,14 +636,17 @@ class PositionLog:
                 else:                                         # empty: the same command would be refused the next time
                     os.unlink(self.path)
         except OSError as e:
-            self.problem = self.problem or f"WARNING: the position log {self.path} may be lost: {e.strerror or e}"
-        print(self.problem or (f"saved {self.path}: {self.rows} rows" if self.rows else
-                               f"no picture came: {self.path} was not made"))
+            if not self.ended:
+                self._end(f"may be lost: {e.strerror or e}")
+        if self.problem:
+            print(f"WARNING: {self.problem}")
+        if not self.ended:
+            print(f"saved {self.path}: {self.rows} rows" if self.rows else f"no picture came: {self.path} was not made")
 
 
 class ProjectorView:
     """`app --projector`: a ProjectorRenderer for the picture size the camera delivers, and what to say about it."""
-    keys, lost = "", None
+    keys = ""
     slow = ("The latency test does not show this delay: no tracker runs there. Close other programs, or calibrate "
             "again with a smaller picture (--width 960 --height 540)")
 
@@ -639,7 +683,7 @@ class ProjectorView:
         r = self.r
         at = "" if r.ball_m is None else f" at x {r.ball_m[0]:.3f} m, y {r.ball_m[1]:.3f} m"
         return [f"{r.status}{at} | " + (f"no marker: {r.reason}" if r.reason else "marker on"),
-                *([self.log.problem] if self.log and self.log.problem else [])]
+                *([f"WARNING: {self.log.problem}"] if self.log and self.log.problem else [])]
 
     def draw(self, picture) -> None:
         if self.r.ball_m is not None:
@@ -655,21 +699,30 @@ class ProjectorView:
             self.log.close()
 
     def made(self):
-        """(file, kind, what is wrong with it) after close, or None."""
-        return (self.log.path, "position_log", self.log.problem) if self.log and self.log.rows else None
+        """(file, kind, why it ends early) after close, or None."""
+        log = self.log
+        return (log.path, "position_log", log.problem if log.ended else None) if log and log.rows else None
+
+    @property
+    def lost(self) -> str | None:
+        """Why what was asked for is not there, or not under its name."""
+        return self.log.problem if self.log else None
 
 
 class G2GView:
     """`app --g2g`: a G2GResponder and the list of the presses it answered. They get into the file `log` at the end.
     Until then `unfinished(log)` holds them: it is replaced as a whole after every press, so a killed program or a full
-    disk loses the last press at most. It goes when the log is complete, and says of itself that it is none."""
-    keys = "r learn the dark level again (LED off, no hand near it)  n count from 1 again (when the film starts)"
+    disk loses the last press at most. It goes when the log is complete, and says of itself that it is none. Key n
+    counts from 1 again; what was before it stays in both files as "before_n", which no evaluation reads: somebody who
+    presses it after the film and not before has not lost the presses of that film."""
+    keys = "r learn the dark level again (LED off, no hand near it)  n count from 1 again (before the film)"
     slow = "The film shows this delay too. Close other programs"
 
     def __init__(self, led_roi, log=None):
         self.r = G2GResponder(led_roi, barcode=True)
         self.log = log
         self.presses: list[dict] = []
+        self.before_n: list[list[dict]] = []
         self._now = None
         self._new, self._held = False, None                   # something to keep? how many presses the checkpoint has
         self.problem = self.lost = None                       # with the last checkpoint, with the log
@@ -691,18 +744,25 @@ class G2GView:
         """The disk only now, with the picture out: the LED has just gone off, and the next press is 0.3 s away."""
         if not (self.log and self._new):
             return
-        self._new, self.problem, part, start = False, None, unfinished(self.log), clock()
+        self._new, said, part, start = False, [], unfinished(self.log), clock()
         try:
             if self._held is None:
                 evidence.refuse_taken(part)
-            evidence.checkpoint(part, evidence.to_json({"unfinished": True, "presses": self.presses}))
-            self._held = len(self.presses)
+            evidence.checkpoint(part, evidence.to_json({"unfinished": True, **self._all()}))
+            self._held = self._count()
         except (OSError, ValueError) as e:
-            self.problem = f"WARNING: the last press is not on the disk: {e}"
+            said.append(f"WARNING: the last press is not in {part.name}: {e}")
         if (took := clock() - start) > SLOW_DISK_S:
-            self.problem = (f"WARNING: the disk needed {1000 * took:.0f} ms for a press, so the answer to the next one "
-                            "may be late: film again with --log on the disk of this computer")
-            print(self.problem)
+            said.append(f"WARNING: the disk needed {1000 * took:.0f} ms for a press, so the answer to the next one "
+                        "may be late: film again with --log on the disk of this computer")
+            print(said[-1])
+        self.problem = ". ".join(said) or None
+
+    def _all(self) -> dict:
+        return {"presses": self.presses, **({"before_n": self.before_n} if self.before_n else {})}
+
+    def _count(self) -> int:
+        return len(self.presses) + sum(map(len, self.before_n))
 
     def _end(self) -> None:
         p, self._now, self._new = self._now, None, True
@@ -721,7 +781,13 @@ class G2GView:
         if k == "r":
             self.r.relearn()
         elif k == "n":
-            self.presses, self._now, self._new = [], None, self._held is not None
+            if self._now is not None:
+                self._end()
+            if self.presses:
+                self.before_n.append(self.presses)
+                print(f"counting from 1 again: the {len(self.presses)} presses until now " + (
+                    "stay in the file as \"before_n\", and `g2g` does not use them" if self.log else "do not count"))
+            self.presses, self._new = [], self._held is not None
 
     def lines(self) -> list[str]:
         r, why = self.r, self._words(self.r.reason or "")
@@ -739,7 +805,8 @@ class G2GView:
 
     def summary(self) -> str:
         n, out = len(self.presses), [i + 1 for i, p in enumerate(self.presses) if not p["counts"]]
-        s = f"{n} presses answered" + (f", not to be counted: {', '.join(map(str, out))}" if out else "")
+        s = f"{n} presses answered" + (f" since the last n, {self._count() - n} before it" if self.before_n else "") + (
+            f", not to be counted: {', '.join(map(str, out))}" if out else "")
         if len(out) > LEFT_OUT_WARN * n:
             s += ". Too many: move the button so that no finger comes near the LED, or the patch away from it"
         return s + " | no tracker runs in this mode: its time per frame is not in this latency"
@@ -749,22 +816,25 @@ class G2GView:
             self._end()
         if not self.log:
             return
-        if self.presses:
-            self.lost = save(self.log, {"presses": self.presses})
+        if self._count():
+            self.lost = f"{self.log} was not written"         # Ctrl-C while it is: then it says where the presses are
+            self.lost = save(self.log, self._all())
         else:                                                 # a file would be in the way of the same command
             print(f"no press was answered: nothing is written to {self.log}")
         if self._held is not None and self.lost:
-            print(f"{unfinished(self.log)} holds {self._held} of the {len(self.presses)} presses")
+            print(f"{unfinished(self.log)} holds {self._held} of the {self._count()} presses")
         elif self._held is not None:
             try:
-                unfinished(self.log).unlink(missing_ok=True)
+                evidence.forget(unfinished(self.log))
             except OSError:                                   # it says of itself that it is no log
                 pass
-        if self.presses and not self.lost:
+        if self.before_n and not self.presses:
+            print("WARNING: no press came after the last n, so this log fits no film: n belongs before the film")
+        elif self.presses and not self.lost:
             print("give it to `g2g --video` with --log")
 
     def made(self):
-        return (self.log, "presses", None) if self.log and self.presses and not self.lost else None
+        return (self.log, "presses", None) if self.log and self._count() and not self.lost else None
 
 
 def session(frames, view, headless: bool, max_frames=None, live: bool = True, rated_fps: float = 0.0):
@@ -825,11 +895,9 @@ def app_main(a) -> int:
         live, visit = a.video is None, Visit(a.run)
         settings = {"webcam": a.webcam, "video": a.video and Path(a.video).name, "display": a.display,
                     "display_pos": a.display_pos, "asked_size": [a.width, a.height]}
-        room_file = a.projector if isinstance(a.projector, str) else (visit.made("room") or [None])[-1]
+        room_file = (visit.made("room") or [None])[-1]
         if a.projector:
-            if room_file is None:
-                raise ValueError("--projector needs the file that `calibrate` wrote, or --run and a visit that has one")
-            a.projector = room_file
+            a.projector = room_file = visit.room("--projector", a.projector if isinstance(a.projector, str) else None)
             if a.tracker not in REGISTRY:
                 raise ValueError(f"unknown tracker {a.tracker!r}; known: {', '.join(sorted(REGISTRY))}")
             ms = 1000 * MOTION_TO_PHOTON_S if a.motion_to_photon_ms is None else a.motion_to_photon_ms
@@ -849,7 +917,7 @@ def app_main(a) -> int:
             if log:
                 evidence.refuse_taken(evidence.manifest_path(path))
             settings.update(webcam=a.webcam, motion_to_photon_ms=ms, motion_to_photon_source=source, tracker=a.tracker,
-                            calibration=origin(a.projector)[0])
+                            calibration_manifest=origin(a.projector)[0])
             try:
                 view = ProjectorView(room, ms / 1000, a.tracker, log)
             except ValueError as e:
@@ -962,9 +1030,10 @@ def without_partner(log: dict, film_t) -> tuple[list[int], list[float]]:
                 _same_press(p, v) for v in x)])
 
 
-def latency_verdict(res: dict, made: int | None = None, log: dict | None = None) -> dict:
+def latency_verdict(res: dict, made: int | None = None, log: dict | None = None, no_log: str | None = None) -> dict:
     """What the film is worth (module docstring), from analyze_video's result, the presses really made and the app's
     log. Plain data, ready for JSON: a number that JSON cannot hold is a word (evidence.tagged), None is not known.
+    no_log: why there is none, if not because it was not given (log_of).
     `reasons`: all that keeps it from being complete, each {"code", "retake": only a new film helps, "text"}. `refused`
     counts all presses without a latency, `silent` those of them that the wall never answered. `met` stays None unless
     the measurement is complete."""
@@ -997,10 +1066,12 @@ def latency_verdict(res: dict, made: int | None = None, log: dict | None = None)
     elif not clock.get("confirmed"):
         because("clock_not_confirmed", "the film's clock is not confirmed: check the rate set on the phone")
     if log is None:
-        because("log_missing", "--log was not given: whether the app said not to count some presses is not known")
+        unknown = "whether the app said not to count some presses is not known"
+        because("no_log_fits" if no_log else "log_missing",
+                f"{unknown}: {no_log}" if no_log else f"--log was not given: {unknown}")
     if why:
         because("log_ambiguous" if why == EVENLY else "log_does_not_fit",
-                f"the log does not fit this film ({why}): nothing was left out", why == EVENLY)
+                f"the log does not fit this film ({why}{_before(log)}): nothing was left out", why == EVENLY)
     if unlogged:
         because("presses_not_in_log", f"the log does not know {len(unlogged)} presses of the film (press "
                 f"{_some(j + 1 for j in unlogged)}): whether the app said not to count them is not known. Was the app "
@@ -1125,18 +1196,33 @@ def lit_picture(path) -> np.ndarray:
     return high
 
 
-def log_of(logs: dict, film_t):
-    """The one of these logs, {path: content}, that belongs to a film with presses at film_t. A visit has several, and
-    the times of the presses tell. None, with a word, if they do not; a film without presses says nothing about them."""
-    fits = [p for p, log in logs.items() if left_out(log, film_t)[1] is None]
-    if len(logs) < 2 or len(fits) == 1:
-        path = (fits or [*logs, None])[0]
-        print(f"log: {path or 'none'}")
-        return path
-    if film_t:
-        print(f"{len(fits) or 'none'} of the logs {', '.join(p.name for p in logs)} fit this film: give the right one "
-              "with --log")
-    return None
+def _before(log: dict) -> str:
+    n = sum(map(len, log.get("before_n", [])))
+    return f"; {n} presses from before the key n are in it and are not used" if n else ""
+
+
+def log_of(logs: dict, film_t) -> tuple[Path | None, str | None]:
+    """The one of a visit's logs, {path: content}, that belongs to a film with presses at film_t, by their times; or
+    None and why not. It must also know LOG_MIN_SHARE of the film's presses: the three of a trial fit three of fifty by
+    chance."""
+    if not logs:
+        return None, None
+    if not len(film_t):
+        return None, "the film shows no press, so nothing tells which log of this visit belongs to it"
+    why = {}
+    for path, log in logs.items():
+        why[path], known = log_shift(log, film_t)[1], len(film_t) - len(without_partner(log, film_t)[0])
+        if not why[path] and known < LOG_MIN_SHARE * len(film_t):
+            why[path] = f"it knows only {known} of the {len(film_t)} presses of the film"
+    fits = [path for path, w in why.items() if not w]
+    if len(fits) == 1:
+        return fits[0], None
+    if fits:
+        return None, (f"{len(fits)} logs of this visit fit this film ({', '.join(p.name for p in fits)}). Give the "
+                      "right one with --log")
+    return None, ("no log of this visit fits this film, " + ", ".join(
+        f"{p.name} ({w}{_before(logs[p])})" for p, w in why.items())
+        + ". Give the right one with --log, or the folder of another visit with --run")
 
 
 def g2g_main(a) -> int:
@@ -1150,7 +1236,7 @@ def g2g_main(a) -> int:
         for path in [a.log] if a.log else visit.made("presses"):
             try:
                 logs[path] = json.loads(Path(path).read_text())
-                [(p["t"] + p["lit_s"], p["counts"]) for p in logs[path]["presses"]]
+                [(p["t"] + p["lit_s"], p["counts"]) for p in logs[path]["presses"]], _before(logs[path])
             except (OSError, ValueError, TypeError, KeyError) as e:
                 raise ValueError(f"cannot read the log {path}: {e!r}") from e
         rois = {"LED": a.led_roi, "wall patch": a.wall_roi}
@@ -1164,13 +1250,17 @@ def g2g_main(a) -> int:
         if made is None and sys.stdin is not None and sys.stdin.isatty():
             reply = input("How many times did you press the button while filming? (Enter: I do not know) ").strip()
             made = int(reply) if reply.isdigit() else None
-        film = evidence.describe(a.video)
+        film = None if a.out is None else evidence.describe(a.video)
         res = video.analyze_video(str(a.video), rois["LED"], rois["wall patch"], capture_fps=a.capture_fps,
                                   exposure_s=None if a.exposure_ms is None else a.exposure_ms / 1000,
                                   transfer=a.transfer, display_hz=a.display_hz)
-        path = log_of(logs, [e["t_event_s"] for e in res["events"] + res["refused"]])
-        link, made_with = origin(path) if path else (None, {})
-        v = latency_verdict(res, made, path and {**logs[path], "changed": link == "mismatch"})
+        path, no_log = (a.log, None) if a.log else log_of(
+            logs, [e["t_event_s"] for e in res["events"] + res["refused"]])
+        if path:
+            print(f"log: {path}")
+        state, made_with = origin(path) if path else (None, {})
+        v = latency_verdict(res, made, path and {**logs[path], "changed": state == "mismatch"}, no_log)
+        fits = path and not (v["log"]["problem"] or v["log"]["film_presses_not_in_it"])
         print("\n".join(latency_lines(v)))
         used = {"led_roi": rois["LED"], "wall_roi": rois["wall patch"], "capture_fps": a.capture_fps,
                 "exposure_ms": a.exposure_ms, "transfer": a.transfer, "display_hz": a.display_hz}
@@ -1178,8 +1268,9 @@ def g2g_main(a) -> int:
             {**v, "made_from": {"film": film, "log": path and evidence.describe(path), **used}}))
         if a.out is not None and not lost:
             visit.record(a.out, "latency", film=film, files={"log": path} if path else {},
-                         calibration=made_with.get("calibration"), log_link=link, log_trial=made_with.get("trial"),
-                         verdict=v["status"], settings={"presses": made, **used})
+                         calibration=made_with.get("calibration") if fits else None, log_manifest=state,
+                         log_trial=made_with.get("trial"), log_fits_film=fits, verdict=v["status"],
+                         settings={"presses": made, **used})
         print(film_line(v, None if lost else a.out, lost))
         if res["reason"] or lost:
             raise Refused(res["reason"] or lost)

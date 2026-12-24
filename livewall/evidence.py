@@ -54,7 +54,7 @@ def write_new(path, data) -> Path:
     whenever all of it is on the disk it stays there, also after Ctrl-C, and the message says where (a note of the
     KeyboardInterrupt)."""
     p, data = Path(path), data.encode("utf-8") if isinstance(data, str) else data
-    part, kept = _passing(p), p.with_name(f"{p.stem}.kept-{secrets.token_hex(3)}{p.suffix}")
+    part, kept = _passing(p), kept_name(p)
     try:
         _save(data, p, part, kept)
     except KeyboardInterrupt as e:                            # at any moment, also while _save deals with a failure
@@ -100,6 +100,12 @@ def _holds(p: Path, data: bytes) -> bool:
         return p.stat().st_size == len(data) and p.read_bytes() == data
     except OSError:
         return False
+
+
+def kept_name(path) -> Path:
+    """A free name beside a taken one, for what cannot be made again."""
+    p = Path(path)
+    return p.with_name(f"{p.stem}.kept-{secrets.token_hex(3)}{p.suffix}")
 
 
 def checkpoint(path, data) -> Path:
@@ -236,6 +242,11 @@ def new_id() -> str:
     return time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + "-" + secrets.token_hex(3)
 
 
+def is_id(text) -> bool:
+    """Does it look like a `new_id`? Another name says something about a person or a place perhaps."""
+    return isinstance(text, str) and re.fullmatch(r"\d{8}T\d{6}-[0-9a-f]{6}", text, re.ASCII) is not None
+
+
 def new_run(root="runs") -> Path:
     """Make and return `root/<session id>`, a new folder for one visit."""
     p = Path(root) / new_id()
@@ -253,7 +264,8 @@ def write_manifest(path, kind: str, *, session: str, trial: str | None = None, c
                    problem: str | None = None, **more) -> Path:
     """Write the manifest of the finished file `path`. kind: "calibration", "position_log", "presses", ...
     calibration: the file it was made with, or its `describe` from before the work. complete=False with `problem`: the
-    file ends early. more: other parts, e.g. film=describe(film)."""
+    file ends early. "complete" is about the file only: a latency result is a complete file also if its verdict is to
+    film again. more: other parts, e.g. film=describe(film)."""
     if calibration is not None and not isinstance(calibration, dict):
         calibration = describe(calibration)
     text = {"format": FORMAT, "version": VERSION, "kind": kind, "session": session, "trial": trial,
@@ -282,7 +294,7 @@ def manifest_of(path) -> dict | None:
     if not ok:
         raise ValueError(f"cannot use {m.name}: not a {FORMAT} of version {VERSION}")
     if text["file"]["sha256"] != now:
-        raise ValueError(f"{Path(path).name} is not the file that {m.name} was written for: it was changed or exchanged")
+        raise ValueError(f"{Path(path).name} is not the file that {m.name} was written for: changed or exchanged")
     return text
 
 

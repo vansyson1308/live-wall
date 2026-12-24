@@ -400,3 +400,10 @@ def test_it_reads_every_row_that_the_app_can_write(tmp_path, ms, room):
 def test_a_log_that_is_not_there_is_said(tmp_path):
     with pytest.raises(ValueError, match="cannot read"):
         poslog.read_log(tmp_path / "none.csv")
+
+
+@pytest.mark.parametrize("name", ["Test-1", "20261224T080000", "20261224T080000-abcde", "x20261224T080000-abcdef", "",
+                                  "20261224T080000-abcdef\n", "20261224T080000-ABCDEF", "\u0662" * 8 + "T080000-abcdef",
+                                  None, 5])
+def test_only_our_own_ids_are_ids(name):
+    assert evidence.is_id(evidence.new_id()) and not evidence.is_id(name)
