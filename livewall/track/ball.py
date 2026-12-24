@@ -39,6 +39,9 @@ legitimately has, and initialises / re-acquires only on candidates that pass the
   ball's learnt colour are read as ball. A candidate recovered from under our light is believed only
   as the continuation of the track (never acquired), and is not used to learn the ball's size or
   colour. Elsewhere, and until the model and the ball's colour are known, the mask is blanked.
+- **a background of the ball's colour** (light wood): hundreds of blobs, or one as large as the picture. Their number
+  and the size of their boxes are counted before any is measured. Beyond a limit (`_unsuitable`) the ball is not
+  looked for: `refused` says why, and what was known of its motion is not shown any more, not even as a coast.
 
 Acquisition, one rule: a track searches its gate with relaxed shape priors (paler candidates only
 while it is live, i.e. fewer than `max_coast` misses); whenever its prediction is not shown (see
@@ -73,6 +76,8 @@ from livewall.track.base import Detection
 from livewall.track.unproject import ProjectionModel
 
 _K3 = np.ones((3, 3), np.uint8)
+_AROUND_PX = 30               # what a ball-coloured thing costs beside its box: as much as if it were so much wider and higher
+WALL_REFUSED = "the background has the ball's colour (a wooden, yellow, orange or red wall, or many such spots?)"
 
 
 @dataclass
@@ -367,6 +372,7 @@ class BallTracker:
         self.pm = ProjectionModel()
         self.ball_bgr = None           # learned gain-normalised colour of the ball seen in clean views
         self._proj = None
+        self.refused = None            # why the ball was not looked for in the last picture (`_unsuitable`)
 
     # ------------------------------------------------------------------ priors
     def _diam(self):
@@ -439,9 +445,11 @@ class BallTracker:
 
     def _date_blobs(self, blobs, t):
         """Carry each blob's `born` time over from the same blob (place and size) of the last frame."""
+        at = np.array([p.centre for p in self.prev_all]).reshape(-1, 2)
         for c in blobs:
             same = max(2.0, 0.25 * c.width)
-            c.born = next((p.born for p in self.prev_all if np.linalg.norm(p.centre - c.centre) < same
+            near = np.flatnonzero((np.abs(at - c.centre) <= same).all(1))      # of hundreds on a wooden wall, a few
+            c.born = next((p.born for p in (self.prev_all[i] for i in near) if np.linalg.norm(p.centre - c.centre) < same
                            and abs(p.area - c.area) <= 0.25 * c.area), t)
 
     def _stood_beside(self, c: Candidate) -> bool:
@@ -490,6 +498,14 @@ class BallTracker:
         return c.width > 1.6 * D or c.area > np.pi * (D / 2) ** 2 * 3 + D * max(c.length - c.width, 0)
 
     # ------------------------------------------------------------------ detection
+    def _unsuitable(self, w, h, size) -> bool:
+        """Is the background of the ball's colour? From the widths and heights (px) of the ball-coloured things, before
+        any of them is measured: they are too much work if their boxes are together larger than the picture, `size` px.
+        One thing alone never is, however large, unless it is the wall. The grain of wood is hundreds, or boxes inside
+        boxes. A wall that was refused must be clearly better, else the answer would change from frame to frame."""
+        work = int(((w + _AROUND_PX) * (h + _AROUND_PX)).sum())
+        return work > (0.8 if self.refused else 1.0) * size
+
     def _candidates(self, image, proj_mask, g, patch=None):
         """Colour components of the camera image. What we projected is blanked, except inside `patch`
         (x0, y0, BGR: the gate around the prediction, with our own light explained away)."""
@@ -507,6 +523,10 @@ class BallTracker:
         n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
         sat = hsv[..., 1]
         cands, big = [], []
+        seen = st[1:][st[1:, cv2.CC_STAT_AREA] >= self.min_area].astype(np.int64)
+        self.refused = WALL_REFUSED if self._unsuitable(seen[:, 2], seen[:, 3], m.size) else None
+        if self.refused:
+            return hsv, m, cands, big
         for i in range(1, n):
             x, y, w, h, a = st[i]
             if a < self.min_area:
@@ -666,6 +686,9 @@ class BallTracker:
                 image = raw.copy()
                 image[y0:y0 + bgr.shape[0], x0:x0 + bgr.shape[1]] = bgr
         hsv, cmask, cands, big = self._candidates(image, proj_mask, g, patch)
+        if self.refused:                 # nothing is known of the ball, a prediction included: the track is not live
+            self.misses = max(self.misses, self.max_coast)
+            return self._coast(t)
         self._date_blobs(cands + big, t)
 
         # One rule for acquiring and re-acquiring. A track looks in its gate with relaxed shape priors

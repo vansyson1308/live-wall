@@ -64,7 +64,7 @@ import math
 import os
 import sys
 import time
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
@@ -282,14 +282,15 @@ class Pipeline:
             self.tracker.reset()
         self.live = LiveKinematics(max_gap_s=self.max_gap_s)
         self.overlay = Overlay(self.wall.to_img, gap_s=self.trail_gap_s)
-        self.shown_m = None
+        self.shown_m = self.refused = None    # refused: why the tracker does not look for the ball in this picture
         self.status = ""
 
     def step(self, t: float, frame: np.ndarray, mode: str = "throw") -> np.ndarray:
         out = frame.copy()
-        self.shown_m = None
+        self.shown_m = self.refused = None
         if mode == "throw":
             det = self.tracker.update(frame, t, None)
+            self.refused = getattr(self.tracker, "refused", None)
             shown_v = None
             if det is not None:
                 self.shown_m = self.wall.to_world(np.asarray(det.px, float)[None])[0]
@@ -300,6 +301,8 @@ class Pipeline:
                 self.overlay.end_run(t)       # nothing shown: no arrow, no line across the miss
             self.status = ("no ball" if det is None else
                            "ball (coasting)" if getattr(det, "predicted", False) else "ball")
+            if self.refused:
+                self.status += ": " + self.refused.split(" (")[0]
             self.overlay.draw(out)
             if self.scale_tag:
                 _tag(out, self.scale_tag)
@@ -392,8 +395,8 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
     until each frame's own timestamp (recorded clips only; never for a live camera, which waits 1 ms).
 
     Returns {"frames": n, "out_frames": [...], "frame_ms": [...], "submit_ms": [...] (live window
-    mode), "display_fps", "n_shown": frames with a shown ball position, "shown": per-frame (x, y)
-    metres or None (only when frames are kept), "mode"}.
+    mode), "display_fps", "n_shown": frames with a shown ball position, "refused": in how many frames the
+    ball was not looked for, by reason, "shown": per-frame (x, y) metres or None (only when frames are kept), "mode"}.
     """
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
@@ -410,6 +413,7 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
     recent_submit = deque(maxlen=HUD_FRAMES)
     shown_at = deque(maxlen=HUD_FRAMES)
     n = n_shown = 0
+    refused = Counter()
     pipe = size = None
     t_src0 = t_wall0 = None
     seen_visible = False
@@ -443,6 +447,8 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
             recent.append(ms)
             n += 1
             n_shown += pipe.shown_m is not None
+            if pipe.refused:
+                refused[pipe.refused] += 1
             if keep:
                 out_frames.append(out)
                 shown.append(None if pipe.shown_m is None else (float(pipe.shown_m[0]), float(pipe.shown_m[1])))
@@ -482,7 +488,7 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
         if not headless:
             _close_window(window)
     return {"frames": n, "out_frames": out_frames, "frame_ms": frame_ms, "submit_ms": submit_ms,
-            "display_fps": None if headless else display_fps(shown_at), "n_shown": n_shown,
+            "display_fps": None if headless else display_fps(shown_at), "n_shown": n_shown, "refused": refused,
             "shown": shown, "mode": st.mode}
 
 
@@ -505,6 +511,8 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
 # In front of a wall of the ball's colour there is no marker. The ring would cut a disc out of that wall that looks
 # like a ball, and the tracker's memory of that wall takes in our light: with the ball gone, a marker stayed on it.
 # The ball's colour is all that the tracker takes for it, so this holds for yellow paint, wood and an open hand too.
+# Nor is there one from before: a ball that is not seen for a frame or two is predicted, but once what was seen is
+# rejected, here or by the tracker (`refused`: the whole background has the ball's colour), it must be measured again.
 #
 # Feedback (SPEC 4.3). The camera sees our light. What it sees in the frame taken at t is not the frame we
 # are drawing now but the one that was on the wall at t: a frame drawn from the camera frame of time t0
@@ -573,6 +581,7 @@ class ProjectorRenderer:
         self.status, self.reason = "no frame", "no camera frame yet"
         self.stage_ms = dict.fromkeys(("mask", "track", "predict", "draw"), 0.0)
         self._follows = False                                 # did the tracker report a ball in the last frame?
+        self._rejected: str | None = None                     # why there is no marker until a position is measured again
 
     # -- one frame
     def render(self, t: float, camera_frame) -> np.ndarray:
@@ -591,7 +600,7 @@ class ProjectorRenderer:
             c1 = time.perf_counter()
             det = self.tracker.update(camera_frame, t, mask)
             c2 = time.perf_counter()
-            self._follows = det is not None
+            self._follows, problem = det is not None, getattr(self.tracker, "refused", None)
             if det is None:
                 self.status = "no ball"
             elif getattr(det, "predicted", False):
@@ -606,10 +615,12 @@ class ProjectorRenderer:
                 else:
                     self.ball_m = self.cam.to_world(px[None])[0]
                     self.predictor.push(t, self.ball_m)
+                    self._rejected = None
+            self._rejected = problem or self._rejected
         else:
             c1 = c2 = time.perf_counter()
             self.status = "no frame"
-        p = self.predictor.predict(t + self.motion_to_photon_s)
+        p = None if self._rejected else self.predictor.predict(t + self.motion_to_photon_s)
         c3 = time.perf_counter()
         ring = None if p is None else self._draw_ring(out, p)
         if ring is not None:
@@ -618,7 +629,7 @@ class ProjectorRenderer:
             self.reason = "the ball will be outside the projector picture"
         else:
             self.reason = problem or ("no ball in the camera image" if self.status == "no ball"
-                                      else self.predictor.reason)
+                                      else self._rejected or self.predictor.reason)
         self._light.drawn(t + self.motion_to_photon_s, ring)
         c4 = time.perf_counter()
         self.stage_ms = {"mask": (c1 - c0) * 1e3, "track": (c2 - c1) * 1e3, "predict": (c3 - c2) * 1e3,
@@ -1251,6 +1262,7 @@ def _cli_run(a, cal) -> int:
         timing += f" | display {res['display_fps']:.1f} fps"
     if live:
         timing += f" | {camera_line(seen)}"
-    print(f"livewall app: {res['frames']} frames | {timing} | ball shown on {res['n_shown']} frames "
+    refused = "".join(f" | not looked for on {n} frames: {why}" for why, n in res["refused"].items())
+    print(f"livewall app: {res['frames']} frames | {timing} | ball shown on {res['n_shown']} frames{refused} "
           f"| no video kept")
     return 0
