@@ -22,6 +22,9 @@ dev = ["pytest>=7"]
 [tool.setuptools.packages.find]
 include = ["livewall*"]
 
+[tool.setuptools.package-data]
+"livewall.replay" = ["font/*", "example/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
