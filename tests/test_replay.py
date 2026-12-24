@@ -4,6 +4,7 @@ import ast
 import json
 import math
 import random
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -31,13 +32,14 @@ def throw():
     return timeline.load(LOG, ROOM)
 
 
-def _log(path, rows, calibration="room.json", fps=60):
-    """A log by the real writer. rows: (time in frames, (x, y) or a status that has no position)."""
+def _log(path, rows, calibration="room.json", fps=60, waited=0.006):
+    """A log by the real writer. rows: (time in frames, (x, y) or a status that has no position). waited None: as
+    `app --video` writes it."""
     log = hardware.PositionLog(path, 60, "assumed", calibration)
     for k, what in rows:
         ball = what if isinstance(what, tuple) else None
         r = SimpleNamespace(status="ball" if ball else what, ball_m=ball, marker_m=None, reason="none")
-        log.add(k / fps, r, 0.006)
+        log.add(k / fps, r, waited)
     log.close()
     return path
 
@@ -110,10 +112,46 @@ def test_a_picture_that_came_twice_is_no_gap(tmp_path):
     assert t.runs == ((0, 41),) and t.at(19 / 60 + 0.001).row == 20 and "time not after" in t.v_why[20]
 
 
-def test_a_slow_camera_has_longer_steps(tmp_path):
-    t = _trial(tmp_path, [(k, (0.02 * k, 0.5)) for k in range(30) if k != 15], fps=15)
-    assert t.runs == ((0, 15), (15, 29)) and t.frame_s == pytest.approx(1 / 15, abs=1e-3)
-    assert t.v[14] == pytest.approx([0.3, 0], abs=1e-2)
+@pytest.mark.parametrize("fps", [25, 30])
+def test_a_slow_camera_has_longer_steps(tmp_path, fps):
+    t = _trial(tmp_path, [(k, (0.02 * k, 0.5)) for k in range(30) if k != 15], fps=fps)
+    assert t.runs == ((0, 15), (15, 29)) and t.frame_s == pytest.approx(1 / fps, abs=1e-4)
+    assert t.v[14] == pytest.approx([0.02 * fps, 0], abs=1e-2)
+
+
+@pytest.mark.parametrize("before", [0.1, 0.2, 1.3])
+@pytest.mark.parametrize("status", ["no ball", "ball (coasting)"])
+def test_a_slow_time_without_a_ball_does_not_hide_a_gap_in_the_throw(tmp_path, before, status):
+    """60 slow rows, then a throw at 60 fps, of which 8 pictures round the top never came."""
+    begin = 60 * before * 60                                                    # in frames
+    throw = [(begin + k, (0.4 + 2.2 * k / 60, 0.4 + 4.1 * k / 60 - 4.905 * (k / 60) ** 2)) for k in range(48)]
+    t = _trial(tmp_path, [(k * before * 60, status) for k in range(60)] + throw[:20] + throw[28:])
+    assert t.runs == ((60, 80), (80, 100)) and t.frame_s == pytest.approx(1 / 60, abs=1e-3)
+    hole = t.at((begin + 24) / 60)
+    assert hole.xy_m is None and hole.why == timeline.OLD
+    assert t.v_why[79] is None and all(t.v_why[80:88])                          # the warm-up again: nothing from across
+
+
+@pytest.mark.parametrize("ms, one_run", [(49, True), (52, False)])
+def test_no_step_inside_a_run_is_longer_than_50_ms(tmp_path, ms, one_run):
+    """At 30 fps 1.5 intervals are 50 ms, at 25 fps they would be 60."""
+    late = 40 * 19 + ms
+    rows = [(40 * k, (0.01 * k, 0.5)) for k in range(20)] + [(late + 40 * k, (0.2 + 0.01 * k, 0.5)) for k in range(20)]
+    t = _trial(tmp_path, rows, fps=1000)
+    assert t.runs == (((0, 40),) if one_run else ((0, 20), (20, 40)))
+    assert max(t.until[i] - t.t[i] for a, b in t.runs for i in range(a, b)) <= timeline.MAX_STEP_S + 1e-9
+
+
+@pytest.mark.parametrize("step, said", [(0.5, "2"), (1.3, "0,8"), (1 / 15, "15"), (1 / 24, "24")])
+@pytest.mark.parametrize("missing", [1, 2])
+def test_too_few_pictures_a_second_are_refused_with_the_number(tmp_path, capsys, step, said, missing):
+    """Also if there is no ball in every second picture."""
+    rows = [(60 * step * k, (0.01 * k, 0.5) if k % missing == 0 else "no ball") for k in range(40)]
+    f = _log(tmp_path / "p.csv", rows)
+    with pytest.raises(timeline.NotEnough, match="pictures a second") as e:
+        timeline.load(f, ROOM)
+    assert e.value.vi == f"Máy chỉ kịp {said} hình mỗi giây, cần ít nhất 25"
+    assert _run("--log", f, "--calib", ROOM, "--png", tmp_path) == 1
 
 
 def test_the_replay_starts_shortly_before_the_ball_is_seen(tmp_path):
@@ -158,6 +196,24 @@ def test_the_calibration_must_not_be_another_one(tmp_path):
         timeline.load(old, ROOM)                                                # no manifest, but its own words tell
     fits = _log(tmp_path / "fits.csv", _roll(0, 30), calibration=f"room.json made {room['made']}")
     assert timeline.load(fits, ROOM).link == "unverified" and timeline.load(LOG, ROOM).link == "verified"
+
+
+@pytest.mark.parametrize("harm", ["log changed", "manifest broken", "manifest of something else"])
+def test_changed_files_are_not_called_another_calibration(tmp_path, capsys, harm):
+    f = _log(tmp_path / "p.csv", _roll(0, 30))
+    m = evidence.write_manifest(f, "position_log", session="s", calibration=ROOM)
+    assert timeline.load(f, ROOM).link == "verified"
+    if harm == "log changed":
+        f.write_bytes(f.read_bytes().replace(b"0.2900", b"0.2800"))
+    else:
+        m.write_text("{half a" if harm == "manifest broken" else "{}")
+    with pytest.raises(timeline.Damaged) as e:
+        timeline.load(f, ROOM)
+    assert e.value.vi == "Bản ghi hoặc tệp mô tả đi kèm đã bị thay đổi hoặc hỏng" and not glyphs.missing(e.value.vi)
+    assert _run("--log", f, "--calib", ROOM, "--png", tmp_path) == 2
+    err = capsys.readouterr().err
+    assert m.name in err and "calibration" not in err
+    np.testing.assert_array_equal(cv2.imread(str(tmp_path / "replay_refused.png")), draw.refusal(e.value.vi))
 
 
 @pytest.mark.parametrize("change, ok", [({}, True), ({"marks_m": [[0, 0]] * 4}, False), ({"marks_m": "3 x 1.5"}, False),
@@ -338,6 +394,12 @@ def test_no_text_is_cut_and_the_frame_is_round_the_middle(throw, size):
     assert (right - left) / (bottom - top) == pytest.approx(2)
 
 
+def test_the_labels_below_the_diagram_do_not_touch():
+    for what in (draw.SYNTHETIC, draw.VIDEO):                          # right, on the line of the width
+        assert 1280 - 24 - glyphs.width(what, 28) > 640 + glyphs.width("9,75 m", 28) / 2 + 20
+    assert 40 + 80 + glyphs.width(draw.MEASURED, 28) < 640 - 40 and 640 + 24 + glyphs.width(draw.GUESSED, 28) <= 1280 - 24
+
+
 def test_the_marker_is_shown_only_when_asked_at_its_own_time_and_in_another_shape(throw):
     rows, s = read_log(LOG), throw.at(1.3)
     assert s.markers == (rows.marker_t <= 1.3).sum() < np.isfinite(rows.marker_t[rows.t <= 1.3]).sum()
@@ -349,12 +411,32 @@ def test_the_marker_is_shown_only_when_asked_at_its_own_time_and_in_another_shap
 
 
 def test_only_synthetic_data_is_called_synthetic(throw, tmp_path):
-    room = {k: v for k, v in json.loads(ROOM.read_text()).items() if k != "synthetic"}
-    f = evidence.write_new(tmp_path / "room.json", json.dumps(room))
-    real = timeline.make_trial(read_log(LOG), hardware.read_room(f))
+    real = timeline.make_trial(read_log(LOG), _real_room(tmp_path))
     a, b = (draw.diagram(t, t.at(1.0)) for t in (throw, real))
-    assert a[612:660, 850:].any() and not b[612:660, 850:].any()
+    assert a[612:660, 850:].any() and not b[612:660, 700:].any()
     np.testing.assert_array_equal(a[:600], b[:600])
+
+
+def _real_room(tmp_path):
+    room = {k: v for k, v in json.loads(ROOM.read_text()).items() if k != "synthetic"}
+    return hardware.read_room(evidence.write_new(tmp_path / "real.json", json.dumps(room)))
+
+
+def test_a_log_of_a_film_is_called_that(tmp_path, capsys):
+    """`app --video` writes no waits. A session has them, but not in the first row and not in every one."""
+    rows, ball = _roll(0, 30), SimpleNamespace(status="ball", ball_m=(0.3, 0.5), marker_m=None, reason="none")
+    film = _log(tmp_path / "film.csv", rows, waited=None)
+    log = hardware.PositionLog(tmp_path / "live.csv", 60, "assumed", "room.json")
+    for k in range(31):
+        log.add(k / 60, ball, 0.005 if k == 17 else None)
+    log.close()
+    room = _real_room(tmp_path)
+    a, b = (timeline.make_trial(read_log(f), room) for f in (film, tmp_path / "live.csv"))
+    assert a.video and not b.video and (draw.origin(a), draw.origin(b)) == ("Dữ liệu từ video", "")
+    a, b = (draw.diagram(t, t.at(0.3))[612:660, 700:] for t in (a, b))
+    assert a.any() and not b.any()
+    assert _run("--log", film, "--calib", tmp_path / "real.json", "--png", tmp_path) == 0
+    assert "FROM A VIDEO" in capsys.readouterr().out
 
 
 def test_all_words_of_the_picture_have_letters():
@@ -541,6 +623,18 @@ def test_a_second_receiver_is_told_in_every_turn(throw, monkeypatch, tmp_path):
     assert max(np.diff(times)) < 0.05 and times[-1] > 13.9 and len(told) > len(d.shown[command.OPERATOR])
     assert {p.running(100 + t) for t, p, _ in told if t < 1} == {False} and told[-1][1].ended(114)
     assert {dark for t, _, dark in told if t > 3.1} == {True}
+
+
+def test_the_operator_and_the_class_read_the_same_time(throw):
+    for t in (throw.start_s, 1.234, throw.end_s):
+        p = playback.begin(throw.start_s, throw.end_s).seek(t, 0)
+        said = re.search(r"([\d.]+) s of ([\d.]+) s \(in the log ([\d.]+) s\)", command.status("x", p, 0, False, throw))
+        img, clock = draw.diagram(throw, throw.at(t)), np.zeros((720, 1280, 3), np.uint8)
+        text = f"{said[1]} s".replace(".", ",")
+        glyphs.put(clock, text, (1280 - 24 - glyphs.width(text, 46), 78), 46, draw.WHITE)
+        np.testing.assert_array_equal(img[:100, 1000:], clock[:100, 1000:])
+        assert float(said[2]) == pytest.approx(throw.end_s - throw.start_s, abs=0.006)
+        assert float(said[3]) == pytest.approx(t, abs=0.006)
 
 
 def test_keys_of_windows_and_x11():

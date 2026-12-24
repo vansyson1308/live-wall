@@ -5,13 +5,14 @@
 
 Source time is `picture_time_s` of the log: seconds from the first picture. Nothing here knows how fast it is played.
 
-What was measured. Only a row with status "ball" has a position. An unbroken run is a row of such rows, each at most
-GAP_STEPS normal intervals after the one before (the normal interval, `frame_s`, is the median step of the log). So one
-picture that is missing, or one without a measured ball, ends the run: no line joins two runs and nothing is filled in.
-At 60 fps that is a step of more than 25 ms.
+What was measured. Only a row with status "ball" has a position. The normal interval, `frame_s`, is the median step from
+one such row to the next row, if that has a ball too: how slow the app was without a ball says nothing about the throw.
+An unbroken run is a row of measurements, each at most GAP_STEPS normal intervals and never more than MAX_STEP_S after
+the one before. So one picture that is missing, or one without a measured ball, ends the run: no line joins two runs and
+nothing is filled in. At 60 fps that is a step of more than 25 ms.
 
-How long a measurement stands. Inside a run until the next row, so for GAP_STEPS normal intervals at most. At the end of
-a run for one normal interval, and not past the next row. After that State has no position, but a reason. The position
+How long a measurement stands. Inside a run until the next row, so for MAX_STEP_S at most. At the end of a run for one
+normal interval, and not past the next row. After that State has no position, but a reason. The position
 is the measured one, not one between two rows: a cursor moves in steps of the camera's pictures, also in slow motion.
 
 Velocity. LiveKinematics gets the measured rows of the log with their own times, and is reset at the start of every run.
@@ -21,8 +22,13 @@ second of the real throw. The speed of the replay is not known here and cannot c
 The marked rectangle (`rect`) is the one of the 4 tape marks of the calibration, for the diagram. It is inside the
 projected picture and does not say where the picture is: that is spatial.py.
 
-A Trial is refused if the log names another calibration, and has `link` "unverified" if nobody can say. It is
-NotEnough if there is no run of MIN_RUN measurements: too few for any velocity, and no path to look at.
+NotEnough: the log names another calibration (`link` is "unverified" if nobody can say). It has no run of MIN_RUN
+measurements: too few for any velocity, and no path to look at. Or its normal interval is above SLOW_S: then the path
+between two measurements is a guess. Damaged: the log is not the one that its manifest was written for, or that manifest
+cannot be used.
+
+`video`: no row says how long the app waited for its picture, as only `app --video` writes it. Such a log comes from a
+film and not from a session at the wall. It can be shown, and the picture says what it is.
 """
 from __future__ import annotations
 
@@ -35,12 +41,14 @@ from pathlib import Path
 import numpy as np
 
 from livewall import hardware
-from livewall.evidence import calibration_link
+from livewall.evidence import calibration_link, manifest_of
 from livewall.kinematics import LiveKinematics
 from livewall.poslog import PositionRows, read_log
 from livewall.projector import MAX_COORD_M
 
 GAP_STEPS = 1.5              # one missing picture makes 2; a camera's jitter does not reach half an interval
+MAX_STEP_S = 0.050           # whatever is normal for the log: a ball at 3 m/s flies 15 cm in this time
+SLOW_S = 0.040               # to the millisecond: at least 25 pictures a second
 MIN_RUN = LiveKinematics().window
 LEAD_S = 0.5                 # the replay starts this long before the first measurement, if the log does
 OLD = "the last measurement is too old"
@@ -53,6 +61,10 @@ class NotEnough(ValueError):
     def __init__(self, text: str, vi: str):
         super().__init__(text)
         self.vi = vi
+
+
+class Damaged(NotEnough):
+    """The log or its manifest is not as it was written: a fault of the files, not a throw that was measured badly."""
 
 
 @dataclass(frozen=True)
@@ -87,6 +99,7 @@ class Trial:
     link: str                                     # "verified" or "unverified": does the calibration belong to the log?
     link_why: str
     synthetic: bool                               # the room file says that no camera was used
+    video: bool                                   # the pictures came from a film, not from a camera at the wall
 
     def at(self, t: float) -> State:
         t = float(t)
@@ -112,6 +125,10 @@ class Trial:
 def load(log, calib) -> Trial:
     """The Trial of a position log and the calibration it was made with."""
     room, log = hardware.read_room(calib), Path(log)
+    try:
+        manifest_of(log)                                      # calibration_link calls these files a mismatch too
+    except ValueError as e:
+        raise Damaged(str(e), "Bản ghi hoặc tệp mô tả đi kèm đã bị thay đổi hoặc hỏng") from e
     link = calibration_link(log, calib)
     if link[0] != "mismatch" and log.stat().st_size < 1000 \
             and log.read_bytes().strip() in (b"", ",".join(hardware.LOG_COLUMNS).encode()):
@@ -134,11 +151,17 @@ def make_trial(rows: PositionRows, room: dict, link=("unverified", "nobody said 
         raise NotEnough("no row of the log has a measured position", "Không đo được vị trí nào của bóng")
     if np.nanmax(np.abs(xy)) > MAX_COORD_M:
         raise ValueError(f"a position more than {MAX_COORD_M:g} m away: these are not wall metres")
-    steps = np.diff(t)
+    steps, both = np.diff(t), ball[:-1] & ball[1:]
     if not (steps > 0).any():
         raise NotEnough("all rows of the log have the same time", "Bản ghi quá ngắn")
-    frame_s = float(np.median(steps[steps > 0]))
-    joined = ball[:-1] & ball[1:] & (steps <= GAP_STEPS * frame_s + 1e-9)
+    normal = steps[both & (steps > 0)]
+    frame_s = float(np.median(normal if len(normal) else steps[steps > 0]))
+    if round(frame_s, 3) > SLOW_S:
+        fps = round(1 / frame_s, 1)
+        raise NotEnough(f"only {fps:g} pictures a second while the ball was seen, {1 / SLOW_S:.0f} are needed: was the "
+                        "computer busy with something else?",
+                        f"Máy chỉ kịp {fps:g} hình mỗi giây, cần ít nhất {1 / SLOW_S:.0f}".replace(".", ","))
+    joined = both & (steps <= min(GAP_STEPS * frame_s, MAX_STEP_S) + 1e-9)
     first, last = ball & ~np.r_[False, joined], ball & ~np.r_[joined, False]
     runs = tuple(zip(np.flatnonzero(first).tolist(), (np.flatnonzero(last) + 1).tolist()))
     longest = max(b - a for a, b in runs)
@@ -148,7 +171,7 @@ def make_trial(rows: PositionRows, room: dict, link=("unverified", "nobody said 
     until = np.r_[t[1:], np.inf]
     until[last] = np.minimum(until[last], t[last] + frame_s)
     until[~ball] = t[~ball]
-    v, v_why = _velocities(t, xy, runs, frame_s)
+    v, v_why = _velocities(t, xy, runs)
     due = np.isfinite(rows.marker_t)
     seen = np.flatnonzero(ball)
     for a in (arrays := (t, xy, until, v, np.array(rows.marker_t[due]), np.array(rows.marker_xy[due]))):
@@ -157,13 +180,14 @@ def make_trial(rows: PositionRows, room: dict, link=("unverified", "nobody said 
     return Trial(t=t, xy=xy, status=tuple(rows.status), until=until, runs=runs, v=v, v_why=v_why, marker_t=marker_t,
                  marker_xy=marker_xy, frame_s=frame_s, rect=_rect(room),
                  start_s=max(float(t[0]), float(t[seen[0]]) - LEAD_S), end_s=float(until[seen[-1]]),
-                 link=link[0], link_why=link[1], synthetic=bool(room.get("synthetic")))
+                 link=link[0], link_why=link[1], synthetic=bool(room.get("synthetic")),
+                 video=not np.isfinite(rows.waited_ms).any())
 
 
-def _velocities(t, xy, runs, frame_s):
+def _velocities(t, xy, runs):
     """LiveKinematics on the measured rows, reset at every run: (n x 2 m/s, why there is none for each row)."""
     v, why = np.full(xy.shape, np.nan), ["no measured position"] * len(t)
-    live = LiveKinematics(max_gap_s=max(0.05, GAP_STEPS * frame_s + 1e-6))      # inside a run it sees no gap of its own
+    live = LiveKinematics(max_gap_s=MAX_STEP_S + 1e-6)                          # inside a run it sees no gap of its own
     for a, b in runs:
         live.reset()
         for i in range(a, b):

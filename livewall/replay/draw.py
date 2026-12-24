@@ -14,7 +14,8 @@ edge; the picture says that the ball is outside.
 
 What is measured is a thick unbroken yellow line, with nothing where nothing was measured, and a white ring with a dot
 at the measurement that stands now. Predictions of the live marker (Options.marker, for the operator who looks for a
-fault) are hollow diamonds without a line. So shape tells them apart, not only colour.
+fault) are hollow diamonds without a line. So shape tells them apart, not only colour. Data that was calculated, or that
+comes from a film, is called that in every picture.
 
 Letters are at least 28 px high in a picture of 720: 8 cm in a projected picture of 3.7 x 2.1 m, 1/70 of a distance of
 6 m.
@@ -34,11 +35,11 @@ SIZE = PROJ_W, PROJ_H
 AREA = 0.75, 0.667           # of the picture for the rectangle of the marks: the rest is room for a higher throw
 WHITE, GREY, PATH, GUESS = (255, 255, 255), (200, 200, 200), (0, 225, 255), (255, 190, 90)      # BGR
 SUB = 4                      # cv2 takes positions in 1/16 px
-TITLE, SYNTHETIC = "Sơ đồ", "Dữ liệu mô phỏng"
-MEASURED, GUESSED = "Đường bóng đo được", "Dự đoán, không phải đo"
+TITLE, SYNTHETIC, VIDEO = "Sơ đồ", "Dữ liệu mô phỏng", "Dữ liệu từ video"
+MEASURED, GUESSED = "Đường bóng đo được", "Dự đoán, không phải số đo"
 NOT_YET, LOST, OUTSIDE = "Chưa thấy bóng", "Không đo được bóng", "Bóng ở ngoài hình"
 NOT_ENOUGH = "Chưa đủ dữ liệu"
-TEXTS = TITLE, SYNTHETIC, MEASURED, GUESSED, NOT_YET, LOST, OUTSIDE, NOT_ENOUGH, "0123456789,- s m"
+TEXTS = TITLE, SYNTHETIC, VIDEO, MEASURED, GUESSED, NOT_YET, LOST, OUTSIDE, NOT_ENOUGH, "0123456789,- s m"
 
 
 @dataclass(frozen=True)
@@ -85,12 +86,17 @@ def diagram(trial: Trial, state: State, options: Options = Options(), size=SIZE)
     cv2.line(img, (round(x), round(y - 13 * s)), (round(x + 60 * s), round(y - 13 * s)), PATH, _px(10 * s), cv2.LINE_AA)
     glyphs.put(img, MEASURED, (x + 80 * s, y), small, WHITE)
     if options.marker:
-        x = W / 2 + 30 * s
+        x = W / 2
         _diamond(img, (x, y - 14 * s), 11 * s, s)
         glyphs.put(img, GUESSED, (x + 24 * s, y), small, WHITE)
-    if trial.synthetic:
-        glyphs.put(img, SYNTHETIC, (W - 24 * s - glyphs.width(SYNTHETIC, small), H - 72 * s), small, WHITE)
+    what = origin(trial)
+    glyphs.put(img, what, (W - 24 * s - glyphs.width(what, small), H - 72 * s), small, WHITE)
     return img
+
+
+def origin(trial: Trial) -> str:
+    """What the class must know about data that no camera measured at the wall, "" for a real session."""
+    return SYNTHETIC if trial.synthetic else VIDEO if trial.video else ""
 
 
 def layout(trial: Trial, size=SIZE):
