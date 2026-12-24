@@ -482,7 +482,7 @@ class Visit:
         try:
             evidence.write_manifest(
                 path, kind, session=self.session, trial=self.trial, started_utc=self.started, complete=problem is None,
-                problem=problem and problem.replace(str(path), Path(path).name), versions=versions(), **more,
+                problem=problem and problem.replace(f"{Path(path).parent}{os.sep}", ""), versions=versions(), **more,
                 **{k: evidence.describe(p) for k, p in (files or {}).items()})
         except Exception as e:                                # whatever it is: the file itself is there and stays
             print(f"WARNING: no manifest was written, so {path} is unverified: {e}")

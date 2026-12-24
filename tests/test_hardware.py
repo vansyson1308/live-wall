@@ -1879,6 +1879,9 @@ def test_a_name_that_somebody_gave_a_folder_is_not_in_the_manifests(visit):
     assert len(text) == 3 and not any("Somebody" in t for t in text)
     session, = {json.loads(t)["session"] for t in text}                     # one visit, and it can be told
     assert evidence.is_id(session)
+    (d / "x.csv").write_text("rows")
+    hardware.Visit(str(d)).record(d / "x.csv", "position_log", f"a program made {d / 'y.csv'}: {d / 'x.csv'} ends")
+    assert evidence.manifest_of(d / "x.csv")["problem"] == "a program made y.csv: x.csv ends"
     (d / "a.json.manifest.json").write_text('{"session": "Somebody"}')
     (d / "b.json.manifest.json").write_text("[]")
     assert hardware.Visit(str(d)).session == session
