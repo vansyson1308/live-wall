@@ -1143,6 +1143,16 @@ def test_two_presses_that_are_not_the_same_stay_a_contradiction(contradiction):
     assert [r["code"] for r in v["reasons"]] == ["presses_not_in_log", "log_press_not_in_film"]
 
 
+@pytest.mark.parametrize("late_s, alone", [(0.5, []), (1.5, [20])])
+def test_a_press_that_nothing_answered_goes_with_a_log_press_within_a_second(late_s, alone):
+    """Later than that it is another press, which the film does not show."""
+    film = [t + 3.0 * (k > 20) for k, t in enumerate(UNEVEN[:50])]                          # time enough after press 21
+    log = _log(film)
+    log["presses"][20]["t"] += late_s
+    unlogged, unfilmed = hardware.without_partner(log, film, [None if k == 20 else 50.0 for k in range(50)])
+    assert unlogged == alone and unfilmed == pytest.approx([film[20] + late_s] * len(alone), abs=0.06)
+
+
 def test_presses_so_short_that_one_picture_has_them():
     """A tap of 30 ms and a webcam with 30 pictures a second: the log's time can also be a little before the film's."""
     res, log = _clean()
