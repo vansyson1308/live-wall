@@ -44,14 +44,15 @@ FAREWELL = 3                     # packets with `end`: one may get lost
 
 
 def packet(*, session: int, seq: int, epoch: int, run: int, t_s: float, playing: bool, rect, xy=None, velocity=None,
-           synthetic: bool = False, dark: bool = False, reset: bool = False, end: bool = False) -> dict:
+           synthetic: bool = False, video: bool = False, dark: bool = False, reset: bool = False, end: bool = False) -> dict:
     """The fields of one datagram. xy, velocity: wall metres, y up; None or not finite: not known. rect: x and y of the
-    bottom left mark, width and height of the marked rectangle (timeline.Trial.rect). dark: show nothing at all."""
+    bottom left mark, width and height of the marked rectangle (timeline.Trial.rect). synthetic: calculated. video: from a
+    film, not from a camera at the wall. dark: show nothing at all."""
     width, height = _exact(rect[2]), _exact(rect[3])
     if not (width and height and width > 0 and height > 0):
         raise ValueError(f"the marked rectangle has no size: {rect!r}")
     flags = {"playing": playing, "valid": 0, "outside": 0, "speed_valid": 0, "projection_valid": 0, "synthetic": synthetic,
-             "dark": dark, "reset": reset, "end": end}
+             "video": video, "dark": dark, "reset": reset, "end": end}
     out = {"v": VERSION, "session": session % COUNT, "seq": seq % COUNT, "epoch": epoch % COUNT, "run": run % COUNT,
            **{k: int(bool(x)) for k, x in flags.items()}, "width_m": width, "height_m": height}
     t = _exact(t_s)
@@ -105,7 +106,7 @@ def teller(trial):
         state = trial.at(p.at(now))
         return {"t_s": state.t, "playing": p.running(now), "rect": trial.rect, "xy": state.xy_m, "velocity": state.v_mps,
                 "run": 0 if state.row is None else runs[state.row], "epoch": p.epoch, "synthetic": trial.synthetic,
-                "dark": dark}
+                "video": trial.video, "dark": dark}
     return say
 
 

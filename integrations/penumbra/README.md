@@ -10,7 +10,7 @@ It is a diagram and says "Sơ đồ". Its places are not the places on the wall.
 
 | File | |
 |---|---|
-| `project/` | the Penumbra project: `project.ron`, `receiver.wgsl` (who is sending, what counts), `diagram.wgsl` (the picture) |
+| `project/` | the Penumbra project: `project.ron`, `receiver.wgsl` (who is sending, what counts), `diagram.wgsl` (the picture), `stack.wgsl` (two words in one input) |
 | `packet.schema.json` | the format of a packet; the text of `livewall/replay/udp.py` says what the fields mean |
 | `fixtures/` | packets as the sender writes them, and packets that are wrong |
 | `test_engine.py` | the project in the real Penumbra; needs only the program, no screen and no graphics card |
@@ -74,7 +74,7 @@ a window. It needs 0.12.0 or later: older versions have no shader with two outpu
 
 | | what was checked |
 |---|---|
-| Pictures (1920 x 1080) | nobody sends yet, a position, a moved one with its line, a gap, the line after the gap, pause, outside, reset, black, arrow with and without a valid speed, killed sender: the place of the ball to 1.5 pixels, the frame, the line, every word |
+| Pictures (1920 x 1080) | nobody sends yet, a position, a moved one with its line, a gap, the line after the gap, pause, outside, reset, black, calculated data and data from a film (each called so), arrow with and without a valid speed, killed sender: the place of the ball to 1.5 pixels, the frame, the line, every word |
 | Packets | late, doubled, out of order, the count that starts again at 0, an older session, a newer one, another version of the format, a goodbye, a reset of the receiver |
 | Time | a killed sender: empty 183 ms after the last packet at 60 pictures per second (small picture). A paused one stays. A goodbye: at once. A stopped clock: empty after about a second |
 | Program | replies, `net.status`, `node.list` with problems, the log, a port that is in use, every node and parameter that the project uses (`-k this_version`) |

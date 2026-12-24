@@ -96,13 +96,14 @@ def sender(ear, clock=None):
 
 
 def story(ear):
-    """A short playback: two positions, a gap, a jump out of the diagram, a pause, a black picture, a restart, the end."""
+    """A short playback: two positions, a gap, a jump out of the diagram, a pause, a black picture, a restart, a film, the end."""
     clock = Clock()
     with sender(ear, clock) as s:
         for more in ({}, {"t_s": 0.9, "xy": (1.6, 0.9), "velocity": (2.0, 3.0)}, {"t_s": 0.95, "xy": None},
                      {"t_s": 1.0, "xy": (3.4, 0.9)}, {"t_s": 1.05, "xy": (3.0, 0.0), "run": 2, "playing": False},
                      {"t_s": 1.05, "xy": (3.0, 0.0), "run": 2, "playing": False, "dark": True},
-                     {"t_s": 0.0, "xy": (0, 1.8), "epoch": 2, "synthetic": True}):
+                     {"t_s": 0.0, "xy": (0, 1.8), "epoch": 2, "synthetic": True},
+                     {"t_s": 0.0, "epoch": 2, "video": True}):
             clock.now += 0.02
             assert s.show(**(STATE | more))
     return heard(ear)

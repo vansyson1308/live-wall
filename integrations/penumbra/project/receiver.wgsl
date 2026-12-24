@@ -17,7 +17,7 @@
 //   4  live, valid, playing, speed_valid: 0 as soon as nobody is sending
 //   5  vx, vy (m/s, up), width, height of the marked rectangle (m)
 //   6  1: a new position to draw, 1: throw the history away, 0, 0
-//   7  outside, synthetic, dark, 0
+//   7  outside, synthetic, dark, video
 //
 // @param proto int = 0
 // @param session int = 0
@@ -30,6 +30,7 @@
 // @param speed_valid bool
 // @param outside bool
 // @param synthetic bool
+// @param video bool
 // @param dark bool
 // @param begins bool
 // @param ended bool
@@ -97,7 +98,7 @@ fn main(v: PnVertex) -> @location(0) vec4f {
         next.z = select(1.0, 2.0, params.ended != 0u);
         shown = vec4f(1.0, f32(params.valid), f32(params.playing), f32(params.valid * params.speed_valid));
         more = vec4f(params.speed, params.size_m);
-        also = vec4f(f32(params.outside), f32(params.synthetic), f32(params.dark), 0.0);
+        also = vec4f(f32(params.outside), f32(params.synthetic), f32(params.dark), f32(params.video));
     }
     if (next.z != 1.0 || (counts && skipped) || (!counts && (age > params.hold || age < 0.0))) {
         shown = vec4f(0.0);

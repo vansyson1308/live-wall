@@ -92,8 +92,12 @@ fn main(v: PnVertex) -> Out {
         } else if (shown.y != 1.0) {
             w = max(w, word(in5, vec2i(p), note));
         }
-        if (also.y == 1.0) {
-            w = max(w, word(in7, vec2i(p), vec2i(whole.x - SIDE - 900, whole.y - TOP - 110)));
+        if (also.y == 1.0 || also.w == 1.0) {
+            // the upper word: calculated; the lower one: from a film. Neither comes from a camera at the wall
+            let at_word = vec2i(p) - vec2i(whole.x - SIDE - 900, whole.y - TOP - 110);
+            if (at_word.y < 110) {
+                w = max(w, word(in7, at_word + vec2i(0, select(110, 0, also.y == 1.0)), vec2i(0)));
+            }
         }
         c = over(c, WHITE, w);
     }

@@ -36,7 +36,7 @@ RECT = (0.0, 0.0, 3.0, 1.5)
 BOX = 240.0, 180.0, 1440.0, 720.0                # the frame of that rectangle in the picture: left, top, width, height
 CURSOR, FRAME, PATH = (1.0, 1.0, 1.0), (0.58, 0.58, 0.58), (1.0, 0.75, 0.0)        # linear RGB, as in diagram.wgsl
 WORDS = {"diagram": (60, 27), "paused": (510, 27), "outside": (510, 27), "lost": (510, 27), "waiting": (260, 430),
-         "synthetic": (960, 943)}                # their top left corners
+         "synthetic": (960, 943), "video": (960, 943)}                # their top left corners
 
 
 # ---------------------------------------------------------------- the engine
@@ -229,7 +229,7 @@ def story(tmp_path_factory):
     run.picture("08_reset")
     run.do(lambda: talker.say(dark=True), 0.5)
     run.picture("09_dark")
-    run.do(lambda: talker.say(dark=False, velocity=(-2.0, 1.0)), 0.5)
+    run.do(lambda: talker.say(dark=False, synthetic=False, video=True, velocity=(-2.0, 1.0)), 0.5)
     run.ask("node.set", path="/diagram", params={"arrow_s": 0.25})
     run.wait(0.3)
     run.picture("10_arrow")
@@ -329,6 +329,11 @@ def test_the_arrow_needs_a_valid_speed(story):
     tip = px(np.add(E, np.multiply((-2.0, 1.0), 0.25))).astype(int)
     with_arrow, without = (story.image(n)[tip[1] - 1:tip[1] + 2, tip[0] - 1:tip[0] + 2] for n in ("10_arrow", "11_no_speed"))
     assert like(with_arrow, CURSOR).all() and without.max() == 0
+
+
+def test_a_film_is_called_a_film(story):
+    word, at, _, _ = seen(story, "11_no_speed")
+    assert word == {"diagram", "video"} and near(at, E)
 
 
 def test_a_killed_sender_leaves_no_ball_although_its_last_packet_still_says_valid(story):

@@ -4,7 +4,7 @@
   "description": "Written by livewall/replay/udp.py, whose text says what the fields mean. Whole numbers are below 2^24, all others are multiples of 1/4096 below 4096: float32 holds both exactly.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["v", "session", "seq", "epoch", "run", "playing", "valid", "outside", "speed_valid", "projection_valid", "synthetic", "dark", "reset", "end", "width_m", "height_m"],
+  "required": ["v", "session", "seq", "epoch", "run", "playing", "valid", "outside", "speed_valid", "projection_valid", "synthetic", "video", "dark", "reset", "end", "width_m", "height_m"],
   "properties": {
     "v": {"const": 1, "description": "version of this format"},
     "session": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "one per started replay; a later one is higher, around the end too"},
@@ -18,6 +18,7 @@
     "speed_valid": {"enum": [0, 1]},
     "projection_valid": {"const": 0, "description": "1 is for a mapping to the projector's pixels, which this version does not have"},
     "synthetic": {"enum": [0, 1], "description": "1: calculated, not measured. The picture must say so"},
+    "video": {"enum": [0, 1], "description": "1: from a film, not from a camera at the wall. The picture must say so"},
     "dark": {"enum": [0, 1], "description": "1: show nothing at all"},
     "reset": {"enum": [0, 1], "description": "1: the first packet of its epoch"},
     "end": {"enum": [0, 1], "description": "1: the sender leaves, nothing follows"},
