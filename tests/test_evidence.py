@@ -394,7 +394,8 @@ def test_a_log_that_contradicts_itself_is_refused(row, change, why):
 
 
 @pytest.mark.parametrize("raw, why", [
-    (b"", "empty"), (text([]), "no rows"), (text()[:-9], "middle of a row"), (text(head=HEAD.replace(",", ";")), "columns"),
+    (b"", "empty"), (text([]), "no rows"), (text()[:-9], "middle of a row"),
+    (text(head=HEAD.replace(",", ";")), "columns"),
     (text().replace(b"\n", b"\r\n"), "columns"), (b"\xef\xbb\xbf" + text(), "ASCII")])
 def test_a_file_that_is_no_whole_log_is_refused(raw, why):
     with pytest.raises(ValueError, match=why):

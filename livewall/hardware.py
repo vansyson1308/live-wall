@@ -1023,7 +1023,7 @@ def without_partner(log: dict, film_t, latency_ms=None) -> tuple[list[int], list
     or after the last one are normal. ([], []) if the log cannot be used.
     One press can be left over on both sides: the camera skipped pictures and the app saw it late, or it was so short
     that one picture has it. It is no contradiction if no other press lies between the two and the app saw it before
-    the wall answered (latency_ms: None for a press without one). One that the app marked is never explained away."""
+    the wall answered (latency_ms; without one, within a second). One that the app marked is never explained away."""
     shift, why = log_shift(log, film_t)
     if why:
         return [], []
@@ -1032,8 +1032,9 @@ def without_partner(log: dict, film_t, latency_ms=None) -> tuple[list[int], list
     unfilmed = [p for p in logged if not any(_same_press(p, v) for v in x)]
     for j in list(unlogged):                                  # both left over, and next to each other: one press
         p, ms = next((p for p in logged if p["t"] > x[j] - LOG_TOL_S), None), latency_ms[j] if latency_ms else None
+        answered = 1.0 if ms is None else ms / 1000
         if (p in unfilmed and p["counts"] and not any(min(x[j], p["t"]) < v < max(x[j], p["t"]) for v in x)
-                and (ms is None or p["t"] - x[j] < ms / 1000 + LOG_TOL_S)):
+                and p["t"] - x[j] < answered + LOG_TOL_S):
             unlogged.remove(j)
             unfilmed.remove(p)
     return unlogged, [p["t"] + shift for p in unfilmed if min(x) < p["t"] < max(x)]
