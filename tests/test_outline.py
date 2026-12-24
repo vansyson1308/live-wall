@@ -1,11 +1,13 @@
 """Unit tests of the ball known by its outline (livewall/track/outline.py). Images are drawn here with OpenCV
 primitives, not with the referee's renderer."""
+from dataclasses import replace
+
 import cv2
 import numpy as np
 import pytest
 
 from livewall.track import make_tracker, outline
-from livewall.track.ball import BallTracker
+from livewall.track.ball import BallTracker, measure_component
 from livewall.track.base import BaselineColorTracker
 from livewall.track.outline import OutlineTracker, _Around, ball_outline, outlined, wall_radius
 
@@ -437,6 +439,17 @@ def test_what_is_no_whole_ball_does_not_set_the_size(what):
              "egg": cv2.ellipse(_wall(), (151, 121), (11, 8), 0, 0, 360, ORANGE, -1)}[what]
     part = _peep(_ball(_wall(), (150, 120)), (150, 120), 4)
     assert _alike([part] * 4 + [other] * 12)
+
+
+def test_only_a_view_in_the_open_sets_the_size():
+    """Not what differs from a poster (`sub`), what an arm cuts (`cut`), or what lies partly in our own light (`lit`)."""
+    tr = OutlineTracker(R)
+    tr.update(_peep(_ball(_wall(), (150, 120)), (150, 120), 4), 0.0)
+    disc = cv2.circle(np.zeros((21, 21), np.uint8), (10, 10), 9, 1, -1)
+    c = measure_component(disc, 140, 110, np.full((21, 21), 230, np.uint8))
+    assert tr.part and tr._tells_size(c)
+    for seen in ({"sub": True}, {"cut": True}, {"lit": 0.2}):
+        assert not tr._tells_size(replace(c, **seen))
 
 
 def test_a_part_is_told_by_the_radius_at_its_place():
