@@ -74,6 +74,14 @@ def test_wood_never_moves_again():
     assert all(q in seen for q in kept.values())
 
 
+def test_a_young_tree_of_the_lesson_stands_upright_whatever_was_drawn():
+    for seed in range(20):
+        p = garden.Plant(seed, np.stack([0.5 + 0.10 * np.sin(np.linspace(0, 1 + seed / 4, 60)), np.linspace(0.9, 0.5, 60)], 1), 1.0)
+        young = garden._young(p)
+        up = young[-1] - young[-2]
+        assert abs(math.degrees(math.atan2(up[0], -up[1]))) < 1.5 and abs(young[-1][0]) < 1e-9
+
+
 def test_opposite_light_gives_the_mirrored_stem():
     for seed in range(8):
         a, b = Plant(seed, UP), Plant(seed, UP)

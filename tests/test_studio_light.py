@@ -1,13 +1,15 @@
 """The light workshop of the studio: sums of light in what a display is really given, hands, and the lesson against both."""
 from __future__ import annotations
 
+import colorsys
+import itertools
 import math
 
 import numpy as np
 import pytest
 
 from livewall.studio import lesson, text
-from livewall.studio.contract import ASPECT, CAMERA, NOTHING, Controls, Hand, Observation
+from livewall.studio.contract import ASPECT, CAMERA, MOUSE, NOTHING, Controls, Hand, Observation
 from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
 from livewall.studio.hub import Hub
 from livewall.studio.inputs.script import Move, Script
@@ -127,6 +129,29 @@ def test_names_of_mixtures():
     names = {(1, 0.2, 0): "cam", (0.2, 0, 1): "tím", (1, 1, 0.5): "vàng nhạt", (0.5, 1, 1): "xanh lơ nhạt",
              (0, 0, 0): "tối", (0.2, 0.2, 0.2): "trắng", (0.5, 0.5, 0): "vàng"}
     assert {k: li.colour_name(k) for k in names} == names
+
+
+HUES = {"đỏ": (345, 375), "cam": (15, 48), "vàng": (48, 68), "xanh nõn": (68, 105), "xanh lá": (105, 140), "xanh ngọc": (140, 172),
+        "xanh lơ": (172, 195), "xanh da trời": (195, 225), "xanh dương": (225, 250), "tím": (250, 288), "hồng tím": (288, 315),
+        "hồng": (315, 345)}
+
+
+def test_the_word_beside_the_sum_is_the_hue_of_the_patch():
+    """The hue of the display colour against the range that a word stands for: three lamps put down near the ring, and all
+    levels that the keys can make."""
+    rng = np.random.default_rng(0)
+    sums = [li.lights(li.GROUP, li.Stage(li.GROUP + rng.uniform(-0.2, 0.2, (3, 2)), (1, 1, 1)).lamps()) for _ in range(1500)]
+    sums += [np.array(c) for c in itertools.product(li.LEVELS, repeat=3)]
+    wrong = []
+    for rgb in sums:
+        name, (h, s, _) = li.colour_name(rgb), colorsys.rgb_to_hsv(*li.shown(rgb))
+        name = name.removesuffix(" nhạt").removesuffix(" chuối").removesuffix(" đậm")
+        assert name in HUES or name in ("tối", "trắng"), name
+        if name in HUES and s > 0.15:
+            low, high = HUES[name]
+            if abs((h * 360 - (low + high) / 2 + 180) % 360 - 180) > (high - low) / 2 + 15:
+                wrong.append((rgb.round(2).tolist(), name, round(h * 360)))
+    assert len(wrong) < 0.002 * len(sums), wrong
 
 
 # ------------------------------------------------ hands
@@ -380,6 +405,62 @@ def test_the_class_makes_white_and_the_scene_goes_on_from_there():
     s.resume()
     s.step(NOTHING)
     assert np.abs(s.stage.at - places).max() < 1e-3 and s.lesson is None                   # no jump
+
+
+class Told:
+    """A source that has just these hands."""
+    def __init__(self, kind):
+        self.kind, self.hands, self.seq = kind, (), 0
+
+    def poll(self, now):
+        self.seq += 1
+        return Observation(self.seq, now, now, self.kind, self.hands)
+
+
+@pytest.mark.parametrize("kind, out", [(CAMERA, (0.75, 1.0)), (MOUSE, (1.75, 0.55))])
+def test_on_the_last_page_no_lamp_moves_for_a_hand_that_is_gone(kind, out):
+    """Red is put down in the ring, the hand goes out of the picture and has another lamp on its way: that one goes back to
+    where the hand took it, and nothing comes into the ring by itself."""
+    s, src, now = Session("light", 1, Look(0.17)), Told(kind), 0.0
+    for what in ("next", "skip", "next", "next", "next", "next"):
+        s.do(what)
+    stage, start = s.scene.lesson["stage"], li.START
+
+    def go(way, seconds):
+        nonlocal now
+        for i in range(round(seconds * 30)):
+            now += 1 / 30
+            src.hands = way((i + 1) / round(seconds * 30))
+            s.advance(src, 1 / 30, now)
+
+    def hand(p):
+        return (Hand(5, tuple(map(float, p))),)
+    go(lambda u: (), 2.0)
+    go(lambda u: hand(start[0] + (li.GROUP - start[0]) * u), 1.0)
+    go(lambda u: hand(li.GROUP), 2.0)
+    assert stage.down == [True, False, False]
+    go(lambda u: hand(li.GROUP + (np.array(out) - li.GROUP) * u * u), 0.6)
+    assert max(math.dist(stage.at[k], start[k]) for k in (1, 2)) > 0.05, "it has taken one along"
+    go(lambda u: (), 2.0)
+    assert np.abs(stage.at - np.stack([li.GROUP, start[1], start[2]])).max() < 0.01
+    assert li.lights(li.GROUP, stage.lamps()) == pytest.approx([1, 0, 0], abs=1e-3)
+
+
+def test_on_the_last_page_a_held_lamp_stays_where_the_hand_rested_with_it():
+    s, start = li.Light(1), li.START
+    s.ask()
+    s.explain(4)
+    for _ in range(240):
+        s.explain_step(NOTHING)
+    s.explain_step(Controls((at(1, tuple(start[0])),), began=frozenset({1})))
+    for u in np.r_[np.linspace(0, 1, 60), np.ones(90)]:       # not long enough to put it down
+        s.explain_step(Controls((at(1, tuple(start[0] + (li.GROUP - start[0]) * u)),)))
+    for u in np.linspace(0, 1, 60):
+        s.explain_step(Controls((at(1, tuple(li.GROUP + (np.array((0.62, 1.0)) - li.GROUP) * u * u)),)))
+    s.explain_step(Controls(lost=frozenset({1})))
+    for _ in range(180):
+        s.explain_step(NOTHING)
+    assert math.dist(s.lesson["stage"].at[li.RED], li.GROUP) < 0.02
 
 
 def test_the_column_shows_the_light_in_the_ring():

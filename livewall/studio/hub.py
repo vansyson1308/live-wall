@@ -54,6 +54,9 @@ class Hub:
         if self.seen is not None and (o.seq <= self.seen.seq or o.captured < self.seen.captured):
             self.refused["old"] += 1
             return False
+        if not all(math.isfinite(v) for h in o.hands for v in (*h.xy, *h.point, *h.v)) or not all(
+                math.isfinite(v) for xy in (o.body.joints.values() if o.body else ()) for v in xy):
+            o = replace(o, hands=(), body=None, valid=False, reason="Nguồn gửi số hỏng")
         if not o.valid:
             self.refused["not valid"] += 1
         self.seen = o

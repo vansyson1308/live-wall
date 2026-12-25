@@ -238,6 +238,8 @@ class Symmetry(Scene):
     # ------------------------------------------------ buttons
     def act(self, key: str) -> str | None:
         if key == "f":
+            if self.lesson and self.lesson["page"] != 0:      # there the fold is what the sentence says, later it would be false
+                return "Gấp được lúc Khám phá, hoặc ở trang đầu của Giải thích"
             self.folded = not self.folded
             return "Gấp theo trục: hai nửa chồng lên nhau" if self.folded else "Đã mở ra"
         if self.lesson:
@@ -309,12 +311,14 @@ class Symmetry(Scene):
     @staticmethod
     def _other_angle(w: dict) -> float:
         """For page 1: as much as the wall allows, but not back to where the axis was before the question."""
-        for degrees in (30, -30, 24, -24, 18, -18, 14, -14, 10, -10, 6, -6):
-            axis = (*w["axis"][:2], w["axis"][2] + math.radians(degrees))
-            if (abs(axis[2] - w["before"][2]) > math.radians(5) and _far(w["point"], axis) > 0.12
-                    and _inside(reflect(w["point"], axis), ROOM)):
-                return axis[2]
-        return w["axis"][2] + math.radians(3)
+        a = w["axis"][2]
+        for degrees in (30, 24, 40, 18, 50, 14, 60, 75, 90, 10, 6):
+            for to in (a + math.radians(degrees), a - math.radians(degrees)):
+                axis = (*w["axis"][:2], to)
+                if (abs(math.sin(to - w["before"][2])) > 0.09 and _far(w["point"], axis) > 0.12
+                        and _inside(reflect(w["point"], axis), ROOM)):
+                    return to
+        return a + math.radians(3)
 
     def _lean(self, w: dict, angle: float) -> None:
         w.update({"from": w["axis"][2], "to": angle, "t": 0.0})
@@ -322,6 +326,7 @@ class Symmetry(Scene):
     def explain(self, page: int) -> str:
         w = self.lesson
         first = self.lesson["axis"] if w["page"] is None else w["first"]
+        self.folded, self.shut = False, 0.0
         w.update(page=page, t=0.0, turn=0.0, first=first)
         if page == 0:
             w.update({"axis": first, "from": first[2], "to": first[2]})

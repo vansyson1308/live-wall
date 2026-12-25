@@ -353,7 +353,7 @@ class Garden(Scene):
             w["last"] = w["ways"]["to"][1]
             return "Chỉ đổi một điều: cây bên phải được một nửa nước. Nó vẫn nghiêng về nắng, nhưng mọc ngắn hơn."
         w.update(sun=[ASPECT / 2, 0.34], rest=0.0)
-        return "Giờ hai cây chung một mặt trời. Đưa tay dời nắng: chỉ phần mới mọc đổi hướng."
+        return "Giờ hai cây chung một mặt trời, đủ nước như nhau. Đưa tay dời nắng: chỉ phần mới mọc đổi hướng."
 
     def explain_step(self, c: Controls) -> None:
         w = self.lesson
@@ -628,7 +628,7 @@ def _young(p: Plant) -> np.ndarray:
     at = np.linspace(0, HIGH, 24)
     side = np.interp(at / HIGH, high / max(high[-1], 1e-6), xy[:, 0]) if high[-1] > 1e-6 else np.zeros(24)
     side *= min(HIGH / max(high[-1], 1e-6), 0.012 / max(np.abs(side).max(), 1e-9))
-    side *= 1 - (at / HIGH) ** 2                              # its tip stands upright: nothing leans before the light comes
+    side *= (1 - (at / HIGH) ** 2) ** 2                       # its tip stands upright: nothing leans before the light comes
     return np.stack([side, SOIL - at], 1)
 
 

@@ -113,7 +113,7 @@ def test_question_answer_reveal_and_variation_come_from_one_snapshot(turns):
             s.explain_step(Controls())
         w, m = s.lesson, s.measure()
         assert w["point"] == snap["point"] and w["axis"][:2] == snap["axis"][:2]          # one thing changed: the angle
-        assert abs(w["axis"][2] - snap["axis"][2]) > 0.04
+        assert abs(w["axis"][2] - snap["axis"][2]) > 0.1 and math.dist(m["image"], first["image"]) > 0.03, "the wall says it moves"
         assert m["image"] == pytest.approx(mirrored(snap["point"], w["axis"])) and m["here"] == pytest.approx(m["there"])
         f = Frame()
         s.draw(f)
@@ -166,6 +166,24 @@ def test_on_the_last_page_a_hand_finds_that_points_of_the_axis_stay():
     assert math.dist(m["point"], on) < 1e-6 and math.dist(m["image"], on) < 1e-6
     s.resume()
     assert s.lesson is None
+
+
+def test_a_fold_never_stays_for_a_page_that_says_something_else():
+    """Folded, the image lies on the original: "the image moves" and "not flipped as in a mirror" would be false on the wall."""
+    s = make("symmetry")
+    held(s, (0.4, 0.45))
+    s.act("f")
+    s.ask()
+    assert not s.folded and "Gấp được" in s.act("f") and not s.folded, "a fold would tell the answer"
+    for page in range(s.pages):
+        s.explain(page)
+        assert not s.folded and s.shut == 0
+        s.act("f")
+        for _ in range(300):
+            s.explain_step(Controls())
+        assert (s.folded, s.shut) == ((True, 1.0) if page == 0 else (False, 0.0)), page
+    s.resume()
+    assert not s.folded
 
 
 def test_the_axis_is_upright_again_after_all_presses_and_never_jumps():

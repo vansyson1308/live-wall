@@ -376,7 +376,7 @@ class Orbits(Scene):
         w["fate"] = kinds[1]
         options = (Option("Vẫn vòng tròn", (0, 0), "circle"), Option("Thành bầu dục", (0, 0), "square"),
                    Option("Bay đi mãi" if kinds[1] != FALL else "Rơi vào ngôi sao", (0, 0), "triangle"))
-        more = f"nhanh gấp {_vi(k)}" if k > 1 else f"chậm bằng {_vi(k)}"
+        more = f"nhanh gấp {_vi(k)}" if k > 1 else f"với tốc độ chỉ bằng {_vi(k)}"
         because = {ELLIPSE: "Khác tốc độ ở cùng một chỗ thì khác quỹ đạo: ở đây là hình bầu dục.",
                    ESCAPE: "Tốc độ này đủ để rời khỏi ngôi sao mãi mãi.",
                    FALL: "Tốc độ này quá nhỏ: hành tinh rơi vào ngôi sao."}.get(kinds[1], "")
@@ -593,6 +593,8 @@ class Orbits(Scene):
             far = 0.030 + p.size
             f.text(p.name, (x + dx / r * far, y + dy / r * far + 0.013), 0.026, IVORY, come,
                    "start" if dx > 0.35 * r else "end" if dx < -0.35 * r else "middle")
+        f.plate((0.035, 0.045, 0.50, 0.260), NIGHT, 0.72 * come, corner=0.02)                    # planets and their names pass
+        f.plate((ASPECT - 0.395, 0.055, 0.360, 0.270), NIGHT, 0.72 * come, corner=0.02)          # under the tables
         f.text("Hệ Mặt Trời", (0.06, 0.092), 0.034, IVORY, come, "start")
         for i, words in enumerate(("Khoảng cách: đúng tỉ lệ", "Kích thước: phóng to", f"Thời gian: 1 năm = {_vi(YEAR)} giây",
                                    "Không phải vị trí hôm nay")):
@@ -608,6 +610,7 @@ class Orbits(Scene):
             if h.shine > 0.1 and h.r > 1.2 * HIT:
                 x, y = STAR[0] + h.at[0], STAR[1] + h.at[1]
                 at = min(max(x, 0.2), ASPECT - 0.2), y + (0.062 if y < 0.8 else -0.040)
+                f.plate((at[0] - 0.145, at[1] - 0.034, 0.290, 0.047), NIGHT, 0.80 * h.shine * come, corner=0.012)
                 f.text(f"1 vòng: {_vi((h.r / AU) ** 1.5)} năm", at, 0.028, IVORY, h.shine * come)
 
     # ------------------------------------------------ the lesson's picture
@@ -635,7 +638,7 @@ class Orbits(Scene):
         out = np.array(w["place"]) / math.hypot(*w["place"])
         for q, rgb, side in ((1.0, MIST, -0.013), (k, _ink(k), 0.013)):
             a = at + out * side + u * 0.022
-            f.arrow(a, at + out * side + u * max(one * q * grow, 0.024), 0.0042, rgb)
+            f.arrow(a, a + u * max(one * q * grow, 0.002), 0.0042, rgb)
         if w["page"] == 3:                                    # there it stands in the sentence below
             return
         tip = at + out * 0.048 + u * one * k * grow * 0.72
