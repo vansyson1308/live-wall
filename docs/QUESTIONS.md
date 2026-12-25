@@ -309,3 +309,19 @@ you think the gate or the referee is wrong. Never change a protected file instea
   points: a ball that is half free beside an arm is not taken at once (the three sets above; not understood yet why the outline of #38 does not take it), and the first learnt size (962117).
 - **Answer (owner, 2026-12-23): "Tạm chấp nhận AC-1.8" (AC-1.8 is accepted for now).**
 - Note by the lead: the gate, its threshold and the sign-off rule are unchanged. Still to do, from the proposal: the next tracking round, then ten new sets.
+
+## Q-26 (2026-12-24) AC-6.1: which pixels, which points, and what is a point worth that was not seen?
+- Gate: AC-6.1 `HW.proj_cam_reproj_mean_px` <= 3.0. `acceptance.yaml` gives no more than that. `docs/ACCEPTANCE.md` defines only its simulated counterpart: `PROJ.sim_reproj_mean_px` (AC-5.1) is the
+  mean distance in **camera** px over a grid of 20 x 12 points, against the true mapping, which no real room has.
+- What `calibrate` printed as "AC-6.1" until now is something else: the RMS, in **projector** px, of the lines that the fit was made from, with errors above 3 px cut off, one direction per line. A fit
+  is refused above 1 px, so this number could never have missed the gate. The number and the refusal stay (`reprojection_rms_px`); the words "AC-6.1" are gone.
+- How much the choice matters: with a projected picture 4 m wide that fills 85 % of the camera's, one projector px is 3.1 mm, one camera px 3.7 mm at 1280 x 720, 4.9 mm at 960 x 540 and 2.5 mm at
+  1920 x 1080. So the same error can pass or fail with `--width`.
+- New, a **diagnostic**: `python -m livewall dot-check` projects 24 dots the calibration did not use, one per picture, over the whole projected area, and compares where the camera sees them with where `room.json`
+  expects them: mean, median, 95th percentile and largest distance in camera px, projector px and cm on the wall. In 4 simulated rooms it finds the dots within 0.13 camera px. A dot that is not seen has no
+  distance but a reason, and with fewer than 20 of 24, or fewer than 4 of 6 in a quarter of the picture, there is no mean. It cannot see wrong metres (a wrong mark, or a table with both devices on it that was pushed along the wall), and says so: that needs `scale-check` and the ball at a measured point.
+- Ask: (1) Is AC-6.1 the mean over such independent points, not the fit? (2) In camera px as in AC-5.1? My proposal: camera px, scaled to a picture 1280 px wide, so that `--width` does not
+  decide; the cm on the wall beside it. (3) Are 24 dots with at least 20 seen enough, and is one calibration enough or should there be one per classroom as in AC-6.6? (4) Should a dot that was not seen
+  count as a failure instead of being listed?
+- Until you answer, `dot-check` calls itself a diagnostic and no command claims AC-6.1. `docs/HARDWARE_RUNBOOK.md` (your file), section 2, step 1, still gives the number of `calibrate` as its check: the words I
+  propose instead are in `docs/HANDOFF.md`.

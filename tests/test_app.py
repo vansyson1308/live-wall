@@ -301,6 +301,7 @@ def test_open_window_failure_tells_how_to_fix(monkeypatch):
         app.open_window()
     msg = str(e.value)
     assert msg.index("pip uninstall -y opencv-python-headless") < msg.index("pip install opencv-python")
+    assert "pip uninstall -y opencv-python-headless opencv-python\n" in msg      # one alone leaves cv2 broken
     monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
 
     def boom(*a, **k):
@@ -308,6 +309,27 @@ def test_open_window_failure_tells_how_to_fix(monkeypatch):
     monkeypatch.setattr(app.cv2, "namedWindow", boom)
     with pytest.raises(app.GuiUnavailable, match="pip install opencv-python"):
         app.open_window()
+
+
+@pytest.mark.parametrize("platform, there", [("linux", True), ("linux", False), ("win32", True)])
+def test_on_linux_the_systems_library_is_loaded_once_before_the_first_window(platform, there, monkeypatch):
+    """Else pip's OpenCV loses events, and a window can stay black. Without the library all goes on as before."""
+    did = []
+
+    def load(name, mode):
+        did.append((name, mode))
+        if not there:
+            raise OSError(f"{name}: cannot open shared object file")
+    monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
+    monkeypatch.setattr(app.sys, "platform", platform)
+    monkeypatch.setattr(app.ctypes, "CDLL", load)
+    monkeypatch.setattr(app.cv2, "namedWindow", lambda name, *a: did.append(name))
+    monkeypatch.setattr(app.cv2, "setWindowProperty", lambda *a: None)
+    app._qt_gets_all_events.cache_clear()
+    app.open_window("one")
+    app.open_window("two")
+    app._qt_gets_all_events.cache_clear()
+    assert did == [("libX11-xcb.so.1", app.ctypes.RTLD_GLOBAL)] * (platform == "linux") + ["one", "two"]
 
 
 def test_cli_without_gui_fails_clearly_before_opening_the_camera(monkeypatch, capsys):
