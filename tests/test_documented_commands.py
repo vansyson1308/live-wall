@@ -10,8 +10,8 @@ from livewall.__main__ import build_parser, main
 
 ROOT = Path(__file__).parent.parent
 DOCS = ("README.md", "docs/HARDWARE_RUNBOOK.md", "docs/LATENCY_MEASUREMENT.md", "docs/HANDOFF.md",
-        "docs/STUDY_PROTOCOL.md", "docs/BUOI_DO.md", "docs/BAI_HOC_DINH_QUY_DAO.md", "integrations/penumbra/README.md", "integrations/penumbra/studio/README.md",
-        "docs/STUDIO.md")
+        "docs/STUDY_PROTOCOL.md", "docs/BUOI_DO.md", "docs/BAI_HOC_DINH_QUY_DAO.md", "integrations/penumbra/README.md",
+        "integrations/penumbra/studio/README.md", "docs/STUDIO.md")
 START = "python -m livewall"
 PLACEHOLDER = re.compile(r"<[^<>]+>|\b[A-Z][A-Z_]*(?:\.[A-Z]+)?\b|(?<=[ ,=])[xywhXYWHUV](?=[, ]|$)")
 
