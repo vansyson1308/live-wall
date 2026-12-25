@@ -67,11 +67,12 @@ class Windows:
         try:
             for hint, value in ((glfw.CONTEXT_VERSION_MAJOR, 3), (glfw.CONTEXT_VERSION_MINOR, 3),
                                 (glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE), (glfw.OPENGL_FORWARD_COMPAT, True),
-                                (glfw.VISIBLE, visible), (glfw.SCALE_TO_MONITOR, False)):
+                                (glfw.VISIBLE, visible), (glfw.SCALE_TO_MONITOR, True)):
                 glfw.window_hint(hint, value)
             self.laptop = glfw.create_window(*size, title, None, None)
             if not self.laptop:
                 raise NoGraphics("no window with OpenGL 3.3: is the graphics driver installed?")
+            self._fit()
             glfw.make_context_current(self.laptop)
             glfw.swap_interval(1)
             self.ctx = moderngl.create_context(require=330)
@@ -87,6 +88,16 @@ class Windows:
         except Exception as e:                                # noqa: BLE001  drivers have their own kinds of error
             self.close()
             raise NoGraphics(f"{type(e).__name__}: {e}") from e
+
+    def _fit(self) -> None:
+        """The whole window on the main screen: a scale of 150 % or 200 % must not push the buttons out of it."""
+        g = self.glfw
+        x, y, w, h = g.get_monitor_workarea(g.get_primary_monitor())
+        left, top, right, bottom = g.get_window_frame_size(self.laptop)
+        ww, wh = g.get_window_size(self.laptop)
+        ww, wh = min(ww, w - left - right), min(wh, h - top - bottom)
+        g.set_window_size(self.laptop, ww, wh)
+        g.set_window_pos(self.laptop, x + left + (w - left - right - ww) // 2, y + top + (h - top - bottom - wh) // 2)
 
     # ------------------------------------------------ the wall
     def _screen(self):

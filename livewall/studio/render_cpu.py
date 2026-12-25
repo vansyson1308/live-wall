@@ -107,7 +107,7 @@ class CPU:
             return
         if not isinstance(op, (paint.Strokes, paint.Mesh)):
             raise TypeError(f"{type(op).__name__} does not go over a finished picture")
-        for poly, rgba in _faces(op, 0.0):
+        for poly, rgba in zip(*_faces(op)):
             _fill(self._picture, poly * h, rgba)
 
     def _cover(self, op, w: int, h: int):
@@ -125,44 +125,48 @@ class CPU:
                 part[:, :, 3:].astype(F) / 255
 
     def _shapes(self, ink: np.ndarray, op, h: int, light: float) -> None:
-        for poly, rgba in _faces(op, 0.0):
-            c = [*np.clip(rgba[:3] / light * 255, 0, 255).tolist(), 255 * float(np.clip(rgba[3], 0, 1))]
-            cv2.fillConvexPoly(ink, np.rint(poly * h * (1 << SHIFT)).astype(np.int32), c, cv2.LINE_AA, SHIFT)
+        polys, rgba = _faces(op)
+        at = np.rint(polys * (h * (1 << SHIFT))).astype(np.int32)
+        for poly, c in zip(at, _ink(rgba, light)):
+            cv2.fillConvexPoly(ink, poly, c, cv2.LINE_AA, SHIFT)
+
+
+def _ink(rgba: np.ndarray, light: float) -> list[list[float]]:
+    """Colours as OpenCV takes them, 0..255; light: the brightest value that has to fit."""
+    c = np.clip(rgba * (255 / light, 255 / light, 255 / light, 255), 0, 255)
+    return c.tolist()
 
 
 def _threads(ink: np.ndarray, op, h: int, light: float) -> None:
     """Lines thinner than three pixels: as many pieces as they have colours, no shape for each."""
-    ends = np.append(op.first[1:], len(op.xy))
+    n = len(op.xy)
+    cuts = np.concatenate([np.arange(i, j - 1, 6) for i, j in zip(op.first, np.append(op.first[1:], n))])
+    ends = np.minimum(cuts + 7, np.append(op.first[1:], n)[np.searchsorted(op.first, cuts, "right") - 1])
     at = np.rint(op.xy * h * (1 << SHIFT)).astype(np.int32)
-    for i, j in zip(op.first, ends):
-        for k in range(i, j - 1, 6):
-            m = min(k + 7, j)
-            c, r = op.rgba[k:m].mean(0), float(op.r[k:m].mean()) * h
-            thick = max(round(2 * r), 1)
-            alpha = float(np.clip(c[3], 0, 1)) * min(2 * r / thick, 1.0)
-            if alpha > 0.004:
-                cv2.polylines(ink, [at[k:m]], False, [*np.clip(c[:3] / light * 255, 0, 255).tolist(), 255 * alpha], thick,
-                              cv2.LINE_AA, SHIFT)
+    middle = (cuts + ends) // 2
+    r, rgba = op.r[middle] * h, op.rgba[middle].copy()
+    thick = np.maximum(np.rint(2 * r), 1)
+    rgba[:, 3] *= np.minimum(2 * r / thick, 1.0)
+    for i, j, c, t in zip(cuts.tolist(), ends.tolist(), _ink(rgba, light), thick.astype(int).tolist()):
+        if c[3] >= 1:
+            cv2.polylines(ink, [at[i:j]], False, c, t, cv2.LINE_AA, SHIFT)
 
 
 def _bgr(rgb) -> tuple[float, float, float]:
     return tuple(255 * float(np.clip(v, 0, 1)) for v in rgb[2::-1])
 
 
-def _faces(op, soft: float):
-    """(corners in canvas units, one colour) of every triangle, or of every piece of a line."""
+def _faces(op) -> tuple[np.ndarray, np.ndarray]:
+    """Corners in canvas units (k, 3 or more, 2) and one colour (k, 4) of every triangle, or of every piece of a line."""
     if isinstance(op, paint.Mesh):
         flat = len(op.xy) and np.ptp(op.rgba, 0).max() < 1e-6
         if flat and len(op.tri) == len(op.xy) - 2 and (op.tri[:, 0] == 0).all():              # Frame.area: one shape
-            yield op.xy, op.rgba[0]
-            return
-        for t in op.tri:
-            yield op.xy[t], op.rgba[t].mean(0)
-        return
-    xy, rgba, _, tri = paint.ribbon(op, soft)
+            return op.xy[None], op.rgba[:1]
+        return op.xy[op.tri], op.rgba[op.tri].mean(1)
+    xy, rgba, _, tri = paint.ribbon(op, 0.0)
     n = len(tri) // 2
-    for (a, b, c), (_, d, _) in zip(tri[:n], tri[n:]):
-        yield xy[[a, b, d, c]], (rgba[a] + rgba[c]) / 2
+    a, b, c, d = tri[:n, 0], tri[:n, 1], tri[:n, 2], tri[n:, 1]
+    return xy[np.stack([a, b, d, c], 1)], (rgba[a] + rgba[c]) / 2
 
 
 def _fill(img: np.ndarray, poly: np.ndarray, rgba) -> None:
@@ -215,11 +219,15 @@ def _small(img: np.ndarray, xy: np.ndarray, r: np.ndarray, rgb: np.ndarray) -> N
     px, py = base[:, :1] + dx, base[:, 1:] + dy
     d = ((px + F(0.5) - xy[:, :1]) ** 2 + (py + F(0.5) - xy[:, 1:]) ** 2) / (r * r)[:, None]
     keep = (px >= 0) & (px < w) & (py >= 0) & (py < h) & (d < 5.3)
-    who, _ = np.nonzero(keep)
-    at, g = (py[keep] * w + px[keep]), np.exp(-d[keep])
-    flat = img.reshape(-1, 3)
+    who, which = np.nonzero(keep)
+    at, g = py[who, which] * w + px[who, which], np.exp(-d[who, which])
+    first, last = int(at.min(initial=h * w)) // w, int(at.max(initial=0)) // w + 1
+    if first >= last:
+        return
+    at -= first * w                                           # only the rows that something is in
+    flat = img[first:last].reshape(-1, 3)
     for k in range(3):
-        flat[:, k] += np.bincount(at, g * rgb[who, k], h * w).astype(F)
+        flat[:, k] += np.bincount(at, g * rgb[who, k], (last - first) * w)
 
 
 def _pieces(img: np.ndarray, a: np.ndarray, b: np.ndarray, r: float, rgb: np.ndarray, real: float) -> None:

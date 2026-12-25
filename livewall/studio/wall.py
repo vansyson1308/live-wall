@@ -16,6 +16,13 @@ class Refused(ValueError):
 
 
 def screens() -> list[tuple[int, int, int, int]]:
+    """(x, y, width, height) in real pixels, also if the laptop and the projector have a different scale in Windows."""
+    if sys.platform == "win32":
+        import ctypes
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)    # before anything else asks: the first one decides
+        except (AttributeError, OSError):
+            pass                                              # Windows before 8.1, or already decided
     hardware._real_pixels()
     return hardware.displays()
 
