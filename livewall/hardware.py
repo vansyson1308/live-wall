@@ -929,10 +929,11 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
             + (" | this computer was slower than the camera" if slow else "")), early
 
 
-def app_main(a) -> int:
-    """`app --projector FILE` and `app --g2g`."""
+def app_main(a, lesson=None) -> int:
+    """`app --projector FILE` and `app --g2g`. lesson: the Visit of a lesson, whose trial this is. The lesson has the
+    projector already, before and after the throw too. Nothing else differs."""
     def run():
-        live, visit = a.video is None, Visit(a.run)
+        live, visit = a.video is None, lesson or Visit(a.run)
         settings = {"webcam": a.webcam, "video": a.video and Path(a.video).name, "display": a.display,
                     "display_pos": a.display_pos, "asked_size": [a.width, a.height]}
         room_file = (visit.made("room") or [None])[-1]
@@ -1018,7 +1019,7 @@ def app_main(a) -> int:
         print(f"{timing} | {view.summary()} | no video kept")
         if early or view.lost:
             raise Refused("; ".join(filter(None, (early, view.lost))))
-    return _exit("app", run, projector=None if a.headless else "app --g2g" if a.g2g else "app --projector")
+    return _exit("app", run, projector=None if a.headless or lesson else "app --g2g" if a.g2g else "app --projector")
 
 
 # ---------------------------------------------------------------- g2g --video
