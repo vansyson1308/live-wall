@@ -34,5 +34,6 @@ the system, so all of them count as one.
 
 What the number does NOT contain: a constant delay of the whole chain, the tracker's included. Film and log have no common clock,
 so the delay goes into the time offset (align). A tracker that shows the ball where it was 80 ms ago is 8 cm off at 1 m/s and can
-look perfect here. How late the light is, is measured by `g2g` and by the green ring in the film. The report says so.
+look perfect here. `g2g` measures camera and projector without the tracker; only the green ring in the film shows the tracker's
+delay too. The report says so.
 """

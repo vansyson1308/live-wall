@@ -3,7 +3,8 @@
 Sign:  time of the log = time of the film + offset.  Film and log have no common clock. So a delay that is always the same
 cannot be told from the offset: it makes the offset larger and is NOT in the distance afterwards. That holds for the camera
 and its driver (picture_time_s is when the app got the picture), and just as well for a tracker that shows where the ball
-was 80 ms ago. How late the light is, is measured by `g2g`, and by the green ring in the film.
+was 80 ms ago. `g2g` measures camera and projector without the tracker; only the green ring in the film shows the tracker's
+delay too.
 
 Why not the smallest distance. A log that is 3 cm off to the right looks perfect 30 ms later if the ball rolls to the right
 at 1 m/s. So the distance itself is never made small. Looked for is the offset at which the difference between
@@ -27,23 +28,25 @@ When an offset counts as found (else `problem` says why not, and how to film aga
 1. The paths fit: what is left (`spread`) is at most the limit of AC-6.4 itself. With more, the log shows another
    motion, or the system is worse than the limit in a way that changes along the path, or everywhere by more than MAX_BIAS_M.
    And the log covers at least half of the clicks in time: with less, swings outside of the log are not seen.
-2. No other offset fits about as well. Each one more than NEAR_S away must cost more than the best, by more than
+2. The ball moves in the clicks that have a measured position and fit there. If it moves by less than CAP_M (SD), every
+   offset fits: so it is with a ball at rest, and also with one that the tracker lost whenever it moved.
+3. No other offset fits about as well. Each one more than NEAR_S away must cost more than the best, by more than
      (SCALE_ERR x how far the clicks lie apart)^2    what film metres and log metres that differ by 2 % can do for a wrong
                                                      offset, for example one swing of a pendulum too early
      + 3 SD of what chance can do.                   from this film: residuals times the difference of the two paths
-   A pendulum whose period fits again, a ball at rest and an even roll one way all fail here. "Cannot be compared" is
-   not "does not fit": an offset judged on its own clicks counts too, unless the ball rests in them, which fits anywhere.
-3. The offset is known well enough. `unsure` is 3 SD from chance, and what a difference of 2 % between the metres (or
+   A pendulum whose period fits again and an even roll one way fail here. "Cannot be compared" is not "does not fit": an
+   offset judged on its own clicks counts too, unless the ball rests in them, which fits anywhere (hence 2 before this).
+4. The offset is known well enough. `unsure` is 3 SD from chance, and what a difference of 2 % between the metres (or
    1.1 degrees between the directions) of film and log can move it. For small errors
      offset error = -mean((v - mean v) . e) / mean(|v - mean v|^2)        v: speed at each click, e: what is left there
    so it grows as the speed gets more even. What matters is the result: the median distance of the measured clicks is computed
    for the offsets within +-unsure, and it may differ by at most TOLERANCE_M, a tenth of the limit.
-4. The two clocks run equally fast. With a rate as a second unknown the same median may change by TOLERANCE_M at most.
+5. The two clocks run equally fast. With a rate as a second unknown the same median may change by TOLERANCE_M at most.
    The rate is never used to correct anything. In the result, `unsure` also holds what it does at the ends of the film. The
    report warns when it differs from 1 by more than `rate_unsure`, which is found like `unsure`. With less than that it can
    also be the metres that differ: up a slope and back the two look the same.
 
-`medians` is the range of the median distance of ALL clicks for 3 and 4. With few clicks lost it is narrow. When nearly half of
+`medians` is the range of the median distance of ALL clicks for 4 and 5. With few clicks lost it is narrow. When nearly half of
 them are, the median hangs on the worst of the measured ones, and the range is wide or ends at infinity: that is the ball's
 loss and not the clock's, so it is shown and refuses nothing.
 
@@ -207,6 +210,14 @@ def find(t, xy, path: Path, low: float | None = None, high: float | None = None)
         return Fit(f"the log covers only {100 * covered:.0f} % of the clicks in time, at the offset that fits best. Is it "
                    "the log of this film? The app must run before, during and after the film", **fit)
     fits, speed = np.abs(e) < CAP_M, _Line(path, NEAR_S)
+    if np.std(p[fits]) < CAP_M:                               # fits: one wild click would look like a motion
+        others = fit["missing"] | {f"more than {100 * CAP_M:.0f} cm off": n for n in [int((seen & ~fits).sum())] if n}
+        where, lost = "this film", ""
+        if np.std(p) >= CAP_M:
+            where = f"the {fits.sum()} of {len(t)} clicks that have a measured position and fit (the others: {_counts(others)})"
+            lost = ". If it moved in the film, the system lost it then, and that is no mistake of the clicks"
+        return Fit(f"the time offset cannot be told: the ball hardly moves in {where}, so every offset fits. A ball at rest is "
+                   f"compared with the tape instead{lost}", **fit)
     v = (speed(t + best + SLOPE_S) - speed(t + best - SLOPE_S)) / (2 * SLOPE_S)
     k = fits & np.isfinite(v.real)
     if k.sum() < MIN_CLICKS:
@@ -226,19 +237,16 @@ def find(t, xy, path: Path, low: float | None = None, high: float | None = None)
     fit["rival"] = rival
     if rival and clear.min() <= 0:
         beside = np.abs(tries[far[clear <= 0]] - best).min() < 1.5 * NEAR_S
-        if beside and np.std(p) < CAP_M:
-            why = "the ball hardly moves in this film, so every offset fits. A ball at rest is compared with the tape instead"
-        elif beside:
-            why = "the ball moves one way at an even speed, or too slowly: an error of the position and of the time look the same"
-        else:
-            why = (f"the motion repeats itself: at {rival[0]:.2f} s the paths fit about as well ({100 * rival[1]:.1f} cm) as at "
-                   f"{best:.2f} s ({100 * spread:.1f} cm)")
-        return Fit(f"the time offset cannot be told: {why}{few}. {AGAIN}", **fit)
+        if beside:
+            return Fit(f"{WAVE} Here the time offset cannot be told: the ball moves one way at an even speed, or too slowly, and "
+                       f"then an error of the position and one of the time look the same{few}", **fit)
+        return Fit(f"the time offset cannot be told: the motion repeats itself: at {rival[0]:.2f} s the paths fit about as well "
+                   f"({100 * rival[1]:.1f} cm) as at {best:.2f} s ({100 * spread:.1f} cm){few}. {AGAIN}", **fit)
     if min(best - tries[0], tries[-1] - best) < 2 * STEP_S:
-        return Fit("the best time offset is at the edge of what film and log have in common: let the app run before and "
-                   f"after the film. {AGAIN}", **fit)
+        return Fit("the best time offset is at the edge of what film and log have in common. Film again, and let the app run "
+                   "before and after the film", **fit)
 
-    # 3 and 4: what the clock can do to the result
+    # 4 and 5: what the clock can do to the result
     v, e, q, s = v[k], e[k] - e[k].mean(), p[k] - p[k].mean(), t - t[k].mean()
     dv, sv = v - v.mean(), s[k] * v - (s[k] * v).mean()
     fit["unsure"] = unsure = _unsure(dv, e, q)
@@ -258,22 +266,23 @@ def find(t, xy, path: Path, low: float | None = None, high: float | None = None)
     fit["medians"] = min(all_of), max(all_of)
     measured = np.array([m[1] for m in inside])
     if not np.abs(measured - here[1]).max() <= TOLERANCE_M:                # also if one is NaN: no click is measured there
-        return Fit(f"the time offset is known to +-{1000 * unsure:.1f} ms only, and in that range the median distance of the "
-                   f"measured clicks goes from {100 * np.nanmin(measured):.2f} to {100 * np.nanmax(measured):.2f} cm: the "
-                   f"speed of the ball changes too little{few}. {AGAIN}", **fit)
+        return Fit(f"{WAVE} Here the speed of the ball changes too little: the time offset is known to +-{1000 * unsure:.1f} ms "
+                   f"only, and in that range the median distance of the measured clicks goes from {100 * np.nanmin(measured):.2f} "
+                   f"to {100 * np.nanmax(measured):.2f} cm{few}", **fit)
     fit["unsure"] = unsure + float(np.abs(drift).max())
     if abs(here[1] - drifted[1]) <= TOLERANCE_M:
         return Fit(None, **fit)
     if abs(rate) <= fit["rate_unsure"]:
-        return Fit(f"either a second of the film is {1 + rate:.4f} s of the log, or the metres of film and log differ: with this "
-                   f"motion the two look the same, and the median distance depends on it{few}. {AGAIN}", **fit)
+        return Fit(f"{WAVE} Here either a second of the film is {1 + rate:.4f} s of the log, or the metres of film and log "
+                   f"differ: with this motion the two look the same, and the median distance depends on it{few}", **fit)
     return Fit(f"the clocks of film and log drift apart: a second of the film is {1 + rate:.4f} s of the log. Take the original "
                "film with its own times and not a slowed-down copy, check --capture-fps, or film for a shorter time", **fit)
 
 
-AGAIN = ("Film again: the ball must turn back or fly. Wave it to and fro by hand for three or four seconds before a throw or a "
-         "roll. A pendulum must be held still and let go in the film, or stopped by hand, so that no part of the path looks "
-         "like another")
+WAVE = ("A throw or a roll alone is often not enough: wave the ball to and fro by hand for three or four seconds, then throw or "
+        "roll it.")
+AGAIN = ("Film again, so that no part of the path looks like another: hold the pendulum still and let it go in the film, or stop "
+         "it by hand. Wave a ball by hand unevenly, for three or four seconds before a throw or a roll")
 
 
 def _counts(missing: dict) -> str:

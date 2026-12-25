@@ -366,7 +366,8 @@ def test_a_delay_that_is_always_the_same_is_not_in_the_distance_and_the_report_s
     assert "the tracker" in clicks.__doc__ + align.__doc__ and "80 ms" in align.__doc__
     out = capsys.readouterr().out.splitlines()
     for text in (r["offset"]["delay"], *out[-4:-3]):
-        assert "a constant delay of the whole chain" in text and "NOT in the distance" in text and "measured by g2g" in text
+        assert "a constant delay of the whole chain" in text and "NOT in the distance" in text
+        assert "g2g measures camera and projector without the tracker; only the green ring in the film shows the tracker's delay" in text
     assert "a constant delay not counted; limit 2 cm: within the limit" in out[-2]
 
 
@@ -388,7 +389,7 @@ def test_a_film_that_is_clicked_again_after_a_result_says_so(clicked, original, 
     assert second["score"]["within_limit"] and second["clicked"]["visible_share_of_the_film"] == pytest.approx(361 / (last + 1))
     assert [(f["name"], f["sha256"]) for f in second["clicked"]["earlier"]] == [
         (n, evidence.sha256_of(clicked / n)) for n in ("film.clicks.json", "film.roll.compare.json")]
-    assert "WARNING: clicked again after an earlier result: film.clicks.json, film.roll.compare.json" in said
+    assert "WARNING: clicked again after earlier clicks or results: film.clicks.json, film.roll.compare.json" in said
     assert "visible in 39 % of the film, frames 0 to 360" in said
     again = (clicked / "good.compare.json").read_bytes()
     for name in ("good.compare.json", "film.roll.compare.json"):               # what lies there now changes neither report
@@ -496,7 +497,7 @@ def test_an_unfinished_file_of_another_rule_or_a_damaged_one_is_refused(scene, o
     Operator(monkeypatch, original[1])
     for change, code, why in ((lambda d: d["head"].update(rule="every 7th"), 1, "another version of this program"),
                               (lambda d: d["head"]["clock"].update(capture_fps=120), 1, "another clock"),
-                              (lambda d: d.update(version=0), 2, "of version 0"), (lambda d: d["events"].append({}), 2, "is damaged"),
+                              (lambda d: d.update(version=0), 2, "an older version of this program"), (lambda d: d["events"].append({}), 2, "is damaged"),
                               (lambda d: d.pop("events"), 2, "is damaged")):
         d = json.loads(json.dumps(good))
         change(d)
@@ -597,6 +598,15 @@ def test_another_camera_number_or_picture_size_is_a_warning_of_its_own(clicked, 
     assert "the log says: pictures of 960x540 not 1280x720. That is right only if both sizes show the same part of the wall" in out
 
 
+def test_no_warning_is_said_twice(clicked):
+    """The app adds the picture size to the notes of a row while it is another one: the log then has two notes with one webcam."""
+    make_log(clicked / "roll.csv", made=f" made {MADE}; webcam 1 not 0")
+    head, *rest = (clicked / "roll.csv").read_text().splitlines()
+    (clicked / "roll.csv").write_text("\n".join([head, *rest[:200], *(r + "; pictures of 960x540 not 1280x720" for r in rest[200:])]) + "\n")
+    said = compare(clicked)["warnings"]
+    assert len(said) == len(set(said)) == 3 and sum("webcam 1 not 0" in w for w in said) == 1
+
+
 def test_a_calibration_without_a_date_is_none_of_another_date(scene, original, monkeypatch):
     """hardware.read_room takes it, and the app then writes "at an unknown time"."""
     room = json.loads((scene / "room.json").read_text())
@@ -638,7 +648,8 @@ def test_a_sealed_file_cannot_be_changed_or_used_for_something_else(clicked, cap
         again(d)
     for change, code, why in ((lambda d: d["frames"][3]["px"].__setitem__(0, 1.0), 2, "was changed after it was sealed"),
                               (moved, 2, "contradicts itself"), (one_less, 1, "1 of 200 frames are not clicked"),      # 199 clicks
-                              (lambda d: d.update(version=1), 2, "of version 1")):
+                              (lambda d: d.update(version=1), 2, "an older version of this program: click the film again"),
+                              (lambda d: d.update(version=99), 2, "of version 99")):
         d = json.loads(good)
         change(d)
         sealed.write_text(json.dumps(d))

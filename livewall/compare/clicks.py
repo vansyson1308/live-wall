@@ -120,6 +120,9 @@ def _read(path, form: str) -> dict:
         found = d["format"], d["version"]
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise ValueError(f"cannot read {path}: {type(e).__name__}: {e}") from e
+    if found[0] == form and isinstance(found[1], int) and found[1] < VERSION:
+        raise ValueError(f"{path} was made with an older version of this program: click the film again (--clicks, another name), "
+                         "and keep the old file")
     if found != (form, VERSION):
         raise ValueError(f"{path} is a {found[0]} of version {found[1]}, not a {form} of version {VERSION}")
     return d

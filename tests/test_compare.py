@@ -192,7 +192,7 @@ def test_an_even_roll_one_way_is_refused_although_a_perfect_offset_exists():
     small = [np.abs(np.interp(FILM + d, WEBCAM, p.xy[:, 0]) - xy[:, 0]).mean() for d in tries]
     assert tries[np.argmin(small)] == pytest.approx(0.043) and min(small) < 1e-9      # the trap: 3 cm of error are gone
     for fit in (align.find(FILM, xy, p, -0.150, 0.150), align.find(FILM, xy, p)):
-        assert "one way at an even speed" in fit.problem and "turn back or fly" in fit.problem and fit.medians is None
+        assert "one way at an even speed" in fit.problem and fit.problem.startswith("A throw or a roll alone is often") and fit.medians is None
 
 
 def test_a_ball_that_turns_back_gives_the_offset_and_keeps_the_3_cm():
@@ -219,7 +219,7 @@ def pendulum(t):
 def test_a_steady_pendulum_is_refused_because_its_period_fits_again():
     t = np.linspace(0.5, 6, 200)
     fit = align.find(t, plane(pendulum, t), path(pendulum, t=np.arange(0, 9, 1 / 60)))
-    assert "the motion repeats itself" in fit.problem and "held still and let go" in fit.problem
+    assert "the motion repeats itself" in fit.problem and "hold the pendulum still and let it go" in fit.problem
     swings = abs(fit.rival[0] - fit.offset) / 1.4
     assert round(swings) >= 1 and swings == pytest.approx(round(swings), abs=0.01)
 
@@ -275,7 +275,42 @@ def test_a_ball_at_rest_is_refused():
     rng = np.random.default_rng(0)
     p = path(lambda s: rng.normal(1, 0.002, len(s)), t=np.arange(0, 9, 1 / 60))
     fit = align.find(t, np.c_[rng.normal(1, 0.003, 200), rng.normal(0, 0.003, 200)], p)
-    assert "hardly moves" in fit.problem and "tape" in fit.problem
+    assert "hardly moves in this film" in fit.problem and "tape" in fit.problem
+
+
+def still(rng, seconds, lost):
+    """(times, clicks, log) of a ball that does not move, with this share of the log's rows lost here and there."""
+    t = np.linspace(0.5, 0.5 + seconds, 200)
+    p = path(lambda s: rng.normal(1, 0.002, len(s)), t=np.arange(0, seconds + 2, 1 / 60))
+    p.xy[rng.random(len(p.t)) < lost] = np.nan
+    return t, np.c_[rng.normal(1, 0.003, 200), rng.normal(0, 0.003, 200)], p
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_a_ball_at_rest_is_refused_also_with_lost_rows(seed):
+    """At another offset other clicks are the lost ones. So no offset had enough clicks in common with the best one, all the
+    others were taken for ones that say nothing, and the best one won without a rival."""
+    rng = np.random.default_rng(seed)
+    t, xy, p = still(rng, rng.uniform(2, 8), rng.uniform(0.15, 0.45))
+    if seed % 3 == 0:                                         # a slip of the hand is no motion
+        xy[50] += 1.0
+    fit = align.find(t, xy, p)
+    assert "hardly moves" in fit.problem and "tape" in fit.problem and fit.medians is None
+    assert (seed % 3 == 0) == ("more than 5 cm off: 1" in fit.problem or "clicks that have a measured position" in fit.problem)
+
+
+def test_a_held_ball_whose_throw_is_lost_is_refused_and_nobody_is_blamed_for_the_clicks():
+    def thrown(t):
+        s = np.maximum(t - 3, 0)
+        return np.c_[0.5 + 1.5 * s, 0.5 + 3 * s - 4.905 * s ** 2]
+    t = np.linspace(0.5, 3.6, 200)
+    for seed in range(8):
+        rng = np.random.default_rng(seed)
+        p = path(thrown, t=np.arange(0, 6, 1 / 60))
+        p.xy[(p.t > 3.073) | (rng.random(len(p.t)) < 0.3)] = np.nan
+        fit = align.find(t, thrown(t) + rng.normal(0, 0.003, (200, 2)), p)
+        assert "hardly moves in the" in fit.problem and "the system lost it then, and that is no mistake of the clicks" in fit.problem
+        assert f"no measured position: {fit.missing[rows.LOST]}" in fit.problem
 
 
 def test_the_log_of_another_trial_is_refused():
@@ -319,7 +354,7 @@ def test_a_roll_that_only_gets_slower_is_refused_or_its_range_holds_the_truth(sc
     fit = align.find(t, xy, p)
     true = score.median(score.errors(p, t, xy, 0.05).distance)
     assert fit.medians[0] - 1e-4 < true < fit.medians[1] + 1e-4 and abs(fit.offset - 0.05) < fit.unsure
-    assert fit.problem is None or "the speed of the ball changes too little" in fit.problem
+    assert fit.problem is None or fit.problem.startswith("A throw or a roll alone is often not enough: wave the ball")
 
 
 def test_a_clock_that_runs_faster_and_metres_that_are_longer_look_the_same_when_the_speed_changes_evenly():
@@ -407,7 +442,7 @@ def test_a_ball_that_is_waved_and_thrown_keeps_its_error(seed):
     assert abs(fit.offset - late) < fit.unsure < 0.006
     got, true = (score.median(score.errors(p, t, xy, o).distance) for o in (fit.offset, late))
     assert got == pytest.approx(true, abs=align.TOLERANCE_M) and fit.medians[0] - 1e-4 < true < fit.medians[1] + 1e-4
-    assert fit.problem is None or seed == 0 and "from 2.44 to 2.71 cm: the speed of the ball changes too little" in fit.problem
+    assert fit.problem is None or seed == 0 and "the speed of the ball changes too little" in fit.problem and "from 2.44 to 2.71 cm" in fit.problem
 
 
 @pytest.mark.parametrize("seed", range(6))

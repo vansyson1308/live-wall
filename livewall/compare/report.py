@@ -35,7 +35,8 @@ FORMAT, VERSION = clicks.REPORT, 2
 LEAST_USED = 0.5             # of the clicks: with more of them beside late rows, the rest is not what was chosen
 MANY_LATE = 0.1              # of the clicks: from here on it is said that the busy moments were left out
 DELAY = ("a constant delay of the whole chain (camera, driver, tracker) is in this offset and NOT in the distance: a tracker "
-         "that is always 80 ms late looks right here. How late the light is, is measured by g2g and by the green ring in the film")
+         "that is always 80 ms late looks right here. g2g measures camera and projector without the tracker; only the green ring "
+         "in the film shows the tracker's delay too")
 UNKNOWN = "at an unknown time"                 # what the app writes into the log when room.json has no "made"
 RIGHT_ONLY = {True: "That is right only if both sizes show the same part of the wall",
               False: "That is right only if it is the same camera with a new number, and it was not moved"}
@@ -120,7 +121,7 @@ def warnings(r: dict) -> list[str]:
     """What an owner must know before he uses the number. Empty in a trial that is in order."""
     out, link, trial, fit = [], r["log_belongs_to_calibration"], r["trial"], r["offset"] or {}
     if r["clicked"]["earlier"]:
-        out.append("clicked again after an earlier result: " + ", ".join(f["name"] for f in r["clicked"]["earlier"])
+        out.append("clicked again after earlier clicks or results: " + ", ".join(f["name"] for f in r["clicked"]["earlier"])
                    + ". Whoever clicked could know what the log says. Show the owner all of them, with the reason")
     if link["state"] != "verified":
         out.append(f"{link['state'].upper()}: {link['why']}")
@@ -136,7 +137,7 @@ def warnings(r: dict) -> list[str]:
     if r["score"] and (late := r["score"]["beside_a_late_row"]) > MANY_LATE * r["score"]["clicks"]:
         out.append(f"{late} of {r['score']['clicks']} clicks lie beside late rows and are left out: the computer was busy while "
                    "the ball moved, and nobody knows how good the log is there. Make it busy before or after the motion")
-    return out
+    return list(dict.fromkeys(out))                           # a log in which the picture size changes names the webcam twice
 
 
 def tagged(v: float) -> dict:
