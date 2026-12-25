@@ -250,7 +250,7 @@ def soak(a) -> dict:
         if now - marked >= a.every:
             marked = now
             n = studio.pace.numbers()
-            log.append({"minute": round((now - begin) / 60, 2), "scene": studio.session.key, "fps": n["fps"], "p95": n["p95"],
+            log.append({"minute": round((now - begin) / 60, 2), "scene": studio.session.key, "tier": studio.governor.tier + 1, "fps": n["fps"], "p95": n["p95"],
                         "pictures": studio.pace.pictures - pictures} | state(studio.windows))
             pictures = studio.pace.pictures
             if not selftest._finite(studio.session.scene.facts()):
@@ -264,7 +264,7 @@ def soak(a) -> dict:
     warm = [x for x in log if x["minute"] >= min(a.warm, a.minutes / 2)]
     t, mb = np.array([x["minute"] for x in warm]), np.array([x["MB"] for x in warm])
     slope = float(np.polyfit(t, mb, 1)[0] * 60) if len(warm) > 2 else None
-    result = {"minutes": a.minutes, "window": name, "pictures": whole, "worst gap ms": round(1000 * worst, 1), "gaps over 40 ms": late,
+    result = {"minutes": a.minutes, "window": name, "pictures": whole, "worst gap ms": round(1000 * worst, 1), "gaps over 40 ms": late, "tiers": [x["tier"] for x in log],
               "scenes seen": sorted(seen), "keys": pressed, "faults": faults, "log every s": a.every,
               "MB": {"after warm-up": warm[0]["MB"], "end": warm[-1]["MB"], "most": max(x["MB"] for x in log), "trend per hour": slope and round(slope, 1)},
               "threads": sorted({x["threads"] for x in warm}), "threads after the end": [before, threading.active_count()],
