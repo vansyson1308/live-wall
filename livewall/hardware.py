@@ -1440,7 +1440,7 @@ def g2g_main(a) -> int:
         print(film_line(v, None if lost else a.out, lost))
         if res["reason"] or lost:
             raise Refused(res["reason"] or lost)
-    return _exit("g2g", run)
+    return _exit("g2g", run, new=a.run == "new")
 
 
 @contextmanager
