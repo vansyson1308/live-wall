@@ -50,7 +50,8 @@ from livewall.projector import PROJ_H, PROJ_W
 from livewall.scale import FIX_HINT, estimate_scale, load_catalogue
 
 A4_M = 0.297, 0.210
-LIMIT = 0.02                 # AC-6.6
+LIMIT = 0.02                 # AC-6.6 ...
+GATE_SHEETS = 4              # ... which asks for this many sheets, and for the worse direction (D-023)
 CLICK_SD_PX = 1.25           # a click on a corner, across and down, in px of the window: mostly 1-2 px off
 EDGE_SD_PX = 0.3             # a corner where two found edges cross, camera px ...
 CLEAR_EDGE = 10.0            # ... if the paper is this many grey levels brighter 1 px inside than 1 px outside. In a
@@ -307,9 +308,10 @@ def report(sheets, c: Check, wall, made: str = "?") -> list[str]:
             "by the calibration {:.0f} x {:.0f} mm, corners {:.1f} degrees off square".format(
                 *1000 * s.size, np.degrees(np.arcsin(abs(s.skew)))) for i, s in enumerate(sheets)]
     out += ["", f"{'1 px on the wall is':20}{'calibration':>14}{'A4 sheets':>14}   difference (95 % interval)"]
+    room = len(sheets) >= GATE_SHEETS and not c.empty and c.verdict in ("OK", "NOT OK")      # else it is no result
     for name, s in c.scales.items():
         by = "-" if s.ratio is None else f"{s.mm_px * s.ratio:.3f} mm"
-        name += " (AC-6.6)" * (name == c.worse)
+        name += " (AC-6.6)" * (room and name == c.worse)
         out.append(f"{name:24}{s.mm_px:7.3f} mm{by:>14}   {percent(s):26}{s.verdict}")
     out += [f"{name}: {s.reason}" for name, s in c.scales.items() if s.ratio is None or ";" in s.reason]
     whole = c.scales[GROUPS[0]].ratio

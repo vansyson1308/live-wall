@@ -582,6 +582,69 @@ def test_a_computer_slower_than_the_camera_is_said(monkeypatch, capsys, work_ms,
     assert ("The latency test does not show this delay" in out) == slow and "the camera stopped" in early
 
 
+def test_the_time_of_every_picture_counts_in_little_memory():
+    """Three hours at 60 fps. The film measures the latency; these numbers say what this program needs."""
+    rng, times = np.random.default_rng(0), hardware.LoopTimes()
+    ms = rng.lognormal(1.5, 0.6, 3 * 3600 * 60)
+    for v in ms:
+        times.add("track", v)
+    times.pictures = len(ms)
+    got = times.data()["ms"]["track"]
+    assert [got["median"], got["p95"], got["max"]] == pytest.approx([*np.percentile(ms, (50, 95)), ms.max()], rel=0.005)
+    assert len(times._often["track"]) < 4000
+
+
+@pytest.mark.parametrize("how", ["q", "crash", "ctrl+c"])
+def test_the_loops_own_time_and_the_gaps_are_kept_with_the_log(room_file, tmp_path, monkeypatch, capsys, how):
+    """However the session ends. A gap can be a picture that came late or one that was lost: nobody knows that here, so
+    it is not called a lost one."""
+    room = Room(monkeypatch, lambda t, out: _still())
+    _ends(monkeypatch, room, how, 200)
+    grab = room.grab
+
+    def with_gaps():
+        room.i += 2 * (room.i in (50, 120))                    # the camera leaves two pictures out, twice
+        return grab()
+    monkeypatch.setattr(room, "grab", with_gaps)
+    monkeypatch.setattr(app.ProjectorRenderer, "render", _with_stages(app.ProjectorRenderer.render))
+    _code(how, "app", "--projector", str(room_file), "--log-positions", str(tmp_path / "p.csv"))
+    loop = evidence.manifest_of(tmp_path / "p.csv")["settings"]["loop_software_only_not_the_latency"]
+    assert loop["pictures"] == pytest.approx(196, abs=2) and loop["gaps_over_1.5_pictures"] == 2
+    assert loop["ms_between_pictures"]["median"] == pytest.approx(1000 / 60, rel=0.005)
+    assert loop["ms_between_pictures"]["max"] == pytest.approx(3000 / 60, rel=0.005)
+    assert loop["ms"]["track"] == {"median": 3.0, "p95": 3.0, "max": 40.0} and not loop["slower_than_the_camera"]
+    assert loop["not_used_too_soon_after_the_last"] == 0
+    out = capsys.readouterr().out
+    assert ("track 3.0/3.0/40.0, predict 0.1/0.1/0.1, draw 1.0/1.0/1.0 | 2 gaps longer than 1.5 pictures (25 ms): pic"
+            in out) == (how == "q")
+
+
+def _with_stages(render):
+    """The renderer with times that are known: the 30th picture took the tracker 40 ms."""
+    n = iter(range(10 ** 6))
+
+    def known(self, t, frame):
+        out = render(self, t, frame)
+        self.stage_ms = {"mask": 0.5, "track": 40.0 if next(n) == 30 else 3.0, "predict": 0.1, "draw": 1.0}
+        return out
+    return known
+
+
+def test_pictures_out_of_a_buffer_are_counted(monkeypatch, room_file):
+    """After a stall the driver hands over its pictures at once. The renderer does not use them, and says so."""
+    now, times = [0.0], hardware.LoopTimes()
+    monkeypatch.setattr(hardware, "clock", lambda: now[0])
+    view = hardware.ProjectorView(hardware.read_room(room_file), 0.06, "baseline")
+
+    def frames():
+        for i in range(60):
+            now[0] += 0.001 if 30 <= i < 34 else 1 / 60
+            yield now[0], _still()
+    hardware.session(frames(), view, True, times=times)
+    assert times.data()["not_used_too_soon_after_the_last"] == 4
+    assert "4 pictures not used: they came too soon after the one before" in times.line()
+
+
 def test_a_driver_that_waits_after_the_time_was_taken_is_not_called_slow(monkeypatch, capsys):
     """There the time between two pictures all looks like work. The rate says that nothing is lost."""
     now = [0.0]
@@ -1805,7 +1868,9 @@ def test_files_without_a_manifest_work_and_are_called_unverified(visit, room_fil
     assert "old.json has no manifest: unverified" in capsys.readouterr().out
     m = evidence.manifest_of("p.csv")                                       # it says so, and which file it was
     assert m["settings"]["calibration_manifest"] == "unverified" and m["calibration"] == evidence.describe("old.json")
-    assert re.search(r"ms p50 [\d.]+ p95 [\d.]+ max [\d.]+ \| camera ", m["settings"]["loop_not_the_latency"])
+    loop = m["settings"]["loop_software_only_not_the_latency"]
+    assert loop["pictures"] > 0 and set(loop["ms"]) == {"all", "mask", "track", "predict", "draw"}
+    assert all(0 <= v["median"] <= v["p95"] <= v["max"] for v in loop["ms"].values())
     assert visit.g2g("--log", "a.json") == 0 and evidence.manifest_of("a.json")["calibration"] is None
     evidence.manifest_path("a.json").unlink()
     assert visit.film(FIRST, "--log", "a.json", "--out", "r.json") == 0
@@ -1956,6 +2021,8 @@ def test_a_mistake_in_the_command_leaves_no_empty_visit(visit, room_file, capsys
                       (["app", "--g2g", "--log", ""], "without a name"),
                       (["app", "--g2g", "--headless"], "needs --led-roi"),
                       (["scale-check"], "a new visit has no calibration yet"),
+                      (["dot-check"], "a new visit has no calibration yet"),
+                      (["dot-check", "--calib", room, "--out", "taken.json"], "is there already"),
                       (["scale-check", "--calib", room, "--image", "none.png"], "cannot read the picture"),
                       (["g2g", "--video", "none.mp4"], "there is no file")):
         assert _run(*args, "--run", "new") == 2 and why in capsys.readouterr().err, args
@@ -2050,14 +2117,16 @@ def commands(sim, room_file, tmp_path, monkeypatch):
         return room, _run(*args) if args[0] == "calibrate" else _code(how, *args)
     px = ",".join(f"{v:.2f}" for v in sim.cam.to_img(MARKS_M).ravel())
     calibrate = ["calibrate", "--out", str(tmp_path / "new.json"), "--marks-px", px]
+    dots = ["dot-check", "--calib", str(room_file), "--out", str(tmp_path / "dots.json")]
     return {"calibrate": lambda how="q": start(_patterns(sim), calibrate, "" if how == "q" else how),
+            "dot-check": lambda how="q": start(_patterns(sim), dots, "" if how == "q" else how),
             "app --projector": lambda how="q", *more: start(lambda t, out: _still(), [
                 "app", "--projector", str(room_file), "--log-positions", str(tmp_path / "p.csv"), *more], how),
             "app --g2g": lambda how="q", *more: start(lambda t, out: _still(), [
                 "app", "--g2g", "--led-roi", "400,200,40,40", "--log", str(tmp_path / "p.json"), *more], how)}
 
 
-COMMANDS = pytest.mark.parametrize("name", ["calibrate", "app --projector", "app --g2g"])
+COMMANDS = pytest.mark.parametrize("name", ["calibrate", "dot-check", "app --projector", "app --g2g"])
 
 
 @COMMANDS
@@ -2098,7 +2167,8 @@ def test_the_projector_is_kept_until_the_last_window_is_closed(commands, monkeyp
         release = room.release
         monkeypatch.setattr(room, "release", lambda: (look("release")(), release()))
     monkeypatch.setattr(Room, "__init__", init)
-    code = {**ENDS, **({"window": 1, "crash": 1} if name == "calibrate" else {})}[how]
+    code = {**ENDS, **({"window": 1} if name in ("calibrate", "dot-check") else {}),
+            **({"crash": 1} if name == "calibrate" else {})}[how]
     assert commands[name](how)[1] == code and not free
     assert had == ["open", "open", "camera", "release", "close", "close"]
     with projector_lock.hold("replay"):
