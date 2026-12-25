@@ -1,25 +1,26 @@
-# Mặt hồ biết hát
+# Thẻ giáo viên · Cảnh 2: Mặt hồ biết hát
 
-**Môn:** Vật lí (sóng, giao thoa). **Độ tuổi gợi ý:** 13 đến 17; nhỏ hơn thì chỉ chơi phần Khám phá.
+**Môn:** Vật lí (sóng, giao thoa). **Tuổi gợi ý:** 13 đến 17; nhỏ hơn thì chỉ chơi phần Khám phá. Gợi ý của người làm phần mềm, chưa đối
+chiếu với chương trình chính thức.
 
 **Một mục tiêu:** học sinh nói được rằng khi hai gợn gặp nhau, độ cao của chúng cộng lại có tính dấu, nên có chỗ cao hơn và
 có chỗ gần như phẳng.
 
-## Hoạt động 3 phút
+## 3 phút
 
 1. Mời một em lướt tay trên mặt hồ, rồi giữ yên tay chừng nửa giây: đầu ngón tay thành một nguồn gợn đều.
 2. Mời thêm một tay nữa giữ yên ở chỗ khác. Chờ khoảng ba giây cho hai chùm gợn gặp nhau.
-3. Bấm Tiếp (phím Space). Đọc câu hỏi, cả lớp giơ tay chọn, rồi xem trang trả lời.
+3. Bấm **E**. Đọc câu hỏi, cả lớp giơ tay chọn, rồi xem trang trả lời.
 
-## Hoạt động 10 phút
+## 10 phút
 
 1. Làm như trên. Ở trang trả lời, cho các em đọc ba cột tại A và tại B: gợn 1, gợn 2, tổng.
-2. Trước khi sang trang 2, hỏi: "Nếu nguồn 2 chậm nửa nhịp thì A và B ra sao?" Sau đó mới bấm Tiếp để kiểm tra.
+2. Trước khi sang trang 2, hỏi: "Nếu nguồn 2 chậm nửa nhịp thì A và B ra sao?" Sau đó mới bấm **E** để kiểm tra.
 3. Trang 3 thay nguồn 2 bằng một bức tường. So với trang 2: ba cột giống nhau.
 4. Trang 4: một em đưa tay dời điểm thử, cả lớp chỉ đường tìm chỗ hiện chữ "phẳng lặng". Ghi lại số bước sóng chênh nhau.
 5. Quay về Khám phá, dựng tường có khe (phím N hai lần) và xem gợn xòe ra sau khe.
 
-## Quan sát mong đợi
+**Quan sát mong đợi**
 
 - Giữa hai nguồn có những dải nước dâng hạ mạnh, xen với những dải gần như đứng yên.
 - Ở A (xa hai nguồn như nhau) hai cột cùng dấu, tổng cao gấp đôi. Ở B (xa nguồn 2 hơn nửa bước sóng) hai cột trái dấu,
@@ -44,7 +45,7 @@ nhịp sau thì sao?" (Phẳng; nửa nhịp sau vẫn phẳng, vì cả hai cù
 
 Phím riêng: **N** đặt tường, mở khe, bỏ tường. **D** dời tường sang nấc kế tiếp. **V** cho nguồn 2 chậm nửa nhịp.
 
-Nếu lúc bấm Tiếp chưa đủ hai nguồn giữ yên, hoặc đang có tường, cảnh tự dựng hai nguồn vừa với màn hình từ mặt nước lặng, gần
+Nếu lúc bấm **E** chưa đủ hai nguồn giữ yên, hoặc đang có tường, cảnh tự dựng hai nguồn vừa với màn hình từ mặt nước lặng, gần
 chỗ các tay vừa đứng.
 
 ## Mô hình đơn giản hóa ở đâu

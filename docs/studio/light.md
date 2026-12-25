@@ -1,26 +1,27 @@
-# Xưởng pha ánh sáng
+# Thẻ giáo viên · Cảnh 3: Xưởng pha ánh sáng
 
-**Môn:** Khoa học tự nhiên, Vật lí (ánh sáng và màu sắc), Mĩ thuật. **Độ tuổi gợi ý:** 9 đến 15.
+**Môn:** Khoa học tự nhiên, Vật lí (ánh sáng và màu sắc), Mĩ thuật. **Tuổi gợi ý:** 9 đến 15. Gợi ý của người làm phần mềm, chưa đối
+chiếu với chương trình chính thức.
 
 **Một mục tiêu:** học sinh nói được rằng ánh sáng màu chồng lên nhau thì cộng lại: thêm đèn thì sáng hơn, đủ đỏ, xanh lá và
 xanh dương thì ra trắng.
 
-## Hoạt động 3 phút
+## 3 phút
 
 1. Mời một em đưa tay vào: đèn gần nhất bay theo tay. Cho em dời vệt đỏ chồng lên vệt xanh dương.
 2. Giữ yên tay chừng một giây rưỡi (hoặc chụm ngón) để đặt đèn xuống. Đưa tay ra xa, đèn kế tiếp sẽ bay tới.
-3. Trước khi lớp chồng đỏ lên xanh lá, bấm Tiếp (phím Space). Cả lớp đoán, chọn, rồi xem trang trả lời.
+3. Trước khi lớp chồng đỏ lên xanh lá, bấm **E**. Cả lớp đoán, chọn, rồi xem trang trả lời.
 
-## Hoạt động 10 phút
+## 10 phút
 
 1. Làm như trên. Ở trang trả lời, đọc cột bên phải như một phép cộng: đỏ cộng xanh lá bằng vàng.
-2. Trước trang 2, hỏi: "Thêm đèn xanh dương thì chỗ có vòng tròn thành màu gì?" Rồi bấm Tiếp để kiểm tra.
+2. Trước trang 2, hỏi: "Thêm đèn xanh dương thì chỗ có vòng tròn thành màu gì?" Rồi bấm **E** để kiểm tra.
 3. Trang 3 tắt một đèn. Hỏi: "Màu trắng vừa mất phần nào? Còn lại những phần nào?"
 4. Trang 4 đặt ánh sáng cạnh màu vẽ. Cho các em so chỗ chồng của hai bên: bên nào sáng lên, bên nào sẫm đi.
 5. Trang 5: hai em cùng làm (cảnh theo tối đa hai tay). Đặt lần lượt ba đèn để vòng tròn thành trắng. Sau đó giảm một đèn
    xuống 50% và xem màu ngả đi.
 
-## Quan sát mong đợi
+**Quan sát mong đợi**
 
 - Đỏ chồng xanh lá ra vàng, đỏ chồng xanh dương ra hồng tím, xanh lá chồng xanh dương ra xanh lơ, cả ba ra trắng.
 - Chỗ chồng luôn sáng hơn từng vệt riêng.

@@ -1,6 +1,7 @@
 """What holds for every scene that is there: words, lesson, less motion, small and full pictures."""
 import itertools
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -10,9 +11,10 @@ from livewall.studio.contract import ASPECT, Controls, Hand
 from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
 from livewall.studio.lesson import CAP, SAFE, lines
 from livewall.studio.render_cpu import CPU
-from livewall.studio.scenes import ORDER
+from livewall.studio.scenes import ORDER, make
 from livewall.studio.scenes.base import DT
 
+ROOT = Path(__file__).resolve().parents[1]
 HANDS = {"nobody": (), "one": ((0.62, 0.55),), "two": ((0.55, 0.50), (1.22, 0.55)), "at the edges": ((0.03, 0.04), (1.75, 0.95)),
          "in one place": ((0.89, 0.50), (0.89, 0.50))}
 
@@ -145,3 +147,20 @@ def test_nobody_is_stared_at_by_a_flash(key):
     assert max(abs(b - a) for a, b in zip(light, light[1:])) < 12, "of 255"
     assert max(light) < 110, "a wall in a dark room"
     assert all(math.isfinite(v) for v in light)
+
+
+@pytest.mark.parametrize("key", ORDER)
+def test_every_scene_has_a_card_for_the_teacher(key):
+    card = (ROOT / "docs" / "studio" / f"{key}.md").read_text(encoding="utf-8")
+    scene = make(key, seed=1, amount=0.17, calm=False)
+    assert card.startswith(f"# Thẻ giáo viên · Cảnh {ORDER.index(key) + 1}: {scene.title}\n")
+    for part in ("**Môn:**", "**Tuổi gợi ý:**", "chưa đối", "**Một mục tiêu:**", "## 3 phút", "## 10 phút", "**Quan sát mong đợi",
+                 "**Hiểu lầm hay gặp:**", "**Câu hỏi phân biệt hiểu với đoán:**", "## Điều khiển", "## Mô hình đơn giản hóa ở đâu"):
+        assert part in card, part
+    assert "Space" not in card and "**E**" in card, "the next step is E"
+    guide = (ROOT / "docs" / "STUDIO.md").read_text(encoding="utf-8").splitlines()
+    row = next(r for r in guide if r.startswith(f"| {ORDER.index(key) + 1} | {scene.title} | [docs/studio/{key}.md](studio/{key}.md) |"))
+    own = row.split("|")[5].replace(",", ":").replace(".", ":")
+    for a in scene.actions:
+        assert f"**{a.key.upper()}**" in card, a.label
+        assert a.key.upper() in [w.strip() for w in own.split(":")], a.label
