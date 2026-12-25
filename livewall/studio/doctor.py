@@ -6,10 +6,14 @@ solves it.
 from __future__ import annotations
 
 import importlib.metadata as meta
+import os
 import platform
+import re
 import sys
+from pathlib import Path
 
 GOOD, WARN, BAD = "ĐƯỢC", "LƯU Ý", "HỎNG"
+PENUMBRA = "0.12.0"                                           # the version that integrations/penumbra/studio was tested with
 OPENCV = ("opencv-python", "opencv-contrib-python", "opencv-python-headless", "opencv-contrib-python-headless")
 
 
@@ -23,6 +27,19 @@ def version(name: str) -> str | None:
 def whole(name: str) -> bool:
     """Are the files of an installed package still there?"""
     return all(f.locate().exists() for f in meta.files(name) or () if f.suffix in (".py", ".pyd", ".so", ".dll"))
+
+
+def penumbra() -> tuple[str, str, str]:
+    """Is the optional program there? It is not started: only a Penumbra that runs says its version, so its folder has to do."""
+    known = os.environ.get("PENUMBRA")
+    there = [Path(known)] if known else sorted(Path("C:/penumbra").glob("*/penumbra.exe")) if os.name == "nt" else []
+    there = [p for p in there if p.is_file()]
+    if not there:
+        return GOOD, "không thấy, và không cần: Studio tự vẽ mọi cảnh", ""
+    named = re.search(r"penumbra-(\d+\.\d+\.\d+)", there[-1].parent.name)
+    found = f"có, thư mục ghi bản {named[1]}" if named else "có, thư mục không ghi bản nào"
+    return (GOOD, found, "") if named and named[1] == PENUMBRA else (
+        WARN, found, f"Bản đã thử là {PENUMBRA}. Hỏi bản đang chạy: penumbra-cli ctl app.about. Xem integrations/penumbra/studio/README.md")
 
 
 def checks() -> list[tuple[str, str, str, str]]:
@@ -68,6 +85,8 @@ def checks() -> list[tuple[str, str, str, str]]:
             "" if len(found) > 1 else "Một màn hình là đủ để tập. Có máy chiếu thì đặt Windows ở chế độ Extend (Mở rộng)")
     except (ValueError, ImportError):
         add(WARN, "Màn hình", "không hỏi được hệ thống", "Chạy lệnh này trên chính laptop sẽ dùng")
+    result, found, do = penumbra()
+    add(result, "Penumbra (tùy chọn)", found, do)
     return out
 
 
