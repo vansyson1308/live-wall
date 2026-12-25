@@ -285,3 +285,24 @@ def test_doctor_tells_of_the_optional_penumbra_without_starting_it(tmp_path, mon
     monkeypatch.setenv("PENUMBRA", str(program))
     got, found, do = doctor.penumbra()
     assert got == result and words in found and (not do or "app.about" in do)
+
+
+def test_the_picture_command_knows_the_steps_of_a_lesson(monkeypatch):
+    """Without drawing: which step each picture of the trace belongs to."""
+    import importlib.util
+    import pathlib
+
+    import numpy as np
+    spec = importlib.util.spec_from_file_location("studio_pictures", pathlib.Path(__file__).parents[1] / "tools/studio_pictures.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+
+    class Nothing:
+        def draw(self, frame):
+            pass
+
+        def read(self):
+            return np.zeros((540, 960, 3), np.uint8)
+    names = [name for name, _ in tool.lesson("field", 1, Nothing())]
+    assert names == ["chưa có ai", "có tay", "câu hỏi", "giải thích, trang 1", "giải thích, trang 2"]
+    assert tool.sheet([[(n, np.zeros((270, 480, 3), np.uint8)) for n in names]], "x").shape == (44 + 296, 5 * 480, 3)
