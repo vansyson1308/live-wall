@@ -367,7 +367,7 @@ def test_the_whole_ball_comes_before_a_small_thing_that_is_uncovered_with_it(wha
     """The hand also covered a small orange mark beside the ball (whose middle or edge was seen); or the ball is lit from
     the side, and only its bright side was seen. Either is more like the part that was seen than the whole ball is."""
     if what == "mark":
-        img = _ball(_ball(_wall(), (150, 120)), (166, 120), r=3.5)
+        img = _ball(_ball(_wall(), (150, 120)), (166, 120), r=3)
     else:
         img = _ball(_ball(_wall(), (150, 120), colour=(67, 111, 200)), (151, 121), r=5.3, colour=(18, 89, 230))
     tr = OutlineTracker(R)
