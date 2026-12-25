@@ -46,11 +46,15 @@ def test_the_verdict_comes_from_the_worst_four_seconds_and_the_time_from_all_tha
             ([(60, 83)], "usable as far as its times go: at most 10 % of the clicks lost in any 4 s. Film and motion are judged "
                          "after the clicks"),
             ([(60, 84)], "better once more: this computer was too busy (close other programs): up to 11 % of the clicks in 4 s "
-                         "would be left out, between 14 and 13 s before the end. If you did not film then, the log can be used"),
+                         "would be left out, between 14 and 13 s before the app ended. If you did not film then, its times are good"),
             ([(60, 176)], "better once more: this computer was too busy (close other programs): up to 49 % of the clicks"),
             ([(60, 179)], "record again now: this computer was too busy (close other programs): up to 50 % of the clicks"),
             ([(60, 85), (600, 899)], "record again now: this computer was too busy (close other programs): up to 100 % of the "
-                                     "clicks in 4 s would be left out, between 14 and 0 s before the end. ")):
+                                     "clicks in 4 s would be left out, between 14 and 13 s and between 5 and 0 s before the app "
+                                     "ended. If you did not film then"),
+            ([(20, 45), (280, 306), (540, 566), (800, 826)], "better once more: this computer was too busy (close other programs): "
+                                                             "up to 12 % of the clicks in 4 s would be left out, between 15 and 1 s "
+                                                             "before the app ended. ")):              # four: the whole of it
         f.unlink(missing_ok=True)
         said = beforehand.line(write(f, slow_at(*parts)))
         assert said.startswith("for compare: " + words) and "\n" not in said
@@ -67,29 +71,46 @@ def test_time_without_a_ball_does_not_count(tmp_path):
     assert never == "for compare: record again now: this log will be refused: the ball was never measured in it"
 
 
+@pytest.mark.parametrize("hole, ball, words", [
+    (60, (0, 900), "better once more: X26 % of the clicks in 4 s would count as infinitely far, between 11 and 9 s"),
+    (138, (0, 900), "record again now: X58 % of the clicks in 4 s would count as infinitely far, between 11 and 8 s"),
+    (54, (220, 310), "record again now: X68 % of the clicks in 1.4 s would count as infinitely far, between 11 and 10 s")])
+def test_a_hole_after_which_the_tracker_must_find_the_ball_again_is_a_gap(tmp_path, hole, ball, words):
+    """look_up says "no measured position" of it. The ball was in view, for all that is known, and no picture came."""
+    f = write(tmp_path / "p.csv", slow_at((20, 25)), ball=lambda i: ball[0] <= i < ball[1] and not 240 <= i < 240 + hole + 10,
+              came=lambda i: not 240 <= i < 240 + hole)
+    path = rows.path_of(read_log(f))
+    assert rows.look_up(path, np.array([4.1]))[0] == [rows.LOST]
+    assert beforehand.line(f).startswith("for compare: " + words.replace(
+        "X", "the camera left out pictures (more light, 1280x720 or less): up to "))
+
+
 def test_a_computer_that_was_busy_all_the_time_is_not_told_to_be_busy_once_more(tmp_path):
-    """Its waits are all about nothing: the picture was there already. One that waits for 2.7 ms keeps up."""
-    said = beforehand.line(write(tmp_path / "a.csv", [0.2, 0.0] * 100))
+    """Its waits are all about nothing: the picture was there already. One that just keeps up loses nothing in compare."""
+    said = beforehand.line(write(tmp_path / "a.csv", [0.2, 0.1] * 100))
     assert said.startswith("for compare: record again now: this computer was too busy the whole time") and "very busy once" not in said
-    assert "usable" in beforehand.line(write(tmp_path / "b.csv", [0.2] + [2.7] * 100))
+    assert "usable" in beforehand.line(write(tmp_path / "b.csv", [0.1] + [0.9] * 100))
+    assert "very busy once" in beforehand.line(write(tmp_path / "c.csv", [2.0] + [2.7] * 100))
 
 
-def test_no_film_outside_of_the_time_that_is_named_loses_half_of_its_clicks(tmp_path):
-    """However short it is: 200 clicks need 200 frames. rows.look_up is asked at the moments of the frames, as compare does."""
+def test_no_film_in_one_piece_outside_of_the_times_that_are_named_loses_half_of_its_clicks(tmp_path):
+    """However short it is, at 240 fps and with the ball measured: 200 clicks need 200 frames. rows.look_up is asked at the
+    moments of the frames, as compare does."""
     rng, seen = np.random.default_rng(4), {"usable": 0, "better once more": 0, "record again now": 0}
+    apart = 0
     for k in range(60):
-        parts = [(a, a + rng.integers(1, 90 if k % 2 else 12)) for a in rng.integers(1, 800, rng.integers(1, 5))]
-        waits, holes = np.array(slow_at(*parts)), set(rng.integers(1, 899, rng.integers(0, 90 if k % 2 else 20)).tolist())
+        parts = [(a, a + rng.integers(1, (90, 12, 130, 90)[k % 4])) for a in rng.integers(1, 800, rng.integers(1, 5))]
+        waits, holes = np.array(slow_at(*parts)), set(rng.integers(1, 899, rng.integers(0, (20, 5, 5, 90)[k % 4])).tolist())
         f = write(tmp_path / f"{k}.csv", waits, came=lambda i: i not in holes)
         said, path = beforehand.line(f), rows.path_of(read_log(f))
         seen[next(v for v in seen if v in said)] += 1
-        _, _, _, begin, end = beforehand.worst(path)
-        bad = path.t[-1] - begin, path.t[-1] - end
+        bad = [(path.t[-1] - a, path.t[-1] - b) for a, b in beforehand.worst(path)[3]]
+        apart += len(bad) > 1
         for start in rng.uniform(0, path.t[-1] - 4, 100):
             at = np.arange(start, start + rng.uniform(200, 960) / 240, 1 / 240)
-            if at[0] >= bad[1] or at[-1] <= bad[0] or begin == 0:
+            if all(at[0] >= b or at[-1] <= a for a, b in bad):
                 assert np.isin(rows.look_up(path, at)[0], (rows.LATE, rows.GAP)).mean() < 0.5, (said, at[[0, -1]])
-    assert min(seen.values()) > 3, seen
+    assert min(seen.values()) > 3 and apart > 3, (seen, apart)
 
 
 # ---------------------------------------------------------------- at the end of the command

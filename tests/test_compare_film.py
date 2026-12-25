@@ -19,7 +19,6 @@ from livewall import app, evidence, poslog
 from livewall.__main__ import build_parser, main
 from livewall.compare import align, beforehand, clicks, film, selection, window
 from livewall.geometry import apply_h, estimate_homography
-from livewall.compare.rows import GAP
 from livewall.hardware import Refused
 
 SIZE = 640, 360
@@ -599,6 +598,11 @@ def test_what_the_app_says_at_its_end_is_what_compare_says_after_the_clicks(clic
      dict(came=lambda k: k < 60 or k % 4 != 3, late=((0.1, 5),), lost=[(0, 0.5)])),
     (AGAIN + LIGHT + "95 % of the clicks in 4 s would count as infinitely far", (4, 0), "gaps", 1,
      dict(came=lambda k: k < 132 or k % 2 == 0, lost=[(0, 0.5)])),
+    # the camera sends nothing for 1 s and for 2.3 s, and after that the tracker does not find the ball at once
+    (BETTER + LIGHT + "26 % of the clicks in 4 s would count as infinitely far", (4, 2), "", 0,
+     dict(came=lambda k: not 150 <= k < 210, lost=[(0, 0.5), (3.4, 3.6)])),
+    (AGAIN + LIGHT + "58 % of the clicks in 4 s would count as infinitely far", (4, 1), "gaps", 1,
+     dict(came=lambda k: not 150 <= k < 288, lost=[(4.7, 4.9)])),
     # 50 a second: compare measures it, and the median is worse
     (BETTER + LIGHT + "34 % of the clicks in 4 s would count as infinitely far", (6, 0), "", 0,
      dict(came=lambda k: k % 6 != 5, lost=[(0, 0.5)]))])
@@ -606,7 +610,7 @@ def test_a_bad_time_is_named_and_what_compare_makes_of_it_if_it_was_filmed(click
     """The operator knows when the film ran, the app does not. The first row has no wait, so it is late in every log: that is
     why a bad time in the first seconds begins with it."""
     said, r = _both(clicked, "g.csv", code, **log)
-    assert said == (f"{words}, between {when[0]} and {when[1]} s before the end. If you did not film then, the log can be used")
+    assert said == (f"{words}, between {when[0]} and {when[1]} s before the app ended. If you did not film then, its times are good")
     assert len(said) < 240                                                       # two rows of a terminal
     late, missed = r["score"]["beside_a_late_row"], r["score"]["missed"]
     assert (late > 100) == (lost == "late") and (missed >= 100) == (lost == "gaps")
