@@ -432,17 +432,17 @@ def main(a) -> int:
         out = visit.name(a.out, "scale")
         if a.image is not None and (picture := cv2.imread(a.image)) is None:
             raise ValueError(f"cannot read the picture {a.image}")
-        visit.begin()
         if a.sheets_px is None:
             print(f"Sheets: {a.sheets}")
         if a.image is None:
             picture = camera_picture(a, room)
+        elif a.sheets_px is None:
+            app.open_window(LAPTOP, instead="give the corners with --sheets-px")
+        visit.begin()
         h, w = picture.shape[:2]
         wall = hardware.room_at(room, w, h)[1]
         zoom = max(1, w / hardware.WINDOW_PX[0], (h + TEXT_PX) / hardware.WINDOW_PX[1])      # shown smaller
         if a.sheets_px is None:
-            if a.image is not None:
-                app.open_window(LAPTOP, instead="give the corners with --sheets-px")
             print(f"click the 4 corners of every A4 sheet in the window \"{LAPTOP}\", then press Enter")
             sheets = click_sheets(picture, wall, marks * [w, h] / room["image_size"], zoom)
         else:

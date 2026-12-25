@@ -497,7 +497,7 @@ class Desk:
         monkeypatch.setattr(command, "clock", lambda: self.now)
         monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
         monkeypatch.setattr(hardware, "displays", lambda: [(0, 0, 1920, 1080), (1920, 0, 1280, 800)])
-        monkeypatch.setattr(projector_lock.tempfile, "gettempdir", lambda: str(tmp_path))
+        monkeypatch.setattr(projector_lock, "path", lambda: tmp_path / "projector.lock")
         monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: tty))
         monkeypatch.setattr("builtins.input", self._ask)
         monkeypatch.setattr("socket.socket", self._never)
