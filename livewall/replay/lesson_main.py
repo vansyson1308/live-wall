@@ -18,7 +18,8 @@ Files, in the folder of the visit, none ever changed or written over:
                   camera opens. No name of a person. "made" is "before" the throw or "afterwards".
 - positions<N>.csv and its manifest, from the session, with the same trial.
 - lesson<N>.json  which guess, log and calibration belong together (SHA-256).
-What is shown as the guess is read back from its file, and only if it names this trial and this calibration.
+What is shown as the guess is read back from its file, and only if that is still the file that was frozen and names this
+trial and this calibration.
 With --log the guess comes after the throw. It is called that in its file and in every picture, and lies beside the log.
 """
 from __future__ import annotations
@@ -42,6 +43,7 @@ OPERATOR = "LiveWall lesson"
 FAILED = "Không ghi được lần ném này"
 QUIT, HELD_S = ("q", "\x1b"), 1.0             # q ends the recording too: one that is still held must not end the lesson
 CUT, FOREIGN = "Bản ghi bị ngắt giữa chừng", "Điểm đoán không thuộc về lần ném này"
+CHANGED, UNKNOWN = "Tệp điểm đoán đã bị thay đổi hoặc hỏng", "Bản ghi thiếu tệp mô tả đi kèm"
 
 clock = time.perf_counter
 
@@ -140,7 +142,7 @@ class Throws:
         who = {"session": self.visit.session, "trial": self.visit.trial}
         if problem := hardware.save(name, guess_file(s.target, who, self.calib)):
             raise ValueError(f"no throw without a frozen guess: {problem}")
-        return replace(s, kept=str(name))
+        return replace(s, kept=str(name), seal=evidence.describe(name))
 
     def look(self, s: lesson.State) -> lesson.State:
         """Record a throw with the unchanged session of `app --projector`, and load it."""
@@ -159,7 +161,7 @@ class Throws:
         try:
             hardware.save(self.visit.name(None, "lesson"), {
                 "format": "livewall.lesson", "version": 1, "session": self.visit.session, "trial": self.visit.trial,
-                "written_utc": evidence.utc(), "guess": evidence.describe(s.kept), "log": evidence.describe(log),
+                "written_utc": evidence.utc(), "guess": s.seal, "log": evidence.describe(log),
                 "calibration": evidence.describe(self.calib)})
         except OSError as e:                                  # one of the three is gone: `load` says what that means
             print(f"WARNING: no lesson file: {e}")
@@ -182,25 +184,32 @@ def load(s: lesson.State, log: Path, calib) -> lesson.State:
         return lesson.loaded(s, None, e)
     except ValueError as e:
         return lesson.loaded(s, None, NotEnough(str(e), FAILED))
-    target, why = guess_of(s.kept, text, calib)
-    unfit = (why, FOREIGN) if why else None if text["complete"] else (f"the log ends early: {text['problem']}", CUT)
+    target, unfit = guess_of(s.kept, s.seal, text, calib)
+    if not unfit and not text["complete"]:
+        unfit = f"the log ends early: {text['problem']}", CUT
     return lesson.loaded(replace(s, target=target or s.target), trial, unfit=unfit)
 
 
-def guess_of(path, manifest: dict | None, calib) -> tuple[tuple[float, float] | None, str | None]:
-    """(the guess in the file, None), or (None, why it does not belong to the log with this manifest)."""
+def guess_of(path, seal: dict, manifest: dict | None, calib):
+    """(the guess in the file, None), or (None, (why there is no score with it: for the operator, for the class)).
+    seal: evidence.describe of the file when it was frozen. manifest: that of the log."""
+    name = Path(path).name
     try:
+        if evidence.describe(path) != seal:
+            return None, (f"{name} is not as it was frozen before the throw: changed or exchanged", CHANGED)
         g = json.loads(Path(path).read_text(encoding="utf-8"))
         x, y = (float(v) for v in g["apex_m"])
         if g["format"] != "livewall.guess" or g["made"] != "before":
-            return None, f"{Path(path).name} is no guess from before a throw"
-        if manifest is None or g["trial"] != manifest["trial"]:
-            return None, f"{Path(path).name} is the guess of another throw"
+            return None, (f"{name} is no guess from before a throw", FOREIGN)
+        if manifest is None:
+            return None, (f"the log has no manifest: nothing says that {name} is the guess of this throw", UNKNOWN)
+        if g["trial"] != manifest["trial"]:
+            return None, (f"{name} is the guess of another throw", FOREIGN)
         if g["calibration"]["sha256"] != evidence.sha256_of(calib):
-            return None, f"{Path(path).name} was made with another calibration"
+            return None, (f"{name} was made with another calibration", FOREIGN)
         return (x, y), None
     except (OSError, ValueError, KeyError, TypeError) as e:
-        return None, f"cannot use {Path(path).name}: {type(e).__name__}: {e}"
+        return None, (f"cannot use {name}: {type(e).__name__}: {e}", CHANGED)
 
 
 def windows(s: lesson.State, make, at, size) -> lesson.State:

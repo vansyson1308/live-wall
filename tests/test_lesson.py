@@ -90,6 +90,53 @@ def test_what_no_free_fall_in_the_plane_of_the_wall_looks_like_is_refused(more, 
     assert flight.propose(trial) == ()
 
 
+def _attempt(vz, fps, vx, grams=40.0, camera_m=4.0, seed=0):
+    """Hand, throw with air drag, floor, as a camera in front of the middle of the marks sees it on the wall. vz: the
+    speed towards the camera. (Trial, first row of the flight, row after it, its highest point along the wall)"""
+    p, v, path, dt = np.array([1.2, 0.3, 0.1]), np.array([vx, 4.4, vz]), [], 1 / 1200
+    drag = 0.5 * 1.2 * 0.47 * math.pi * 0.033 ** 2 / (grams / 1000)
+    while p[1] > 0.1:
+        path.append(p)
+        v = v - dt * (np.array([0, G, 0]) + drag * np.linalg.norm(v) * v)
+        p = p + dt * v
+    path = np.array(path)
+    middle = np.array([1.5, 0.75])
+    seen = middle + (path[:, :2] - middle) * (camera_m / (camera_m - path[:, 2]))[:, None]
+    xy = seen[::1200 // fps]
+    xy = np.vstack([_hand(fps, 1.0, xy[0]), xy, [xy[-1]] * fps])
+    return _trial(np.arange(len(xy)) / fps, xy, seed=seed), fps, len(xy) - fps, path[path[:, 1].argmax(), :2]
+
+
+@pytest.mark.parametrize("fps", [30, 60])
+@pytest.mark.parametrize("vz", [-2.0, 1.0, 2.0, 3.0])
+def test_no_piece_of_a_throw_towards_the_camera_gets_a_score(vz, fps, monkeypatch):
+    """Such a throw as a whole is no parabola, but a piece of it can look like one for half a second, with a top at the
+    wrong place. What goes on smoothly before and after the piece says that it is only a piece."""
+    fooled = []
+    for seed in range(12):
+        trial, _, _, top = _attempt(vz, fps, vx=0.2 * seed - 1.1, grams=20 + 3 * seed, seed=seed)
+        monkeypatch.setattr(flight, "BEND", math.inf)
+        pieces = [p for p in flight.propose(trial) if flight.examine(trial, *p).top is not None]
+        fooled += [math.dist(trial.xy[flight.examine(trial, *p).top], top) for p in pieces]
+        monkeypatch.undo()
+        s = lesson.loaded(lesson.begin(RECT_, True), trial)
+        assert s.flight.top is None and s.flight.vi == flight.NOT_FREE
+        assert not pieces or "towards the camera" in s.flight.why
+        for p in pieces:                                               # nor if the operator chooses it by hand
+            assert "towards the camera" in flight.examine(trial, *p).why
+    assert len(fooled) >= 2 and max(fooled) > 0.1                      # without the check, some of these had a score
+
+
+@pytest.mark.parametrize("fps", [30, 60])
+def test_a_throw_along_the_wall_is_found_whole_also_with_a_light_ball(fps):
+    for seed in range(12):
+        trial, first, stop, top = _attempt(0.0, fps, vx=0.4 * seed - 2.2, grams=20 + 4 * seed, seed=seed)
+        (a, b), *_ = flight.propose(trial)
+        f = flight.examine(trial, a, b)
+        assert abs(a - first) <= 3 and abs(b - stop) <= 3 and f.why is None
+        assert math.dist(trial.xy[f.top], top) < 0.1                   # the ball is 10 cm before the wall
+
+
 @pytest.mark.parametrize("held, thrown, ok", [(15, 60, True), (60, 30, True), (60, 25, True), (60, 15, False)])
 def test_the_rate_of_the_flight_itself_counts(held, thrown, ok):
     """Not that of the time in which the ball was held: a dim room, or a busy computer for a while."""
@@ -144,10 +191,15 @@ def test_time_dots_are_measured_samples_and_gaps_have_none():
     step, rows = flight.time_dots(trial, 0, len(t))
     assert step == 0.1 and trial.t[list(rows)] == pytest.approx([0, 0.1, 0.2, 0.3, 0.6, 0.7, 0.8])
     assert not np.isnan(trial.xy[list(rows)]).any()
-    for fps, step in ((30, 0.1), (25, 0.2), (28, 0.5), (50, 0.1)):     # 0.1 s is 2.5 pictures at 25 fps, 2.8 at 28
+    for fps in np.arange(25, 61):                                      # 0.1 s is 2.5 pictures at 25 fps, 2.7 at 27
         trial = _trial(*_throw(fps))
-        got, rows = flight.time_dots(trial, 0, len(trial.t))
-        assert got == step and np.diff(trial.t[list(rows)]) == pytest.approx(step)
+        step, rows = flight.time_dots(trial, 0, len(trial.t))
+        assert step == (0.1 if fps in (30, 40) or fps >= 50 else 0.2), fps
+        dots = trial.t[list(rows)]
+        assert abs(dots - step * np.arange(len(dots))).max() <= 0.101 * step and len(dots) >= 0.8 / step
+    late = np.random.default_rng(1).uniform(0, 0.012, 26)              # the times of a busy computer
+    trial = _trial(np.arange(26) / 30 + late, _throw(30)[1])
+    assert len(flight.time_dots(trial, 0, 26)[1]) == 9
 
 
 # ---------------------------------------------------------------- picture
@@ -197,9 +249,19 @@ def test_everything_the_class_reads_has_letters_and_fits():
         assert not glyphs.missing("".join(w for w in words if not w.isascii() and "\n" not in w))
     for one in (lesson.TITLE, lesson.QUESTION, lesson.ASK, lesson.NO_SPEED, draw.LOST):
         assert 24 + glyphs.width(one, 40) < 1276, one
-    for two in (*flight.VI, lesson.OUTSIDE, lesson_main.CUT, lesson_main.FOREIGN, "cách điểm đoán 188 cm (±88 cm)",
-                "Vận tốc thẳng đứng: 12,2 m/s"):
+    seconds = (*flight.VI, lesson.OUTSIDE, lesson_main.CUT, lesson_main.FOREIGN, lesson_main.CHANGED,
+               lesson_main.UNKNOWN, "cách điểm đoán 188 cm (±88 cm)", "Vận tốc thẳng đứng: 12,2 m/s")
+    trial = _example()
+    part = {"trial": trial, "part": (0, len(trial.t))}
+    alone = board.board(trial.rect, **part)
+    for two in seconds:
         assert 24 + glyphs.width(two, 30) < 1276, two
+        both = board.board(trial.rect, lines=("Chưa đủ dữ liệu", two), **part)
+        assert (both[60:110] != alone[60:110]).any()
+        for words, u, v, cap in ((draw.TITLE, 24, 147, 25), (board.HEIGHT, board.RIGHT[0] - 14, 147, 22)):
+            mine = np.zeros_like(alone)
+            glyphs.put(mine, words, (u, v), cap, (255, 255, 255))
+            assert (both[mine > 0] == alone[mine > 0]).all(), two      # "Chiều" without its accent is another word
     dark = ~board.board((0, 0, 3, 1.5), lines=("Điểm cao nhất đo được", "cách điểm đoán 50 cm")).any(axis=(1, 2))
     assert dark[:6].all() and dark[46:97].any() and dark[97:146].any()      # off the edge, and off each other
 
@@ -242,6 +304,7 @@ def test_the_whole_order_of_the_lesson():
     s, now = _play(lesson.press(s, " ", now), now, now + 20)
     off = 100 * math.dist((1.2, 1.4), trial.xy[top])
     assert lesson.words(s, now) == ("Điểm cao nhất đo được", f"cách điểm đoán {off:.0f} cm (±11 cm)")
+    assert "± is only the noise" in lesson.help_lines(s, now)[0]
     again = lesson.press(s, " ", now)
     assert again.step == "up" and again.play.at(now) == trial.t[s.flight.first] and again.play.running(now)
     back = lesson.press(s, "r", now)
@@ -257,6 +320,25 @@ def test_speed_and_pause_do_not_change_what_is_shown():
     np.testing.assert_array_equal(lesson.wall(fast, 0.1), lesson.wall(slow, 0.4))
     held = lesson.press(slow, " ", 0.4)
     np.testing.assert_array_equal(lesson.wall(held, 99), lesson.wall(slow, 0.4))
+
+
+def test_the_operator_can_choose_again_and_reads_what_the_class_has_seen():
+    trial = _example()
+    s, now = _shown(trial), 0.0
+    assert "HAS SEEN" not in lesson.help_lines(lesson.loaded(lesson.begin(trial.rect, True), trial), 0)[0]
+    said = []
+    assert "±" not in lesson.help_lines(s, 0)[0]
+    for key, wait in ((" ", 20), (" ", 0), (" ", 20)):                 # to the question, the velocity, the end
+        s, now = _play(lesson.press(s, key, now), now, now + wait)
+        back = lesson.press(s, "p", now)
+        assert (back.phase, back.flight, back.target) == ("choose", s.flight, s.target)
+        assert not lesson.wall(back, now).any()                        # the class does not watch the choice
+        said.append(lesson.help_lines(back, now)[0].split("   |   ")[0])
+    assert said == [f"THE CLASS HAS SEEN {w} of this throw" for w in ("THE QUESTION", "THE VELOCITY", "THE RESULT")]
+    s = lesson.press(lesson.press(back, "right", now), "\r", now)       # another part: from its beginning, and paused
+    assert s.step == "up" and s.play.start_s == trial.t[back.flight.first + 1] and not s.play.running(now + 1)
+    assert "THE RESULT" in lesson.help_lines(lesson.press(s, "p", now), now)[0]            # that is not forgotten
+    assert lesson.press(s, "c", now).seen == 0
 
 
 def test_black_and_quit_work_in_every_phase():
@@ -278,7 +360,8 @@ def test_the_operator_chooses_the_flight():
     n = [len(p) for p in parts]
     trial = _trial(np.arange(sum(n)) / 60, np.vstack(parts))
     s = lesson.loaded(lesson.click(lesson.begin(trial.rect, True), (1, 1)), trial)
-    assert len(s.parts) == 2 and "part 1 of 2" in lesson.help_lines(s, 0)[0]
+    assert len(s.parts) == 2 and "part 1 of 2: 0.00 s to 0.83 s, 0.83 s of the 2.53 s measured there" \
+        in lesson.help_lines(s, 0)[0]
     other = lesson.press(s, "n", 0)
     assert other.flight.first > n[0] and lesson.press(other, "n", 0).flight == s.flight
     a, b = other.flight.first, other.flight.stop
@@ -305,7 +388,7 @@ def test_without_a_supported_top_there_is_no_stop_no_question_and_no_score(case)
         s, now = lesson.tick(s, now), now + 0.05
         said.add(lesson.words(s, now))
         assert now < 30
-    assert lesson.words(s, now) == ("Chưa đủ dữ liệu", why)
+    assert lesson.words(s, now) == ("Chưa đủ dữ liệu", why) and "±" not in lesson.help_lines(s, now)[0]
     assert said <= {(lesson.TITLE,), (draw.LOST,), ("Chưa đủ dữ liệu", why)}
     assert not _has(lesson.wall(s, now), board.TOP).any()              # and no point is marked as the highest
 
@@ -363,15 +446,36 @@ def test_only_the_guess_of_this_throw_and_this_calibration_is_used(tmp_path):
     other.write_text("{}")
     log = {"trial": "t1"}
     good = _guess(tmp_path / "g1.json", (1.25, 0.8), "t1", calib)
-    assert lesson_main.guess_of(good, log, calib) == ((1.25, 0.8), None)
+    assert lesson_main.guess_of(good, evidence.describe(good), log, calib) == ((1.25, 0.8), None)
     wrong = {"of another throw": (_guess(tmp_path / "g2.json", (1, 1), "t2", calib), log, calib),
-             "another calibration": (good, log, other), "is the guess of": (good, None, calib),
+             "another calibration": (good, log, other), "no manifest": (good, None, calib),
              "no guess from before": (_guess(tmp_path / "g3.json", (1, 1), "t1", calib, made="afterwards"), log, calib),
              "KeyError": (_guess(tmp_path / "g4.json", (1, 1), "t1", calib, calibration={}), log, calib),
              "FileNotFoundError": (tmp_path / "g5.json", log, calib)}
-    for why, args in wrong.items():
-        target, said = lesson_main.guess_of(*args)
+    for why, (path, *more) in wrong.items():
+        target, (said, _) = lesson_main.guess_of(path, evidence.describe(path) if path.exists() else {}, *more)
         assert target is None and why in said, why
+
+
+def test_a_guess_that_was_changed_after_it_was_frozen_gets_no_score(tmp_path):
+    """And without a manifest nobody says that the guess is that of another throw."""
+    log, calib = tmp_path / "positions1.csv", tmp_path / "room1.json"
+    log.write_bytes(EXAMPLE[0].read_bytes())
+    calib.write_bytes(EXAMPLE[1].read_bytes())
+    evidence.write_manifest(log, "position_log", session="s", trial="t1", calibration=calib)
+    guess = _guess(tmp_path / "guess1.json", (1.2, 1.4), "t1", calib)
+    s = lesson.replace(lesson.begin(RECT_, True), phase="frozen", target=(1.2, 1.4), kept=str(guess),
+                       seal=evidence.describe(guess))
+    assert lesson_main.load(s, log, calib).flight.top is not None
+    kept = guess.read_bytes()
+    _guess(guess, (0.7, 1.2), "t1", calib)
+    changed = lesson_main.load(s, log, calib)
+    assert changed.flight.top is None and changed.target == (1.2, 1.4) and changed.flight.vi == lesson_main.CHANGED
+    assert "changed or exchanged" in changed.flight.why
+    guess.write_bytes(kept)
+    evidence.manifest_path(log).unlink()
+    lost = lesson_main.load(s, log, calib)
+    assert lost.flight.top is None and lost.flight.vi == lesson_main.UNKNOWN and "no manifest" in lost.flight.why
 
 
 # ---------------------------------------------------------------- the whole lesson, with a simulated camera
