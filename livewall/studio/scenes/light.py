@@ -216,7 +216,8 @@ class Stage:
         self.goal: np.ndarray | None = None                   # where lamps go that nobody holds
         self.pull = 5.0
         self.grips: dict[int, Grip] = {}
-        self.homing = False                                   # a lamp that went out with a hand comes back: see step
+        self.homing = False                                   # a lamp that went out with a hand comes back: see step. `goal` is
+                                                              # then of this stage alone, and says for each lamp where it belongs
         self.back: dict[int, list] = {}                       # lamp: [where to, seconds since its hand is gone]
 
     def lamps(self, turn: float = 0.0, back: float = 0.0) -> np.ndarray:
@@ -229,7 +230,7 @@ class Stage:
         for id in [id for id in self.grips if c.hand(id) is None]:
             g = self.grips.pop(id)                            # its lamp stays where it is, and is not put down ...
             if self.homing and g.had is not None:             # ... or goes back to where this hand rested with it, or took it
-                self.back[g.had] = [g.rested.place() or g.was, 0.0]
+                self.back[g.had] = [g.rested.place(0.0) or g.was, 0.0]
         for h in c.hands:
             g = self.grips.get(h.id)
             if g is None or h.id in c.began:
@@ -239,10 +240,12 @@ class Stage:
             self._follow(g, h, c)
             if g.lamp != g.had:
                 g.had, g.was = g.lamp, None if g.lamp is None else tuple(self.at[g.lamp])
-                g.rested = Rested(h.point)
+                before = self.back.pop(g.lamp, None)          # a camera lost the hand for a moment: it rested where it did
+                g.rested = Rested(h.point, before and before[0])
             if g.lamp is not None:
                 g.rested.see(h.point)
-                self.back.pop(g.lamp, None)
+                if self.homing:
+                    self.goal[g.lamp] = self.at[g.lamp]       # from now on it stays where a hand leaves it
         held = {g.lamp: g.xy for g in self.grips.values() if g.lamp is not None}
         for k in range(3):
             if k in held:
@@ -250,6 +253,7 @@ class Stage:
             elif k in self.back:
                 self.back[k][1] += DT                         # a camera loses a hand for a moment: that is no reason to go
                 self._to(k, self.back[k][0] if self.back[k][1] > AWAY else self.at[k], 12.0)
+                self.goal[k] = self.back[k][0]
                 if self.back[k][1] > AWAY + 0.8:
                     del self.back[k]
             elif self.goal is not None and not self.down[k]:
@@ -413,13 +417,14 @@ class Light(Scene):
                        "card": 0.0}
         where = tuple(np.mean(spots, 0).tolist())
         self.met[i, j] = 1.0
-        real = not moved and self.stage.level[i] == self.stage.level[j] == 1
+        dim = not self.stage.level[i] == self.stage.level[j] == 1
+        did = ["dời hai đèn cho vừa hình"] * moved + ["cho hai đèn sáng hết mức"] * dim
         return Question(f"Ánh sáng {NAMES[i]} chồng lên ánh sáng {NAMES[j]} sẽ thành màu gì?",
                         tuple(Option(w[0].upper() + w[1:], where, shape)
                               for w, shape in zip(words, ("triangle", "circle", "square"))), words.index(name), None,
                         f"Ánh sáng cộng vào nhau: chỗ chồng nhận cả phần {NAMES[i]} lẫn phần {NAMES[j]}.",
                         {"pair": (i, j), "places": [tuple(p) for p in s.at[[i, j]].tolist()], "sum": total.tolist(),
-                         "name": name, "real": real}, "" if real else "Đã tách hai đèn ra và cho sáng hết mức để hỏi")
+                         "name": name, "real": not did}, "Để hỏi, máy đã " + " và ".join(did) if did else "")
 
     def explain(self, page: int) -> str:
         """Every page says which lamps burn and where they go. The stage of the page before goes on, so nothing jumps."""
@@ -438,7 +443,7 @@ class Light(Scene):
         if page == 3:
             s.goal = w["group"] - GROUP + LEFT + (0, AROUND[2][1] / 2)
             return "Màu vẽ thì khác: mỗi lớp màu giữ lại bớt ánh sáng, nên chỗ chồng sẫm đi."
-        s.goal, s.pull, s.homing = START, 4.0, True
+        s.goal, s.pull, s.homing = START.copy(), 4.0, True
         return "Đến lượt lớp: đưa cả ba đèn vào vòng tròn để tạo một vùng sáng trắng."
 
     def explain_step(self, c: Controls) -> None:
@@ -446,8 +451,6 @@ class Light(Scene):
         s = w["stage"]
         s.step(replace(c, hands=tuple(h for h in c.hands if h.id)) if w["page"] == 4 else NOTHING)
         w["card"] = min(max(w["card"] + (DT if w["page"] == 3 else -DT) / 0.5, 0.0), 1.0)
-        if w["page"] == 4 and s.grips:
-            s.goal = None                                     # from now on a lamp stays where a hand leaves it
         self._float(s)
 
     def resume(self) -> None:

@@ -614,7 +614,13 @@ class Shoal(Scene):
         for k, (v, rgb) in enumerate(zip(wants * min(0.020, 0.17 / max(longest, 1e-9)), (CORAL, TURQUOISE, IVORY))):
             if math.hypot(*v) > 0.012:
                 f.arrow(s.x[one], s.x[one] + v, 0.0040, rgb)
-                f.text(str(k + 1), tuple(s.x[one] + v * (1 + 0.024 / math.hypot(*v)) + (0, 0.010)), 0.026, rgb)
+                at = s.x[one] + v * (1 + 0.024 / math.hypot(*v)) + (0, 0.010)
+                inside = np.clip(at, (0.025, 0.045), (ASPECT - 0.025, 0.980))
+                if np.abs(inside - at).max() > 1e-6:          # the arrow leaves the picture: its number stands beside it
+                    side = np.array((-v[1], v[0])) * 0.030 / math.hypot(*v)
+                    inside = np.clip(at + side * (1 if (side * (np.array((ASPECT / 2, 0.5)) - at)).sum() > 0 else -1),
+                                     (0.025, 0.045), (ASPECT - 0.025, 0.980))
+                f.text(str(k + 1), tuple(inside), 0.026, rgb)
         low = s.x[one][1] < 0.62 or s.x[one][0] > 0.9
         x, y = 0.05, 0.725 if low else 0.23
         f.plate((x, y, 0.82, 0.225), NIGHT, 0.80, corner=0.02)

@@ -524,3 +524,22 @@ def test_the_trace_of_the_tour_goes_through_the_lesson():
     assert facts["now"][0] < 0.5 * facts["lesson"]                          # without the rule: less than half in common
     numbers = [v for x in facts.values() for v in (x if isinstance(x, list) else [x])]
     assert all(map(math.isfinite, numbers))
+
+
+@pytest.mark.parametrize("place", [(0.5, 0.985), (0.5, 0.015), (0.015, 0.5), (ASPECT - 0.015, 0.5)])
+def test_the_numbers_of_the_wishes_stay_in_the_picture(place):
+    scene = shoal.Shoal(1)
+    for _ in range(120):
+        scene.step(Controls((Hand(1, (0.9, 0.5)),)))
+    scene.ask()
+    scene.explain(2)
+    school, one = scene.school, scene.lesson["one"]
+    outward = np.array(place) - (ASPECT / 2, 0.5)
+    school.x += np.array(place) - school.x[one]               # the whole school at the side, swimming out of the picture
+    school.a[:] = math.atan2(outward[1], outward[0])
+    f = Frame()
+    scene._draw_rules(f)
+    numbers = [o for o in f.over if isinstance(o, Text) and o.text in "123"]
+    assert numbers
+    for o in numbers:
+        assert 0.02 <= o.at[0] <= ASPECT - 0.02 and o.cap < o.at[1] < 0.99, (o.text, o.at)

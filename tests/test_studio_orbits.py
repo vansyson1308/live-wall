@@ -386,6 +386,21 @@ def test_marks_are_equal_times_and_equal_areas():
     assert np.argmax(hop) in (np.argmin(near), 13 - np.argmin(near))           # further between marks: nearer to the star
 
 
+def test_the_areas_of_the_first_turn_stay_while_the_class_talks():
+    scene = after_a_launch()
+    scene.ask()
+    scene.explain(2)
+    p, seen = scene.lesson["planets"][0], []
+    for seconds in (14 * p.beat * DT + 6, 120):               # the first turn is over; much later
+        while scene.lesson["t"] < seconds:
+            scene.explain_step(NOTHING)
+        f = Frame()
+        scene._draw_hops(f)
+        seen.append(([m.xy for m in f.art if isinstance(m, Mesh)], sorted(o.text for o in f.over if isinstance(o, Text))))
+    assert seen[0][1] == seen[1][1] == ["chậm", "nhanh"]
+    assert len(seen[0][0]) == len(seen[1][0]) == 14 and all(np.array_equal(x, y) for x, y in zip(seen[0][0], seen[1][0]))
+
+
 def test_the_hand_sets_the_speed_on_the_last_page():
     scene = after_a_launch()
     w = scene.ask().snapshot
