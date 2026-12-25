@@ -194,7 +194,7 @@ press 21 at 13.88 s (camera frame 966): ok
 …
 saved presses.json
 give it to `g2g --video` with --log
-2181 frames | software ms p50 0.8 p95 1.1 | camera 640x360 at 60.0 fps, longest gap 17 ms | 50 presses answered, not to be counted: 20 | no tracker runs in this mode: its time per frame is not in this latency | no video kept
+2181 frames | software ms p50 0.8 p95 1.1 max …, NOT the latency (g2g --video measures that) | camera 640x360 at 60.0 fps, longest gap 17 ms | 50 presses answered, not to be counted: 20 | no tracker runs in this mode: its time per frame is not in this latency | no video kept
 ```
 `g2g --video` with `--presses 50 --log presses.json --out latency.json`:
 ```

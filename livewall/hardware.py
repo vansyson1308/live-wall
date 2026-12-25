@@ -936,11 +936,10 @@ class LoopTimes:
         """The same for the user, without what the line before it says."""
         d = self.data()
         text = [f"{k} {v['median']:.1f}/{v['p95']:.1f}/{v['max']:.1f}" for k, v in d["ms"].items() if k != "all"]
-        text = ["software only, NOT the latency (g2g --video measures that)",
-                *([f"of it, ms p50/p95/max: {', '.join(text)}"] if text else [])]
+        text = [f"of that, ms p50/p95/max: {', '.join(text)}"] if text else []
         if (gaps := d["gaps_over_1.5_pictures"]) is not None:
-            text.append(f"{gaps} gaps longer than 1.5 pictures ({1.5 * d['ms_between_pictures']['median']:.0f} ms): "
-                        "pictures came late or were lost, which of the two is not known here")
+            text.append(f"{gaps or 'no'} gaps longer than 1.5 pictures ({1.5 * d['ms_between_pictures']['median']:.0f} ms)"
+                        + (": pictures came late or were lost, which of the two is not known here" if gaps else ""))
         if self.not_used:
             text.append(f"{self.not_used} pictures not used: they came too soon after the one before, out of a buffer")
         return " | ".join(text)
@@ -1005,8 +1004,8 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
     early = f"the camera stopped after {n} frames" if live and not quit_ and n != max_frames else None
     what = "software" if headless else "camera frame -> projector window"
     ms = times.data()["ms"]["all"]
-    return (f"{n} frames | {what} ms p50 {ms['median']:.1f} p95 {ms['p95']:.1f} max {ms['max']:.1f} | "
-            + app.camera_line(seen) + (" | this computer was slower than the camera" if slow else "")), early
+    return (f"{n} frames | {what} ms p50 {ms['median']:.1f} p95 {ms['p95']:.1f} max {ms['max']:.1f}, NOT the latency "
+            "(g2g --video measures that) | " + app.camera_line(seen) + (" | this computer was slower than the camera" if slow else "")), early
 
 
 def app_main(a, lesson=None) -> int:

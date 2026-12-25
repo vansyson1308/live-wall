@@ -88,8 +88,10 @@ VM with 4 Xeon cores at 2.1 GHz, one bench at a time, `python -m livewall bench`
 | AC-5.6 | `APP.frames_ok` | >= 1 | 1 PASS | 1 PASS |
 | AC-5.7 | `APP.p95_frame_ms` | <= 33.0 | 7.591 SKIP(PASS) | 5.478 SKIP(PASS) |
 
-The 8 gates of M6 (AC-6.1 to 6.8) need the hardware. There are commands now for AC-6.1, 6.2, 6.3, 6.4 (the log; the comparison with the film is by hand) and 6.6.
-AC-6.5, 6.7 and 6.8 have none.
+The 8 gates of M6 (AC-6.1 to 6.8) need the hardware. There are commands now for AC-6.2, 6.3, 6.4 (the log, and `compare` for the film) and 6.6.
+AC-6.5, 6.7 and 6.8 have none. For AC-6.1 there is a diagnostic, `dot-check`, not a result: which pixels and points count is open (Q-26). Proposed for `HARDWARE_RUNBOOK.md`,
+section 2, step 1 (the owner's file), instead of "AC-6.1: reprojection error ≤ 3 px": "`calibrate` refuses a bad fit by itself. Then `python -m livewall dot-check --calib room.json --display 1`
+says how far light lands from where the calibration expects it (a diagnostic until Q-26 is answered)."
 
 ### Unseen seeds (your sign-off rule: seed 0 and at least 9 of 10 unseen sets; AC-1.9 and AC-5.15 on every set)
 Two lists of ten seed starts, drawn at random and written down before any look; the whole bench ran on all 20 with main 6b6bcfb. Nobody tuned on the

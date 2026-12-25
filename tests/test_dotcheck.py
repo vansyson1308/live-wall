@@ -114,6 +114,29 @@ def test_one_wrong_dot_says_nothing_about_the_others():
     assert np.hypot(*res["common_shift_px"]) < 0.1
 
 
+def test_a_bump_in_the_middle_of_the_check_is_asked_about():
+    """11 of the 24 dots off is no light beside a dot: one question for all, not the same one eleven times."""
+    before, after = _camera(), _camera(_shift(15, 12) @ KEYSTONE)
+    n = iter(range(100))
+    res = dc.check(lambda pattern: (before if next(n) < 15 else after)(pattern), _room())
+    text = "\n".join(dc.lines(res))
+    assert len(res["far_off"]) == 11 and text.count("- far off, unlike the others: projector px") == 11
+    assert "11 dots are far off" in text and "bumped during the check? Then run it again" in text
+    assert "Another light" not in text and "MOVED" not in text
+
+
+def test_dots_in_place_are_not_said_to_prove_the_metres():
+    """The marks are 2.7 m apart and were calibrated as 3 m: every length is wrong by 11 %, and every dot is in place."""
+    room = _room()
+    room["H_img_from_world"] = (np.array(room["H_img_from_world"]) @ np.diag([0.9, 1, 1])).tolist()
+    res = dc.check(_camera(), room)
+    assert res["of_seen_wall_err_cm"]["max"] < 0.2 and res["reason"] is None
+    text = dc.lines(res)
+    i = next(i for i, line in enumerate(text) if line.endswith("cm on the wall"))
+    assert text[i + 1].startswith("THE METRES ARE NOT CHECKED: ") and "wrong tape mark" in text[i + 1]
+    assert "scale-check" in text[i + 1] and res["not_checked"] in text[i + 1]
+
+
 def test_an_error_that_is_no_shift_is_not_called_one():
     turn = np.array([[math.cos(0.02), -math.sin(0.02), 0], [math.sin(0.02), math.cos(0.02), 0], [0, 0, 1]])
     middle = _shift(W / 2, H / 2)
@@ -362,3 +385,6 @@ def test_parser(capsys):
     with pytest.raises(SystemExit) as e:
         main(["dot-check"])
     assert e.value.code == 2 and "--calib needs the file" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        main(["dot-check", "--help"])
+    assert "width, px (default as calibrated)" in " ".join(capsys.readouterr().out.split())
