@@ -307,6 +307,9 @@ def test_a_camera_that_hangs_leaves_every_way_out_and_nothing_waits_for_it(cam, 
     quickly("retry")
     assert "Đang mở lại" in s.session.said
     assert turns(s, lambda: "nhả ra" in s.session.said), "also with the mouse one is told why it does not come"
+    s.do("act:v")
+    s.turn(s.clock(), 1 / 60)
+    assert "mạnh gấp đôi" in s.session.said, "once, and then other things are said"
     quickly("quit")
     assert s.done and not made
     shot.go.set()
@@ -320,6 +323,27 @@ def test_what_is_said_about_an_opening_camera_goes_when_it_is_open(cam):
     s.do("retry")
     assert "Đang mở lại" in s.session.said
     assert turns(s, lambda: s.session.said == "Camera đang chạy")
+
+
+def test_a_camera_that_was_let_go_late_is_told_to_be_there_too(cam, monkeypatch):
+    monkeypatch.setattr(app, "HELD", 0.2)
+    shot = Stuck()
+    s = app.Studio(Session("field", 1, Look(0.17)), cam(lambda p, t: [hand()], shot), Windows(), setup=False,
+                   reopen=lambda what: cam(lambda p, t: [hand()]))
+    assert turns(s, lambda: s.source.kind == "camera" and shot.left <= 1)
+    s.do("mouse")
+    s.do("retry")
+    assert turns(s, lambda: s.session.said == app.STUCK)
+    shot.go.set()
+    assert turns(s, lambda: s.session.said == "Camera đang chạy")
+
+
+def test_a_wall_that_does_not_open_is_still_named_after_the_setup(cam):
+    w = Windows()
+    w.lost_wall, w.why = True, "Cửa sổ tường ra 960×540 thay vì 1280×720"
+    s = app.Studio(Session("field", 1, Look(0.17)), cam(lambda p, t: [hand()]), w)
+    s.do("skip")
+    assert s.setup is None and s.session.said == w.why
 
 
 def test_a_wall_that_does_not_open_at_the_start_says_why():

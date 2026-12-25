@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 
 from livewall.studio import lesson
 from livewall.studio.clock import Steps
-from livewall.studio.contract import NOTHING, SCRIPT, Answer, Controls
+from livewall.studio.contract import NOTHING, SCRIPT, Answer, Controls, Hand
 from livewall.studio.hub import Hub
 from livewall.studio.paint import Frame
 from livewall.studio.scenes import make
@@ -27,6 +27,7 @@ from livewall.studio.scenes.base import DT
 EXPLORE, PREDICT, EXPLAIN = "explore", "predict", "explain"
 STATE_VI = {EXPLORE: "Khám phá", PREDICT: "Dự đoán", EXPLAIN: "Giải thích"}
 INVITE_AGAIN = 12.0                                           # seconds without a hand
+AWHILE = 0.5                                                  # seconds: a hand that is lost for less was there all the time
 
 
 @dataclass(frozen=True)
@@ -143,7 +144,7 @@ class Session:
 
     def _enter(self, state: str) -> None:
         self.state, self.since, self.over, self.rest, self.at_place = state, self.time, None, 0.0, None
-        self.lying = None
+        self.lying, self.been = None if self.alone < AWHILE else {}, {}          # None: where a hand lies has still to be seen
         self.said = ""
         self.hub.forget(pins=False)                           # a hand that held on to something begins anew
 
@@ -183,11 +184,7 @@ class Session:
         q = self.question
         hands = [h for h in c.hands if not h.pinned and not self.away]
         if q.options:
-            on = {h.id: lesson.pointed(q, h) for h in hands}
-            there = {id for id, i in on.items() if i is not None}
-            # a hand that was already there when the question came has not chosen: it leaves the choices once first, or clicks
-            self.lying = (there if self.lying is None else self.lying & there) - c.pressed
-            hit = next(((on[h.id], h) for h in hands if h.id in there - self.lying), None)
+            hit = self._meant(hands, {h.id: lesson.pointed(q, h) for h in hands}, c.pressed)
             over = hit[0] if hit else None
             self.rest = self.rest + DT if over is not None and over == self.over else 0.0
             self.over = over
@@ -203,6 +200,22 @@ class Session:
             if h.id in c.pressed or self.rest >= 1.4 * lesson.DWELL:
                 self.answer = Answer(place=h.point)
                 self.rest = 0.0
+
+    def _meant(self, hands, on: dict, pressed) -> tuple[int, Hand] | None:
+        """The first choice that a hand means. A hand that already lay on one when the question came has not chosen it. It
+        does if it comes to it from elsewhere, if it clicks, or if nobody was there for AWHILE: a hand that is lost for a
+        moment has another id when it is seen again."""
+        if self.lying is None and (hands or self.time - self.since > AWHILE):
+            self.lying = {i: 0.0 for i in on.values() if i is not None}
+        lying = self.lying or {}
+        for i in list(lying):
+            lying[i] = 0.0 if i in on.values() else lying[i] + DT
+            if lying[i] > AWHILE or any(on.get(id) == i for id in pressed):
+                del lying[i]
+        for id, i in on.items():
+            self.been.setdefault(id, set()).add(i)
+        return next(((i, h) for h in hands for i in (on[h.id],) if i is not None and (i not in lying or len(self.been[h.id]) > 1)),
+                    None)
 
     # ------------------------------------------------ the picture
     def frame(self) -> Frame:

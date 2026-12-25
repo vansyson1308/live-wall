@@ -252,6 +252,8 @@ class Field(Scene):
             a, b = middle - u * 0.225, middle + u * 0.225
         shift = np.clip(middle, *MIDDLE) - middle
         a, b = a + shift, b + shift
+        shift = np.maximum(ROOM[0] - np.minimum(a, b), 0) + np.minimum(ROOM[1] - np.maximum(a, b), 0)
+        a, b = a + shift, b + shift                           # both of them clear of the words, however the pair stands
         moved = max((math.dist(p, q) for p, q in zip((a, b), there[:2 - added])), default=0.0) > MOVED
         if moved or len(live) < 2 or any(abs(s.strength - 1) > 0.15 for s in live):
             self._settle(live, there, (a, b))
@@ -352,7 +354,7 @@ class Field(Scene):
     def draw(self, f: Frame, part: float = 1.0) -> None:
         n, dim = self._n, 0.30 if self.lesson else 1.0
         frozen = self.lesson is not None and self.stood == self.time
-        elapsed = 0.0 if frozen else self.time - self.stood
+        elapsed = 0.0 if frozen else self.time - self.stood   # long: the wall was black, and nobody saw the way from there
         f.art.append(Backdrop("field", _night, 1.0 if not self.lesson else 0.6))
         now = self.x[:n] - self.v[:n] * F((1 - part) * DT * self._slow())
         quick = np.sqrt((self.v[:n] ** 2).sum(1))
@@ -367,7 +369,7 @@ class Field(Scene):
         # so that a smaller number of lights makes a sky of the same brightness
         fill = min((STARS / n) ** 0.5, 2.2)
         light = alive * (0.13 + 1.1 * self.mass[:n] ** 9 + 0.10 * heat[:, 0] + 1.3 * self.kick[:n]) * twinkle * fill
-        jump = np.abs(now - self.drawn[:n]).max(1) > 0.15
+        jump = (np.abs(now - self.drawn[:n]).max(1) > 0.15) | (elapsed > 0.6)
         a = np.where(jump[:, None], now, self.drawn[:n])
         glow = (0.25 + 0.75 * heat[:, 0]) * alive * np.clip((quick - 0.02) / 0.15, 0, 1) * fill * 0.055
         some = 0 if frozen else n                             # frozen: the light that is there stays, none is added
