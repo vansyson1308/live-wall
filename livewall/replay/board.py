@@ -33,7 +33,7 @@ TOP, DIM, MODEL = (120, 255, 120), (110, 110, 110), (255, 130, 255)
 DASH, SPACE = 30, 16                              # px
 ARROW_PX, ARROW_MAX = 60, 200                     # px for 1 m/s
 GUESSED, LATER = "Điểm đoán", "Đoán sau khi ném"
-MEASURED, HIGHEST, HEIGHT = "Đường bóng đo được", "Điểm cao nhất đo được", "Chiều cao"
+MEASURED, HIGHEST, HEIGHT = "Đường bóng đo được", "Điểm cao nhất đo được của đoạn này", "Chiều cao"
 CALCULATED, BEGINS = "Mô phỏng", "Mô phỏng bắt đầu từ đây"
 
 
@@ -186,7 +186,7 @@ def board(rect, *, target=None, later=False, trial: Trial | None = None, part=No
         text(f"Mỗi {step:g} giây".replace(".", ","), 612, 656)
     if top:
         _triangle(img, xy(590, 724), s)
-        text(HIGHEST, 612, 700)
+        text(HIGHEST, 612, 700, 22)
     if model:
         _dashes(img, np.array([xy(24, 646), xy(100, 646)]), s)
         text(CALCULATED, 112, 656)

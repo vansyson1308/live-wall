@@ -1,6 +1,6 @@
 """Which part of a log is a free flight, and where its highest measured point is. Agent-owned (system side).
 
-    parts = propose(trial)            rows (first, stop) that look like a free flight, the longest first
+    parts = propose(trial)            rows (first, stop) that look like a free flight, or a piece of one, longest first
     f = examine(trial, first, stop)   a Flight. f.why: why this part gets no score, None if it gets one
 
 A log also has the ball in a hand, on the floor, and more than one throw. A computer cannot know what the ball did: a
@@ -24,8 +24,16 @@ BEND was chosen with other simulated attempts: a ball in a hand, pushed and let 
 in front of the wall, caught, bouncing or hitting something, seen from 3 to 5 m. Of the parts that looked like a free
 flight, 99 % of those along the wall are below 2, and 97 % of those with 1 m/s towards the camera or away from it are
 above. Then 300 new attempts for each speed and distance of the camera: `lesson` lets through 94 % of the throws along
-the wall; 7, 22 and 48 % (camera 3, 4 and 5 m away) of those with 0.5 m/s towards the camera or away from it, 2 % with
-1 m/s, 0.2 % with 2 or 3 m/s. So a slow approach is not noticed.
+the wall; 5, 23 and 44 % (camera 3, 4 and 5 m away) of those with 0.5 m/s towards the camera or away from it, 2 % with
+1 m/s, 0.3 % with 2 or 3 m/s. So a slow approach is not noticed.
+
+Two more limits, simulated too, 200 throws each with a camera 4 m away:
+- If the ball was measured only for 0.4 s round the top, there is little to follow: 17 % of the throws with 1 m/s
+  towards the camera or away from it get a score, half of them with a top more than 14 cm beside the real one, and
+  "± 5 cm" beside it. With 0.6 s it is 1 of 200.
+- A ball that flies along the wall, but 30 to 80 cm in front of it, gets a score like any other (83 %). Its top is seen
+  8 cm beside its place (median; 95 %: 22 cm), also with "± 5 cm".
+A very light ball (8 g) is refused at 4 to 6 m/s in 95 % of 120 throws: its path is no parabola. Its bounce is one.
 
 The highest supported measurement. `top` is the row of the highest measurement of the part: a sample, not a fitted top.
 It counts only if the ball was seen to rise to it and to fall from it without a gap: `near` are the measurements round
@@ -112,12 +120,13 @@ def _bend(t, xy, a: int, b: int) -> float:
 
 
 def propose(trial: Trial) -> tuple[tuple[int, int], ...]:
-    """Parts that look like a free flight, the longest first. They do not overlap. If there is none, those that do only
-    without what goes on from them: `examine` says that they are no flight, and why."""
+    """Parts that look like a free flight, the longest first. They do not overlap. Also those that do only without what
+    goes on from them: `examine` says that they are no flight, and why. If they were left out, a throw that is refused
+    would not be seen, and its bounce would be taken for it."""
     rows = np.flatnonzero(~np.isnan(trial.xy[:, 0]))
     t, xy = trial.t[rows], trial.xy[rows]
     last = np.flatnonzero(np.r_[np.diff(t) > GAP_S, True]) + 1        # where nothing joins two measurements any more
-    found, pieces, i = [], [], 0
+    found, i = [], 0
     while i < len(t):
         end = int(last[np.searchsorted(last, i, "right")])
         j = i + max(int(np.searchsorted(t[i:end], t[i] + SEED_S)), SEED_ROWS)
@@ -126,11 +135,11 @@ def propose(trial: Trial) -> tuple[tuple[int, int], ...]:
                 j += 1
             a, b = _trim(t, xy, i, j)
             if _long(t[a:b]) and not _free(t[a:b], xy[a:b]):
-                (found if _bend(t, xy, a, b) <= BEND else pieces).append((int(rows[a]), int(rows[b - 1]) + 1))
+                found.append((int(rows[a]), int(rows[b - 1]) + 1))
                 i = b
                 continue
         i += 1
-    return tuple(sorted(found or pieces, key=lambda p: trial.t[p[0]] - trial.t[p[1] - 1]))
+    return tuple(sorted(found, key=lambda p: trial.t[p[0]] - trial.t[p[1] - 1]))
 
 
 def _long(t) -> bool:
@@ -163,7 +172,7 @@ def examine(trial: Trial, first: int, stop: int) -> Flight:
     bend = _bend(trial.t[seen], trial.xy[seen], *np.searchsorted(seen, (rows[0], rows[-1] + 1)).tolist())
     if bend > BEND:
         return Flight(first, stop, f"the acceleration changes by {bend:.0f} m/s^3 along the path: thrown towards the "
-                                   "camera, or still in a hand?", NOT_FREE)
+                                   "camera, still in a hand, or a very light ball?", NOT_FREE)
     noise = max(_fit(t, xy)[2], MIN_NOISE_M)
     top = int(rows[xy[:, 1].argmax()])
     near = rows[xy[:, 1] >= trial.xy[top, 1] - BAND * noise]
