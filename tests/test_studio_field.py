@@ -248,6 +248,35 @@ def test_after_a_black_wall_nothing_is_drawn_from_where_the_lights_were_before()
     assert len(trails.a) == s.scene._n and np.array_equal(trails.a, trails.b)
 
 
+def test_only_a_hand_moves_the_grain_of_the_last_page():
+    """No pin, no pointer that went to the buttons of the laptop; and it stays where a hand left it."""
+    s = Session("field", 1, SMALL)
+    play(s, two_hands(9, (0.5, 0.5), (1.2, 0.5)), 1.5)
+    s.do("pin")
+    for what in ("next", "skip", "next", "next", "next"):
+        s.do(what)
+    middle = s.scene.lesson["probe"]
+    nobody = Script([], begin=s.time)
+    nobody._seq = 10_000                                      # comes after what the hands said
+    play(s, nobody, 1.0)
+    assert [h.pinned for h in s.last_controls.hands] == [True] and s.page == 3
+    assert s.scene.lesson["probe"] == middle
+    s.hub.new_source()
+    play(s, Script([Move(0, 99, ((0.9, 0.3),) * 2)], begin=s.time), 1.0)
+    held = s.scene.lesson["probe"]
+    assert math.dist(held, (0.9, 0.3)) < 0.01
+    s.away = True
+    play(s, Script([Move(0, 99, ((1.3, 0.7),) * 2)], begin=s.time), 1.0)
+    assert s.scene.lesson["probe"] == held
+
+
+def test_a_question_says_that_a_pinched_hand_is_no_stronger_in_it():
+    s = Session("field", 1, SMALL)
+    play(s, Script([Move(0, 9, ((0.5, 0.5),) * 2, ((0.2, 9.0),)), Move(0, 9, ((1.2, 0.5),) * 2)]), 2.0)
+    s.do("next")
+    assert "chụm" in s.said
+
+
 def test_two_equal_hands_with_room_are_the_question_itself():
     s = Session("field", 1, SMALL)
     play(s, two_hands(9), 2.0)

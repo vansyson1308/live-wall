@@ -14,6 +14,7 @@ HELP = ("E   câu hỏi, rồi giải thích, rồi về Khám phá", "S   bỏ 
         "R   làm lại cảnh này từ đầu", "B   tắt sáng tường ngay, bấm lại để mở", "P   ghim bàn tay lại một chỗ",
         "C   chụm tay (thay cho giữ chuột trái)", "M   đổi gương trái, phải", "L   chuyển động nhẹ", "– và +   độ sáng",
         "O   thử lại camera", "U   dùng chuột thay camera", "K   chỉnh lại tầm tay",
+        "T   chuyển động mẫu", "W   mở lại tường",
         f"1 … {len(ORDER)}   chọn cảnh" if len(ORDER) > 1 else "1   cảnh này từ đầu", "Q hoặc Esc   thoát")
 
 

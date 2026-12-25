@@ -141,7 +141,10 @@ def sample(f: Frame) -> None:
 
 
 def reaching(f: Frame, setup, camera, seconds: float) -> None:
-    """The reach setup: where the hand is in the camera picture, and what is still missing."""
+    """The reach setup: where the hand is in the camera picture, and what is still missing. Instead of the words of the
+    scene or of a lesson, which waits meanwhile."""
+    f.over.clear()
+    f.plate((0, 0, ASPECT, 1), DARK, 0.45, corner=0.0)
     sentence(f, "Vươn tay thoải mái: sang trái, sang phải, lên cao, xuống thấp")
     x, y, half = ASPECT / 2, 0.55, 0.30
     f.plate((x - half * ASPECT, y - half, 2 * half * ASPECT, 2 * half), DARK, 0.45, edge=MIST, corner=0.02)
