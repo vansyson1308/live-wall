@@ -6,6 +6,12 @@ one camera picture (or gives them with --sheets-px, and a still with --image). E
 measured, whatever the result. --out FILE, or --run with a visit, keeps the numbers (no picture); the last line of the
 output is for reports/HW_<date>.md.
 
+First the operator is asked: are the four crosses, drawn where the marks were clicked, on the marks? After a webcam was
+turned by a degree, or a table was pushed 20 cm along the wall, every sheet still has its right size, and every position
+is wrong by 8 or 20 cm (simulated). Only somebody who looks can tell: the place of a tape mark in the picture is known
+to nobody else. n ends the check, NOT OK. y is what the operator said and no measurement. Without clicks there is no
+window and no question: then it is not known, and that is said and kept, never a yes.
+
 What comes from where. The size of the paper is the only length used (ISO 216, through scale.estimate_scale). Of the
 calibration only its mapping from the picture to wall metres is used, and that is what is being checked: the corners
 go through it, and a sheet must come out as 297 x 210 mm. So the scale by the sheets does not know the metres of the
@@ -71,11 +77,14 @@ MARK_SD = 0.004              # ... but a mark clicked a pixel or two off: that f
 SETTLE_FRAMES = 60           # the camera's exposure settles ...
 AVERAGE = 15                 # ... and the picture is the mean of the last of them: less noise, faint edges are found
 TEXT_PX = 122                # a strip for the text below the picture: a sheet may hang in every corner of it
+CLOSE = 4                    # the marks are shown this many times as large for the question about the crosses
 GROUPS = "all edges", "left to right", "up and down"
 MEASURE = ("measure the four sides and both diagonals of the marks' rectangle with the tape (the diagonals must be "
            "equal, or a mark must move)")
 NOT_THE_SAME = "the scale is not the same everywhere on the wall, compare the sheets above: one mark may be wrong"
 LIGHT = "put more light on the sheets, so that their edges are found, with nothing printed near them"
+CROSSES_OFF = ("the crosses are not on the marks: since the calibration the webcam moved, perhaps with its table, or a "
+               "mark did, or a mark was not clicked exactly")
 HANG = "hang 4 or more sheets flat on the wall, one near each mark, half of them lying and half upright"
 
 
@@ -295,8 +304,9 @@ def _uneven(sheets, edges, sd: float, rel_sd: float) -> str | None:
 
 
 # ---------------------------------------------------------------- the command
-def report(sheets, c: Check, wall, made: str = "?") -> list[str]:
-    """What the user reads: the sheets, the three scales, the result and what to do next, and a line for the report."""
+def report(sheets, c: Check, wall, made: str = "?", crosses: dict | None = None) -> list[str]:
+    """What the user reads: the sheets, the three scales, the result and what to do next, and a line for the report.
+    crosses: of ask_crosses."""
     def percent(s):
         return "-" if s.ratio is None else "{:+.1f} % ({:+.1f} to {:+.1f})".format(
             *(100 * (v - 1) for v in (s.ratio, *s.ci)))
@@ -333,10 +343,26 @@ def report(sheets, c: Check, wall, made: str = "?") -> list[str]:
                "off, nothing here shows it. " if c.empty else "")
             + f"What to do: {'; '.join(steps)}. Then run this again.",
             "CHECK THE MARKS": wrong, "NOT OK": wrong}[c.verdict]
-    return out + ["", *textwrap.wrap(f"RESULT: {c.verdict}. {todo}", 110), "", "For reports/HW_<date>.md: "
-                  f"scale-check {time.strftime('%Y-%m-%d %H:%M')}, calibration made {made}, sheets: {len(sheets)}, "
-                  f"corners +-{c.sd_px:.1f} px: " + "; ".join(f"{k} {percent(s)}" for k, s in c.scales.items())
-                  + f"; {c.verdict}; {corners_again(sheets)}"]
+    unknown = [] if not crosses or crosses["on_the_marks"] else textwrap.wrap(
+        f"NOT CHECKED: are the crosses of the calibration on the marks? {crosses['reason']}. If the webcam or its "
+        "table was moved since the calibration, nothing here shows it, and all positions are wrong", 110)
+    return out + ["", *textwrap.wrap(f"RESULT: {c.verdict}. {todo}", 110), *unknown, "", for_report(
+        made, f"sheets: {len(sheets)}, corners +-{c.sd_px:.1f} px: "
+        + "; ".join(f"{k} {percent(s)}" for k, s in c.scales.items()) + f"; {c.verdict}", crosses)
+        + f"; {corners_again(sheets)}"]
+
+
+def moved(made: str, crosses: dict) -> list[str]:
+    """What the user reads if the crosses are not on the marks."""
+    text = (f"RESULT: NOT OK. T{CROSSES_OFF[1:]}. Every position on the wall is wrong by as much as the crosses are "
+            "off, whatever the sheets say. What to do: calibrate again, then run this again.")
+    return ["", *textwrap.wrap(text, 110), "", for_report(made, "NOT OK", crosses)]
+
+
+def for_report(made: str, found: str, crosses: dict | None) -> str:
+    said = {True: "yes", False: "no", None: "not asked"}[crosses["on_the_marks"] if crosses else None]
+    return (f"For reports/HW_<date>.md: scale-check {time.strftime('%Y-%m-%d %H:%M')}, calibration made {made}, "
+            f"{found}; crosses on the marks: {said}")
 
 
 def as_data(sheets, c: Check) -> dict:
@@ -352,6 +378,43 @@ def as_data(sheets, c: Check) -> dict:
 def corners_again(sheets) -> str:
     """The argument that gives the same corners without clicking."""
     return "--sheets-px " + ",".join(f"{v:.1f}" for s in sheets for v in s.px.ravel())
+
+
+def ask_crosses(picture, marks_px, clicks: bool) -> dict:
+    """The question about the crosses and its answer, for the file. on_the_marks: None if nobody was asked, and why."""
+    why = ("The corners were given and not clicked, so nobody was asked" if not clicks else
+           "The calibration does not say where the marks were clicked" if not len(marks_px) else None)
+    return {"on_the_marks": None if why else crosses_fit(picture, marks_px), "reason": why, "px": marks_px.tolist()}
+
+
+def crosses_fit(picture, marks_px) -> bool:
+    """Are the crosses on the marks? y or n in the window. Every other key does nothing, Enter too: it can still be held
+    down from the command, and it must not say yes."""
+    print(f"in the window \"{LAPTOP}\": is every yellow cross on its mark? y or n")
+    (h, w), seen = picture.shape[:2], set()
+    img, (x, y) = np.zeros((h + TEXT_PX, w, 3), np.uint8), (w // 2, h // 2)
+    for i, (px, name) in enumerate(zip(marks_px, MARKS)):     # each from near, where it is on the wall
+        near = cv2.getRectSubPix(picture, (x // CLOSE, y // CLOSE), tuple(float(v) for v in px))
+        near = cv2.resize(near, (x, y), interpolation=cv2.INTER_CUBIC)
+        for colour, width in ((0, 0, 0), 5), ((0, 255, 255), 1):                       # seen on every wall and tape
+            cv2.drawMarker(near, (x // 2, y // 2), colour, cv2.MARKER_CROSS, y // 3, width)
+        cv2.rectangle(near, (0, 0), (x - 1, y - 1), (0, 0, 0), 1)
+        app.draw_hud(near, [f"mark {i + 1}, {name}"])
+        img[y * ("bottom" in name):, x * ("right" in name):][:y, :x] = near
+    app.draw_hud(img, [s for text in (
+        f"These are the four marks, {CLOSE} times as large. Is the middle of every yellow cross on that of its mark?",
+        "y yes   n no, or there is no mark: something has moved, calibrate again   q give up")
+        for s in textwrap.wrap(text, w // 9)])
+    hardware.enlarge(w, h + TEXT_PX)
+    while True:
+        cv2.imshow(LAPTOP, img)
+        key = chr(cv2.waitKey(20) & 0xFF).lower()
+        if hardware.closed(seen, (LAPTOP,)):
+            raise Refused(f"the window \"{LAPTOP}\" was closed")
+        if key in "yn":
+            return key == "y"
+        if key in "q\x1b":
+            raise Refused("given up at the question about the crosses")
 
 
 def click_sheets(picture, wall, marks_px, zoom: float = 1.0) -> list[Sheet]:
@@ -432,6 +495,27 @@ def marks_of(room: dict) -> np.ndarray:
     return px
 
 
+def measure(given, picture, wall, marks_px):
+    """(the sheets, clicked or with the corners given; what they say)"""
+    h, w = picture.shape[:2]
+    zoom = max(1, w / hardware.WINDOW_PX[0], (h + TEXT_PX) / hardware.WINDOW_PX[1])          # shown smaller
+    if given is None:
+        print(f"click the 4 corners of every A4 sheet in the window \"{LAPTOP}\", then press Enter")
+        sheets = click_sheets(picture, wall, marks_px, zoom)
+    else:
+        sheets = []
+        for i, px in enumerate(np.reshape(given, (-1, 4, 2))):
+            try:
+                sheets.append(read_sheet(picture, px, wall, zoom, sheets))
+            except Refused as e:
+                raise Refused(f"sheet {i + 1}: {e}") from e
+    try:
+        return sheets, assess(sheets, wall)
+    except Refused:
+        print(f"the corners, to try again without clicking: {corners_again(sheets)}")
+        raise
+
+
 def main(a) -> int:
     def run():
         visit = hardware.Visit(a.run)
@@ -450,28 +534,20 @@ def main(a) -> int:
         h, w = picture.shape[:2]
         wall = hardware.room_at(room, w, h)[1]                 # a picture of another shape begins no visit
         visit.begin()
-        zoom = max(1, w / hardware.WINDOW_PX[0], (h + TEXT_PX) / hardware.WINDOW_PX[1])      # shown smaller
-        if a.sheets_px is None:
-            print(f"click the 4 corners of every A4 sheet in the window \"{LAPTOP}\", then press Enter")
-            sheets = click_sheets(picture, wall, marks * [w, h] / room["image_size"], zoom)
+        marks = marks * [w, h] / room["image_size"]
+        crosses, made = ask_crosses(picture, marks, a.sheets_px is None), room.get("made", "?")
+        if crosses["on_the_marks"] is False:                   # no sheet can make it right
+            lines = moved(made, crosses)
+            data = {"verdict": "NOT OK", "reason": CROSSES_OFF, "limit": LIMIT, "scales": None, "sheets": []}
         else:
-            sheets = []
-            for i, px in enumerate(np.reshape(a.sheets_px, (-1, 4, 2))):
-                try:
-                    sheets.append(read_sheet(picture, px, wall, zoom, sheets))
-                except Refused as e:
-                    raise Refused(f"sheet {i + 1}: {e}") from e
-        try:
-            c = assess(sheets, wall)
-        except Refused:
-            print(f"the corners, to try again without clicking: {corners_again(sheets)}")
-            raise
-        print("\n".join(report(sheets, c, wall, room.get("made", "?"))))
-        if out and (lost := hardware.save(out, evidence.tagged(as_data(sheets, c)))):
+            sheets, c = measure(a.sheets_px, picture, wall, marks)
+            lines, data = report(sheets, c, wall, made, crosses), as_data(sheets, c)
+        print("\n".join(lines))
+        if out and (lost := hardware.save(out, evidence.tagged({**data, "crosses": crosses}))):
             raise Refused(lost)
         if out:
             visit.record(out, "scale_check", calibration=used, files={"still": a.image} if a.image else {},
-                         verdict=c.verdict, settings={
+                         verdict=data["verdict"], settings={
                              "webcam": None if a.image else a.webcam, "picture": [w, h],
                              "calibration_manifest": state, "corners": "clicked" if a.sheets_px is None else "given"})
     return hardware._exit("scale-check", run, projector=None if a.image else "scale-check", new=a.run == "new")
