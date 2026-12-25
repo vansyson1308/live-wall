@@ -1,4 +1,5 @@
-"""`python -m livewall scale-check --calib room.json`: are the metres of a calibration right? (AC-6.6). Agent-owned.
+"""`python -m livewall scale-check --calib room.json`: are the metres of a calibration right? Agent-owned.
+It gives one of the three rooms of AC-6.6, which counts the worse of the two directions (D-023).
 
 A4 sheets hang flat on the wall, some lying, some upright, one near each tape mark. The user clicks their corners in
 one camera picture (or gives them with --sheets-px, and a still with --image). Exit codes as in hardware.py; 0 means
@@ -49,7 +50,7 @@ from livewall.projector import PROJ_H, PROJ_W
 from livewall.scale import FIX_HINT, estimate_scale, load_catalogue
 
 A4_M = 0.297, 0.210
-LIMIT = 0.02                 # AC-6.6
+LIMIT = 0.02                 # AC-6.6, for the worse direction (D-023)
 CLICK_SD_PX = 1.25           # a click on a corner, across and down, in px of the window: mostly 1-2 px off
 EDGE_SD_PX = 0.3             # a corner where two found edges cross, camera px ...
 CLEAR_EDGE = 10.0            # ... if the paper is this many grey levels brighter 1 px inside than 1 px outside. In a
@@ -238,6 +239,12 @@ class Check:
             return "NOT OK"
         return "CHECK THE MARKS" if self.uneven else "CANNOT TELL" if "cannot tell" in v or self.empty else "OK"
 
+    @property
+    def worse(self) -> str | None:
+        """The direction that AC-6.6 is about: the one that is further off (D-023), or None if one is not known."""
+        off = {g: self.scales[g].ratio for g in GROUPS[1:]}
+        return None if None in off.values() else max(off, key=lambda g: abs(np.log(off[g])))
+
 
 def assess(sheets, wall) -> Check:
     """Compare the sheets with the calibration `wall` they were measured with. Refused if they cannot be A4 sheets."""
@@ -300,10 +307,11 @@ def report(sheets, c: Check, wall, made: str = "?") -> list[str]:
             "by the calibration {:.0f} x {:.0f} mm, corners {:.1f} degrees off square".format(
                 *1000 * s.size, np.degrees(np.arcsin(abs(s.skew)))) for i, s in enumerate(sheets)]
     out += ["", f"{'1 px on the wall is':20}{'calibration':>14}{'A4 sheets':>14}   difference (95 % interval)"]
+    room = not c.empty and c.verdict in ("OK", "NOT OK")           # one near every mark: at least the 4 sheets it needs
     for name, s in c.scales.items():
         by = "-" if s.ratio is None else f"{s.mm_px * s.ratio:.3f} mm"
-        name += " (AC-6.6)" * (name == GROUPS[0])
-        out.append(f"{name:20}{s.mm_px:11.3f} mm{by:>14}   {percent(s):26}{s.verdict}")
+        name += " (AC-6.6)" * (room and name == c.worse)
+        out.append(f"{name:24}{s.mm_px:7.3f} mm{by:>14}   {percent(s):26}{s.verdict}")
     out += [f"{name}: {s.reason}" for name, s in c.scales.items() if s.ratio is None or ";" in s.reason]
     whole = c.scales[GROUPS[0]].ratio
     k = 2 * np.log2(whole or 1)                               # A3, A4 and A5 have one shape, sqrt(2) apart
@@ -318,7 +326,8 @@ def report(sheets, c: Check, wall, made: str = "?") -> list[str]:
                "right: does every sheet hang flat, has the camera moved, does the lens bend straight lines?")
     steps = [HANG] * bool(c.empty) + [LIGHT] * (not all(s.found for s in sheets))
     steps = steps or [f"add more sheets like these {len(sheets)}, or {MEASURE}"]
-    todo = {"OK": f"The metres of the calibration are right within 2 % (AC-6.6: {percent(c.scales[GROUPS[0]])}).",
+    todo = {"OK": "The metres of the calibration are right within 2 %, in both directions. This is one room: AC-6.6 "
+                  "asks for three classrooms, and for the worse direction in each.",
             "CANNOT TELL": "An interval reaches over 2 %. " * ("cannot tell" in [s.verdict for s in c.scales.values()])
             + (f"No sheet hangs near these marks, within a third of the sides: {', '.join(c.empty)}. If one of them is "
                "off, nothing here shows it. " if c.empty else "")
@@ -333,7 +342,7 @@ def report(sheets, c: Check, wall, made: str = "?") -> list[str]:
 def as_data(sheets, c: Check) -> dict:
     """The same for a file."""
     return {"verdict": c.verdict, "limit": LIMIT, "corner_sd_px": c.sd_px, "uneven": c.uneven,
-            "marks_without_a_sheet": c.empty,
+            "marks_without_a_sheet": c.empty, "worse_direction": c.worse,
             "scales": {k: {"mm_per_px": s.mm_px, "sheets_over_calibration": s.ratio, "ci95": s.ci, "verdict": s.verdict,
                            "reason": s.reason} for k, s in c.scales.items()},
             "sheets": [{"corners_px": s.px.tolist(), "at_m": s.at.tolist(), "size_m": s.size.tolist(),

@@ -75,7 +75,7 @@ import subprocess
 import sys
 import textwrap
 import time
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
 from contextlib import contextmanager, suppress
 from pathlib import Path
 
@@ -113,6 +113,9 @@ LEFT_OUT_WARN = 0.1          # more presses than this left out: the set-up is wr
 MIN_PRESSES = 50             # for AC-6.2 and AC-6.3: really made, and seen in the film
 TARGETS = {"AC-6.2": ("p95", 60.0), "AC-6.3": ("sd", 8.0)}           # ms, at most
 UNCHANGED = "unchanged since it was written"
+OTHER_WEBCAM = ("WARNING: webcam {} is not the one of the calibration. That is right only if it is the same camera "
+                "with a new number, and it was not moved")
+BETWEEN = "between pictures"
 EVENLY = "the presses are too evenly spaced to tell which is which: press at uneven intervals"
 LOG_COLUMNS = ("frame", "picture_time_s", "waited_for_picture_ms", "status", "measured_x_m", "measured_y_m",
                "marker_time_s", "marker_x_m", "marker_y_m", "no_marker_reason", "motion_to_photon_ms",
@@ -123,6 +126,10 @@ clock = time.perf_counter
 
 class Refused(Exception):
     """The command ran and has no result; the text says why."""
+
+
+class CameraStopped(RuntimeError):
+    """No more pictures while patterns were shown. calibrate_report takes a RuntimeError as this."""
 
 
 # ---------------------------------------------------------------- screens
@@ -278,8 +285,13 @@ def pattern_capture(frames, settle_s: float):
             if n > SKIP_FRAMES and t - shown >= settle_s:
                 return frame
             wait()
-        raise RuntimeError("the camera stopped")
+        raise CameraStopped("the camera stopped")
     return capture
+
+
+def slower(settle_ms: float) -> str:
+    """The option to try when pictures came late."""
+    return f"--settle-ms {500 if settle_ms < 500 else 2 * settle_ms:g}"
 
 
 def marks_problem(px) -> str | None:
@@ -585,17 +597,16 @@ def calibrate_main(a) -> int:
             print("projecting 24 patterns: keep the camera still and stay out of the picture")
             report = calibrate_report(capture)
             print(app.camera_line(seen))
-            slower = f"--settle-ms {500 if a.settle_ms < 500 else 2 * a.settle_ms:g}"
             if report.H_cam_from_proj is None:
                 raise Refused(f"{report.reason}. Is the picture on the projector, the light dimmed and the whole "
                               "projected area in the camera's view? Did the camera move, or something shiny reflect? "
                               "Does the lens bend straight lines (wide angle)? Or did some pictures come late: try "
-                              + slower)
+                              + slower(a.settle_ms))
             if report.n_lines_u < MIN_LINES[0] or report.n_lines_v < MIN_LINES[1]:
                 raise Refused(f"only {report.n_lines_u} and {report.n_lines_v} of the projected lines were read, "
                               f"{MIN_LINES[0]} and {MIN_LINES[1]} are needed. Probably some pictures came late and "
-                              f"still showed the pattern before: try {slower}. Or a part of the projected area is "
-                              "covered or outside the camera's view")
+                              f"still showed the pattern before: try {slower(a.settle_ms)}. Or a part of the "
+                              "projected area is covered or outside the camera's view")
             picture = capture(np.full((PROJ_H, PROJ_W), 255, np.uint8))
         finally:
             cap.release()
@@ -613,7 +624,8 @@ def calibrate_main(a) -> int:
                 "marks_m": a.marks_m,
                 "marks": "clicked" if a.marks_px is None else "given", "camera": app.camera_line(seen)})
         pw, ph = projected_size(room)
-        print(f"reprojection error {report.rms_proj_px:.2f} px (RMS, projector pixels; AC-6.1)\n"
+        print(f"fit: the projected lines agree within {report.rms_proj_px:.2f} projector px (RMS). They made the "
+              "calibration, so this is not AC-6.1: `dot-check` measures with dots it did not use (a diagnostic)\n"
               f"the marks were taken as the corners of a {w:g} x {h:g} m rectangle (other size: --marks-m W,H); "
               "x,y = 0,0 is the bottom left one\n"
               f"measure this with the tape: expected size of the projected picture {pw:.2f} x {ph:.2f} m")
@@ -889,12 +901,58 @@ class G2GView:
         return (self.log, "presses", None) if self.log and self._count() and not self.lost else None
 
 
-def session(frames, view, headless: bool, max_frames=None, live: bool = True, rated_fps: float = 0.0):
+class LoopTimes:
+    """How long this program worked on each picture, ms: "all", and the stages of the ProjectorRenderer. NOT the
+    latency: the camera, the operating system and the projector take time as well, and only the film (`g2g --video`)
+    has it all. Every picture of a long session counts, in little memory: what is kept is how often each time was
+    there, to 3 digits."""
+
+    def __init__(self):
+        self.pictures, self.not_used, self.slow = 0, 0, False
+        self._often: defaultdict = defaultdict(Counter)
+
+    def add(self, what: str, ms: float) -> None:
+        self._often[what][float(f"{ms:.3g}")] += 1
+
+    def _spread(self, what: str) -> dict:
+        v, n = np.array(sorted(self._often[what].items())).T
+        p50, p95 = v[np.searchsorted(np.cumsum(n), np.array([0.5, 0.95]) * n.sum())]
+        return {"median": float(p50), "p95": float(p95), "max": float(v[-1])}
+
+    def data(self) -> dict | None:
+        """For the manifest of a log."""
+        if not self.pictures:
+            return None
+        out = {"pictures": self.pictures, "ms": {k: self._spread(k) for k in self._often if k != BETWEEN},
+               "slower_than_the_camera": self.slow, "not_used_too_soon_after_the_last": self.not_used,
+               "ms_between_pictures": None, "gaps_over_1.5_pictures": None}
+        if self._often[BETWEEN]:
+            out["ms_between_pictures"] = usual = self._spread(BETWEEN)
+            out["gaps_over_1.5_pictures"] = sum(
+                often for ms, often in self._often[BETWEEN].items() if ms > 1.5 * usual["median"])
+        return out
+
+    def line(self) -> str:
+        """The same for the user, without what the line before it says."""
+        d = self.data()
+        text = [f"{k} {v['median']:.1f}/{v['p95']:.1f}/{v['max']:.1f}" for k, v in d["ms"].items() if k != "all"]
+        text = [f"of that, ms p50/p95/max: {', '.join(text)}"] if text else []
+        if (gaps := d["gaps_over_1.5_pictures"]) is not None:
+            text.append(f"{gaps or 'no'} gaps longer than 1.5 pictures ({1.5 * d['ms_between_pictures']['median']:.0f} ms)"
+                        + (": pictures came late or were lost, which of the two is not known here" if gaps else ""))
+        if self.not_used:
+            text.append(f"{self.not_used} pictures not used: they came too soon after the one before, out of a buffer")
+        return " | ".join(text)
+
+
+def session(frames, view, headless: bool, max_frames=None, live: bool = True, rated_fps: float = 0.0,
+            times: LoopTimes | None = None):
     """One projector frame per camera frame until q, a closed window, the end of the source or `max_frames`. Returns
     the timing, and why it ended too early (or None). rated_fps: what the camera says it delivers; if that is no
-    sensible number, the 60 it was asked for."""
+    sensible number, the 60 it was asked for. times: gets the times of every picture, also if this is broken off."""
     rated_fps = rated_fps if 5 <= rated_fps <= 240 else 60.0
-    seen, ms, n, quit_, windows = {}, [], 0, False, set()
+    times = times or LoopTimes()
+    seen, n, quit_, windows, before = {}, 0, False, set(), None
     idle, done, slow = deque(maxlen=120), None, False         # waiting times for the camera's next picture
     for t, frame in app.watched(frames, seen):
         waited = t - done if live and done is not None else None      # a recorded clip has times of its own
@@ -907,12 +965,21 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
             cv2.imshow(PROJECTOR, out)
             key = cv2.waitKey(1)
             gone = closed(windows)
-        ms.append((clock() - start) * 1000)
+        took = (clock() - start) * 1000
         view.shown(t, waited)                                 # the picture is out: a slow disk cannot hold it back
         n += 1
+        times.pictures = n
+        times.add("all", took)
+        r = getattr(view, "r", None)
+        times.not_used += getattr(r, "status", "") == "no frame"
+        for stage, ms in getattr(r, "stage_ms", {}).items():
+            times.add(stage, ms)
+        if live and before is not None:
+            times.add(BETWEEN, 1000 * (t - before))
+        before = t
         if live and not slow and n % idle.maxlen == 1 and n > 1:
             rate = (idle.maxlen - 1) / max(seen["t"][-1] - seen["t"][-idle.maxlen], 1e-9)
-            slow = np.median(idle) < NO_WAIT / rated_fps and rate < RATE_KEPT * rated_fps
+            slow = times.slow = bool(np.median(idle) < NO_WAIT / rated_fps and rate < RATE_KEPT * rated_fps)
             if slow:
                 print("WARNING: this computer is slower than the camera: the next picture is already waiting when one "
                       f"is done, so they are old when they are used. {view.slow}")
@@ -936,9 +1003,9 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
         raise Refused("no frame from the camera")
     early = f"the camera stopped after {n} frames" if live and not quit_ and n != max_frames else None
     what = "software" if headless else "camera frame -> projector window"
-    p50, p95 = np.percentile(ms, (50, 95))
-    return (f"{n} frames | {what} ms p50 {p50:.1f} p95 {p95:.1f} | {app.camera_line(seen)}"
-            + (" | this computer was slower than the camera" if slow else "")), early
+    ms = times.data()["ms"]["all"]
+    return (f"{n} frames | {what} ms p50 {ms['median']:.1f} p95 {ms['p95']:.1f} max {ms['max']:.1f}, NOT the latency "
+            "(g2g --video measures that) | " + app.camera_line(seen) + (" | this computer was slower than the camera" if slow else "")), early
 
 
 def app_main(a, lesson=None) -> int:
@@ -976,8 +1043,7 @@ def app_main(a, lesson=None) -> int:
             print(f"calibration {a.projector}, made {made} with webcam {room['webcam']}"
                   + (f" | now webcam {a.webcam}" if live else ""))
             if other:
-                print(f"WARNING: webcam {a.webcam} is not the one of the calibration. That is right only if it is the "
-                      "same camera with a new number, and it was not moved")
+                print(OTHER_WEBCAM.format(a.webcam))
             if not (a.width or a.height):
                 a.width, a.height = view.size
             if a.motion_to_photon_ms is None:
@@ -998,7 +1064,7 @@ def app_main(a, lesson=None) -> int:
         if not a.headless:
             open_windows(a)
         cap, live, frames = open_source(a)
-        seen, ended = {}, "the session was broken off"
+        seen, ended, times = {}, "the session was broken off", LoopTimes()
         try:
             if view is None:
                 picture = None
@@ -1016,7 +1082,8 @@ def app_main(a, lesson=None) -> int:
                     print(f"WARNING: the LED region is wider than {MAX_ROI_SIDE} px: draw it closer round the LED")
             try:
                 timing, early = session(app.watched(frames, seen), view, a.headless,
-                                        a.max_frames or (300 if a.headless else None), live, cap.get(cv2.CAP_PROP_FPS))
+                                        a.max_frames or (300 if a.headless else None), live, cap.get(cv2.CAP_PROP_FPS),
+                                        times)
                 ended = early
             finally:
                 view.close()
@@ -1027,8 +1094,9 @@ def app_main(a, lesson=None) -> int:
                 if a.g2g:
                     settings["led_roi"] = view.r.led_roi
                 visit.record(path, kind, problem or ended, calibration=used, settings={
-                    **settings, "picture": seen.get("size"), "camera": app.camera_line(seen)})
-        print(f"{timing} | {view.summary()} | no video kept")
+                    **settings, "picture": seen.get("size"), "camera": app.camera_line(seen),
+                    "loop_software_only_not_the_latency": times.data()})
+        print(f"{timing} | {view.summary()} | no video kept\n{times.line()}")
         if early or view.lost:
             raise Refused("; ".join(filter(None, (early, view.lost))))
     return _exit("app", run, projector=None if a.headless or lesson else "app --g2g" if a.g2g else "app --projector")
