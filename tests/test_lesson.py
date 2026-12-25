@@ -152,13 +152,17 @@ def test_the_bounce_of_a_refused_throw_is_not_taken_for_the_throw(fps):
         assert s.flight.stop <= stop + 1 and s.flight.top is None and "very light ball" in s.flight.why
         s = lesson.press(s, "n", 0)
         assert s.flight.first >= stop - 1 and s.flight.top is not None
-        assert re.search(r"THE BALL WAS MEASURED 0\.[4-9]\d m HIGHER, at 1\.[34]\d s", lesson.help_lines(s, 0)[0])
+        for seen, first in ((0, "THE BALL"), (5, "THE CLASS HAS SEEN THE RESULT of this throw   |   THE BALL")):
+            mind = lesson.help_lines(lesson.replace(s, seen=seen), 0)[2]
+            assert mind.startswith(first) and mind.endswith(": is this the right part?")
+            assert re.search(r"BALL WAS MEASURED 0\.[4-9]\d m HIGHER, at 1\.[34]\d s", mind)
+            assert 24 + glyphs.width(mind, 11) < 1280                  # not made smaller
         s = lesson.replace(lesson.press(s, "\r", 0), step="down")
         s = lesson.replace(s, play=s.play.seek(1e9, 0))
         assert lesson.words(s, 0)[0] == board.HIGHEST == "Điểm cao nhất đo được của đoạn này"
     trial, first, _, _ = _attempt(0.0, fps, 1.0, bounce=0.6)           # and a good throw with a bounce
     s = lesson.loaded(lesson.begin(trial.rect, True), trial)
-    assert abs(s.flight.first - first) <= 3 and s.flight.top is not None and "HIGHER" not in lesson.help_lines(s, 0)[0]
+    assert abs(s.flight.first - first) <= 3 and s.flight.top is not None and not lesson.help_lines(s, 0)[2]
 
 
 @pytest.mark.parametrize("held, thrown, ok", [(15, 60, True), (60, 30, True), (60, 25, True), (60, 15, False)])
@@ -352,7 +356,7 @@ def test_speed_and_pause_do_not_change_what_is_shown():
 def test_the_operator_can_choose_again_and_reads_what_the_class_has_seen():
     trial = _example()
     s, now = _shown(trial), 0.0
-    assert "HAS SEEN" not in lesson.help_lines(lesson.loaded(lesson.begin(trial.rect, True), trial), 0)[0]
+    assert not lesson.help_lines(lesson.loaded(lesson.begin(trial.rect, True), trial), 0)[2]
     said = []
     assert "±" not in lesson.help_lines(s, 0)[0]
     for key, wait in ((" ", 20), (" ", 0), (" ", 20)):                 # to the question, the velocity, the end
@@ -360,11 +364,11 @@ def test_the_operator_can_choose_again_and_reads_what_the_class_has_seen():
         back = lesson.press(s, "p", now)
         assert (back.phase, back.flight, back.target) == ("choose", s.flight, s.target)
         assert not lesson.wall(back, now).any()                        # the class does not watch the choice
-        said.append(lesson.help_lines(back, now)[0].split("   |   ")[0])
+        said.append(lesson.help_lines(back, now)[2])
     assert said == [f"THE CLASS HAS SEEN {w} of this throw" for w in ("THE QUESTION", "THE VELOCITY", "THE RESULT")]
     s = lesson.press(lesson.press(back, "right", now), "\r", now)       # another part: from its beginning, and paused
     assert s.step == "up" and s.play.start_s == trial.t[back.flight.first + 1] and not s.play.running(now + 1)
-    assert "THE RESULT" in lesson.help_lines(lesson.press(s, "p", now), now)[0]            # that is not forgotten
+    assert "THE RESULT" in lesson.help_lines(lesson.press(s, "p", now), now)[2]            # that is not forgotten
     assert lesson.press(s, "c", now).seen == 0
 
 
@@ -399,7 +403,7 @@ def test_the_operator_chooses_the_flight():
     s = other
     for _ in range(60):                                                # with the hand in it, it is no flight any more
         s = lesson.press(s, "left", 0)
-    assert s.flight.top is None and "NO SCORE" in lesson.help_lines(s, 0)[0]
+    assert s.flight.top is None and "NO SCORE" in lesson.help_lines(s, 0)[2]
     assert lesson.press(other, "\r", 0).play.start_s == trial.t[a]
 
 

@@ -255,29 +255,34 @@ def desk(s: State, now: float, size=draw.SIZE) -> np.ndarray:
                    reach=s.step == "down" and s.play.ended(now), **common)
 
 
-def help_lines(s: State, now: float) -> tuple[str, str]:
-    """For the operator: where we are, and which keys there are."""
+def help_lines(s: State, now: float) -> tuple[str, str, str]:
+    """For the operator: where we are, which keys there are, and what he must not miss. That has a line of its own: a long
+    line is written small."""
     end = ("   c new throw" if s.capture and s.phase != "guess" else "") + "   b black   q quit"
     dark = "   |   BLACK: b shows the picture again" * s.dark
     if s.phase == "failed":
-        return f"no lesson: {s.no}" + dark, ("a record again with the same guess" if s.capture else "") + end
+        return f"no lesson: {s.no}" + dark, ("a record again with the same guess" if s.capture else "") + end, ""
     if s.phase == "choose":
         f, t = s.flight, s.trial.t
         begins, ends = t[f.first], t[f.stop - 1]
         runs = [r for r in s.trial.runs if r[0] < f.stop and r[1] > f.first]
-        found = f"THE CLASS HAS SEEN {SEEN[s.seen].upper()} of this throw   |   " if s.seen else ""
-        found += (f"part {s.at + 1} of {len(s.parts)}: {begins:.2f} s to {ends:.2f} s, {ends - begins:.2f} s of the "
-                  f"{t[runs[-1][1] - 1] - t[runs[0][0]]:.2f} s measured there   |   ")
-        what = f"NO SCORE: {f.why}" if f.top is None else (
-            f"free flight, highest measured point at {s.trial.xy[f.top][0]:.2f} m, {s.trial.xy[f.top][1]:.2f} m")
-        row = int(np.nanargmax(s.trial.xy[:, 1]))
-        if f.top is not None and (more := s.trial.xy[row, 1] - s.trial.xy[f.top, 1]) > HIGHER_M:
-            what += f"   |   THE BALL WAS MEASURED {more:.2f} m HIGHER, at {t[row]:.2f} s: is this only a bounce?"
-        return found + what + dark, "n next part   left/right start   down/up end   Enter show it to the class" + end
+        found = (f"part {s.at + 1} of {len(s.parts)}: {begins:.2f} s to {ends:.2f} s, {ends - begins:.2f} s of the "
+                  f"{t[runs[-1][1] - 1] - t[runs[0][0]]:.2f} s measured there")
+        mind = [f"THE CLASS HAS SEEN {SEEN[s.seen].upper()} of this throw"] if s.seen else []
+        if f.top is None:
+            mind.append(f"NO SCORE: {f.why}")
+        else:
+            x, y = s.trial.xy[f.top]
+            found += f"   |   free flight, highest measured point at {x:.2f} m, {y:.2f} m"
+            row = int(np.nanargmax(s.trial.xy[:, 1]))
+            if (more := s.trial.xy[row, 1] - y) > HIGHER_M:
+                mind.append(f"THE BALL WAS MEASURED {more:.2f} m HIGHER, at {t[row]:.2f} s: is this the right part?")
+        return (found + dark, "n next part   left/right start   down/up end   Enter show it to the class" + end,
+                "   |   ".join(mind))
     if s.phase == "show":
         p, begins = s.play, float(s.trial.t[s.flight.first])
         if s.step == "model" and not s.model:
-            return f"no model: {s.no}" + dark, "g back to the throw" + end
+            return f"no model: {s.no}" + dark, "g back to the throw" + end, ""
         going = {"asked": "the question: space for the velocity", "told": "space lets it fall"}.get(
             s.step, "playing" if p.running(now) else "at the end: space plays it again" if p.ended(now) else "paused")
         return (f"{p.at(now) - begins:.2f} s   |   speed {p.speed:g}   |   {going}   |   calibration {s.trial.link}"
@@ -286,10 +291,10 @@ def help_lines(s: State, now: float) -> tuple[str, str]:
                 + dark,
                 "space play/pause/next   1 full speed   4 quarter speed   r from the start   p another part" + (
                     "   g next gravity   t other beginning" if s.model else
-                    "   g weaker gravity" if s.step == "down" and p.ended(now) else "") + end)
+                    "   g weaker gravity" if s.step == "down" and p.ended(now) else "") + end, "")
     where = "click where the top will be" if s.target is None else f"{s.target[0]:.2f} m, {s.target[1]:.2f} m"
     return (("The guess" if s.capture else "A guess after the throw") + f": {where}" + dark,
-            "click again to move it   Enter keeps it" + (", then the camera starts" if s.capture else "") + end)
+            "click again to move it   Enter keeps it" + (", then the camera starts" if s.capture else "") + end, "")
 
 
 def view(s: State, now: float):

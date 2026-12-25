@@ -147,7 +147,7 @@ def test_the_order_of_the_question():
     s = lesson.press(s, "g", now)
     assert lesson.press(s, "c", now).model is None
     other = lesson.press(s, "p", now)                                      # another part, without a curve from this one
-    assert other.phase == "choose" and other.model is None and "SEEN THE RESULT" in lesson.help_lines(other, now)[0]
+    assert other.phase == "choose" and other.model is None and "SEEN THE RESULT" in lesson.help_lines(other, now)[2]
     assert lesson.press(other, "\r", now).step == "up"
 
 
