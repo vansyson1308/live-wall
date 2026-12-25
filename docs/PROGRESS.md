@@ -123,7 +123,7 @@ Round 4:
 - track, first size (#53): a ball carried in front of a large round motif is still lost to it in 3 of 20 drawn clips; a small orange mark left at the hand can be followed after a release; 43 of the 53 clips that begin with
   a scrap still miss 0.12 in speed, often because the ball is first seen 20–34 frames in; a scrap of 0.75 or more still fixes the size; the colour is still learnt from the scrap. Rare: 1 in 900 S2 clips.
 - track: `BallTracker` follows the noise of a dark red sleeve in one own room (47 lost, 63 wrong frames), on main too (found with #57).
-- dot-check: in a picture of 1920 px whose light is the same everywhere (seen only in a drawn one) `_same_exposure` prints numpy's RankWarning, because it fits in 32 bits. The dots are found all the same; fitting in 64 bits would end it (found with #64, on main too).
+- dot-check: in a large or bright picture whose light is the same everywhere (seen in drawn ones: 1920 px, and 1280 px on a bright wall) `_same_exposure` prints numpy's RankWarning, because it fits in 32 bits. The dots are found all the same; fitting in 64 bits would end it (found with #64, on main too).
 - keys: two presses within one turn of the loop count as one, the last. OpenCV hands out no more (found with #59).
 - lesson, pendulum (#56): a hand that moves the ball on an arc passes as a pendulum in 14 to 44 % of simulated attempts (builder and reviewer, other motions). Needs real swings.
 - "for compare" (#62): an overloaded computer whose waits have a median of 0.1 to 0.3 ms and a smallest of 0.0 ms is accepted by `path_of`, so the line says "usable" or "better once more" and not "too busy the whole time"; the summary above it says "slower than the camera". Not seen: throws marked one by one with the computer busy only in the flights, and a ball that only the phone saw
@@ -195,5 +195,5 @@ Round 2:
 
 ## Next
 1. The owner's first visit: `docs/BUOI_DO.md`, results in `reports/HW_<date>.md` (from `reports/HW_TEMPLATE.md`). Its problems come first.
-2. Q-26 to Q-29 are answered (QUESTIONS.md, 2026-12-25); the wording for `docs/DECISIONS.md` is in HANDOFF.md, section 9. After the measurements the owner tries Penumbra once on the laptop (Q-29).
+2. Q-26 to Q-29 are answered (QUESTIONS.md, 2026-12-25); only the 1280 px of Q-26 are still to be confirmed by the owner; the wording for `docs/DECISIONS.md` is in HANDOFF.md, section 9. After the measurements the owner tries Penumbra once on the laptop (Q-29).
 3. With real pictures: hands of different colour, a ball that comes out from behind an arm, throws and swings for the lesson. No more tracking on drawn scenes before that.

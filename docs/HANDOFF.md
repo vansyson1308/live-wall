@@ -191,7 +191,7 @@ Anh đồng ý cả bốn đề nghị. Chi tiết và số liệu trong `docs/Q
 
 **Đề nghị ghi vào `docs/DECISIONS.md`** (tệp của anh, tôi không sửa): "Q-26: AC-6.1 is the mean distance, in camera px of a picture 1280 px wide, over the 24 dots of `dot-check` that the calibration did not use. Q-27: weaker gravity begins at the highest measured point. Q-28: `pyproject.toml` is not changed for now. Q-29: the test of `integrations/penumbra/README.md`, step 2, is run once on the laptop after the measurements."
 
-**Cỡ 1280 cần anh xem lại trước khi ghi.** Nó có trong bảng trên và trong Q-26, nhưng không có trong tin nhắn mà anh trả lời. Nó có thể đổi kết luận: ở ảnh rộng 960, sai số từ 2,25 đến 3 pixel là đạt nếu không quy đổi, là vượt nếu quy đổi. Lý do tôi đề nghị quy đổi: cùng một lỗi trong phòng thì ra cùng một số, dù anh chọn cỡ ảnh nào.
+**Cỡ 1280 cần anh xem lại trước khi ghi.** Nó có trong bảng trên và trong Q-26, nhưng không có trong tin nhắn mà anh trả lời. Nó có thể đổi kết luận: ở ảnh rộng 960, sai số từ 2,25 đến 3 pixel là đạt nếu không quy đổi, là vượt nếu quy đổi. Lý do tôi đề nghị quy đổi: cùng một lỗi trong phòng thì ra cùng một số, dù anh chọn cỡ ảnh nào, miễn là camera vẫn thấy cùng một khoảng tường (chế độ 4:3 cắt hai bên thì ra số khác).
 
 Còn hai điểm nhỏ của Q-26 chưa hỏi rõ anh: đo một lần hay mỗi phòng một lần, và chấm không thấy có tính là trượt không. Hiện nay chấm không thấy được ghi kèm lý do và không tính vào trung bình; thấy ít hơn 20 trên 24 chấm thì không có kết quả.
 

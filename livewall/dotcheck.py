@@ -8,10 +8,12 @@ camera says where it is, room.json says where it should be, and the distance is 
 camera pixels, in projector pixels, and in cm on the wall. `calibrate` itself prints something else: how well the lines
 that it was fitted to agree with the fit.
 
-One of the numbers is the one for AC-6.1, as the owner chose it (docs/QUESTIONS.md, Q-26): the mean distance of these
-dots in camera pixels of a picture GATE_WIDTH px wide, so that --width does not decide (for the same field of view: a
-mode that cuts off the sides gives another number). It is for one calibration. The 4 tape marks are never scored: they fix the metres exactly, so they cannot check them. Nor can the dots: wrong marks give
-wrong metres and dots in place. For that there is the ball or a tape at other measured points.
+One of the numbers is the one for AC-6.1 as proposed in docs/QUESTIONS.md, Q-26: the mean distance of these dots in camera
+pixels of a picture GATE_WIDTH px wide, so that --width does not decide (for the same field of view: a mode that cuts off
+the sides gives another number). The owner agreed to camera pixels and to these dots; the width is still to be confirmed.
+It is for one calibration. The 4 tape marks are never scored: they fix the metres exactly, so they cannot check them. Nor
+can the dots: wrong marks give wrong metres and dots in place. For that there is the ball or a tape at other measured
+points.
 
 A second use: the camera or the projector that was moved after the calibration moves all dots together.
 
@@ -173,7 +175,7 @@ def summary(dots: list[dict], size, slower: str = "a larger --settle-ms") -> dic
     if reason and (not seen or any("came late" in (d["reason"] or "") for d in dots)):
         reason += f". Perhaps the pictures came late: try {slower}"
     out = {"format": FORMAT, "version": VERSION,
-           "status": "one calibration; ac_6_1 is as chosen in docs/QUESTIONS.md, Q-26", "not_checked": METRES,
+           "status": "one calibration; for ac_6_1 see docs/QUESTIONS.md, Q-26", "not_checked": METRES,
            "image_size": list(size), "dots": len(dots), "seen": len(seen), "seen_in_quarters": part, "reason": reason}
     for key in UNITS:
         e = np.array([d[key] for d in seen])
