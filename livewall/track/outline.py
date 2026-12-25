@@ -5,6 +5,8 @@ when it is first seen.
 first frame on is no disc, and there is no model of it yet. With the size of the ball known from the calibration of the
 wall (`wall_radius`) it can still be told: the free part of its edge is an arc of the known radius (`ball_outline`).
 
+- `BallTracker` itself is told one thing of the size on the wall: which first view shows less than the whole ball
+  (`_is_part`), so that it does not take the width of that part for the size of the ball.
 - Whatever `BallTracker` shows is shown, unchanged. The outline is asked only while it shows nothing and has no live
   track. The ball found so is followed by a second tracker, which is dropped as soon as the first one shows something:
   the first one never learns of it.
@@ -177,6 +179,11 @@ class OutlineTracker(BallTracker):
         self.half = None               # the `_HalfSeen` that follows a ball found by its outline
         self.around = _Around()
         self._view = None              # what `BallTracker` saw in this frame
+
+    def _is_part(self, c):
+        """Clearly smaller than a ball on the wall. A ball can be in front of the wall (larger) but not behind it, so
+        only a part of it is seen, and the width says nothing about its size."""
+        return c.width / 2 < 0.75 * self.wall_r(c.centre)
 
     def _candidates(self, image, proj_mask, g, patch=None):
         seen = super()._candidates(image, proj_mask, g, patch)

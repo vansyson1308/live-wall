@@ -8,7 +8,9 @@ legitimately has, and initialises / re-acquires only on candidates that pass the
 - **size**: the ball's apparent radius `ball_radius_px` (from the wall calibration and the kit
   ball's diameter, if known) or, when None, learned at the first lock. The estimate adapts only from
   whole, round, saturated, nearly still views (a blurred ball is narrower in the colour mask), within
-  `auto_clamp` of the first estimate (or 0.6-1.6x the given radius).
+  `auto_clamp` of the first estimate (or 0.6-1.6x the given radius). A first view that is known
+  to be only a part of the ball (`_is_part`) is followed as a small thing is, but the first whole view
+  replaces its size at once.
 - **shape**: a ball is a disc when it is slow, and a motion-blur capsule (width ~ the ball diameter)
   when it is fast. A static blob cannot be elongated (blur needs motion): an elongated candidate
   must have moved along its streak since the previous frame -- something was behind it then and is
@@ -351,9 +353,10 @@ class BallTracker:
         self.locked = False
         self.r = self.prior_r          # current radius estimate (px), None until known
         self.r0 = self.prior_r         # radius at the first lock of the current model (anchor of the clamp)
+        self.part = False              # are they from a view of only a part of the ball (`_is_part`)?
         self.sat_ball = None           # learned median saturation of the (round) ball
         self.sat_clean = False         # learnt from a whole, still view (only then may it lower `sat_prior`)
-        self.model_last = None         # (r, sat_ball, sat_clean, t) of the last dropped track: cut discs only
+        self.model_last = None         # (r, sat_ball, sat_clean, t, part) of the last dropped track: cut discs only
         self.prev_cands: list[Candidate] = []
         self.prev_all: list[Candidate] = []   # every colour blob of the previous frame, structures too
         self.now = None
@@ -381,10 +384,26 @@ class BallTracker:
 
     def _size_ok(self, c: Candidate, lo=0.6, hi=1.4) -> bool:
         D = self._diam()
-        if D is None:
+        if D is None or self._tells_size(c):
             r0, r1 = self.radius_range
             return 2 * r0 <= c.width <= 2 * r1
         return lo * D <= c.width <= hi * D
+
+    def _is_part(self, c: Candidate) -> bool:
+        """Is this disc clearly smaller than the ball can look, so that its width need not be the ball's? Not to be told
+        without the size of the ball (`OutlineTracker`)."""
+        return False
+
+    def _whole(self, c: Candidate) -> bool:
+        """A whole, round view in the open, as saturated as the ball: only such a view teaches size and colour."""
+        return (c.elong <= 1.25 and not c.sub and not c.cut and c.disc_fill >= 0.68 and c.lit == 0
+                and (self.sat_ball is None or c.sat >= self.sat_learned_frac * self.sat_ball))
+
+    def _tells_size(self, c: Candidate) -> bool:
+        """The first whole view after a part of the ball. It may have any size a ball can have (`radius_range`): the
+        size of the part was none, and the ball may be in front of the wall."""
+        return (self.part and self._whole(c) and not self._is_part(c)
+                and c.width <= 2 * self.radius_range[1])
 
     def _moved_like_streak(self, c: Candidate, cands=()) -> bool:
         """An elongated blob is a ball only if it moved along its streak since the last frame: a blob of
@@ -484,6 +503,8 @@ class BallTracker:
     def _is_distractor(self, c: Candidate) -> bool:
         """Ball-coloured structure that can never be the ball as a whole (poster, merged blob)."""
         D = self._diam()
+        if self._tells_size(c):
+            return False
         if D is None:   # size unknown yet: anything that is not a disc is not acquirable as a whole
             return (c.width > 2 * self.radius_range[1] or c.area > np.pi * self.radius_range[1] ** 2
                     or c.elong > 1.4 or c.disc_fill < 0.68)
@@ -746,6 +767,12 @@ class BallTracker:
                 return d <= near_pred
             return True
 
+        # the whole ball covers the place where a part of it was seen, and comes before what is as small as that part.
+        # A round thing beside it may be passing by: it has to compete like any other, and the part is still there.
+        # What was there before the ball came to it is another thing
+        for c in cands:
+            if self._tells_size(c) and np.linalg.norm(c.centre - p) <= c.width / 2 and not self._stood_beside(c):
+                return c
         near = []
         for c in cands:
             if np.linalg.norm(c.centre - p) > gate:
@@ -872,19 +899,17 @@ class BallTracker:
             # the partly hidden ball of the last track: same ball, same model
             self.r = self.r if self.r is not None else self.model_last[0]
             self.r0 = self.r0 if self.r0 is not None else self.r
-            self.sat_ball, self.sat_clean = self.model_last[1], self.model_last[2]
-        if self.r is None:              # first lock in auto mode: the acquired blob sets the scale
+            _, self.sat_ball, self.sat_clean, _, self.part = self.model_last
+        if self.r is None or self._tells_size(c):      # first lock in auto mode: the acquired blob sets the scale
             self.r = self.r0 = float(np.clip(c.width / 2, *self.radius_range))
+            self.part = self._is_part(c)
         first_colour = self.sat_ball is None
         if first_colour:                # the first view sets the colour model; clean views refine it
             self.sat_ball = c.sat
         # the model (size, colour) learns only from whole, round, saturated, nearly still views seen in
         # the open: a motion-blurred ball is narrower and paler in the colour mask than the ball itself
         D = 2.0 * self.r
-        clean = (c.elong <= 1.25 and not c.sub and not c.cut and c.disc_fill >= 0.68 and speed_px < 0.25 * D
-                 and 0.75 <= c.width / D <= 1.33
-                 and (self.sat_ball is None or c.sat >= self.sat_learned_frac * self.sat_ball)
-                 and c.lit == 0)
+        clean = self._whole(c) and speed_px < 0.25 * D and 0.75 <= c.width / D <= 1.33
         # a partial or background-difference blob has a less certain centre; a blob narrower than the
         # ball (cut by an occluder or our projection) may be off by up to half the missing width
         r_meas = 1.0 if clean or c.elong > 1.25 and not c.sub and c.lit == 0 else 4.0
@@ -914,8 +939,9 @@ class BallTracker:
         or the same ball first seen much nearer, must not lock the ball out). The model is kept aside
         only to recognise the same ball partly hidden (cut disc)."""
         if self.sat_ball is not None and self.r is not None:
-            self.model_last = (self.r, self.sat_ball, self.sat_clean, self.t_meas)
+            self.model_last = (self.r, self.sat_ball, self.sat_clean, self.t_meas, self.part)
         self.r = self.r0 = self.prior_r
+        self.part = False
         self.sat_ball, self.sat_clean = None, False
         self.ball_bgr = None            # the colour looked for under our own light goes with it
 
