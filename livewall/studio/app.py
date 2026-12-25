@@ -195,6 +195,8 @@ class Studio:
     def _use(self, source, said: str) -> None:
         old, self.source, self.tour = self.source, source, None
         if source.kind != CAMERA:
+            if self.setup:
+                self.session.look_again()
             self.setup = self._wanted = None
         if old is not source:
             self._leave(old)
