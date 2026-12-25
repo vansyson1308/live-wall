@@ -331,7 +331,7 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Until you answer, `dot-check` calls itself a diagnostic and no command claims AC-6.1. `docs/HARDWARE_RUNBOOK.md` (your file), section 2, step 1, still gives the number of `calibrate` as its check: the words I
   propose instead are in `docs/HANDOFF.md`.
 - **Answer (owner, 2026-12-25): "Đồng ý cả bốn" (agreed to all four proposals, Q-26 to Q-29).** The message that the owner answered said: camera px, the mean over the 24 dots of `dot-check`.
-  It did **not** name the scaling to a picture 1280 px wide; that stood in the proposal above and in `docs/HANDOFF.md`. It can turn the verdict (at 960 px an error of 2.25 to 3 px), so the owner is asked to confirm it.
+  It did **not** name the scaling to a picture 1280 px wide; that stood in the proposal above and in `docs/HANDOFF.md`. It can turn the verdict (at 960 px an error of 2.25 to 3 px would pass without it and fails with it; at 1920 px one of 3 to 4.5 px would fail without it and passes with it), so the owner is asked to confirm it.
 - Done with it: `dot-check` prints this number with the limit of 3 ("FOR AC-6.1: …") and writes it as `ac_6_1`. Gate, threshold and status in `acceptance.yaml` are unchanged.
 - Note by the lead, not part of the question that was answered: (3) one calibration or one per classroom, (4) what a dot that was not seen is worth. Until the owner says otherwise the command stays as it was: such a dot is
   listed with its reason and is not in the mean, and with fewer than 20 of 24, or fewer than 4 in a quarter of the picture, there is no number.
