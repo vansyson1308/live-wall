@@ -37,6 +37,7 @@ MAX_ZOOM = 16
 ZOOM_KEYS = "+/- or wheel zoom  0 all of the picture"
 MOVE_KEYS = "a/d one frame back/on  s/w a quarter second back/on  space plays  " + ZOOM_KEYS
 CODES = {10: "\r", 81: "a", 82: "w", 83: "d", 84: "s"}         # Enter; the arrow keys of some desktops, else Q R S T
+REASON_KEYS = "1234", "jklm"  # for selection.WHY. Not every keyboard types digits; no key of the stages is a reason
 
 
 class View:
@@ -149,9 +150,10 @@ class Work:
                 self.view.zoom_at(self.mouse_at, 0.8 if k == "-" else 1.25)
             elif self.asking:
                 self.asking = False
-                if k in "1234abcd":                           # not every keyboard types digits
-                    self.do(do="unusable", frame=self.i, why=selection.WHY["1234abcd".index(k) % 4])
-                    self.go_on()
+                for why, keys in zip(selection.WHY, zip(*REASON_KEYS)):
+                    if k in keys:
+                        self.do(do="unusable", frame=self.i, why=why)
+                        self.go_on()
             elif k == "u" and not (self.stage == "marks" and self.points):
                 self.take_back()
             else:
@@ -251,7 +253,7 @@ class Work:
         n, s = len(self.film.t), self.state
         where = f"frame {self.i} of {n}, {self.film.t[self.i]:.3f} s. "
         if self.asking:
-            reasons = "  ".join(f"{n}/{k} {w}" for n, k, w in zip("1234", "abcd", selection.WHY))
+            reasons = "  ".join(f"{n}/{k} {w}" for n, k, w in zip(*REASON_KEYS, selection.WHY))
             return ["why can the ball's centre not be clicked here?  (any other key: it can)", reasons]
         if self.stage == "marks":
             k = len(self.points)

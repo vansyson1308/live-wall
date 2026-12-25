@@ -517,12 +517,25 @@ def test_frames_that_cannot_be_used_are_replaced_and_listed(scene, original, mon
     make_log(scene / "roll.csv")
     first, reserve = selection.choose([[0, len(original[1]) - 1]])
     op = Operator(monkeypatch, original[1], unusable=[first[7], first[100], reserve[0]])
-    op.reasons = ["1", 0x1E3, "b"]                      # also of a Vietnamese keyboard, and a letter for every keyboard
+    op.reasons = ["1", 0x1E3, "K"]                      # also of a Vietnamese keyboard, and a letter for every keyboard
     r = compare(scene)
     assert [(u["frame"], selection.WHY.index(u["why"])) for u in r["unusable_frames"]] == [
         (first[7], 0), (first[100], 1), (reserve[0], 0)]                       # asked for in the order of the film
     assert [c["frame"] for c in r["clicks_audit"]] == sorted({*first, reserve[1], reserve[2]} - {first[7], first[100]})
     assert "3 frames replaced" in capsys.readouterr().out
+
+
+def test_only_a_key_that_is_a_reason_throws_a_frame_out(scene, original, monkeypatch):
+    """After x, whoever sees that the ball can be clicked presses any other key, perhaps one that worked a moment ago:
+    an arrow (X11 names; also Insert, Print), a frame back or on, also with Caps Lock."""
+    make_log(scene / "roll.csv")
+    first, _ = selection.choose([[0, len(original[1]) - 1]])
+    op = Operator(monkeypatch, original[1], unusable=[first[7]])
+    others = [0xFF51, 0xFF52, 0xFF53, 0xFF54, 0xFF63, 0xFF61, *"QRSTasdwbnuvyBN", " ", "\r", 0xFFE5]
+    op.reasons = [*others, "m"]
+    r = compare(scene)
+    assert [(u["frame"], selection.WHY.index(u["why"])) for u in r["unusable_frames"]] == [(first[7], 3)]
+    assert op.reasons == [*others, "m"]                                        # each was pressed, and "m" ended it
 
 
 def test_marks_that_are_wrong_are_not_taken(scene, original, monkeypatch):
@@ -795,10 +808,10 @@ def test_the_operator_can_go_back_correct_and_undo(original, tmp_path):
     assert w.state.clicks[b] == pytest.approx([110, 100], abs=1)
     w.i = d
     keys("x")
-    said("2/b " + selection.WHY[1])
+    said("2/k " + selection.WHY[1])
     keys("2")
     assert w.state.unusable == {d: selection.WHY[1]} and d not in w.frames() and len(w.frames()) == 200
-    keys("xk")                                                                     # no reason, no change
+    keys("xb")                                                                     # no reason, no change
     assert len(w.state.unusable) == 1
     keys("u" * 30)
     assert w.state.frozen and not w.state.clicks and not w.state.unusable
