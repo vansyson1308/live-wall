@@ -4,6 +4,10 @@ Bài học khoa học chơi bằng tay trên một bức tường chiếu. Khôn
 
 **Đã thử tới đâu:** chuột, chuyển động mẫu, hai màn hình ảo, và phần nhận dạng bàn tay thật trên ảnh tĩnh, tất cả trên Linux. **Chưa thử:** Windows, webcam thật, máy chiếu thật, lớp học thật. Chi tiết ở mục 8.
 
+![Bảy cảnh, mỗi cảnh năm hình: chưa có ai, có tay, câu hỏi, trả lời, chỉ đổi một điều](studio/seven.jpg)
+
+*Hình thật do chương trình vẽ từ chuyển động mẫu, không phải ảnh chụp trong phòng. Vẽ lại ở máy khác: `python tools/studio_pictures.py`.*
+
 ## 1. Bắt đầu trong 5 phút, chỉ với laptop
 
 Cần: Windows 64 bit, [Python 3.11 bản 64 bit](https://www.python.org/downloads/), thư mục dự án này. Lần cài đầu cần mạng (tải khoảng 140 MB).
