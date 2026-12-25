@@ -412,7 +412,9 @@ def test_no_other_command_gets_the_projector_while_it_sends(ear, monkeypatch, tm
 
 
 @pytest.mark.parametrize("args, why", [("--renderer penumbra --display 1", "chosen in Penumbra"), ("--port 7000", "--renderer"),
-                                       ("--renderer penumbra --png out", "leave out"), ("--renderer penumbra --port 0", "port")])
+                                       ("--renderer penumbra --png out", "leave out"),
+                                       ("--renderer penumbra --on-wall 0,0.7,3,0.7", "--on-wall. The projector"),
+                                       ("--renderer penumbra --port 0", "port")])
 def test_arguments_that_do_not_go_together_are_named(monkeypatch, tmp_path, capsys, args, why):
     Desk(monkeypatch, tmp_path, {1: "q"})
     assert _run("--example", *args.split()) != 0

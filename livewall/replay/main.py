@@ -3,6 +3,7 @@
     python -m livewall replay --example                                          a synthetic throw, no hardware needed
     python -m livewall replay --log throw.csv --calib room.json --speed 0.25     a window on this screen
     python -m livewall replay --log throw.csv --calib room.json --display 1      ... and the projector, after a yes
+    python -m livewall replay --log throw.csv --calib room.json --display 1 --on-wall 0,0.75,3,0.75
     python -m livewall replay --log throw.csv --calib room.json --png out --at 0.9,1.4
     python -m livewall replay --log throw.csv --calib room.json --renderer penumbra      ... and to Penumbra, port 7000
 
@@ -13,6 +14,12 @@ file, the time, the speed and the keys. That strip is never in the picture of th
 with --display or --display-pos, after a yes at the keyboard, and if no other command holds projector_lock.py. A command
 that does not take that lock is not noticed: so the operator is asked whether another one needs the projector. It gets
 the picture only. Its window is closed and the projector is free again when the command ends, however it ends.
+
+--on-wall draws the path at its real place on the wall instead, without the frame. First it projects two crosses, at the
+two points given in wall metres, and asks the operator whether they are on the tape marks there (check.py): key 1 is the
+yes for cross 1, key 2 for cross 2. Without two yes it is the diagram, and the terminal says why. With --run the answers
+are kept in the visit. No camera is open. It must not run while something is measured: light on the wall misleads the
+camera.
 
 --png writes pictures at chosen times of the log into a folder, a new one if need be, and opens no window. No camera, in
 any mode, and nothing leaves this computer.
@@ -37,7 +44,7 @@ import numpy as np
 
 from livewall import app, evidence, hardware, projector_lock
 from livewall.hardware import PROJECTOR, Refused
-from livewall.replay import draw, glyphs, playback, timeline
+from livewall.replay import check, draw, glyphs, playback, timeline
 
 OPERATOR = "LiveWall replay"
 EXAMPLE = tuple(Path(__file__).resolve().parent / "example" / f for f in ("synthetic_throw.csv", "synthetic_room.json"))
@@ -64,11 +71,17 @@ def main(a) -> int:
             raise ValueError("--at goes with --png")
         if a.png and (a.display is not None or a.display_pos is not None):
             raise ValueError("--png opens no window: leave out --display")
-        if a.renderer == "penumbra" and (a.png or a.display is not None or a.display_pos is not None):
-            raise ValueError("--renderer penumbra: leave out --png and --display. The projector is chosen in Penumbra, by "
-                             "its name on the node `projector`")
+        if a.renderer == "penumbra" and (a.png or a.on_wall or a.display is not None or a.display_pos is not None):
+            raise ValueError("--renderer penumbra: leave out --png, --display and --on-wall. The projector is chosen in "
+                             "Penumbra, by its name on the node `projector`")
         if a.port is not None and a.renderer != "penumbra":
             raise ValueError("--port goes with --renderer penumbra")
+        if a.on_wall and a.display is None and a.display_pos is None:
+            raise ValueError("--on-wall needs the projector: --display N")
+        if a.run and not a.on_wall:
+            raise ValueError("--run goes with --on-wall: only its answers are kept")
+        if a.run == "new":
+            raise ValueError("--run new: the answers belong in the visit that has the throw, --run last or its folder")
         log, calib = EXAMPLE if a.example else (Path(a.log), Path(a.calib))
         trial = no = None
         try:
@@ -77,16 +90,25 @@ def main(a) -> int:
         except timeline.NotEnough as e:
             no = e
             print(f"cannot show {log.name}: {e}")
-        options = draw.Options(marker=a.show_marker)
+        options, at, lost = draw.Options(marker=a.show_marker), None, None
         if a.png:
             pictures(trial, no, options, Path(a.png), a.at)
         else:
             app.require_gui("write pictures with --png")
             wanted = a.display is not None or a.display_pos is not None
+            visit = hardware.Visit(a.run) if a.run else None
+            if visit and a.log and visit.folder.resolve() != log.resolve().parent:
+                print(f"WARNING: the answers go into the visit {visit.folder}, but the log is in {log.parent}. To keep "
+                      f"them together, answer n and give --run {log.parent}")
             sending = a.renderer == "penumbra" and trial
             with projector(a) if wanted else nullcontext(draw.SIZE) as size, \
                     penumbra(a.port, trial) if sending else nullcontext() as each:
-                windows(trial, no, options, a.speed, log.name, size, on_wall=wanted, each=each)
+                if a.on_wall and trial:
+                    screen = hardware.screen_size(a.display_pos or hardware.displays()[a.display][:2])
+                    at, lost = check.on_wall(trial, log, calib, screen, a.on_wall, question, visit, a.show_marker)
+                windows(trial, no, options, a.speed, log.name, at.size if at else size, wanted, each, at)
+        if lost:
+            raise Refused(lost)
         if no:
             raise no if isinstance(no, timeline.Damaged) else Refused(str(no))
     return hardware._exit("replay", run)
@@ -195,12 +217,35 @@ def penumbra(port: int | None, trial):
             print(sender.report())
 
 
-def windows(trial, no, options, speed: float, name: str, size, on_wall: bool, each=None) -> None:
-    """Show it until q or a closed window. trial None: only the reason `no`. each(playback, now, dark) is called in
-    every turn, also while nothing moves: for a second receiver that must know that we are still here."""
-    p = None if no else playback.begin(trial.start_s, trial.end_s, speed)
+def question(img, text: str, yes: str) -> bool | None:
+    """Show a picture on the projector, and below it the question, only to the operator. True or False for the key `yes`
+    or n in one of the two windows, None for q, Esc or a closed window of the operator. Other keys do nothing, so with
+    another `yes` for each question a key that is held down or struck twice answers only one. Not at the terminal: the
+    windows would not be served meanwhile, and Windows greys out one that does not answer, also on the projector."""
+    keys, seen = f"{yes} yes   n no   q no answer: show the diagram", set()
     app.open_window(OPERATOR)
-    cv2.resizeWindow(OPERATOR, size[0], size[1] + STRIP_PX)               # Windows opens it with 320 x 320 px
+    cv2.resizeWindow(OPERATOR, draw.SIZE[0], draw.SIZE[1] + STRIP_PX)
+    cv2.imshow(PROJECTOR, img)
+    cv2.imshow(OPERATOR, with_strip(cv2.resize(img, draw.SIZE, interpolation=cv2.INTER_AREA), [text, keys]))
+    print(f"{text}   (with one of the windows in front: {keys})")
+    while True:
+        key = letter(cv2.waitKeyEx(30))
+        if gone := hardware.closed(seen, (PROJECTOR, OPERATOR)):
+            if gone == PROJECTOR:
+                app._close_window(OPERATOR)
+                raise Refused(f"the window \"{gone}\" was closed")
+            return None
+        if key in (yes, "n", "q", "\x1b"):
+            return {yes: True, "n": False}.get(key)
+
+
+def windows(trial, no, options, speed: float, name: str, size, on_wall: bool, each=None, at=None) -> None:
+    """Show it until q or a closed window. trial None: only the reason `no`. each(playback, now, dark) is called in
+    every turn, also while nothing moves: for a second receiver that must know that we are still here. on_wall: also on
+    the projector; at: the spatial.OnWall if it is drawn at its real place there."""
+    p, own = None if no else playback.begin(trial.start_s, trial.end_s, speed), draw.SIZE if at else size
+    app.open_window(OPERATOR)
+    cv2.resizeWindow(OPERATOR, own[0], own[1] + STRIP_PX)                 # Windows opens it with 320 x 320 px
     print(f"keys, with one of the windows in front: {KEYS}")
     dark, shown, seen = False, None, set()
     try:
@@ -212,9 +257,11 @@ def windows(trial, no, options, speed: float, name: str, size, on_wall: bool, ea
             if view != shown:
                 shown = view
                 img = draw.black(size) if dark else draw.refusal(no.vi, size) if no else \
-                    draw.diagram(trial, trial.at(p.at(now)), options, size)
+                    draw.diagram(trial, trial.at(p.at(now)), options, size, at)
                 if on_wall:
                     cv2.imshow(PROJECTOR, img)
+                if size != own:
+                    img = cv2.resize(img, own, interpolation=cv2.INTER_AREA)
                 cv2.imshow(OPERATOR, with_strip(img, [status(name, p, now, dark, trial), KEYS]))
             key = letter(cv2.waitKeyEx(5 if p and p.running(now) else 30))
             if gone := hardware.closed(seen, (PROJECTOR, OPERATOR) if on_wall else (OPERATOR,)):
