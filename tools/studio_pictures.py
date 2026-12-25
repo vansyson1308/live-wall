@@ -84,7 +84,8 @@ def sheet(rows: list[list[tuple[str, np.ndarray]]], title: str) -> np.ndarray:
 
 
 def lesson(key: str, seed: int, draw) -> list[tuple[str, np.ndarray]]:
-    """The scene's own trace: (step, picture) shortly before the lesson goes on, when everything has come in."""
+    """The scene's own trace: (step, picture) shortly before the lesson goes on, when everything has come in, and shortly before
+    the hand goes."""
     p = Play(key, seed, draw, None)
     p.source = p.s.scene.rehearsal()
     steps, was, last = [], None, None
@@ -94,7 +95,10 @@ def lesson(key: str, seed: int, draw) -> list[tuple[str, np.ndarray]]:
         now = (p.s.state, p.s.page) if p.s.state != EXPLORE else (EXPLORE, 0 if p.s.time <= begin else 1)
         if was is not None and now != was:
             steps.append((was, last))
-        was, last = now, cv2.resize(picture, SMALL, interpolation=cv2.INTER_AREA)
+        c = p.s.last_controls
+        if now != was or now != (EXPLORE, 1) or c.hands or c.body:
+            last = cv2.resize(picture, SMALL, interpolation=cv2.INTER_AREA)
+        was = now
     steps.append((was, last))
     names, seen = [], 0
     for (state, page), picture in steps:
