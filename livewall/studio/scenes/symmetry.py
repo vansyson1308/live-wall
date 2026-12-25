@@ -159,6 +159,7 @@ class Symmetry(Scene):
         self.joints: dict[str, tuple] = {}
         self.missing: tuple[str, ...] = ()
         self.size, self.there = 0.26, 0.0                     # of the figure: for the thickness, and how much it is lit
+        self.whole = False                                    # was somebody there one step ago? Else it is another person
         self.alone, self.grown, self.cleared = 9.0, 0.35, None
         self.hair = rng.uniform(0, 2 * math.pi, 64)
         self.wing = _wing(rng)
@@ -193,7 +194,7 @@ class Symmetry(Scene):
         if c.body:
             k, new = 1 - math.exp(-DT / 0.030), {}
             for name, at in c.body.joints.items():            # one that comes back begins where it is seen, not where it was
-                x, y = self.joints.get(name, at) if self.there > 0 else at
+                x, y = self.joints.get(name, at) if self.whole else at
                 new[name] = x + (at[0] - x) * k, y + (at[1] - y) * k
             for h in c.hands:                                 # a followed hand is steadier than the joint of the detector
                 near = min(("left_wrist", "right_wrist"), key=lambda w: math.dist(new.get(w, (9, 9)), h.xy))
@@ -202,8 +203,9 @@ class Symmetry(Scene):
             self.joints, self.missing = new, c.body.missing
             self.size += (_size(new, self.size) - self.size) * (1 if self.there <= 0 else 1 - math.exp(-DT / 0.4))
             self.there = min(self.there + DT / 0.35, 1.0)
+            self.whole = True
         elif self.there > 0:                                  # nobody is seen: what was drawn last goes out
-            self.there = max(self.there - DT / 0.45, 0.0)
+            self.there, self.whole = max(self.there - DT / 0.45, 0.0), False
             if self.there == 0:
                 self.joints, self.missing = {}, ()
 

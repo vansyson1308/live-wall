@@ -240,6 +240,17 @@ def test_the_image_of_the_figure_is_the_figure_reflected():
     assert len(back) > 300 and out.min(0).max() < 0.06
 
 
+def test_who_comes_after_somebody_else_begins_at_their_own_place():
+    s, one, two = make("symmetry"), {"nose": (0.4, 0.3), "left_wrist": (0.3, 0.5)}, {"nose": (1.3, 0.3), "left_wrist": (1.2, 0.5)}
+    for _ in range(60):
+        s.step(Controls(body=Body(one)))
+    for _ in range(12):
+        s.step(Controls())
+    assert s.there > 0                                        # the first one still goes out
+    s.step(Controls(body=Body(two)))
+    assert s.joints == two
+
+
 def test_two_joints_at_one_place_and_nobody_at_all():
     s = make("symmetry")
     for joints in ({k: (0.5, 0.5) for k in JOINTS}, {"nose": (0.5, 0.5)}, {"left_wrist": (0.1, 0.9)}, {}):
