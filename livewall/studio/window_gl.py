@@ -24,6 +24,9 @@ SHOW_F = HEAD + "uniform sampler2D t; in vec2 uv; out vec4 o; void main() { o = 
 FLIP_F = HEAD + "uniform sampler2D t; in vec2 uv; out vec4 o; void main() { o = vec4(texture(t, vec2(uv.x, 1.0 - uv.y)).bgr, 1.0); }"
 
 
+LEAST = 1000, 600                                             # units in which every button of the panel has its place
+
+
 class NoGraphics(RuntimeError):
     """There is no OpenGL 3.3 window here."""
 
@@ -176,12 +179,19 @@ class Windows:
             self.lost_wall = True
         keys, buttons = self.keys, self.buttons
         self.keys, self.buttons = [], []
-        return keys, self.mouse, buttons
+        k = self._zoom()
+        return keys, self.mouse and (self.mouse[0] / k, self.mouse[1] / k), buttons
+
+    def _zoom(self) -> float:
+        """Pixels for one unit of the panel: the scale that is set in Windows, less if the buttons would not fit then."""
+        w, h = self.glfw.get_window_size(self.laptop)
+        return max(min(self.glfw.get_window_content_scale(self.laptop)[0], w / LEAST[0], h / LEAST[1]), 0.2)
 
     @property
     def size(self) -> tuple[int, int]:
-        """Of the laptop's window, in the units of the pointer."""
-        return self.glfw.get_window_size(self.laptop)
+        """Of the laptop's window, in units of the panel. The pointer comes in the same ones."""
+        k = self._zoom()
+        return tuple(max(round(v / k), 1) for v in self.glfw.get_window_size(self.laptop))
 
     # ------------------------------------------------ pictures
     def present(self, frame, panel, art_box, sheet=None) -> None:

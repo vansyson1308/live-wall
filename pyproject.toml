@@ -25,6 +25,7 @@ include = ["livewall*"]
 [tool.setuptools.package-data]
 "livewall" = ["data/ruler_catalogue.yaml"]
 "livewall.replay" = ["font/*", "example/*"]
+"livewall.studio" = ["font/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

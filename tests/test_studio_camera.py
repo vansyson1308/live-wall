@@ -1,0 +1,334 @@
+"""The camera source with a fake camera and a fake detector: which way is right, what is dropped, and what happens when it dies.
+Whether MediaPipe finds a hand in a picture is checked by hand with a real model, not here: docs/STUDIO.md."""
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from livewall.studio import app, models
+from livewall.studio.contract import ASPECT, CAMERA, JOINTS
+from livewall.studio.engine import Look, Session
+from livewall.studio.inputs import camera
+from livewall.studio.inputs.camera import Camera, Unavailable, hand_numbers
+
+PICTURE = np.zeros((72, 128, 3), np.uint8)
+
+
+class Shot:
+    """A camera: gives `pictures` pictures, one every `every` seconds, then nothing."""
+
+    def __init__(self, pictures=10 ** 9, every=0.004):
+        self.left, self.every, self.released = pictures, every, False
+
+    def __call__(self, index, size):
+        self.index = index
+        return self
+
+    def read(self):
+        time.sleep(self.every)
+        self.left -= 1
+        return (True, PICTURE.copy()) if self.left >= 0 else (False, None)
+
+    def release(self):
+        self.released = True
+
+
+def hand(u=0.25, v=0.5, **k):
+    return {**dict(palm=(u, v), tip=(u, v - 0.1), gap=0.9, size=0.2, side="left", score=0.9), **k}
+
+
+def wait(true, seconds=3.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if true():
+            return True
+        time.sleep(0.005)
+    return False
+
+
+@pytest.fixture
+def cam():
+    made = []
+
+    def make(detect, shot=None, **k):
+        made.append(Camera(3, capture=shot or Shot(), detector=detect, **k))
+        return made[-1].start()
+    yield make
+    for c in made:
+        c.close()
+        assert not c.alive
+
+
+# ------------------------------------------------ places
+def test_a_hand_on_the_right_of_the_person_is_on_the_right_of_the_wall_and_the_mirror_is_applied_once(cam):
+    """The camera looks at the person: their right hand is on the left of its picture."""
+    c = cam(lambda p, t: [hand(0.3)])
+    assert wait(lambda: c.poll(0) and c.poll(0).hands)
+    h = c.poll(0).hands[0]
+    assert h.xy[0] > ASPECT / 2 and h.tip[0] > ASPECT / 2 and h.tip[1] < h.xy[1]
+    d = cam(lambda p, t: [hand(0.3)], mirror=False)
+    assert wait(lambda: d.poll(0) and d.poll(0).hands)
+    x = d.poll(0).hands[0].xy[0]
+    assert x < ASPECT / 2 and x + h.xy[0] == pytest.approx(ASPECT)
+
+
+def test_a_joint_that_is_not_seen_is_missing_and_never_at_the_origin(cam):
+    found = {n: (0.5, 0.5, 0.99) for n in JOINTS}
+    found["left_wrist"] = (0.0, 0.0, 0.1)
+    found["left_ankle"] = (0.4, 1.3, 0.99)                     # guessed below the picture
+    c = cam(lambda p, t: found, what="pose")
+    assert wait(lambda: c.poll(0) and c.poll(0).body)
+    body = c.poll(0).body
+    assert set(body.missing) == {"left_wrist", "left_ankle"} and len(body.joints) == 11
+    assert len(c.poll(0).hands) == 1                           # the wrist that is seen plays the hand
+    empty = cam(lambda p, t: {}, what="pose")
+    assert wait(lambda: empty.poll(0))
+    assert empty.poll(0).body is None and empty.poll(0).valid
+
+
+def test_a_joint_does_not_come_and_go_with_every_picture(cam):
+    seen = iter([0.60, 0.70, 0.60, 0.55, 0.45, 0.60])
+    c, out = Camera(what="pose"), []
+    for s in seen:
+        _, body = c._places({"nose": (0.5, 0.5, 0.9), "left_elbow": (0.4, 0.5, s)}, camera.Tracker(), 0.0)
+        c._out = camera.Observation(1, 0, 0, CAMERA, body=body)
+        out.append("left_elbow" in body.joints)
+    assert out == [False, True, True, True, False, False]
+
+
+def test_hand_numbers_do_not_depend_on_how_far_the_hand_is():
+    rng = np.random.default_rng(0)
+    points = rng.uniform(0.3, 0.6, (21, 2))
+    world = rng.uniform(-0.05, 0.05, (21, 3))
+    a = hand_numbers(points.tolist(), world.tolist(), 16 / 9, "left", 0.9)
+    b = hand_numbers((0.3 + (points - 0.3) / 3).tolist(), world.tolist(), 16 / 9, "left", 0.9)
+    assert a["gap"] == b["gap"] and b["size"] == pytest.approx(a["size"] / 3)
+    world[camera.THUMB] = world[camera.INDEX]
+    assert hand_numbers(points.tolist(), world.tolist(), 16 / 9, None, 1)["gap"] == 0
+
+
+# ------------------------------------------------ one picture at a time
+def test_a_slow_detector_gets_the_newest_picture_and_the_others_are_counted(cam):
+    seen = []
+
+    def slow(picture, t):
+        seen.append(t)
+        time.sleep(0.05)
+        return []
+    c = cam(slow)
+    assert wait(lambda: c.count["answers"] >= 6)
+    assert c.count["dropped"] > 2 * c.count["answers"]
+    assert max(c.took) < 0.12                                  # nothing waits in a line
+    assert seen == sorted(seen)
+    o = c.poll(0)
+    assert o.source == CAMERA and o.result - o.captured >= 0.05 and o.valid and o.hands == ()
+
+
+def test_the_picture_never_leaves_the_camera_and_the_guide_is_small_and_mirrored(cam):
+    c = cam(lambda p, t: [])
+    assert wait(lambda: c.picture() is not None)
+    assert c.picture().shape == (135, 240, 3)
+    for f in vars(c.poll(0)).values():
+        assert not isinstance(f, np.ndarray)
+    c.close()
+    assert c.picture() is None
+    text = Path(camera.__file__).read_text(encoding="utf-8")
+    assert "imwrite" not in text and "VideoWriter" not in text and "socket" not in text
+
+
+# ------------------------------------------------ when it goes wrong
+def test_a_camera_that_is_pulled_out_says_so_and_is_released(cam):
+    shot = Shot(20, 0.001)
+    c = cam(lambda p, t: [hand()], shot)
+    assert wait(lambda: c.lost)
+    assert "Mất camera" in c.reason and not c.poll(0).valid
+    c.close()
+    assert shot.released
+
+
+def test_a_camera_that_does_not_open_and_a_detector_that_breaks_are_told_apart(cam):
+    c = cam(lambda p, t: [], lambda index, size: None)
+    assert wait(lambda: c.lost) and "Không mở được camera 3" in c.reason
+
+    def broken(p, t):
+        raise RuntimeError("no graph")
+    d = cam(broken)
+    assert wait(lambda: d.lost) and "RuntimeError" in d.reason and not d.poll(0).valid
+
+
+def test_an_answer_that_comes_after_the_camera_was_closed_belongs_to_nobody(cam):
+    go, inside = threading.Event(), threading.Event()
+
+    def stuck(p, t):
+        inside.set()
+        go.wait(3)
+        return [hand()]
+    c = cam(stuck)
+    assert inside.wait(3)
+    c._stop.set()
+    go.set()
+    c.close()
+    assert c.poll(0) is None
+
+
+def test_a_detector_that_hangs_lets_go_of_the_hand_and_the_keys_still_work(cam):
+    """The window thread goes on: what was held is dropped within a quarter of a second, black and quit work."""
+    hang = threading.Event()
+
+    def detect(p, t):
+        if hang.is_set():
+            time.sleep(0.8)
+        return [hand()]
+    c = cam(detect)
+    windows = Windows()
+    s = app.Studio(Session("field", 1, Look(0.17)), c, windows, setup=False)
+    end = time.monotonic() + 3
+    while not s.session.hub.hands and time.monotonic() < end:
+        s.turn(time.monotonic(), 1 / 60)
+    assert s.session.hub.hands
+    hang.set()
+    begin = time.monotonic()
+    while s.session.hub.hands and time.monotonic() < begin + 2:
+        s.turn(time.monotonic(), 1 / 60)
+    assert time.monotonic() - begin < 0.25 + 0.15 and not s.session.scene.facts()["sources"]
+    windows.keys = ["b"]
+    s.turn(time.monotonic(), 1 / 60)
+    assert windows.frames[-1].dark
+    windows.keys = ["q"]
+    s.turn(time.monotonic(), 1 / 60)
+    assert s.done
+
+
+class Windows:
+    """Keeps what would be shown."""
+    name, wall, wall_box, lost_wall, gone, size = "test", None, None, False, False, (1240, 680)
+
+    def __init__(self):
+        self.keys, self.mouse, self.buttons, self.frames, self.panels = [], None, [], [], 0
+
+    def poll(self):
+        out, self.keys, clicks, self.buttons = self.keys, [], self.buttons, []
+        return out, self.mouse, clicks
+
+    def present(self, frame, image, box, sheet=None):
+        self.frames = [*self.frames[-3:], frame]
+        self.panels += image is not None
+
+    def set_tier(self, tier):
+        self.tier = tier
+
+
+def press(studio, command):
+    rect = next(r for r in studio.buttons.rects if r[4] == command)
+    studio.windows.mouse = rect[0] + 3, rect[1] + 3
+    studio.windows.buttons = [("left", True), ("left", False)]
+    studio.turn(studio.clock(), 1 / 60)
+
+
+def test_a_lost_camera_is_answered_with_two_buttons_and_never_with_a_trace(cam):
+    made = []
+
+    def again(what):
+        made.append(cam(lambda p, t: [hand()]))
+        return made[-1]
+    c = cam(lambda p, t: [hand()], Shot(5, 0.001))
+    s = app.Studio(Session("field", 1, Look(0.17)), c, Windows(), setup=False, reopen=again)
+    assert wait(lambda: c.lost)
+    s.turn(s.clock(), 1 / 60)
+    s.turn(s.clock(), 1 / 60)
+    commands = {r[4] for r in s.buttons.rects}
+    assert {"retry", "mouse"} <= commands and s.source is c and s._view.trouble
+    press(s, "retry")
+    assert s.source is made[0] and not c.alive
+    s.turn(s.clock(), 1 / 60)
+    s.do("mouse")
+    assert s.source.kind == "mouse" and not made[0].alive
+
+
+def test_another_scene_keeps_the_camera_and_only_another_kind_of_scene_changes_the_detector(cam):
+    asked = []
+
+    def again(what):
+        asked.append(what)
+        return cam(lambda p, t: {}, what=what)
+    c = cam(lambda p, t: [hand()])
+    s = app.Studio(Session("field", 1, Look(0.17)), c, Windows(), setup=False, reopen=again)
+    s.do("scene:field")
+    assert s.source is c and not asked
+    s.session.scene.needs = "pose"
+    s._provider()
+    assert asked == ["pose"] and s.source is not c and not c.alive
+
+
+def test_the_reach_setup_can_be_skipped_done_and_done_again(cam):
+    c = cam(lambda p, t: [hand(0.5, 0.5)])
+    s = app.Studio(Session("field", 1, Look(0.17)), c, Windows())
+    assert s.setup
+    assert wait(lambda: len(s.setup.u) > 3)
+    s.turn(s.clock(), 1 / 60)
+    assert not s.session.hub.hands                             # the hand plays nothing yet
+    s.do("reset")
+    assert len(s.setup.u) <= 2
+    s.do("skip")
+    assert s.setup is None and "mặc định" in s.session.said
+    d = app.Studio(Session("field", 1, Look(0.17)), c, Windows())
+    before = c.reach
+    for a in np.linspace(0, 6.28, 80):
+        d.setup.take(0.4 + 0.1 * np.cos(a), 0.6 + 0.15 * np.sin(a))
+    d.do("next")
+    assert d.setup is None and c.reach != before
+
+
+def test_a_mirror_change_moves_the_reach_too(cam):
+    c = cam(lambda p, t: [])
+    s = app.Studio(Session("field", 1, Look(0.17)), c, Windows(), setup=False)
+    c.reach = camera.Reach(0.3, 0.5, 0.2)
+    s.do("mirror")
+    assert not c.mirror and c.reach.x == pytest.approx(0.7)
+
+
+# ------------------------------------------------ models
+def test_a_model_that_is_missing_or_wrong_is_never_loaded_and_the_way_out_is_told(tmp_path, monkeypatch):
+    monkeypatch.setenv("LIVEWALL_CACHE", str(tmp_path))
+    assert models.problem(models.HANDS) == "chưa tải"
+    models.HANDS.file.parent.mkdir(parents=True)
+    models.HANDS.file.write_bytes(b"x" * 100)
+    assert "tải dở" in models.problem(models.HANDS)
+    models.HANDS.file.write_bytes(bytes(models.HANDS.size))
+    assert "không đúng" in models.problem(models.HANDS)
+    with pytest.raises(Unavailable, match="prepare-models|setup_studio"):
+        camera._detector("hands")
+
+
+def test_prepare_keeps_only_a_file_with_the_right_checksum_and_can_be_run_again(tmp_path, monkeypatch):
+    import hashlib
+    monkeypatch.setenv("LIVEWALL_CACHE", str(tmp_path))
+    data = b"a model"
+    small = models.Model("hands", "x/y.task", len(data), hashlib.sha256(data).hexdigest(), "thử")
+    monkeypatch.setattr(models, "ALL", {"hands": small})
+    asked, lines = [], []
+
+    def fetch(url, target):
+        asked.append(url)
+        Path(target).write_bytes(data if len(asked) > 1 else b"something else")
+    assert not models.prepare(lines.append, fetch) and not small.file.exists()
+    assert not list(small.file.parent.iterdir()) and "HỎNG" in lines[-1]
+    assert models.prepare(lines.append, fetch) and small.file.read_bytes() == data
+    assert models.prepare(lines.append, fetch) and len(asked) == 2
+    assert asked[0].startswith("https://storage.googleapis.com/mediapipe-models/")
+
+
+def test_a_requested_camera_is_never_replaced(monkeypatch, tmp_path, capsys):
+    from livewall.__main__ import build_parser
+    from livewall.studio import cli
+    monkeypatch.setenv("LIVEWALL_CACHE", str(tmp_path))
+    a = build_parser().parse_args(["studio", "--input", "hands"])
+    assert cli.main(a) == 2
+    out = capsys.readouterr()
+    assert ("MediaPipe" in out.err or "Model" in out.err) and "đang chạy" not in out.out
+
+
+def test_the_models_are_outside_the_project():
+    assert not str(models.cache()).startswith(str(Path(models.__file__).resolve().parents[2]))

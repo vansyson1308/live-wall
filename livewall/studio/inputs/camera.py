@@ -25,7 +25,7 @@ from livewall.studio.tracking import Raw, Tracker
 # numbers of MediaPipe's landmarks
 WRIST, THUMB, KNUCKLE, INDEX, MIDDLE, RING, LITTLE = 0, 4, 5, 8, 9, 13, 17
 POSE = dict(zip(JOINTS, (0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28)))
-LEAST = 0.5                                                   # a joint that is less visible than this is missing
+COME, STAY = 0.65, 0.5                                        # how visible a joint has to be: one that was missing, one that was not
 SILENT = 15                                                   # reads without a picture until the camera counts as gone
 
 
@@ -173,9 +173,9 @@ class Camera:
                 raw.append(Raw(self.reach(u, v), self.reach(self._u(h["tip"][0]), h["tip"][1]), h["gap"], h["size"],
                                h["side"], h["score"]))
             return tracker.update(raw, now), None
-        joints = {}
+        joints, before = {}, self._out.body.joints if self._out and self._out.body else {}
         for name, (u, v, seen) in found.items():
-            if seen >= LEAST and 0 <= u <= 1 and 0 <= v <= 1:             # the height of the picture is that of the wall
+            if seen >= (STAY if name in before else COME) and 0 <= u <= 1 and 0 <= v <= 1:             # the height of the picture is that of the wall
                 joints[name] = ASPECT / 2 + (self._u(u) - 0.5) * self.shape, v
         raw = [Raw(joints[f"{side}_wrist"], side=side) for side in ("left", "right") if f"{side}_wrist" in joints]
         hands = tracker.update(raw, now)

@@ -5,7 +5,7 @@
 
 At most two hands are followed. Each keeps its id while it is seen where it could have moved to; "left" and "right" are a
 hint only, a detector mixes them up when hands cross. A hand that is missing in one or two pictures stays at its last place
-for BRIDGE seconds, marked `seen=False`: no force jumps, and no scene draws with it. After that it is gone for good: what
+for BRIDGE seconds of looking, marked `seen=False`: no force jumps, and no scene draws with it. After that it is gone for good: what
 comes back has a new id.
 
 Jitter is smoothed with a filter whose cut-off rises with the speed (Casiez, Roussel, Vogel 2012, "1 Euro filter"): a still
@@ -21,6 +21,7 @@ from livewall.studio.contract import Hand
 
 HANDS = 2
 BRIDGE = 0.12
+SLOWEST = 0.30                   # seconds between two pictures: a slow laptop looks seldom, the hand is still the same
 FASTEST = 6.0                    # canvas units a second: nobody moves a hand faster across the picture
 SMALL = 0.035                    # palm, share of the camera picture's height: smaller ones are people further back
 PINCH_ON, PINCH_OFF = 0.34, 0.52                              # thumb to index finger, in palms
@@ -113,8 +114,9 @@ class Tracker:
             return self.hands()
         self.now = now
         raw = [r for r in raw if r.size >= SMALL]
-        self.tracks = [t for t in self.tracks if now - t.at <= BRIDGE + 1e-9]
+        self.tracks = [t for t in self.tracks if now - t.at <= SLOWEST]                       # nobody looked for so long
         left = self._match(raw, now)
+        self.tracks = [t for t in self.tracks if t.seen or now - t.at <= BRIDGE + 1e-9]       # looked, and not there
         for r in sorted(left, key=lambda r: -r.size)[:HANDS - len(self.tracks)]:              # the nearest person first
             if all(math.dist(r.xy, t.raw_xy) > 0.05 for t in self.tracks):                    # one hand found twice
                 self._next += 1

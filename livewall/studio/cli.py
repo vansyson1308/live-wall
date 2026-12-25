@@ -16,6 +16,8 @@ def add_arguments(p) -> None:
     what.add_argument("--self-test", action="store_true", help="play every scene's trace and check what it did. With --headless "
                                                                "without a window")
     what.add_argument("--menu", action="store_true", help="ask for input, scene and screen, in Vietnamese")
+    p.add_argument("--models-from", default=None, metavar="FOLDER", help="--prepare-models: take them from there, no network")
+    p.add_argument("--models-to", default=None, metavar="FOLDER", help="--prepare-models: put a copy there too")
     p.add_argument("--scene", choices=(*ORDER, "all"), default="field", help="where to begin; keys 1 to 7 change it (default field)")
     p.add_argument("--input", choices=INPUTS, default="mouse", help="mouse (default), script: a written trace, shown as \"Chuyển động "
                                                                     "mẫu\", hands or pose: a webcam that sees the person")
@@ -68,7 +70,7 @@ def _main(a) -> int:
         return doctor.main()
     if a.prepare_models:
         from livewall.studio import models
-        return 0 if models.prepare() else 1
+        return 0 if models.prepare(source=a.models_from, target=a.models_to) else 1
     if a.self_test:
         from livewall.studio import selftest
         return selftest.main(a)

@@ -22,7 +22,6 @@ def version(name: str) -> str | None:
 
 def checks() -> list[tuple[str, str, str, str]]:
     """(result, thing, what was found, what to do)"""
-    from livewall import app
     from livewall.studio import models
     out = []
 
@@ -32,7 +31,11 @@ def checks() -> list[tuple[str, str, str, str]]:
     add(GOOD if right else WARN, "Python", platform.python_version(), "" if right else "Bản đã thử là 3.11: py -3.11 "
                                                                                      "scripts\\setup_studio.py")
     there = [f"{n} {version(n)}" for n in OPENCV if version(n)]
-    why = app.gui_problem()
+    try:
+        from livewall.app import gui_problem
+        why = gui_problem()
+    except ImportError as e:                                  # numpy or cv2 is not there at all
+        why = str(e)
     if len(there) != 1:
         add(BAD, "OpenCV", ", ".join(there) or "chưa cài", "Phải có đúng một gói OpenCV: chạy lại scripts/setup_studio.py")
     else:
@@ -41,6 +44,9 @@ def checks() -> list[tuple[str, str, str, str]]:
     gl = [n for n in ("moderngl", "glfw") if not version(n)]
     add(GOOD if not gl else WARN, "Vẽ bằng card đồ họa", "có" if not gl else f"thiếu {', '.join(gl)}",
         "" if not gl else "Vẫn chạy bằng CPU, chậm và thô hơn. Chạy lại scripts/setup_studio.py để có đủ")
+    lack = [n for n in ("numpy", "scipy", "PyYAML") if not version(n)]
+    if lack:
+        add(BAD, "Thư viện tính toán", f"thiếu {', '.join(lack)}", "Chạy scripts/setup_studio.py")
     mp = version("mediapipe")
     add(GOOD if mp == models.MEDIAPIPE else WARN, "MediaPipe (nhìn bàn tay)", mp or "chưa cài",
         "" if mp == models.MEDIAPIPE else f"Cần đúng bản {models.MEDIAPIPE}: chạy lại scripts/setup_studio.py. Chuột và chuyển "
@@ -54,7 +60,7 @@ def checks() -> list[tuple[str, str, str, str]]:
         found = hardware.displays()
         add(GOOD, "Màn hình", "; ".join(f"{i}: {w}×{h}" for i, (_, _, w, h) in enumerate(found)) or "không thấy",
             "" if len(found) > 1 else "Một màn hình là đủ để tập. Có máy chiếu thì đặt Windows ở chế độ Extend (Mở rộng)")
-    except ValueError:
+    except (ValueError, ImportError):
         add(WARN, "Màn hình", "không hỏi được hệ thống", "Chạy lệnh này trên chính laptop sẽ dùng")
     return out
 

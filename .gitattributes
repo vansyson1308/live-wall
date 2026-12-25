@@ -1,0 +1,2 @@
+Studio.cmd text eol=crlf
+scripts/studio.lock text eol=lf

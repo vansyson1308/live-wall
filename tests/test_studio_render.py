@@ -1,0 +1,143 @@
+"""Letters, colours and shapes of the studio with the renderer that needs no graphics card."""
+import re
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from livewall.studio import lesson, paint, panel, text
+from livewall.studio.contract import ASPECT
+from livewall.studio.engine import Look, Session
+from livewall.studio.paint import IVORY, Frame, linear, srgb
+from livewall.studio.render_cpu import CPU
+from livewall.studio.scenes import ORDER
+
+ROOT = Path(__file__).resolve().parents[1]
+SIZE = 640, 360
+
+
+def draw(fill, size=SIZE, times=1):
+    r = CPU(size)
+    for _ in range(times):
+        f = Frame()
+        fill(f)
+        r.draw(f)
+    return r.read().astype(int)
+
+
+# ------------------------------------------------ words
+def test_every_word_in_the_studio_has_its_letters():
+    """Every string with a Vietnamese letter in the program, and every text that a scene can show."""
+    said = set()
+    for p in (ROOT / "livewall" / "studio").rglob("*.py"):
+        if p.name in ("cli.py", "doctor.py", "models.py", "menu.py", "selftest.py", "wall.py"):
+            continue                                          # these speak in the console
+        code = re.sub(r'"""(?:.|\n)*?"""', "", p.read_text(encoding="utf-8"))
+        for s in re.findall(r'f?"((?:[^"\\\n]|\\.)*)"', code):
+            s = re.sub(r"\{[^{}]*\}", "0", s.replace('\\"', '"'))
+            if re.search("[À-ỹ]", s):
+                said.add(s)
+    assert len(said) > 60
+    assert {s: text.missing(s) for s in said if text.missing(s)} == {}
+
+
+def test_a_letter_that_is_not_there_is_told():
+    assert text.missing("a→b") == "→" and text.missing("Đoán xem: ấ ộ ữ ỷ ẵ?") == ""
+
+
+def test_a_long_sentence_is_broken_between_words_and_stays_inside():
+    words = "Hai nguồn mạnh bằng nhau. Ở giữa, một hạt đang đứng yên sẽ bắt đầu đi về đâu?"
+    lines = lesson.wrap(words, lesson.CAP, ASPECT - 2 * lesson.SAFE)
+    assert " ".join(lines) == words and len(lines) <= 3
+    img = draw(lambda f: lesson.sentence(f, words))
+    seen = np.argwhere(img.max(2) > 60)
+    y, x = seen.min(0), seen.max(0)
+    assert y[1] > 0.04 * 360 and x[1] < 640 - 0.04 * 360 and y[0] > 5
+
+
+def test_words_are_as_tall_as_they_are_asked_to_be():
+    img = draw(lambda f: f.text("HHH", (ASPECT / 2, 0.5), 0.1))
+    rows = np.flatnonzero(img.max(2).max(1) > 60)
+    assert len(rows) == pytest.approx(36, abs=2)
+
+
+# ------------------------------------------------ light
+def test_display_values_and_light_are_each_other_s_inverse():
+    x = np.linspace(0, 1, 50)
+    assert np.allclose(srgb(linear(x)), x, atol=1e-6)
+    assert srgb(0.5) == pytest.approx(0.735, abs=0.002)        # IEC 61966-2-1
+
+
+def test_a_plain_colour_comes_out_as_it_is_written():
+    img = draw(lambda f: f.disc((ASPECT / 2, 0.5), 0.3, (0.5, 0.2, 0.05), over=True))
+    want = [round(255 * c) for c in (0.05, 0.2, 0.5)]          # what is read is laid over the finished picture, as it is
+    assert np.abs(img[180, 320] - want).max() <= 2
+
+
+def test_light_that_is_added_never_gets_darker_than_its_parts():
+    a = draw(lambda f: f.glow((0.8, 0.5), 0.1, (0.3, 0, 0)))
+    b = draw(lambda f: f.glow((0.9, 0.5), 0.1, (0, 0.3, 0)))
+    both = draw(lambda f: (f.glow((0.8, 0.5), 0.1, (0.3, 0, 0)), f.glow((0.9, 0.5), 0.1, (0, 0.3, 0))))
+    assert (both - np.maximum(a, b)).min() >= -2
+
+
+def test_black_is_black():
+    r = CPU(SIZE)
+    r.draw(Frame(dark=True))
+    assert r.read().max() == 0
+    s = Session("field", 1, Look(0.17))
+    s.do("black")
+    r.draw(s.frame())
+    assert r.read().max() == 0
+
+
+def test_a_shape_is_where_it_is_said_to_be_and_not_stretched():
+    img = draw(lambda f: f.disc((0.4, 0.3), 0.1, IVORY, over=True)).max(2)
+    y, x = np.nonzero(img > 128)
+    assert (x.mean() + 0.5) / 360 == pytest.approx(0.4, abs=0.005) and (y.mean() + 0.5) / 360 == pytest.approx(0.3, abs=0.005)
+    assert np.ptp(x) == pytest.approx(np.ptp(y), abs=1) and len(x) == pytest.approx(np.pi * 36 ** 2, rel=0.05)
+
+
+def test_things_outside_the_wall_and_nothing_at_all_are_no_error():
+    def odd(f):
+        f.dots(np.zeros((0, 2)), 0.002, IVORY)
+        f.dots(np.array([[-5.0, -5.0], [9.0, 9.0], [0.0, 0.0]]), 0.002, IVORY)
+        f.line([(0.5, 0.5), (0.5, 0.5)], 0.003, IVORY)
+        f.line([(-3, 0.5), (5, 0.5)], 0.003, IVORY)
+        f.arrow((0.5, 0.5), (0.5, 0.5), 0.004, IVORY)
+        f.ring((0.0, 0.0), 0.2, 0.01, IVORY)
+        f.text("", (0.5, 0.5), 0.03)
+    assert np.isfinite(draw(odd)).all()
+
+
+def test_trails_fade_and_stay_the_same_length_at_every_frame_rate():
+    left = {}
+    for fps in (30, 60):
+        r = CPU(SIZE)
+        for i in range(fps):
+            f, x = Frame(), 0.3 + 1.0 * i / fps
+            f.art.append(paint.Trails("t", np.float32([[x, 0.5]]), np.float32([[x + 1.0 / fps, 0.5]]),
+                                      np.float32([[1, 1, 1]]), 0.004, 0.3, 1 / fps, i == 0, 1.0))
+            r.draw(f)
+        row = r.read()[175:186].max(2).max(0).astype(int)
+        left[fps] = row
+        assert row[int(1.25 * 360)] > row[int(0.8 * 360)] > row[int(0.4 * 360)]
+    assert np.abs(left[30] - left[60])[150:440].max() < 25
+
+
+# ------------------------------------------------ the scenes, really drawn
+@pytest.mark.parametrize("key", [k for k in ORDER if (ROOT / f"livewall/studio/scenes/{k}.py").exists()])
+def test_a_scene_at_rest_is_dark_with_something_to_see_and_no_words_of_the_laptop(key):
+    s, r = Session(key, 1, Look(0.17)), CPU(SIZE)
+    for _ in range(45):
+        s.advance(None, 1 / 30, 0.0)
+        r.draw(s.frame())
+    img = r.read().astype(float)
+    level = img.mean()
+    assert 1 < level < 90 and np.percentile(img, 99.5) > 60, level
+
+
+def test_the_panel_is_never_in_the_picture_of_the_wall():
+    """The wall gets the Frame, the panel is an image of its own: nothing in frame() knows about it."""
+    code = (ROOT / "livewall/studio/engine.py").read_text(encoding="utf-8")
+    assert "panel" not in code and panel.TITLES.keys() == set(ORDER)

@@ -6,7 +6,7 @@ is refused, and the other way round.
 from __future__ import annotations
 
 import sys
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 from livewall import hardware, projector_lock
 
@@ -52,8 +52,12 @@ def choose(display: int | None, pos=None) -> tuple[int, int, int, int]:
 
 @contextmanager
 def taken(display: int | None, pos=None, ask=input):
-    """The wall for the time of the block. ValueError (Refused, projector_lock.Busy) if it cannot be had."""
-    with projector_lock.hold("studio"):
+    """The wall for the time of the block. Refused if it cannot be had."""
+    with ExitStack() as last:
+        try:
+            last.enter_context(projector_lock.hold("studio"))
+        except projector_lock.Busy as e:
+            raise Refused(f"Một lệnh LiveWall khác đang giữ máy chiếu. Đóng lệnh đó trước. Studio chưa đổi gì ({e})") from e
         x, y, w, h = box = choose(display, pos)
         if sys.stdin is None or not sys.stdin.isatty():
             raise Refused("Chỉ phủ kín màn hình tường sau khi có người gõ đồng ý ở cửa sổ lệnh")

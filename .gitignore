@@ -1,5 +1,6 @@
 reports/*.mp4
 .venv-desktop/
+.venv-studio/
 __pycache__/
 *.egg-info/
 .pytest_cache/
