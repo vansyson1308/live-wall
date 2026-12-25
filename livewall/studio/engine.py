@@ -18,16 +18,17 @@ from dataclasses import dataclass, replace
 
 from livewall.studio import lesson
 from livewall.studio.clock import Steps
-from livewall.studio.contract import NOTHING, SCRIPT, Answer, Controls, Hand
+from livewall.studio.contract import CAMERA, NOTHING, SCRIPT, Answer, Controls, Hand
 from livewall.studio.hub import Hub
 from livewall.studio.paint import Frame
+from livewall.studio.rested import Rested
 from livewall.studio.scenes import make
 from livewall.studio.scenes.base import DT
 
 EXPLORE, PREDICT, EXPLAIN = "explore", "predict", "explain"
 STATE_VI = {EXPLORE: "Khám phá", PREDICT: "Dự đoán", EXPLAIN: "Giải thích"}
 INVITE_AGAIN = 12.0                                           # seconds without a hand
-RESTED, SLOW, BACK = 0.3, 0.15, 0.6                           # s, canvas units per s, s: see _where_it_rested
+BACK = 0.6                                                    # seconds: see _where_it_rested
 AWHILE = 0.5                                                  # seconds: a hand that is lost for less was there all the time
 
 
@@ -107,8 +108,11 @@ class Session:
         elif name == "act":
             self.said = self.scene.act(arg) or self.said
             pages = next((a.pages for a in self.scene.actions if a.key == arg), ())
-            if self.state == EXPLAIN and (not pages or self.page in pages):     # it begins again: words and picture say the same
-                self.text, self.since, self.rests, self.kept = self.scene.explain(self.page), self.time, {}, None
+            if self.state == EXPLAIN and self.page not in pages:
+                self.text = self.scene.saying() or self.text
+            elif self.state == EXPLAIN:                       # it begins again: words and picture say the same
+                self.text, self.since = self.scene.explain(self.page), self.time
+                self.rests, self.kept = {}, None
 
     def _pin(self) -> None:
         if self.hub.pins:
@@ -191,22 +195,20 @@ class Session:
         return () if self.away else tuple(h for h in c.hands if not h.pinned)
 
     def _where_it_rested(self, hands) -> tuple[Hand, ...]:
-        """What a hand moves on a page of the explanation stays where that hand last rested, not where it went out of the
-        picture: a pointer on its way to the buttons, an arm that is let down. So such a hand is there for BACK seconds more,
-        at that place."""
+        """The hands of a page of the explanation, and for BACK seconds after the last one is gone a hand with the id 0 at the
+        place where it rested (see rested.py): what it moves goes back there. A camera loses a hand also on its way: there
+        nothing goes back before AWHILE, and a hand that comes back under a new name has rested where the one before it did."""
+        before = self.kept and self.kept[0].point
         for h in hands:
-            near, slow, rest = self.rests.get(h.id, (h.point, 0.0, None))
-            x, y = (n + (p - n) * (1 - math.exp(-DT / 0.05)) for n, p in zip(near, h.point))
-            slow = slow + DT if math.dist((x, y), h.point) < 0.05 * SLOW else 0.0
-            self.rests[h.id] = (x, y), slow, h if slow > RESTED else rest
+            self.rests.setdefault(h.id, Rested(h.point, before)).see(h.point)
             self.kept = None
-        gone = [r[2] for id, r in self.rests.items() if r[2] and not any(h.id == id for h in hands)]
+        gone = [r for id, r in self.rests.items() if not any(h.id == id for h in hands)]
         self.rests = {h.id: self.rests[h.id] for h in hands}
         if hands:
             return hands
-        if gone:
-            self.kept = replace(gone[0], v=(0.0, 0.0), seen=True), self.time + BACK
-        return (self.kept[0],) if self.kept and self.time < self.kept[1] else ()
+        if gone and (at := gone[0].place()):
+            self.kept = Hand(0, at, tip=at), self.time + (AWHILE if self.hub.seen.source == CAMERA else 0.0)
+        return (self.kept[0],) if self.kept and 0 <= self.time - self.kept[1] < BACK else ()
 
     def _choose(self, c: Controls) -> None:
         q = self.question

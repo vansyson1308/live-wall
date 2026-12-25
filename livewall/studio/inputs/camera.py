@@ -27,7 +27,7 @@ WRIST, THUMB, KNUCKLE, INDEX, MIDDLE, RING, LITTLE = 0, 4, 5, 8, 9, 13, 17
 POSE = dict(zip(JOINTS, (0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28)))
 COME, STAY = 0.65, 0.5                                        # how visible a joint has to be: one that was missing, one that was not
 SILENT = 15                                                   # reads without a picture until the camera counts as gone
-SELDOM = 0.20                                                 # seconds between two answers
+SELDOM = 0.17                                                 # seconds between two answers: with more than hub.STALE a hand comes and goes
 
 
 class Unavailable(RuntimeError):

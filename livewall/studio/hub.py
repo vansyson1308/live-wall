@@ -24,7 +24,7 @@ from dataclasses import replace
 
 from livewall.studio.contract import ASPECT, CAMERA, NOTHING, Controls, Hand, Observation
 
-STALE = 0.25
+STALE = 0.21                                                  # and one more picture: gone after 0.25 s at 30 pictures a second
 AGED = 0.60
 AWAY = 0.08                                                   # canvas units
 GLIDE = 0.020
@@ -54,6 +54,9 @@ class Hub:
         if self.seen is not None and (o.seq <= self.seen.seq or o.captured < self.seen.captured):
             self.refused["old"] += 1
             return False
+        if not all(math.isfinite(v) for h in o.hands for v in (*h.xy, *h.point, *h.v)) or not all(
+                math.isfinite(v) for xy in (o.body.joints.values() if o.body else ()) for v in xy):
+            o = replace(o, hands=(), body=None, valid=False, reason="Nguồn gửi số hỏng")
         if not o.valid:
             self.refused["not valid"] += 1
         self.seen = o

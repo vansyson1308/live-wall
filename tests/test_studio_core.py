@@ -11,7 +11,7 @@ import pytest
 
 from livewall.studio import engine, keys, lesson, panel, tours
 from livewall.studio.clock import Steps
-from livewall.studio.contract import ASPECT, CAMERA, MOUSE, SCRIPT, Controls, Hand, Observation, Option, Question
+from livewall.studio.contract import ASPECT, CAMERA, MOUSE, SCRIPT, Body, Controls, Hand, Observation, Option, Question
 from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
 from livewall.studio.hub import STALE, Hub
 from livewall.studio.inputs.mouse import Mouse
@@ -150,7 +150,28 @@ def test_an_old_answer_is_refused_and_a_silent_source_is_dropped_in_a_quarter_of
     assert hub.step(1.0 + STALE - 0.01, 1 / 120).hands
     c = hub.step(1.0 + STALE + 0.01, 1 / 120)
     assert not c.hands and c.lost == {1} and not c.released
-    assert STALE <= 0.25
+
+
+@pytest.mark.parametrize("fps", [30, 60, 144])
+def test_the_hand_of_a_silent_source_is_gone_after_a_quarter_of_a_second_in_the_picture_too(fps):
+    """Whenever its last answer came between two pictures."""
+    for late in np.linspace(0, 1 / fps, 7):
+        hub, now = Hub(), 1.0 + late
+        hub.take(told(1, [Hand(1, (0.5, 0.5))], 1.0))
+        while hub.step(now, 1 / fps).hands:
+            now += 1 / fps
+        assert now - 1.0 <= 0.25
+
+
+@pytest.mark.parametrize("bad", [Hand(1, (math.nan, 0.5)), Hand(1, (0.5, 0.5), tip=(0.5, math.inf)), Hand(1, (0.5, 0.5), v=(math.nan, 0))])
+def test_a_place_that_is_no_number_never_reaches_a_scene(bad):
+    hub = Hub()
+    hub.take(Observation(1, 0.0, 0.0, CAMERA, (Hand(1, (0.5, 0.5)),)))
+    assert hub.step(0.0, DT).hands
+    hub.take(Observation(2, 0.01, 0.01, CAMERA, (bad,)))
+    assert not hub.step(0.01, DT).hands and not hub.seen.valid and hub.seen.reason
+    hub.take(Observation(3, 0.02, 0.02, CAMERA, body=Body({"nose": (math.nan, 0.1)})))
+    assert hub.step(0.02, DT).body is None
 
 
 def test_looked_and_saw_nobody_is_not_the_same_as_could_not_look():

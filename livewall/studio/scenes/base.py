@@ -7,9 +7,10 @@ A scene has one simulation and three states of a lesson on it. The engine calls,
                                  come from the snapshot that is made here, never from a table
     question_step()              DT seconds while the question is there. For a scene whose question is not quite what was
                                  going on: it goes over to it, and then stands still
-    explain(page) -> str         Giải thích, page 0, 1, ...: the sentence for the wall. A page changes exactly one thing
-                                 against the page before it, and says so
-    explain_step(controls)       DT seconds of that page
+    explain(page) -> str         Giải thích, page 0, 1, ...: the sentence for the wall. A page that says "Chỉ đổi một
+                                 điều" or "Chỉ thêm một điều" changes exactly one thing against the page before it
+    explain_step(controls)       DT seconds of that page. A hand with the id 0 is nobody any more: see engine._where_it_rested
+    saying() -> str | None       the sentence of this page again, if a key has changed what is true
     resume()                     back to Khám phá
 
     draw(frame, part)            the art, in every state. part: 0..1 between the last two steps
@@ -34,7 +35,7 @@ class Action:
     """Something only this scene can do: a button on the laptop, and a key for it."""
     key: str
     label: str
-    pages: tuple = ()                                         # of the explanation, that it changes; (): every page
+    pages: tuple = ()                                         # of the explanation, that begin again after this key
 
 
 class Scene:
@@ -73,6 +74,9 @@ class Scene:
 
     def explain_step(self, c: Controls) -> None:
         pass
+
+    def saying(self) -> str | None:
+        return None
 
     def resume(self) -> None:
         pass

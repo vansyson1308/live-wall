@@ -297,6 +297,63 @@ def test_the_grain_stays_where_the_hand_rested_and_not_where_it_went_out(seconds
     assert math.dist(last[-1], found) < 0.015
 
 
+class Told:
+    """A camera that has just this answer."""
+    kind = CAMERA
+
+    def __init__(self, seen):
+        self.seen = seen
+
+    def poll(self, now):
+        return self.seen
+
+
+def on_page_4(place, seconds, fps=30, lost=lambda t: False, name=lambda t: 1):
+    """The place of the grain in every picture, for a camera hand at place(t) that is not seen while lost(t)."""
+    s = Session("field", 1, SMALL)
+    play(s, two_hands(9, (0.5, 0.5), (1.2, 0.5)), 1.5)
+    for what in ("next", "skip", "next", "next", "next"):
+        s.do(what)
+    s.hub.new_source()
+    begin, out = s.time, []
+    for i in range(round(seconds * fps)):
+        t = i / fps
+        hands = () if lost(t) else (Hand(name(t), tuple(map(float, place(t)))),)
+        s.advance(Told(Observation(i + 1000, begin + t, begin + t, CAMERA, hands)), 1 / fps, begin + t)
+        out.append(np.array(s.scene.lesson["probe"]))
+    return np.array(out)
+
+
+def test_a_hand_that_a_camera_loses_on_its_way_down_still_rested_where_it_did():
+    """It comes back under another name; the grain does not stay at the edge."""
+    rested = np.array((0.9, 0.475))
+
+    def down(t):
+        return rested + (np.array((1.2, 1.0)) - rested) * np.clip((t - 1.0) / 0.8, 0, 1) ** 2
+    grain = on_page_4(down, 4.0, lost=lambda t: 1.3 < t < 1.42 or t > 1.8, name=lambda t: 1 if t < 1.35 else 2)
+    assert math.dist(grain[-1], rested) < 0.03
+
+
+def test_the_grain_does_not_turn_back_when_a_camera_loses_a_hand_that_moves_on():
+    def on(t):
+        return 0.5 + 0.6 * np.clip((t - 1.0) / 0.5, 0, 1), 0.4
+    for gap in (0.15, 0.25, 0.4):
+        x = on_page_4(on, 3.0, lost=lambda t: 1.2 < t < 1.2 + gap, name=lambda t: 1 if t <= 1.2 else 2)[30:, 0]
+        assert np.diff(x).min() > -0.01 and abs(x[-1] - 1.1) < 0.02, gap
+
+
+def test_a_hand_that_sways_leaves_the_grain_where_it_swayed():
+    """Not where it once stood still, long before."""
+    before, found, out = np.array((0.6, 0.5)), np.array((1.1, 0.35)), np.array((1.2, 1.0))
+
+    def place(t):
+        if t < 1.6:
+            return before + (found - before) * np.clip((t - 1.0) / 0.6, 0, 1)
+        swing = np.array((0.04 * math.sin(2 * math.pi * t), 0.02 * math.cos(3 * t)))
+        return found + swing if t < 4.0 else found + (out - found) * ((t - 4.0) / 0.6) ** 2
+    assert math.dist(on_page_4(place, 6.0, lost=lambda t: t > 4.6)[-1], found) < 0.05
+
+
 def test_a_question_says_that_a_pinched_hand_is_no_stronger_in_it():
     s = Session("field", 1, SMALL)
     play(s, Script([Move(0, 9, ((0.5, 0.5),) * 2, ((0.2, 9.0),)), Move(0, 9, ((1.2, 0.5),) * 2)]), 2.0)

@@ -381,12 +381,12 @@ def test_a_wall_that_does_not_open_at_the_start_says_why():
 
 def test_a_computer_that_is_too_slow_for_hands_says_so(cam):
     def slow(p, t):
-        time.sleep(0.22)
+        time.sleep(0.18)
         return [hand()]
     c = cam(slow)
     s = app.Studio(Session("field", 1, Look(0.17)), c, Windows(), setup=False)
     assert turns(s, lambda: s._view and "quá chậm" in s._view.trouble, 6)
-    assert c.slow() < 5 and s.session.hub.hands
+    assert c.slow() < 6 and s.session.hub.hands
 
 
 def test_hands_go_on_pulling_with_a_slow_detector(cam):

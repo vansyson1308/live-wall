@@ -97,11 +97,13 @@ Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
 
 Mỗi cảnh có một thẻ một trang cho giáo viên:
 
-| Phím | Cảnh | Thẻ | Bằng tay |
-|---|---|---|---|
-| 1 | Vũ điệu lực hút | [docs/studio/field.md](studio/field.md) | một hoặc hai bàn tay |
+| Phím | Cảnh | Thẻ | Bằng tay | Phím riêng của cảnh |
+|---|---|---|---|---|
+| 1 | Vũ điệu lực hút | [docs/studio/field.md](studio/field.md) | một hoặc hai bàn tay | V: đổi nguồn mạnh gấp đôi |
+| 2 | Mặt hồ biết hát | [docs/studio/waves.md](studio/waves.md) | đầu ngón trỏ, một hoặc hai tay | N: đặt tường, mở khe, bỏ. D: dời tường. V: nguồn 2 lệch nửa nhịp |
+| 3 | Xưởng pha ánh sáng | [docs/studio/light.md](studio/light.md) | một hoặc hai bàn tay | A, D, F: độ sáng đèn đỏ, xanh lá, xanh dương. N: hiện tên màu |
 
-**Mọi phím** (mỗi phím đều có nút trên laptop, dùng khi bộ gõ tiếng Việt chặn phím):
+**Phím dùng cho mọi cảnh** (mỗi phím đều có nút trên laptop, dùng khi bộ gõ tiếng Việt chặn phím):
 
 | Phím | Việc |
 |---|---|
@@ -115,8 +117,7 @@ Mỗi cảnh có một thẻ một trang cho giáo viên:
 | M, K | đổi gương trái phải của camera; chỉnh lại tầm tay |
 | O, U | thử lại camera; chuyển sang chuột |
 | W | mở lại cửa sổ tường sau khi cáp bị rút |
-| V | cảnh 1: đổi nguồn mạnh gấp đôi |
-| L, -, + | chuyển động nhẹ (ánh sáng đi chậm một nửa); tối hơn; sáng hơn |
+| L, -, + | chuyển động nhẹ (chậm và êm hơn, bài học không đổi); tối hơn; sáng hơn |
 | T | đang xem chuyển động mẫu: tự chơi bằng chuột |
 | H | trợ giúp (chỉ trên laptop) |
 | Q, Esc | thoát, trả lại camera và máy chiếu |
