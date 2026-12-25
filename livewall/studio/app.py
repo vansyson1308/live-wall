@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 
 from livewall.studio import keys, lesson, panel, tours
-from livewall.studio.contract import CAMERA, MOUSE, SCRIPT
+from livewall.studio.contract import CAMERA, JOINTS, MOUSE, SCRIPT
 from livewall.studio.engine import EXPLORE, Session
 from livewall.studio.hub import STALE
 from livewall.studio.inputs.mouse import Mouse
@@ -309,8 +309,8 @@ class Studio:
                 status = "chưa có hình"
             elif not fresh:
                 status = "không có tin mới từ phần nhận dạng"
-            elif src.what == "pose" and o.body:
-                status = f"thấy {len(o.body.joints)}/13 khớp"
+            elif src.what == "pose":
+                status = _joints(o.body)
             elif hands:
                 status = f"thấy {len(hands)} tay, chắc {round(100 * min(h.score for h in hands))} %"
             else:
@@ -335,3 +335,13 @@ class Studio:
             reach=src.kind == CAMERA and src.what == "hands" and not self.setup and not trouble,
             wall="Tường: đang chiếu" if w.wall else "Tường: mất màn hình" if w.lost_wall else "Chỉ trên laptop",
             lost_wall=w.lost_wall, setup=SETUP if self.setup else "", guide=guide, guide_box=box, help=self.help, over=self._over)
+
+
+def _joints(body) -> str:
+    """What the camera sees of a person, and which joint of the arms it lacks: the figure is open there."""
+    if body is None:
+        return "chưa thấy ai"
+    names = {f"{side}_{joint}": f"{vi} {of}" for joint, vi in (("wrist", "cổ tay"), ("elbow", "khuỷu"), ("shoulder", "vai"))
+             for side, of in (("left", "trái"), ("right", "phải"))}
+    lack = [vi for name, vi in names.items() if name in body.missing]
+    return f"thấy {len(body.joints)}/{len(JOINTS)} khớp" + (f", khuất {', '.join(lack[:2])}{'…' if len(lack) > 2 else ''}" if lack else "")

@@ -239,7 +239,8 @@ class Stage:
                 self._begin(g, h, again)
             self._follow(g, h, c)
             if g.lamp != g.had:
-                g.had, g.was = g.lamp, None if g.lamp is None else tuple(self.at[g.lamp])
+                at = self.goal if self.homing else self.at    # on the last page: where it belongs, it may be on its way there
+                g.had, g.was = g.lamp, None if g.lamp is None else tuple(at[g.lamp])
                 before = self.back.pop(g.lamp, None)          # a camera lost the hand for a moment: it rested where it did
                 g.rested = Rested(h.point, before and before[0])
             if g.lamp is not None:

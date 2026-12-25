@@ -5,6 +5,7 @@ Words are at least CAP high, 3.4 % of the picture: on a picture of 1.5 m height 
 from __future__ import annotations
 
 import math
+import re
 
 from livewall.studio import text
 from livewall.studio.contract import ASPECT, Answer, Hand, Question
@@ -25,10 +26,10 @@ def lines(words: str) -> list[str]:
 
 
 def wrap(words: str, cap: float, room: float) -> list[str]:
-    """Lines not wider than room, as even as possible."""
+    """Lines not wider than room, as even as possible. A number stays with the word after it."""
     if text.width(words, 1.0) * cap <= room:
         return [words]
-    split = words.split(" ")
+    split = re.split(r"(?<!\d) ", words)
     for lines in range(2, 5):
         aim = text.width(words, 1.0) * cap / lines * 1.03
         out, line = [], ""
