@@ -733,6 +733,8 @@ def test_the_recording_is_that_of_app_projector_unchanged(visit, film, monkeypat
     for m in (x, y):
         for k in ("session", "trial", "started_utc", "written_utc", "file"):
             m.pop(k)
+    loop = [m["settings"].pop("loop_software_only_not_the_latency") for m in (x, y)]
+    assert loop[0]["pictures"] == loop[1]["pictures"] and loop[0]["ms"].keys() == loop[1]["ms"].keys()    # not the times
     assert x == y
 
 
