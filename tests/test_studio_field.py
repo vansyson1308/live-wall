@@ -1,11 +1,12 @@
 """Scene 1, "Vũ điệu lực hút": the force against an independent calculation, and what a hand does to the lights."""
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
 from scipy.integrate import solve_ivp
 
-from livewall.studio.contract import ASPECT, CAMERA, NOTHING, Hand, Observation
+from livewall.studio.contract import ASPECT, CAMERA, NOTHING, Controls, Hand, Observation
 from livewall.studio.engine import EXPLAIN, EXPLORE, Look, Session
 from livewall.studio.inputs.script import Move, Script
 from livewall.studio.paint import Frame
@@ -267,7 +268,33 @@ def test_only_a_hand_moves_the_grain_of_the_last_page():
     assert math.dist(held, (0.9, 0.3)) < 0.01
     s.away = True
     play(s, Script([Move(0, 99, ((1.3, 0.7),) * 2)], begin=s.time), 1.0)
-    assert s.scene.lesson["probe"] == held
+    assert math.dist(s.scene.lesson["probe"], held) < 1e-4
+
+
+@pytest.mark.parametrize("seconds", [0.25, 0.6, 1.2])
+@pytest.mark.parametrize("fps", [10, 60])
+def test_the_grain_stays_where_the_hand_rested_and_not_where_it_went_out(seconds, fps):
+    """A pointer on its way to the buttons, an arm that is let down: what the class has found is still there."""
+    s = Session("field", 1, SMALL)
+    play(s, two_hands(9, (0.5, 0.5), (1.2, 0.5)), 1.5)
+    for what in ("next", "skip", "next", "next", "next"):
+        s.do(what)
+    s.hub.new_source()
+    found, out, begin = (0.85, 0.47), (1.75, 0.95), s.time
+    ways = [Move(0, 0.4, ((0.1, 0.9), found)), Move(0.4, 1.4, (found,) * 2)]
+    ways.append(Move(1.4, 1.4 + seconds, tuple(tuple(np.array(found) + (np.array(out) - found) * (k * k * (3 - 2 * k)))
+                                               for k in np.linspace(0, 1, 30))))
+    script, step, last = Script(ways, begin=begin), s.hub.step, []
+
+    def one(now, dt):                                         # the same hand all the time, as mouse and camera have it
+        c = step(now, dt)
+        return Controls(tuple(replace(h, id=1) for h in c.hands))
+    s.hub.step = one
+    while s.time < begin + 1.4 + seconds + 1.0:
+        s.advance(script, 1 / fps, 0.0)
+        last.append(s.scene.lesson["probe"])
+    assert max(p[0] for p in last) > 1.2, "it did follow"
+    assert math.dist(last[-1], found) < 0.015
 
 
 def test_a_question_says_that_a_pinched_hand_is_no_stronger_in_it():

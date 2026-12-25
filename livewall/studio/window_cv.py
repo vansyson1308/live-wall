@@ -21,7 +21,10 @@ def _open(name: str) -> None:
     nothing goes on, and the wall would stay lit after B."""
     app.require_gui(INSTEAD)
     app._qt_gets_all_events()                                 # before the first window, as there
-    cv2.namedWindow(name, cv2.WINDOW_NORMAL | cv2.WINDOW_GUI_NORMAL)
+    try:
+        cv2.namedWindow(name, cv2.WINDOW_NORMAL | cv2.WINDOW_GUI_NORMAL)
+    except cv2.error:
+        pass                                                  # the next line fails too, and says what to do
     app.open_window(name, instead=INSTEAD)
 
 
