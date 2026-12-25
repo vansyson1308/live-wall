@@ -1,4 +1,4 @@
-"""CLI: python -m livewall {bench,demo,app,calibrate,scale-check,g2g,feasibility,protect} ..."""
+"""CLI: python -m livewall {bench,demo,app,calibrate,scale-check,g2g,compare,feasibility,protect} ..."""
 import argparse
 import math
 
@@ -11,6 +11,13 @@ SHEETS = (                             # in the help and at the start of `scale-
     "plain white A4, 4 or more, flat on the wall, one near each tape mark, half of them lying and half upright. Bare "
     "paper: no sleeve or frame, tape only at the corners, nothing printed near the edges. The edges of the paper are "
     "measured, and what covers them is measured with them.")
+
+FILMING = (                            # in the help and at the start of `compare`
+    "on a tripod, within 10 cm of the webcam: the two see a ball in front of the wall against different places of it, 0.3 cm "
+    "apart at 10 cm, 1.7 cm at 50 cm. 240 fps, all four tape marks in the picture, the original file. In every film the ball "
+    "must turn back or fly, best from rest: held still, then let go. Before a throw or a roll wave it to and fro by hand for "
+    "three or four seconds. Start the app before the film and stop it after, and in every log make the computer very busy "
+    "once, for a second, before the film begins")
 
 
 def _numbers(n: int, kind=float, least=None, each=None):
@@ -154,6 +161,19 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--out", default=None, metavar="JSON",
                    help="also write the verdict, with its reasons and all numbers, to this new file")
     _run_folder(g)
+    v = sub.add_parser("compare", help="is the ball where the position log says? Clicks in a slow-motion film against the "
+                       "log of `app --projector --log-positions` (AC-6.4)", epilog="Phone: " + FILMING)
+    v.set_defaults(filming=FILMING)
+    v.add_argument("--video", required=True, metavar="FILM", help="the phone's original film, 240 fps, under a minute")
+    v.add_argument("--log", required=True, metavar="CSV", help="file of --log-positions, one start of the app for one film. It is "
+                                                               "read only after the clicks are sealed")
+    v.add_argument("--calib", required=True, metavar="ROOM.JSON", help="the calibration that the log was made with")
+    v.add_argument("--clicks", default=None, metavar="JSON",
+                   help="file for the sealed clicks (default: FILM.clicks.json). If it is there, nothing is clicked again and no "
+                        "window opens")
+    v.add_argument("--out", default=None, metavar="JSON", help="new file for the report (default: FILM.CSV.compare.json)")
+    v.add_argument("--capture-fps", type=float, default=None,
+                   help="rate the phone filmed at, if the file is slowed down and does not say it")
     r = sub.add_parser("replay", help="show a recorded throw again, slowly, as a diagram: no camera, no network")
     r.add_argument("--log", default=None, metavar="CSV", help="file of `app --projector --log-positions`")
     r.add_argument("--calib", default=None, metavar="ROOM.JSON", help="the calibration that the log was made with")
@@ -221,6 +241,9 @@ def main(argv=None):
     elif a.cmd == "scale-check":
         from livewall import scalecheck
         raise SystemExit(scalecheck.main(a))
+    elif a.cmd == "compare":
+        from livewall.compare import command
+        raise SystemExit(command.main(a))
     elif a.cmd == "replay":
         from livewall.replay.main import main as replay_main
         raise SystemExit(replay_main(a))
