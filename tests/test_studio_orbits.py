@@ -345,6 +345,7 @@ def test_page_one_changes_the_speed_and_nothing_else():
     for _ in range(4):                                                         # the teacher takes other speeds
         old = scene.lesson["other"]
         scene.act("v")
+        scene.explain(1)                                      # the engine does this after a key of the page
         assert scene.lesson["other"] != old and abs(scene.lesson["other"] - scene.lesson["k"]) > 0.1
         assert scene.lesson["planets"][1].s[:2] == before[1][:2]
         f = Frame()

@@ -189,7 +189,7 @@ def turned(a, start: float) -> np.ndarray:
 class Shoal(Scene):
     key, title, invite = "shoal", "Đàn cá dưới trăng", "Đưa tay qua mặt nước để rẽ đàn cá"
     pages = 3
-    actions = (Action("a", "Cá né tay hay theo tay"), Action("f", "Rắc mồi"), Action("v", "Tắt luật khác, xem lại"))
+    actions = (Action("a", "Cá né tay hay theo tay"), Action("f", "Rắc mồi"), Action("v", "Tắt luật khác, xem lại", (0, 1)))
 
     def reset(self) -> None:
         self.rng = np.random.default_rng([self.seed, 5])
@@ -272,11 +272,9 @@ class Shoal(Scene):
         w = self.lesson
         if key == "v":
             if w and w["page"] == 0:
-                self.explain(0)
                 return "Xem lại từ đầu"
             if w and w["page"] == 1:
                 self.off = (self.off + 1) % 3
-                self.explain(1)
             elif not w:
                 self.off = (self.off + 1) % 3
             return f"Luật bị tắt ở bước so sánh: {NAMES[self.off].lower()}"

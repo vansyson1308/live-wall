@@ -172,7 +172,7 @@ class Ring:
 class Orbits(Scene):
     key, title, invite = "orbits", "Vườn quỹ đạo", "Chụm tay, kéo rồi thả để phóng hành tinh"
     actions = (Action("g", "Phóng gần tròn"), Action("f", "Phóng nhanh hơn"), Action("x", "Phóng cho thoát"),
-               Action("v", "Cùng chỗ cũ, đổi tốc độ"), Action("n", "Hệ Mặt Trời"))
+               Action("v", "Cùng chỗ cũ, đổi tốc độ", (1,)), Action("n", "Hệ Mặt Trời"))
     pages = 4
 
     def reset(self) -> None:
@@ -299,7 +299,6 @@ class Orbits(Scene):
         if w and key == "v" and w["page"] == 1:
             i = FACTORS.index(w["other"]) if w["other"] in FACTORS else 0
             w["other"] = next(k for k in (FACTORS[i + 1:] + FACTORS)[:3] if abs(k - w["k"]) > 0.11)
-            self.explain(1)
             return f"Tốc độ phóng bằng {_vi(w['other'])} lần tốc độ của vòng tròn"
         if w:
             return "Đang trong bài học: bấm E để đi tiếp"
@@ -489,6 +488,7 @@ class Orbits(Scene):
         m, lit, r = self.dust_m[:n], self.dust_lit[:n], self.dust_r[:n]
         fill = min((DUST / n) ** 0.5, 2.0)
         light = (0.09 + 0.40 * m ** 10) * (F(0.16) / (r + F(0.10))) * fill * dim
+        light *= F(0.35 if self.calm else 1.0)                 # it has the true speed: less of it is seen, not a slower one
         warm = np.clip(1.15 - 2.2 * r, 0, 1)[:, None]
         rgb = np.float32([1.0, 0.62, 0.30]) * warm + np.float32([0.42, 0.62, 0.95]) * (1 - warm)
         rgb = (rgb * light[:, None] + np.float32([1.0, 0.84, 0.56]) * (lit * F(0.62 * dim))[:, None]) * F(1.7)

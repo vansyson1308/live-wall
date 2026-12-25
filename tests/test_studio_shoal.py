@@ -362,6 +362,7 @@ def test_the_teacher_goes_through_the_rules_and_back_to_the_beginning():
         for _ in range(60):
             scene.explain_step(NOTHING)
         said = scene.act("v")
+        scene.explain(1)                                      # the engine does this after a key of the page
         offs.append(scene.off)
         assert shoal.NAMES[scene.off].lower() in said and scene.lesson["now"] is scene.lesson["school"]
     assert offs == [2, 0, 1]
