@@ -232,6 +232,27 @@ def test_a_lost_hand_stops_and_a_new_one_starts_anew():
     assert np.abs(middle).max() < 0.02                        # no wake across the gap
 
 
+def test_two_hands_that_come_back_under_new_names_in_one_step_get_a_field_each():
+    """Both in one field: the lesson would show the sum as the wave of one source, and find a wrong answer."""
+    s = w.Waves(1)
+    both = lambda a, b: (Hand(a, A, pinch=True), Hand(b, B, pinch=True))
+    s.step(Controls(both(1, 2), began=frozenset({1, 2})))
+    s.step(Controls(both(3, 4), began=frozenset({3, 4}), lost=frozenset({1, 2})))
+    assert {f.field for f in s.fingers.values() if f.held} == {0, 1}
+
+
+@pytest.mark.parametrize("before", ["v", "n"])
+def test_water_that_has_only_just_become_even_is_not_taken_for_the_lesson(before):
+    """A wall that was there a second ago, or source 2 that was late: its waves are still on the way."""
+    keys = [(3.0, "act:v"), (5.0, "act:v")] if before == "v" else [(1.0, "act:n"), (5.0, "act:n"), (5.0, "act:n")]
+    for wait, real in ((1.2, False), (w.REACH * w.DT + 1.5, True)):
+        s = explore(two_hands(20.0, keys), 5.0 + wait)
+        assert not s.scene.wall and s.scene.beat == 1 or before == "v" and wait < w.TURN * w.DT
+        s.do("next")
+        assert s.question.snapshot["real"] is real and s.question.right == 1
+        assert bool(s.said) is not real                       # the operator reads that the water was made anew
+
+
 def test_a_hand_that_trembles_becomes_a_steady_source():
     """30 answers of a camera a second, each 3 mm beside the truth on a picture of 1 m, through the hub like all others."""
     s, hub, rng = w.Waves(1), Hub(), np.random.default_rng(0)
@@ -353,6 +374,10 @@ def test_the_beat_can_be_turned_round_on_the_page_where_the_class_searches():
         s.do("act:v")
         s.advance(Script([]), 0.1, 0.0)
         assert s.scene.lesson["turned"] is turned and s.scene.lesson["page"] == 3
+        assert ("chậm nửa nhịp" in s.text, "lại cùng nhịp" in s.text) == (turned, not turned), "the wall says what is so"
+    s.do("next")
+    s.do("act:v")
+    assert s.state == EXPLORE and s.text == ""
 
 
 def test_the_search_finds_a_still_place_and_goes_on_without_a_jump():

@@ -19,7 +19,7 @@ the light that falls on it, so the parts are multiplied.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 import numpy as np
@@ -28,6 +28,7 @@ from livewall.studio import paint
 from livewall.studio.contract import ASPECT, NOTHING, Controls, Option, Question
 from livewall.studio.inputs.script import Move, Script
 from livewall.studio.paint import F, IVORY, MIST, NIGHT, Frame, Shade, grid
+from livewall.studio.rested import Rested
 from livewall.studio.scenes.base import DT, Action, Scene
 
 RED, GREEN, BLUE = range(3)
@@ -42,12 +43,14 @@ HOME = np.array([(0.36, 0.36), (1.42, 0.36), (0.89, 0.58)])
 LANTERNS = np.array([(0.40, -0.30), (1.38, -0.30), (0.89, -0.34)])                         # over the picture
 
 STILL, REST, PICK = 0.03, 1.5, 0.8                            # not farther than this, for so long: put down, or picked up
+AWAY = 0.5                       # seconds without the hand before a lamp goes back
 LEAVE = 0.24                     # so far from a lamp that was put down a hand is free for the next one
 SAME = 0.75                      # a channel with this share of the brightest one counts as just as strong
 MIX = {(1, 0, 0): "đỏ", (0, 1, 0): "xanh lá", (0, 0, 1): "xanh dương", (1, 1, 0): "vàng", (1, 0, 1): "hồng tím",
        (0, 1, 1): "xanh lơ", (1, 1, 1): "trắng"}
 BETWEEN = {("đỏ", "vàng"): "cam", ("đỏ", "hồng tím"): "hồng đậm", ("xanh lá", "vàng"): "xanh nõn chuối",
            ("xanh lá", "xanh lơ"): "xanh ngọc", ("xanh dương", "xanh lơ"): "xanh da trời", ("xanh dương", "hồng tím"): "tím"}
+PALE = {"hồng đậm": "hồng", "xanh nõn chuối": "xanh nõn nhạt"}
 PAIRS = ((RED, GREEN), (RED, BLUE), (GREEN, BLUE))
 WRONG = {(RED, GREEN): ("nâu", "trắng"), (RED, BLUE): ("trắng", "nâu"), (GREEN, BLUE): ("vàng", "trắng")}
 PAINT = np.array([(0.80, 0.10, 0.07), (0.16, 0.52, 0.12), (0.09, 0.15, 0.62)])             # what a coat gives back
@@ -73,13 +76,18 @@ def lights(at, lamps: np.ndarray) -> np.ndarray:
 
 
 def colour_name(rgb) -> str:
-    """The word for a mixture, from the channels that are about as strong as the strongest one, and those that are there."""
+    """The word for a mixture. What all three channels have in common is white: it makes the rest paler. The rest is named from
+    the channels that are about as strong as the strongest one, and those that are there."""
     rgb = np.asarray(rgb, float)
-    top = rgb.max()
+    top, white = rgb.max(), rgb.min()
     if top < 0.03:
         return "tối"
-    strong, all_ = (MIX[tuple((rgb > share * top).astype(int).tolist())] for share in (SAME, 0.08))
-    return strong if strong == all_ else BETWEEN.get((strong, all_), f"{strong} nhạt")      # a little of all: paler
+    if white > SAME * top:
+        return "trắng"
+    rest = rgb - white
+    strong, all_ = (MIX[tuple((rest > share * rest.max()).astype(int).tolist())] for share in (SAME, 0.08))
+    name = strong if strong == all_ else BETWEEN[strong, all_]
+    return name if white <= 0.08 * top else PALE.get(name, f"{name} nhạt")
 
 
 def shown(rgb) -> tuple:
@@ -193,6 +201,9 @@ class Grip:
     moved: float = 0.0
     still: float = 0.0
     clicked: bool = False                                     # the pinch that is held now has picked the lamp up
+    had: int | None = None                                    # lamp, one step ago
+    was: tuple | None = None                                  # where that lamp was when this hand took it
+    rested: Rested | None = None                              # where this hand has rested with it
 
 
 class Stage:
@@ -205,6 +216,8 @@ class Stage:
         self.goal: np.ndarray | None = None                   # where lamps go that nobody holds
         self.pull = 5.0
         self.grips: dict[int, Grip] = {}
+        self.homing = False                                   # a lamp that went out with a hand comes back: see step
+        self.back: dict[int, list] = {}                       # lamp: [where to, seconds since its hand is gone]
 
     def lamps(self, turn: float = 0.0, back: float = 0.0) -> np.ndarray:
         """As `lights` takes them. back: seconds before now."""
@@ -214,7 +227,9 @@ class Stage:
     def step(self, c: Controls = NOTHING, again: bool = False) -> None:
         """again: nobody has been here for a while, so a new hand may take a lamp that was put down."""
         for id in [id for id in self.grips if c.hand(id) is None]:
-            del self.grips[id]                                # its lamp stays where it is, and is not put down
+            g = self.grips.pop(id)                            # its lamp stays where it is, and is not put down ...
+            if self.homing and g.had is not None:             # ... or goes back to where this hand rested with it, or took it
+                self.back[g.had] = [g.rested.place() or g.was, 0.0]
         for h in c.hands:
             g = self.grips.get(h.id)
             if g is None or h.id in c.began:
@@ -222,10 +237,21 @@ class Stage:
                 g = self.grips[h.id] = Grip(h.point, h.point)
                 self._begin(g, h, again)
             self._follow(g, h, c)
+            if g.lamp != g.had:
+                g.had, g.was = g.lamp, None if g.lamp is None else tuple(self.at[g.lamp])
+                g.rested = Rested(h.point)
+            if g.lamp is not None:
+                g.rested.see(h.point)
+                self.back.pop(g.lamp, None)
         held = {g.lamp: g.xy for g in self.grips.values() if g.lamp is not None}
         for k in range(3):
             if k in held:
                 self._to(k, held[k], 26.0)
+            elif k in self.back:
+                self.back[k][1] += DT                         # a camera loses a hand for a moment: that is no reason to go
+                self._to(k, self.back[k][0] if self.back[k][1] > AWAY else self.at[k], 12.0)
+                if self.back[k][1] > AWAY + 0.8:
+                    del self.back[k]
             elif self.goal is not None and not self.down[k]:
                 self._to(k, self.goal[k], self.pull)
             else:
@@ -387,12 +413,13 @@ class Light(Scene):
                        "card": 0.0}
         where = tuple(np.mean(spots, 0).tolist())
         self.met[i, j] = 1.0
+        real = not moved and self.stage.level[i] == self.stage.level[j] == 1
         return Question(f"Ánh sáng {NAMES[i]} chồng lên ánh sáng {NAMES[j]} sẽ thành màu gì?",
                         tuple(Option(w[0].upper() + w[1:], where, shape)
                               for w, shape in zip(words, ("triangle", "circle", "square"))), words.index(name), None,
                         f"Ánh sáng cộng vào nhau: chỗ chồng nhận cả phần {NAMES[i]} lẫn phần {NAMES[j]}.",
                         {"pair": (i, j), "places": [tuple(p) for p in s.at[[i, j]].tolist()], "sum": total.tolist(),
-                         "name": name, "real": not moved and self.stage.level[i] == self.stage.level[j] == 1})
+                         "name": name, "real": real}, "" if real else "Đã tách hai đèn ra và cho sáng hết mức để hỏi")
 
     def explain(self, page: int) -> str:
         """Every page says which lamps burn and where they go. The stage of the page before goes on, so nothing jumps."""
@@ -411,13 +438,13 @@ class Light(Scene):
         if page == 3:
             s.goal = w["group"] - GROUP + LEFT + (0, AROUND[2][1] / 2)
             return "Màu vẽ thì khác: mỗi lớp màu giữ lại bớt ánh sáng, nên chỗ chồng sẫm đi."
-        s.goal, s.pull = START, 4.0
+        s.goal, s.pull, s.homing = START, 4.0, True
         return "Đến lượt lớp: đưa cả ba đèn vào vòng tròn để tạo một vùng sáng trắng."
 
     def explain_step(self, c: Controls) -> None:
         w = self.lesson
         s = w["stage"]
-        s.step(c if w["page"] == 4 else NOTHING)
+        s.step(replace(c, hands=tuple(h for h in c.hands if h.id)) if w["page"] == 4 else NOTHING)
         w["card"] = min(max(w["card"] + (DT if w["page"] == 3 else -DT) / 0.5, 0.0), 1.0)
         if w["page"] == 4 and s.grips:
             s.goal = None                                     # from now on a lamp stays where a hand leaves it
@@ -427,7 +454,7 @@ class Light(Scene):
         """The lamps go on from where the last page left them."""
         if self.lesson:
             self.stage, self.lesson = self.lesson["stage"], None
-            self.stage.goal, self.stage.grips = None, {}
+            self.stage.goal, self.stage.grips, self.stage.homing, self.stage.back = None, {}, False, {}
         self.quiet = 0.0
 
     # ------------------------------------------------ the picture

@@ -99,7 +99,7 @@ def test_a_key_of_the_scene_begins_only_its_own_pages_again(key):
             s.do("act:" + a.key)
             s.scene.explain = explain
             assert begun == ([page] if page in a.pages else []), (page, a.key)
-            assert page in a.pages or (s.text, s.since) == (text, since), (page, a.key)
+            assert page in a.pages or s.since == since and s.text == (s.scene.saying() or text), (page, a.key)
             assert s.said and s.said != text, "every key answers"
         s.do("next")
 
