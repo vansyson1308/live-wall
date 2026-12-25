@@ -366,6 +366,18 @@ def test_a_new_visit_and_another_webcam_than_the_calibrations(sim, room_file, mo
     assert len(list((tmp_path / "runs").glob("*/dots1.json"))) == 2
 
 
+def test_a_camera_with_other_pixels_or_none_begins_no_visit(sim, room_file, monkeypatch, tmp_path, capsys):  # noqa
+    """An empty visit would be `last` for the next command."""
+    monkeypatch.chdir(tmp_path)
+    see = _patterns(sim)
+    for picture, frames, code, why in ((lambda *a: cv2.resize(see(*a), (640, 360)), 3000, 2, "delivers 640x360"),
+                                       (see, 0, 1, "the camera stopped")):
+        room = Room(monkeypatch, picture, frames=frames)
+        assert _run("dot-check", "--calib", str(room_file), "--display", "1", "--run", "new") == code
+        err = capsys.readouterr().err
+        assert why in err and "no visit was begun" in err and room.released == 1 and not (tmp_path / "runs").exists()
+
+
 def test_a_bug_is_not_called_a_refusal(sim, room_file, monkeypatch):  # noqa: F811
     Room(monkeypatch, _patterns(sim))
     monkeypatch.setattr(dc, "find_dot", lambda *a: (_ for _ in ()).throw(RuntimeError("a bug")))
