@@ -463,6 +463,66 @@ def test_on_the_last_page_a_held_lamp_stays_where_the_hand_rested_with_it():
     assert math.dist(s.lesson["stage"].at[li.RED], li.GROUP) < 0.02
 
 
+def _lamps(walk) -> np.ndarray:
+    """The last page, where red is carried by a hand: (seconds, id or 0 for nobody, where to). The lamps after 2 s more."""
+    s, here = li.Light(1), li.START[0]
+    s.ask()
+    s.explain(4)
+    for _ in range(240):
+        s.explain_step(NOTHING)
+    last = 0
+    for seconds, id, to in walk:
+        begin, n = here, round(seconds * 120)
+        for i in range(n):
+            here = begin + (np.array(to(seconds * (i + 1) / n) if callable(to) else to) - begin) * (1 if callable(to) else (i + 1) / n)
+            s.explain_step(Controls((at(id, tuple(here)),) if id else (), began=frozenset({id} - {last, 0}), lost=frozenset({last} - {id, 0})))
+            last = id
+    for _ in range(240):
+        s.explain_step(NOTHING)
+    return s.lesson["stage"].at
+
+
+def test_a_hand_that_sways_leaves_its_lamp_there_and_not_where_it_took_it():
+    def sway(t):
+        return li.GROUP + 0.03 * np.array((math.sin(9 * t), math.cos(7 * t)))
+    for seconds in (0.7, 1.0, 1.5, 3.0):
+        end = _lamps([(0.6, 1, li.START[0]), (0.6, 1, li.GROUP), (seconds, 1, sway), (0.4, 1, (0.60, 1.0))])
+        assert math.dist(end[li.RED], li.GROUP) < 0.05, seconds
+
+
+def test_a_lamp_keeps_its_place_while_a_camera_loses_the_hand_and_finds_it_under_another_name():
+    end = _lamps([(0.6, 1, li.START[0]), (0.6, 1, li.GROUP), (1.0, 1, li.GROUP), (0.15, 1, li.GROUP - (0.25, 0)), (0.1, 0, li.GROUP - (0.30, 0)),
+                  (0.3, 2, (0.02, 0.60))])
+    assert math.dist(end[li.RED], li.GROUP) < 0.02
+
+
+def test_lamps_that_nobody_holds_wait_at_their_places_on_the_last_page():
+    s = li.Light(1)
+    s.ask()
+    for page in range(4):
+        s.explain(page)
+        for _ in range(200):
+            s.explain_step(NOTHING)
+    s.explain(4)
+    for _ in range(300):                                      # a hand is there from the beginning; green goes with it
+        s.explain_step(Controls((at(1, (1.6, 0.9)),)))
+    stage = s.lesson["stage"]
+    assert math.dist(stage.at[1], (1.6, 0.9)) < 0.01 and np.abs(stage.at - li.START)[[0, 2]].max() < 0.02
+    assert max(li.lights(li.GROUP, stage.lamps())) < 0.1
+
+
+def test_the_note_says_what_was_done_to_the_lamps():
+    s = li.Light(1)
+    assert "dời" in s.ask().note and "sáng hết" not in s.ask().note       # nobody has touched anything
+    spots, _ = li._apart(s.stage.at[0], s.stage.at[1])
+    s = li.Light(1)
+    s.stage.at[[0, 1]] = spots
+    assert s.ask().note == ""
+    s = li.Light(1)
+    s.stage.at[[0, 1]], s.stage.level[0] = spots, 0.5
+    assert s.ask().note == "Để hỏi, máy đã cho hai đèn sáng hết mức"
+
+
 def test_the_column_shows_the_light_in_the_ring():
     """The big patch under the line is the display colour of the sum, and the three percentages are its parts."""
     s = li.Light(1)
