@@ -21,6 +21,8 @@ file before the log is opened. The parts, in the order in which they are used:
     report      the JSON file and the text
     command     the command line
 
+and beforehand, which is no step of it: what the app says about the times of its log when it ends.
+
 With a sealed file there is nothing to click, no window opens, and the same input gives the same report. The files are
 <film>.clicks.unfinished.json (work in progress), <film>.clicks.json (sealed) and <film>.<log>.compare.json (report)
 beside the film, or where --clicks and --out say. No file is overwritten but the first. Exit codes as in
