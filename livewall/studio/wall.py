@@ -1,0 +1,63 @@
+"""Before anything covers the projector's screen: which one, is it free, and a yes at the keyboard. Agent-owned.
+
+The lock is the one of all LiveWall commands (livewall/projector_lock.py): while a measurement has the projector, the studio
+is refused, and the other way round.
+"""
+from __future__ import annotations
+
+import sys
+from contextlib import contextmanager
+
+from livewall import hardware, projector_lock
+
+
+class Refused(ValueError):
+    """Why the wall is not taken, in Vietnamese."""
+
+
+def screens() -> list[tuple[int, int, int, int]]:
+    hardware._real_pixels()
+    return hardware.displays()
+
+
+def names(found) -> list[str]:
+    return [f"{i}: {w}×{h} tại {x},{y}{' (màn hình chính, laptop)' if i == 0 else ''}" for i, (x, y, w, h) in enumerate(found)]
+
+
+def choose(display: int | None, pos=None) -> tuple[int, int, int, int]:
+    """(x, y, width, height) of the screen that is meant."""
+    found = screens()
+    text = "; ".join(names(found)) or "không có"
+    if pos is not None:
+        box = next((d for d in found if d[:2] == tuple(pos)), None)
+        if box is None:
+            raise Refused(f"Không có màn hình nào bắt đầu ở {pos[0]},{pos[1]}. Đang thấy: {text}")
+    elif not 0 <= display < len(found):
+        raise Refused(f"Không có màn hình {display}. Đang thấy: {text}. Máy chiếu đã bật chưa, Windows đã đặt \"Extend\" (Mở rộng) "
+                      "chưa? \"Duplicate\" (Nhân bản) chỉ cho một màn hình")
+    else:
+        box = found[display]
+    if box == found[0]:
+        raise Refused("Đó là màn hình chính, nơi có bảng điều khiển. Studio không phủ kín nó. Muốn xem trên laptop thì bỏ "
+                      "--display")
+    return box
+
+
+@contextmanager
+def taken(display: int | None, pos=None, ask=input):
+    """The wall for the time of the block. ValueError (Refused, projector_lock.Busy) if it cannot be had."""
+    with projector_lock.hold("studio"):
+        x, y, w, h = box = choose(display, pos)
+        if sys.stdin is None or not sys.stdin.isatty():
+            raise Refused("Chỉ phủ kín màn hình tường sau khi có người gõ đồng ý ở cửa sổ lệnh")
+        try:
+            reply = ask(f"Phủ kín màn hình {w}×{h} tại {x},{y}? Đó có đúng là máy chiếu, và không chương trình nào khác đang "
+                        "cần nó? (c/K) ")
+        except EOFError:
+            reply = ""
+        if reply.strip().lower() not in ("c", "co", "có", "y", "yes"):
+            raise Refused("Chưa lấy màn hình tường")
+        try:
+            yield box
+        finally:
+            print("Đã trả lại màn hình tường")

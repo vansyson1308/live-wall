@@ -91,12 +91,11 @@ class CPU:
             _pieces(layer, op.a * h, op.b * h, max(op.r * h, 0.75), op.rgb, op.r * h)
             return art + layer * F(op.gain)
         if isinstance(op, (paint.Strokes, paint.Mesh)):
-            for colour, a in self._cover(op, w, h):
-                if op.add:
-                    art += colour * a
-                else:
-                    art *= 1 - a
-                    art += colour * a
+            for where, colour, a in self._cover(op, w, h):
+                part = art[where]
+                if not op.add:
+                    part *= 1 - a
+                part += colour * a
             return art
         raise TypeError(f"no way to draw {type(op).__name__}")
 
@@ -112,16 +111,38 @@ class CPU:
             _fill(self._picture, poly * h, rgba)
 
     def _cover(self, op, w: int, h: int):
-        """(colour, share 0..1) of the picture that the shapes of op cover, all with their own colour, in one go."""
+        """(where, colour, share 0..1) of the part that the shapes of op cover, all with their own colour, in one go."""
         ink = np.zeros((h, w, 4), np.uint8)
         light = max(float(op.rgba[:, :3].max(initial=0)), 1e-6)
+        if isinstance(op, paint.Strokes) and float(op.r.max()) * h < 1.6:
+            _threads(ink, op, h, light)
+        else:
+            self._shapes(ink, op, h, light)
+        x, y, wide, tall = cv2.boundingRect(cv2.extractChannel(ink, 3))
+        if wide:                                              # only the part that something is in
+            part = ink[y:y + tall, x:x + wide]
+            yield (slice(y, y + tall), slice(x, x + wide)), part[:, :, :3].astype(F) * F(light / 255), \
+                part[:, :, 3:].astype(F) / 255
+
+    def _shapes(self, ink: np.ndarray, op, h: int, light: float) -> None:
         for poly, rgba in _faces(op, 0.0):
             c = [*np.clip(rgba[:3] / light * 255, 0, 255).tolist(), 255 * float(np.clip(rgba[3], 0, 1))]
             cv2.fillConvexPoly(ink, np.rint(poly * h * (1 << SHIFT)).astype(np.int32), c, cv2.LINE_AA, SHIFT)
-        a = ink[:, :, 3:].astype(F) / 255
-        seen = ink.any(2, keepdims=True)
-        if seen.any():
-            yield ink[:, :, :3].astype(F) * F(light / 255), a
+
+
+def _threads(ink: np.ndarray, op, h: int, light: float) -> None:
+    """Lines thinner than three pixels: as many pieces as they have colours, no shape for each."""
+    ends = np.append(op.first[1:], len(op.xy))
+    at = np.rint(op.xy * h * (1 << SHIFT)).astype(np.int32)
+    for i, j in zip(op.first, ends):
+        for k in range(i, j - 1, 6):
+            m = min(k + 7, j)
+            c, r = op.rgba[k:m].mean(0), float(op.r[k:m].mean()) * h
+            thick = max(round(2 * r), 1)
+            alpha = float(np.clip(c[3], 0, 1)) * min(2 * r / thick, 1.0)
+            if alpha > 0.004:
+                cv2.polylines(ink, [at[k:m]], False, [*np.clip(c[:3] / light * 255, 0, 255).tolist(), 255 * alpha], thick,
+                              cv2.LINE_AA, SHIFT)
 
 
 def _bgr(rgb) -> tuple[float, float, float]:
@@ -184,21 +205,21 @@ def _splat(img: np.ndarray, xy: np.ndarray, r: np.ndarray, rgb: np.ndarray) -> N
 
 
 def _small(img: np.ndarray, xy: np.ndarray, r: np.ndarray, rgb: np.ndarray) -> None:
+    """All dots at once: one long list of (pixel, light), added up in one go for each colour."""
     h, w = img.shape[:2]
     reach = int(np.ceil(2.0 * float(r.max())))
-    base = np.floor(xy).astype(np.int64)
-    total = [np.zeros(h * w) for _ in range(3)]
-    for dy in range(-reach, reach + 1):
-        for dx in range(-reach, reach + 1):
-            px = base + (dx, dy)
-            keep = (px[:, 0] >= 0) & (px[:, 0] < w) & (px[:, 1] >= 0) & (px[:, 1] < h)
-            d = ((px + 0.5 - xy) ** 2).sum(1) / (r * r)
-            keep &= d < 5.3
-            if keep.any():
-                at, g = px[keep, 1] * w + px[keep, 0], np.exp(-d[keep])
-                for k in range(3):
-                    total[k] += np.bincount(at, g * rgb[keep, k], h * w)
-    img += np.stack(total, 1).reshape(h, w, 3).astype(F)
+    dx, dy = (g.ravel() for g in np.meshgrid(*[np.arange(-reach, reach + 1)] * 2))
+    near = dx * dx + dy * dy <= (2.0 * float(r.max()) + 0.8) ** 2
+    dx, dy = dx[near], dy[near]
+    base = np.floor(xy).astype(np.int32)
+    px, py = base[:, :1] + dx, base[:, 1:] + dy
+    d = ((px + F(0.5) - xy[:, :1]) ** 2 + (py + F(0.5) - xy[:, 1:]) ** 2) / (r * r)[:, None]
+    keep = (px >= 0) & (px < w) & (py >= 0) & (py < h) & (d < 5.3)
+    who, _ = np.nonzero(keep)
+    at, g = (py[keep] * w + px[keep]), np.exp(-d[keep])
+    flat = img.reshape(-1, 3)
+    for k in range(3):
+        flat[:, k] += np.bincount(at, g * rgb[who, k], h * w).astype(F)
 
 
 def _pieces(img: np.ndarray, a: np.ndarray, b: np.ndarray, r: float, rgb: np.ndarray, real: float) -> None:

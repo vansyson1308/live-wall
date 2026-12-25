@@ -37,12 +37,14 @@ class Move:
 class Script:
     kind, name = SCRIPT, "Chuyển động mẫu"
 
-    def __init__(self, moves=(), cues=(), length: float | None = None, body=None, begin: float = 0.0):
+    def __init__(self, moves=(), cues=(), length: float | None = None, body=None, begin: float = 0.0,
+                 enter: float | None = None):
         self.moves = tuple(moves)
         self.waiting = sorted(cues, key=lambda c: c[0])
         self.length = length if length is not None else max([m.end for m in self.moves] + [t for t, _ in self.waiting],
                                                             default=0.0)
         self.body, self.begin = body, begin                   # body(t) -> joints or None
+        self.enter = min([m.start for m in self.moves], default=0.0) if enter is None else enter
         self._seq = 0
 
     def poll(self, now: float) -> Observation:

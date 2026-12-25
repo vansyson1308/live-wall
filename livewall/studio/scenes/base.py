@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from livewall.studio.contract import Controls, Question
+from livewall.studio.inputs.script import Script
 from livewall.studio.paint import Frame
 
 DT = 1 / 120
@@ -38,7 +39,6 @@ class Scene:
     needs = "hands"                                           # which provider the camera has to run: hands or pose
     pages = 1
     actions: tuple[Action, ...] = ()
-    steps = {}                                                # seconds of the tour trace at which the lesson goes on
 
     def __init__(self, seed: int = 1, amount: float = 1.0, calm: bool = False):
         self.seed, self.amount, self.calm = seed, amount, calm
@@ -80,6 +80,11 @@ class Scene:
 
     def draw_page(self, frame: Frame, page: int, seconds: float) -> None:
         pass
+
+    @staticmethod
+    def rehearsal() -> Script:
+        """The trace of the tour: 15 to 20 seconds, with one question and what comes out when one thing is changed."""
+        raise NotImplementedError
 
     def facts(self) -> dict:
         """Numbers of the simulation for the tests and for `--self-test`. Not for the wall."""

@@ -119,3 +119,30 @@ def guessed(f: Frame, q: Question, answer: Answer | None, alpha: float) -> None:
 
 def pulse(seconds: float) -> float:
     return 0.72 + 0.20 * math.sin(seconds * 1.7)
+
+
+def sample(f: Frame) -> None:
+    """On the wall too, as long as a trace moves the scene and no hand does."""
+    f.text("Chuyển động mẫu", (ASPECT - 0.04, 0.968), 0.020, MIST, 0.75, "end")
+
+
+def reaching(f: Frame, setup, camera, seconds: float) -> None:
+    """The reach setup: where the hand is in the camera picture, and what is still missing."""
+    sentence(f, "Vươn tay thoải mái: sang trái, sang phải, lên cao, xuống thấp")
+    x, y, half = ASPECT / 2, 0.55, 0.30
+    f.plate((x - half * ASPECT, y - half, 2 * half * ASPECT, 2 * half), DARK, 0.45, edge=MIST, corner=0.02)
+    lack = setup.missing()
+    for name, (dx, dy) in {"trái": (-1, 0), "phải": (1, 0), "cao": (0, -1), "thấp": (0, 1)}.items():
+        far = (half * ASPECT if dx else half) - 0.075 + (0.012 * math.sin(4 * seconds) if name in lack else 0)
+        a = x + dx * far, y + dy * far
+        f.arrow(a, (a[0] + dx * 0.055, a[1] + dy * 0.055), 0.006, IVORY if name in lack else TURQUOISE,
+                0.9 if name in lack else 0.6)
+    if len(setup.u) > 1:
+        u, v = setup.u[-60:], setup.v[-60:]
+        way = [(x + (a - 0.5) * 2 * half * ASPECT, y + (b - 0.5) * 2 * half) for a, b in zip(u, v)]
+        f.line(way, 0.0020, TURQUOISE, 0.5, over=True)
+        f.ring(way[-1], 0.020, 0.0040, IVORY, over=True)
+    left = max(setup.LONG - setup.seconds, 0) / setup.LONG
+    f.plate((x - 0.25, 0.915, 0.5, 0.012), MIST, 0.25, corner=0.006)
+    if left > 0.02:
+        f.plate((x - 0.25, 0.915, 0.5 * left, 0.012), TURQUOISE, 0.8, corner=0.006)

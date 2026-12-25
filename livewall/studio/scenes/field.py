@@ -15,6 +15,7 @@ import math
 import numpy as np
 
 from livewall.studio.contract import ASPECT, Controls, Option, Question
+from livewall.studio.inputs.script import Move, Script
 from livewall.studio.paint import CORAL, F, IVORY, TURQUOISE, Backdrop, Frame, Trails, grid
 from livewall.studio.scenes.base import DT, Action, Scene
 
@@ -407,6 +408,13 @@ class Field(Scene):
             x, y = w["probe"]
             f.text("tổng = 0", (x, y + 0.105 if not w["upright"] else y + 0.012), 0.026,
                    align="middle" if not w["upright"] else "start")
+
+    @staticmethod
+    def rehearsal() -> Script:
+        first = ((0.42, 0.72), (0.50, 0.58), (0.66, 0.44), (0.60, 0.55), (0.56, 0.52), (0.56, 0.52), (0.56, 0.52))
+        second = ((1.55, 0.70), (1.36, 0.55), (1.22, 0.45), (1.20, 0.50), (1.20, 0.50), (1.20, 0.50))
+        return Script([Move(1.2, 9.6, first, ((3.4, 4.4),)), Move(4.8, 9.6, second)],
+                      [(9.0, "next"), (11.2, "choose:1"), (12.2, "next"), (15.4, "next")], 20.0)
 
     def facts(self) -> dict:
         n = self._n
