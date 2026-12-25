@@ -5,9 +5,8 @@ from livewall.studio.panel import TITLES
 from livewall.studio.scenes import ORDER
 
 WAYS = (("mouse", "Chơi thử bằng chuột trên máy này (không cần gì thêm)"),
-        ("script", "Xem chuyển động mẫu của cả bảy cảnh"),
-        ("hands", "Bàn tay thật, qua webcam nhìn về phía người chơi"),
-        ("pose", "Cả thân người, qua webcam (cảnh Gương đối xứng)"))
+        ("script", "Xem chuyển động mẫu của mọi cảnh"),
+        ("hands", "Bàn tay thật, qua webcam nhìn về phía người chơi"))
 
 
 def pick(question: str, choices, ask, say, default: int = 1) -> int:
@@ -26,17 +25,15 @@ def pick(question: str, choices, ask, say, default: int = 1) -> int:
 def ask(a, ask=input, say=print):
     """The options that were chosen, put into a; None: closed."""
     from livewall.studio import wall
-    say("LIVEWALL STUDIO: bảy bài học với ánh sáng")
+    say("LIVEWALL STUDIO: bài học với ánh sáng")
     try:
         a.input = WAYS[pick("Chơi bằng gì?", [w for _, w in WAYS], ask, say)][0]
         if a.input == "script":
-            a.tour, a.scene = True, "field"
-        elif a.input == "pose":
-            a.scene = "symmetry"
+            a.tour = True
         else:
-            a.scene = ORDER[pick("Bắt đầu từ cảnh nào? (đổi cảnh lúc nào cũng được, phím 1 đến 7)",
+            a.scene = ORDER[pick("Bắt đầu từ cảnh nào? (đổi cảnh lúc nào cũng được bằng phím số)",
                                  [TITLES[k] for k in ORDER], ask, say)]
-        if a.input in ("hands", "pose"):
+        if a.input == "hands":
             say("\nWebcam phải nhìn về phía người chơi, không nhìn vào tường. Đang đo R4 thì đừng dời webcam đó: dùng webcam "
                 "thứ hai, hoặc chơi bằng chuột")
             reply = ask("Số của webcam (Enter = 0): ").strip()

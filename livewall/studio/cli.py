@@ -18,7 +18,8 @@ def add_arguments(p) -> None:
     what.add_argument("--menu", action="store_true", help="ask for input, scene and screen, in Vietnamese")
     p.add_argument("--models-from", default=None, metavar="FOLDER", help="--prepare-models: take them from there, no network")
     p.add_argument("--models-to", default=None, metavar="FOLDER", help="--prepare-models: put a copy there too")
-    p.add_argument("--scene", choices=(*ORDER, "all"), default="field", help="where to begin; keys 1 to 7 change it (default field)")
+    p.add_argument("--scene", choices=(*ORDER, "all"), default="all",
+                   help="where to begin (all: with the first one). The number keys change it at any time")
     p.add_argument("--input", choices=INPUTS, default="mouse", help="mouse (default), script: a written trace, shown as \"Chuyển động "
                                                                     "mẫu\", hands or pose: a webcam that sees the person")
     p.add_argument("--tour", action="store_true", help="play all scenes one after the other, 15 to 20 s each. Needs --input script")

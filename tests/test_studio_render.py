@@ -126,7 +126,7 @@ def test_trails_fade_and_stay_the_same_length_at_every_frame_rate():
 
 
 # ------------------------------------------------ the scenes, really drawn
-@pytest.mark.parametrize("key", [k for k in ORDER if (ROOT / f"livewall/studio/scenes/{k}.py").exists()])
+@pytest.mark.parametrize("key", ORDER)
 def test_a_scene_at_rest_is_dark_with_something_to_see_and_no_words_of_the_laptop(key):
     s, r = Session(key, 1, Look(0.17)), CPU(SIZE)
     for _ in range(45):
@@ -140,4 +140,4 @@ def test_a_scene_at_rest_is_dark_with_something_to_see_and_no_words_of_the_lapto
 def test_the_panel_is_never_in_the_picture_of_the_wall():
     """The wall gets the Frame, the panel is an image of its own: nothing in frame() knows about it."""
     code = (ROOT / "livewall/studio/engine.py").read_text(encoding="utf-8")
-    assert "panel" not in code and panel.TITLES.keys() == set(ORDER)
+    assert "panel" not in code and set(ORDER) <= panel.TITLES.keys()

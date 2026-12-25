@@ -381,8 +381,7 @@ def test_another_scene_begins_without_the_old_hands_pins_and_pinches():
 
 # ------------------------------------------------ the tour
 def test_the_tour_plays_every_scene_and_goes_round():
-    order = [k for k in ORDER if (ROOT / f"livewall/studio/scenes/{k}.py").exists()]
-    s = Session(order[0], 1, LOW)
+    order, s = ORDER, Session(ORDER[0], 1, LOW)
     t, seen = tours.Tour(s, order), []
     for _ in range(30 * 25 * (len(order) + 1)):
         s.advance(t.source(None), 1 / 30, 0.0)
@@ -390,13 +389,11 @@ def test_the_tour_plays_every_scene_and_goes_round():
             seen.append((s.key, s.time))
         if len(seen) > len(order):
             break
-    assert [k for k, _ in seen[:len(order)]] == order and seen[len(order)][0] == order[0]
+    assert [k for k, _ in seen[:len(order)]] == list(order) and seen[len(order)][0] == order[0]
 
 
 def test_every_rehearsal_is_a_lesson_of_15_to_20_seconds():
     for key in ORDER:
-        if not (ROOT / f"livewall/studio/scenes/{key}.py").exists():
-            continue
         script = Session(key, 1, LOW).scene.rehearsal()
         said = [c for _, c in script.waiting]
         assert 15 <= script.length <= 20 and said.count("next") >= 3 and any(c.startswith("choose") for c in said), key
@@ -436,9 +433,8 @@ def test_buttons_do_not_cover_each_other_or_leave_the_window(size):
 
 def test_no_scene_takes_a_key_that_is_taken():
     for key in ORDER:
-        if (ROOT / f"livewall/studio/scenes/{key}.py").exists():
-            own = [a.key for a in Session(key, 1, LOW).scene.actions]
-            assert len(own) == len(set(own)) and not set(own) & keys.TAKEN, key
+        own = [a.key for a in Session(key, 1, LOW).scene.actions]
+        assert len(own) == len(set(own)) and not set(own) & keys.TAKEN, key
 
 
 # ------------------------------------------------ how fast

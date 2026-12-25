@@ -21,7 +21,7 @@ from livewall.studio.clock import Steps
 from livewall.studio.contract import NOTHING, SCRIPT, Answer, Controls
 from livewall.studio.hub import Hub
 from livewall.studio.paint import Frame
-from livewall.studio.scenes import ORDER, make
+from livewall.studio.scenes import make
 from livewall.studio.scenes.base import DT
 
 EXPLORE, PREDICT, EXPLAIN = "explore", "predict", "explain"
@@ -221,7 +221,3 @@ class Session:
         dawn = min((self.time - self.shown) / 0.5, 1.0)
         f.exposure = self.look.bright * dawn
         return f
-
-
-def scenes() -> tuple[str, ...]:
-    return ORDER

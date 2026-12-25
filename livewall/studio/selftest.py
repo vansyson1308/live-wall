@@ -149,7 +149,7 @@ def main(a) -> int:
         out = Path(a.out)
         out.mkdir(parents=True, exist_ok=False)
     renderer, report, bad = CPU((960, 540)), {}, 0
-    order = ORDER if a.scene == "all" or a.scene == "field" and "--scene" not in sys.argv else (a.scene,)
+    order = ORDER if a.scene == "all" else (a.scene,)
     print("LiveWall Studio, tự kiểm tra bằng chuyển động mẫu: không camera, không máy chiếu, vẽ bằng CPU")
     for key in order:
         seen, done = response(key, renderer, a.seed), lesson(key, renderer, out, a.seed)
