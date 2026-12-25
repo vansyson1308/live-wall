@@ -450,9 +450,13 @@ def test_velocity_is_that_of_livekinematics_and_near_zero_only_within_the_noise(
     trial.v[s.flight.top] = -1.26, 0.9
     s = lesson.replace(s, flight=lesson.replace(s.flight, v_mps=(-1.2, 0.8)))              # not these: only the check
     assert lesson.words(lesson.replace(s, step="told"), 0) == ("Vận tốc ngang: 1,3 m/s", "Vận tốc thẳng đứng: 0,9 m/s")
+    trial.v[s.flight.top] = -1.26, -0.9                                # as fast, but down
+    assert lesson.velocity(s) is None
     short = _trial(*_throw(30, vy=2.2, end=0.45))                      # 7 pictures up to the top: no velocity yet
     s = _shown(short)
     assert s.flight.top is not None and lesson.words(lesson.replace(s, step="told"), 0) == (lesson.NO_SPEED,)
+    why = short.v_why[s.flight.top]
+    assert why and lesson.help_lines(lesson.replace(s, phase="choose"), 0)[2] == f"NO VELOCITY AT THE TOP: {why}"
 
 
 @pytest.mark.parametrize("fps", [30, 60])

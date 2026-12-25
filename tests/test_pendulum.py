@@ -176,7 +176,7 @@ def test_a_speed_is_only_said_where_there_is_one_and_a_small_difference_is_no_an
     for v in (np.nan, 9.0):
         assert said(v, 1.94, 0.1, why=("short", None, None)) == \
             ("Chưa đủ dữ liệu", "Trái chưa rõ, Giữa 1,9 m/s, Phải gần 0")
-    assert "Trái 0,2 m/s" in said(0.21, 1.94, 0.1)[1] and "Trái gần 0" in said(0.21, 2.9, 0.1, wide=0.6, fast=2.9)[1]
+    assert "Trái 0,2 m/s" in said(0.21, 1.94, 0.1)[1] and "Trái gần 0" in said(0.27, 2.9, 0.1, wide=0.6, fast=2.9)[1]
 
 
 # ---------------------------------------------------------------- the lesson

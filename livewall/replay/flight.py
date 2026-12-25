@@ -47,10 +47,10 @@ a camera 4 m away sees the top 5 cm beside its place (median; 95 %: 14 cm).
 A velocity must agree with the motion it was measured in. The velocity that is shown is that of LiveKinematics, from the
 last pictures only. If the ball was measured 2 cm beside its place in a few of them (something in front of it, or the
 ring on it because the delay was set wrong), it is wrong by up to 1 m/s, and the part still looks like a flight. The
-parabola of the whole part hardly moves: `v_mps`, simulated never more than 0.05 m/s off. It is only the check, and is
-not shown. AGREE was chosen with simulated throws and swings without such a fault. It refuses none at 60 pictures per
-second and none of the swings up to 35 degrees. At 30 pictures per second it refuses a tenth of the throws: there the
-ball reaches its top less than 0.25 s after the hand, and what LiveKinematics has is wrong, too.
+parabola of the whole part hardly moves: `v_mps`, simulated 0.04 m/s off at most, 0.11 with a wrong delay. It is only
+the check, and is not shown. AGREE was chosen with simulated throws and swings without such a fault: it refuses no throw
+at 60 pictures per second, no swing below 35 degrees and a tenth of those above 45. At 30 pictures per second it refuses
+a tenth of the throws: their top is less than 0.25 s after the hand, and what LiveKinematics has there is wrong.
 """
 from __future__ import annotations
 
