@@ -13,7 +13,7 @@
 ## 10 phút
 5. Còn ở bước 4, bấm **V** để thử các tốc độ khác từ cùng chỗ đó. Trước mỗi lần bấm, hỏi: "Quay về hay không?"
 6. Bấm **E**: một vòng bầu dục với các dấu cách đều thời gian. Hỏi: "Chỗ nào hai dấu cách xa nhau nhất? Vì sao?"
-7. Bấm **E**: đưa tay kéo mũi tên. Cho hai em tìm tốc độ **nhỏ nhất** đủ để thoát (khoảng 1,41 lần tốc độ của vòng tròn).
+7. Bấm **E**: đưa tay kéo mũi tên. Cho hai em tìm tốc độ **nhỏ nhất** đủ để thoát (khoảng 1,41 lần tốc độ của vòng tròn). Ngay dưới mức đó hành tinh vẫn quay về, nhưng phải mất một đến vài phút, nên lớp sẽ không thấy lúc nó về.
 8. Bấm **E** để về Khám phá, bấm **N** xem Hệ Mặt Trời: Trái Đất đi 1 vòng thì Sao Hỏa đi được bao nhiêu? Đưa tay ra xa hơn: chữ cạnh tay cho biết 1 vòng ở đó mất mấy năm.
 
 **Quan sát mong đợi:** nhanh hơn một chút thì vòng tròn thành bầu dục và hành tinh vẫn quay về chỗ phóng. Từ khoảng 1,41 lần trở lên thì không quay về. Ở gần ngôi sao, hành tinh đi nhanh hơn.

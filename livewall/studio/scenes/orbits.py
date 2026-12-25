@@ -597,8 +597,9 @@ class Orbits(Scene):
             far = 0.030 + p.size
             f.text(p.name, (x + dx / r * far, y + dy / r * far + 0.013), 0.026, IVORY, come,
                    "start" if dx > 0.35 * r else "end" if dx < -0.35 * r else "middle")
-        f.plate((0.035, 0.045, 0.50, 0.260), NIGHT, 0.72 * come, corner=0.02)                    # planets and their names pass
-        f.plate((ASPECT - 0.395, 0.055, 0.360, 0.270), NIGHT, 0.72 * come, corner=0.02)          # under the tables
+        taken = [(0.035, 0.045, 0.50, 0.260), (ASPECT - 0.395, 0.055, 0.360, 0.270)]
+        for table in taken:                                   # planets and their names pass under the tables
+            f.plate(table, NIGHT, 0.72 * come, corner=0.02)
         f.text("Hệ Mặt Trời", (0.06, 0.092), 0.034, IVORY, come, "start")
         for i, words in enumerate(("Khoảng cách: đúng tỉ lệ", "Kích thước: phóng to", f"Thời gian: 1 năm = {_vi(YEAR)} giây",
                                    "Không phải vị trí hôm nay")):
@@ -613,9 +614,10 @@ class Orbits(Scene):
         for h in self.rings.values():                         # the same law at the distance of the hand
             if h.shine > 0.1 and h.r > 1.2 * HIT:
                 x, y = STAR[0] + h.at[0], STAR[1] + h.at[1]
-                at = min(max(x, 0.2), ASPECT - 0.2), y + (0.062 if y < 0.8 else -0.040)
-                f.plate((at[0] - 0.145, at[1] - 0.034, 0.290, 0.047), NIGHT, 0.80 * h.shine * come, corner=0.012)
-                f.text(f"1 vòng: {_vi((h.r / AU) ** 1.5)} năm", at, 0.028, IVORY, h.shine * come)
+                box = _free(min(max(x, 0.2), ASPECT - 0.2) - 0.145, y + (0.028 if y < 0.8 else -0.074), 0.290, 0.047, taken)
+                taken.append(box)
+                f.plate(box, NIGHT, 0.80 * h.shine * come, corner=0.012)
+                f.text(f"1 vòng: {_vi((h.r / AU) ** 1.5)} năm", (box[0] + 0.145, box[1] + 0.034), 0.028, IVORY, h.shine * come)
 
     # ------------------------------------------------ the lesson's picture
     def draw_question(self, f: Frame) -> None:
@@ -666,7 +668,7 @@ class Orbits(Scene):
         if page < 2:
             self._launch_arrows(f, w["now"], _ease(seconds / 0.7))
         if page == 1 and seconds > 1.5:
-            self._outcome(f, w["now"])
+            self._outcome(f, w["now"], 1)
         for p in w["planets"]:
             if p.end == "hit":
                 f.ring(STAR, 0.055 + 0.03 * min(p.over, 1.0), 0.0030, p.rgb, over=True)
@@ -707,17 +709,19 @@ class Orbits(Scene):
         _globes(f, [(p.place(), p.size, p.rgb, 1.0) for p in w["planets"] if not p.end], over=True)
         self._launch_arrows(f, k, 1.0)
         _globes(f, [(_on(w["place"]), 0.0125, IVORY, 1.0)], over=True)
-        self._outcome(f, k)
+        self._outcome(f, k, 2)
 
-    def _outcome(self, f: Frame, k: float) -> None:
+    def _outcome(self, f: Frame, k: float, digits: int) -> None:
         """What becomes of a planet with this speed, in words. It follows the arrow, so it is not in the sentence above."""
         w = self.lesson
-        kind = fate(*w["place"], *self.across(w["place"], max(k, 1e-6), w["sense"]))
-        word = {CIRCLE: "gần tròn", ELLIPSE: "bầu dục, còn quay về", ESCAPE: "thoát, không quay về",
+        start = *w["place"], *self.across(w["place"], max(k, 1e-6), w["sense"])
+        kind = fate(*start)
+        back = "bầu dục, còn quay về" if elements(*start)["far"] < FAR else "bầu dục, lâu mới về"
+        word = {CIRCLE: "gần tròn", ELLIPSE: back, ESCAPE: "thoát, không quay về",
                 FALL: "rơi vào ngôi sao"}[kind]
         f.plate((ASPECT / 2 - 0.42, 0.872, 0.84, 0.094), NIGHT, 0.82, corner=0.03)
         f.shape(_mark(k) if kind != CIRCLE else "circle", (ASPECT / 2 - 0.36, 0.919), 0.0135, _ink(k))
-        f.text(f"×{_vi(k, 2)}: {word}", (ASPECT / 2 - 0.31, 0.936), 0.034, IVORY, align="start")
+        f.text(f"×{_vi(k, digits)}: {word}", (ASPECT / 2 - 0.31, 0.936), 0.034, IVORY, align="start")
 
     # ------------------------------------------------ for the tour and the tests
     @staticmethod
@@ -746,6 +750,14 @@ def _vi(x: float, digits: int = 1) -> str:
     if digits == 1 and abs(x * 100 - round(x * 100)) < 1e-6 and round(x * 100) % 10:
         digits = 2
     return f"{x:.{digits}f}".replace(".", ",")
+
+
+def _free(x: float, y: float, w: float, h: float, taken) -> tuple[float, float, float, float]:
+    """A plate as near above or under its place as the ones that are there already let it."""
+    near = [q for q in taken if q[0] < x + w and x < q[0] + q[2]]
+    places = [y] + [v for q in near for v in (q[1] + q[3] + 0.008, q[1] - h - 0.008)]
+    free = [v for v in places if 0.03 <= v <= 0.97 - h and not any(q[1] < v + h and v < q[1] + q[3] for q in near)]
+    return x, min(free, key=lambda v: abs(v - y), default=y), w, h
 
 
 def _ink(k: float) -> tuple:
