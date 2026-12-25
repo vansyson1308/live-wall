@@ -1,0 +1,168 @@
+"""The windows and the OpenGL renderer. What needs a graphics context is left out where there is none (on GitHub), and runs with
+`xvfb-run` or on a real screen. No test here takes a screen: the wall is imitated."""
+import copy
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from livewall.studio import panel, selftest, window_cv
+from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
+from livewall.studio.paint import Frame
+from livewall.studio.render_cpu import CPU
+from livewall.studio.scenes import ORDER
+
+SIZE = 640, 360
+
+
+# ------------------------------------------------ the self-test judges
+def test_the_self_test_fails_when_something_is_wrong():
+    seen = {"picture": 1, "pixels": 500, "distance": 0.1}
+    done = {"states": [EXPLORE, PREDICT, EXPLAIN, EXPLORE], "pages": 4, "of": 4, "answered": True, "snapshot": ["a"], "finite": True}
+    assert selftest.judge(seen, done) == [] == selftest.judge(seen | {"distance": None}, done)
+    wrong = [(seen | {"picture": None}, done), (seen | {"picture": 3}, done), (seen | {"distance": 1.5}, done),
+             (seen, done | {"states": [EXPLORE, PREDICT, EXPLAIN]}), (seen, done | {"pages": 2}), (seen, done | {"answered": False}),
+             (seen, done | {"snapshot": []}), (seen, done | {"finite": False})]
+    assert all(len(selftest.judge(*w)) == 1 for w in wrong)
+    assert selftest._finite({"a": [1, 2.0, "x"]}) and not selftest._finite({"a": [1.0, {"b": float("nan")}]})
+
+
+# ------------------------------------------------ OpenCV
+def test_the_windows_of_opencv_come_without_its_menu(monkeypatch):
+    """With the menu of Qt a right click stops the program as long as it is open, and the wall stays lit after B."""
+    made = []
+    monkeypatch.setattr(window_cv.app, "require_gui", lambda *a: None)
+    monkeypatch.setattr(window_cv.cv2, "namedWindow", lambda name, flags: made.append((name, flags)))
+    monkeypatch.setattr(window_cv.cv2, "setWindowProperty", lambda *a: None)
+    window_cv._open("one")
+    assert made[0] == ("one", window_cv.cv2.WINDOW_NORMAL | window_cv.cv2.WINDOW_GUI_NORMAL)
+
+
+def test_no_key_is_lost_when_two_come_between_two_pictures(monkeypatch):
+    w = object.__new__(window_cv.Windows)
+    w.seen, w.wall, w.buttons, w.mouse, w.gone = {}, None, [], None, False
+    waiting = [ord("b"), 0x250000, 27]                        # the second one: an arrow, which has no letter
+    monkeypatch.setattr(window_cv.cv2, "waitKeyEx", lambda ms: waiting.pop(0) if waiting else -1)
+    monkeypatch.setattr(window_cv.hardware, "closed", lambda seen, names: False)
+    assert w.poll()[0] == ["b", "\x1b"] and w.poll()[0] == []
+
+
+@pytest.mark.parametrize("size", [(620, 350), (960, 540), (1600, 900)])
+def test_the_whole_help_is_on_its_sheet(size, monkeypatch):
+    rows = []
+    monkeypatch.setattr(panel.text, "put", lambda img, words, at, cap, rgb: rows.append((words, at[1], cap)))
+    panel.help_sheet(*size)
+    assert all(a[1] + 1.3 * a[2] < b[1] for a, b in zip(rows, rows[1:])) and rows[-1][1] < 0.98 * size[1]
+    assert "Bấm H để đóng" in rows[-1][0] and rows[-1][2] >= 5.5
+
+
+# ------------------------------------------------ OpenGL
+@pytest.fixture
+def gl():
+    moderngl = pytest.importorskip("moderngl")
+    try:
+        ctx = moderngl.create_standalone_context(require=330)
+    except Exception as e:                                    # noqa: BLE001  every driver has its own kind
+        pytest.skip(f"no OpenGL 3.3 here: {e}")
+    from livewall.studio.render_gl import GL
+    made = GL(ctx, SIZE, 1.0, 0, True)
+    yield made
+    made.release()
+    ctx.release()
+
+
+def test_both_renderers_show_the_same_thing(gl):
+    """Words and arrows in the same places: a lesson does not depend on the graphics card."""
+    s = Session(ORDER[0], 1, Look(0.17))
+    for _ in range(40):
+        s.advance(None, 1 / 60, 0.0)
+    for what in ("next", "skip"):
+        s.do(what)
+    for _ in range(120):
+        s.advance(None, 1 / 60, 0.0)
+    f, cpu, pictures = s.frame(), CPU(SIZE), []
+    f.art = []                                                # the light behind them is coarser on the processor
+    for r in (gl, cpu):
+        r.draw(copy.deepcopy(f))
+        pictures.append(r.read().astype(float))
+    a, b = (p.mean(2).reshape(36, 10, 64, 10).mean((1, 3)) for p in pictures)
+    assert np.corrcoef(a.ravel(), b.ravel())[0, 1] > 0.99 and a.max() > 40
+    gl.draw(Frame(dark=True))
+    assert gl.read().max() == 0
+
+
+# ------------------------------------------------ keys, and a wall that comes out in the wrong size
+def names():
+    g = {f"KEY_{c}": ord(c) for c in "AZ09"} | {"KEY_KP_0": 320, "KEY_KP_9": 329}
+    g |= {f"KEY_{n}": 400 + i for i, n in enumerate(("ESCAPE", "SPACE", "MINUS", "EQUAL", "KP_SUBTRACT", "KP_ADD"))}
+    return SimpleNamespace(**g, get_key_name=lambda code, scan: {ord("Q"): "a", ord("E"): "ê", ord("W"): None}.get(code, chr(code)))
+
+
+def test_a_key_is_known_by_its_place_whatever_the_keyboard_program_makes_of_it():
+    pytest.importorskip("moderngl")
+    from livewall.studio.window_gl import key_name
+    g = names()
+    assert [key_name(g, ord(c), 0) for c in "QEWB"] == ["a", "e", "w", "b"]
+    assert [key_name(g, c, 0) for c in (ord("7"), 323, 400, 401, 402, 403, 999)] == ["7", "3", "\x1b", " ", "-", "+", ""]
+
+
+class Glfw:
+    """Two screens; a window on the second one becomes `grows` times as large, as with the scale of Windows."""
+
+    def __init__(self, grows):
+        self.grows, self.hints, self.closed = grows, {}, []
+
+    def __getattr__(self, name):
+        if name.isupper():
+            return name
+        return lambda *a: None
+
+    def get_monitors(self):
+        return "laptop", "wall"
+
+    def get_primary_monitor(self):
+        return "laptop"
+
+    def get_monitor_pos(self, m):
+        return (0, 0) if m == "laptop" else (1366, 0)
+
+    def get_video_mode(self, m):
+        return SimpleNamespace(size=SimpleNamespace(width=1366 if m == "laptop" else 1280, height=768 if m == "laptop" else 720),
+                               refresh_rate=60 if m == "laptop" else 30)
+
+    def window_hint(self, hint, value):
+        self.hints[hint] = value
+
+    def create_window(self, *a):
+        return "window"
+
+    def set_window_pos(self, w, x, y):
+        self.at = x, y
+
+    def get_window_pos(self, w):
+        return self.at
+
+    def get_framebuffer_size(self, w):
+        return round(1280 * self.grows), round(720 * self.grows)
+
+    def destroy_window(self, w):
+        self.closed.append(w)
+
+
+@pytest.mark.parametrize("grows", [1.0, 1.5])
+def test_the_wall_has_exactly_the_pixels_of_its_screen_or_is_not_opened(grows, monkeypatch):
+    pytest.importorskip("moderngl")
+    from livewall.studio import window_gl
+    screen = SimpleNamespace(clear=lambda *a: None)
+    monkeypatch.setattr(window_gl.moderngl, "create_context", lambda **k: SimpleNamespace(screen=screen))
+    monkeypatch.setattr(window_gl, "_Show", lambda ctx: SimpleNamespace(release=lambda: None))
+    times = iter(range(100))
+    monkeypatch.setattr(window_gl, "time", SimpleNamespace(monotonic=lambda: next(times)))
+    w = object.__new__(window_gl.Windows)
+    w.glfw = g = Glfw(grows)
+    w.laptop, w.wall, w.wall_box, w.keys, w.lost_wall, w.why = "laptop window", None, (1366, 0, 1280, 720), [], False, ""
+    assert w.open_wall() == (grows == 1.0)
+    assert g.hints["SCALE_TO_MONITOR"] is False, "the laptop's window has it on, and a hint stays"
+    assert bool(w.wall) == (grows == 1.0) == (g.closed == []) and w.lost_wall == (grows != 1.0)
+    assert ("1920×1080" in w.why) == (grows != 1.0)
+    assert w.hertz == (30 if grows == 1.0 else 60), "the wall sets the pace while it is there"

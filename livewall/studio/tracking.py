@@ -1,0 +1,156 @@
+"""Which hand is which, from one camera picture to the next. Agent-owned (system side).
+
+    t = Tracker()
+    hands = t.update(raw, now)          raw: what the detector found in this picture, in canvas units
+
+At most two hands are followed. Each keeps its id while it is seen where it could have moved to; "left" and "right" are a
+hint only, a detector mixes them up when hands cross. A hand that is missing in one or two pictures stays at its last place
+for BRIDGE seconds of looking, marked `seen=False`: no force jumps, and no scene draws with it. After that it is gone for good: what
+comes back has a new id.
+
+Jitter is smoothed with a filter whose cut-off rises with the speed (Casiez, Roussel, Vogel 2012, "1 Euro filter"): a still
+hand stands still, a fast one is hardly delayed. Nothing is predicted for the picture; the prediction in `_match` only says
+which hand is which.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from livewall.studio.contract import Hand
+
+HANDS = 2
+BRIDGE = 0.12
+SLOWEST = 0.30                   # seconds between two pictures: a slow laptop looks seldom, the hand is still the same
+FASTEST = 6.0                    # canvas units a second: nobody moves a hand faster across the picture
+SMALL = 0.035                    # palm, share of the camera picture's height: smaller ones are people further back
+PINCH_ON, PINCH_OFF = 0.34, 0.52                              # thumb to index finger, in palms
+SETTLE_ON, SETTLE_OFF = 0.05, 0.08                            # seconds that it has to last
+
+
+@dataclass(frozen=True)
+class Raw:
+    """One hand of one picture."""
+    xy: tuple[float, float]                                   # middle of the palm, canvas units
+    tip: tuple[float, float] | None = None
+    gap: float | None = None                                  # thumb tip to index tip, in palm lengths
+    size: float = 1.0                                         # palm length, share of the picture's height
+    side: str | None = None
+    score: float = 1.0
+
+
+class OneEuro:
+    """For a point. cut: Hz at rest, rise: how much faster the filter gets per canvas unit a second."""
+
+    def __init__(self, cut: float = 1.6, rise: float = 7.0, slope: float = 2.5):
+        self.cut, self.rise, self.slope = cut, rise, slope
+        self.x = None
+        self.v = (0.0, 0.0)
+
+    def __call__(self, p, dt: float) -> tuple[float, float]:
+        if self.x is None or dt <= 0:
+            self.x = self.x or tuple(p)
+            return self.x
+        k = _share(self.slope, dt)
+        self.v = tuple(v + k * ((a - b) / dt - v) for v, a, b in zip(self.v, p, self.x))
+        k = _share(self.cut + self.rise * math.hypot(*self.v), dt)
+        self.x = tuple(b + k * (a - b) for a, b in zip(p, self.x))
+        return self.x
+
+
+def _share(cut: float, dt: float) -> float:
+    r = 2 * math.pi * cut * dt
+    return r / (r + 1)
+
+
+class _Track:
+    def __init__(self, id: int, raw: Raw, now: float):
+        self.id, self.side, self.score = id, raw.side, raw.score
+        self.palm, self.finger = OneEuro(), OneEuro()
+        self.xy = self.palm(raw.xy, 0)
+        self.tip = self.finger(raw.tip, 0) if raw.tip else None
+        self.at, self.raw_xy = now, raw.xy
+        self.pinch, self._since, self.seen = False, None, True
+
+    def take(self, raw: Raw, now: float) -> None:
+        dt = now - self.at
+        self.xy = self.palm(raw.xy, dt)
+        self.tip = self.finger(raw.tip, dt) if raw.tip else None
+        self.at, self.raw_xy, self.score, self.seen = now, raw.xy, raw.score, True
+        self.side = raw.side or self.side
+        self._pinch(raw.gap, now)
+
+    def _pinch(self, gap: float | None, now: float) -> None:
+        want = self.pinch if gap is None else gap < (PINCH_OFF if self.pinch else PINCH_ON)
+        if want == self.pinch:
+            self._since = None
+        elif self._since is None:
+            self._since = now
+        elif now - self._since >= (SETTLE_ON if want else SETTLE_OFF) - 1e-9:
+            self.pinch, self._since = want, None
+
+    def cost(self, raw: Raw, now: float) -> float | None:
+        """How badly raw fits, in canvas units; None: it cannot be the same hand."""
+        dt = min(max(now - self.at, 1e-3), 0.25)
+        if math.dist(raw.xy, self.raw_xy) > 0.06 + FASTEST * dt:
+            return None
+        guess = tuple(a + v * min(dt, 0.1) for a, v in zip(self.raw_xy, self.palm.v))
+        return math.dist(raw.xy, guess) + (0.03 if raw.side and self.side and raw.side != self.side else 0.0)
+
+    def hand(self) -> Hand:
+        return Hand(self.id, self.xy, self.palm.v if self.seen else (0.0, 0.0), self.tip, self.pinch and self.seen, self.side,
+                    score=self.score, seen=self.seen)
+
+
+class Tracker:
+    def __init__(self):
+        self.tracks: list[_Track] = []
+        self._next = 0
+        self.now = -math.inf
+
+    def update(self, raw, now: float) -> tuple[Hand, ...]:
+        """The hands after the picture of `now`. A picture that is older than the last one changes nothing."""
+        if now <= self.now:
+            return self.hands()
+        self.now = now
+        raw = [r for r in raw if r.size >= SMALL]
+        self.tracks = [t for t in self.tracks if now - t.at <= SLOWEST]                       # nobody looked for so long
+        left = self._match(raw, now)
+        self.tracks = [t for t in self.tracks if t.seen or now - t.at <= BRIDGE + 1e-9]       # looked, and not there
+        for r in sorted(left, key=lambda r: -r.size)[:HANDS - len(self.tracks)]:              # the nearest person first
+            if all(math.dist(r.xy, t.raw_xy) > 0.05 for t in self.tracks):                    # one hand found twice
+                self._next += 1
+                self.tracks.append(_Track(self._next, r, now))
+        return self.hands()
+
+    def _match(self, raw: list[Raw], now: float) -> list[Raw]:
+        """Give every track its hand, with the least cost in all; returns the hands that are left."""
+        best, cheapest = {}, math.inf
+        for pairs in _pairs(len(self.tracks), len(raw)):
+            costs = [self.tracks[i].cost(raw[j], now) for i, j in pairs]
+            if None in costs:
+                continue
+            total = sum(costs) + 10.0 * (len(self.tracks) - len(pairs))
+            if total < cheapest:
+                best, cheapest = dict(pairs), total
+        for i, t in enumerate(self.tracks):
+            if i in best:
+                t.take(raw[best[i]], now)
+            else:
+                t.seen = False
+        return [r for j, r in enumerate(raw) if j not in best.values()]
+
+    def hands(self) -> tuple[Hand, ...]:
+        return tuple(t.hand() for t in self.tracks)
+
+
+def _pairs(tracks: int, raws: int):
+    """Every way to give some of the tracks one raw hand each."""
+    if tracks == 0:
+        yield ()
+        return
+    for rest in _pairs(tracks - 1, raws):
+        yield rest
+        for j in range(raws):
+            if all(j != k for _, k in rest):
+                yield (*rest, (tracks - 1, j))

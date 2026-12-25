@@ -1,4 +1,4 @@
-"""CLI: python -m livewall {bench,demo,app,doctor,calibrate,dot-check,scale-check,g2g,compare,replay,lesson,...} ..."""
+"""CLI: python -m livewall {bench,demo,app,doctor,calibrate,dot-check,scale-check,g2g,compare,replay,lesson,studio,...} ..."""
 import argparse
 import math
 
@@ -230,6 +230,16 @@ def build_parser() -> argparse.ArgumentParser:
                     help="another question: where is a pendulum fastest, left, in the middle or right?")
     sub.add_parser("feasibility", help="reference implementations vs gate values -> reports/FEASIBILITY.md")
     sub.add_parser("protect", help="OWNER/QC ONLY: rewrite PROTECTED.sha256")
+    st = sub.add_parser("studio", help="lessons with light that follows a hand, a mouse or a written trace. No measurement; "
+                                       "it opens a camera or takes the projector only when told to")
+    parse = st.parse_known_args
+
+    def with_options(args=None, namespace=None):              # looked up when it is used: no other command loads the studio
+        from livewall.studio.cli import add_arguments
+        st.parse_known_args = parse
+        add_arguments(st)
+        return parse(args, namespace)
+    st.parse_known_args = with_options
     return ap
 
 
@@ -278,6 +288,9 @@ def main(argv=None):
     elif a.cmd == "lesson":
         from livewall.replay.lesson_main import main as lesson_main
         raise SystemExit(lesson_main(a))
+    elif a.cmd == "studio":
+        from livewall.studio.cli import main as studio_main
+        raise SystemExit(studio_main(a))
     elif a.cmd in ("calibrate", "g2g"):
         from livewall import hardware
         raise SystemExit(hardware.calibrate_main(a) if a.cmd == "calibrate" else hardware.g2g_main(a))

@@ -3,6 +3,9 @@
 Update after every merge. A fresh session reads this first and continues from "Next".
 
 ## Status (main)
+- **Round 5, Studio** (owner's order of 2026-12-25, from main 0ce45fb; work in a separate worktree). Lessons in light that follow a hand: `python -m livewall studio`, all code in `livewall/studio/`, own
+  environment `.venv-studio`. It is no measurement: no gate moves, nothing of the measuring commands is changed, its targets are not in `acceptance.yaml`. Before the first line: 67 / 0 / 0 / 3 skip-machine / 8 pending hw on seeds 0, 2000 and 1000.
+  What runs, how to start it and what was never tried (Windows, webcam, graphics card, projector, class): [STUDIO.md](STUDIO.md), section 8. To go on: the table "round 5" below and the stages in it.
 - **Round 4** (owner's campaign for the first visit, from main eef5a9b, 2026-12-24; machine: 4-core Xeon 2.1 GHz VM). At the start and at the end (3b22e2c) **67 pass / 0 fail / 0 missing** / 3 skip-machine /
   8 pending hw on seeds 0, 2000 and 1000; 66 of the 70 measured values identical, the other four are times (table: HANDOFF.md, section 8). Nothing in this round moves a gate: it makes the visit possible (commands, evidence, guide), adds the replay and the lesson, and mends rare tracking cases that no gate sees.
   **Everything is simulated. No webcam, phone, projector, ball or Windows computer was used.** What the owner can run and what is not released: HANDOFF.md, section 1.
@@ -17,6 +20,13 @@ Update after every merge. A fresh session reads this first and continues from "N
   M1–M5 passes.
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
+
+## Rounds — round 5 (Studio)
+Stages of the owner's order: 5.0 base, 5.1 `field`, 5.2 `waves` `light`, 5.3 `orbits` `shoal` `symmetry` `garden`, 5.4 live Penumbra field, load, offline, 5.5 QA and handoff.
+Smoke test of every stage: `python -m livewall studio --self-test --headless` (no window, no camera), then `python -m livewall studio --input script --tour`.
+| Date | Stage | PR | Hypothesis | Gates before → after | Result |
+|---|---|---|---|---|---|
+| 2026-12-25 | 5.0, 5.1 | #65 | One contract (time-stamped hands from mouse, trace or camera → fixed steps → a picture as data → two renderers) can carry a lesson whose question, arrows and answer come from the frozen scene (`field`) | No gate; no other command loads it | First look: reviewer CHANGES (17), qc FAIL (5 blocking), repaired: a hand that was lost for a moment pulled no more, wrong side in a sentence, a hand changed the teacher's choice, a camera that hangs froze the keys, flight that seemed to stop at force 0. Second look: reviewer CHANGES, repaired: sources that the question moves away from the hands left the old swirls behind (the lights now go over to them before the picture stands still), a hand seen again on top of its own pin pulled twice. Third look: reviewer CHANGES, repaired: a hand that slid from one choice to the next one was often not counted, two hands close together could put a source behind the words. Second qc: FAIL (3 blocking), repaired: with the processor renderer a right click opened OpenCV's own menu and stopped the program with the wall lit, K wrote its words over a question, the grain of the last page followed a pin and a pointer on its way to the buttons (the last one needed a second repair: what the class found now stays where the hand rested). Linux, no graphics card: response in the first picture after the hand; two virtual screens at 100 and 150 %, unplugged and reopened, projector left or right of the laptop, second command refused. Real hand model on a still picture played as a camera: 9 pictures/s, p95 297 ms from picture to submission, both far from the target there. Approvals and CI: in the PR |
 
 ## Rounds — round 4
 "No gate" means: 67/0/0 before and after, and every value that is not a time identical where a bench was run. The commands (E, P) are not loaded by the bench at all.

@@ -1,9 +1,11 @@
 """Draws livewall/replay/font/atlas.png and atlas.json, the letters of livewall/replay/glyphs.py. Development only.
 
     python tools/make_glyphs.py /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+    python tools/make_glyphs.py BeVietnamPro-SemiBold.ttf livewall/studio/font "Be Vietnam Pro SemiBold"
 
-Needs Pillow, which LiveWall itself does not. The font is DejaVu Sans Bold 2.37 (Debian package fonts-dejavu-core); its
-licence is beside the atlas. The entry "" is the box that the font draws for a letter it does not have.
+Needs Pillow, which LiveWall itself does not. The first font is DejaVu Sans Bold 2.37 (Debian package fonts-dejavu-core).
+The second one, for the studio, is Be Vietnam Pro from github.com/google/fonts, ofl/bevietnampro. The licence of each is
+beside its atlas. The entry "" is the box that the font draws for a letter it does not have.
 """
 import json
 import sys
@@ -21,10 +23,10 @@ SIGNS = "“”‘’–—…·×¼½²°±→"
 LETTERS = sorted({c for v in VIETNAMESE for c in (v, v.upper())} | {chr(c) for c in range(0x20, 0x7F)} | set(SIGNS))
 
 
-def main(font_file: str, out: Path) -> None:
+def main(font_file: str, out: Path, name: str = "DejaVu Sans Bold 2.37") -> None:
     font = ImageFont.truetype(font_file, EM, layout_engine=ImageFont.Layout.BASIC)
     glyphs, rows, x, y, tall = {}, [], 0, 0, 0
-    for c in ["", *LETTERS]:
+    for c in ["", *(c for c in LETTERS if _has(font, c))]:
         drawn = c or "\uffff"
         left, top, right, bottom = font.getbbox(drawn, anchor="ls")
         w, h = right - left, bottom - top
@@ -42,12 +44,18 @@ def main(font_file: str, out: Path) -> None:
     atlas.save(out / "atlas.png", optimize=True)
     cap = -glyphs["H"][5]
     lines = ",\n".join(f" {json.dumps(c, ensure_ascii=False)}: {json.dumps(g)}" for c, g in glyphs.items())
-    head = f'{{"font": "DejaVu Sans Bold 2.37", "em": {EM}, "cap": {cap}, "glyphs": {{'
+    head = f'{{"font": "{name}", "em": {EM}, "cap": {cap}, "glyphs": {{'
     (out / "atlas.json").write_text(f"{head}\n{lines}\n}}}}\n", encoding="utf-8", newline="\n")
     print(f"{len(glyphs)} glyphs, {atlas.size[0]}x{atlas.size[1]} px, {(out / 'atlas.png').stat().st_size} bytes, "
           f"{np.count_nonzero(np.asarray(atlas))} px of ink")
 
 
+def _has(font, c: str) -> bool:
+    """Not the box for a letter that is missing."""
+    box = "\uffff"
+    return c == " " or font.getlength(c) != font.getlength(box) or bytes(font.getmask(c)) != bytes(font.getmask(box))
+
+
 if __name__ == "__main__":
     main(sys.argv[1], Path(sys.argv[2]) if len(sys.argv) > 2 else
-         Path(__file__).resolve().parents[1] / "livewall" / "replay" / "font")
+         Path(__file__).resolve().parents[1] / "livewall" / "replay" / "font", *sys.argv[3:4])

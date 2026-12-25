@@ -1,0 +1,119 @@
+"""The same two windows with OpenCV, for a computer without OpenGL 3.3. Agent-owned (system side).
+
+The picture comes from render_cpu.py. Slower, coarser light, the same lessons: words and arrows are drawn at full size.
+"""
+from __future__ import annotations
+
+import os
+
+import cv2
+import numpy as np
+
+from livewall import app, hardware
+from livewall.studio.render_cpu import CPU
+
+LAPTOP, WALL = "LiveWall Studio", "LiveWall Studio: wall"
+INSTEAD = "without a window: python -m livewall studio --self-test --headless"
+
+
+def _open(name: str) -> None:
+    """A window of livewall/app.py without the menu that OpenCV with Qt opens at the right button: while that menu is there
+    nothing goes on, and the wall would stay lit after B."""
+    app.require_gui(INSTEAD)
+    app._qt_gets_all_events()                                 # before the first window, as there
+    try:
+        cv2.namedWindow(name, cv2.WINDOW_NORMAL | cv2.WINDOW_GUI_NORMAL)
+    except cv2.error:
+        pass                                                  # the next line fails too, and says what to do
+    app.open_window(name, instead=INSTEAD)
+
+
+class Windows:
+    name, why, hertz = "cpu", "", 60.0
+
+    def __init__(self, title: str, size=(1240, 680), wall=None, picture=(1280, 720), tier=None, visible: bool = True):
+        self.renderer = CPU(picture, 0.5, True)
+        self.size, self.wall_box, self.wall = size, wall, False
+        self.mouse, self.buttons, self.gone, self.lost_wall = None, [], False, False
+        self.seen, self.panel = set(), None
+        os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")                 # Linux: a window of this size, not of twice as much
+        _open(LAPTOP)
+        cv2.resizeWindow(LAPTOP, *size)
+        cv2.setMouseCallback(LAPTOP, self._pointer)
+        if wall:
+            self.open_wall()
+
+    def _pointer(self, event, x, y, flags, _param) -> None:
+        self.mouse = (x, y)                                   # OpenCV does not say when the pointer leaves
+        for e, button, down in ((cv2.EVENT_LBUTTONDOWN, "left", True), (cv2.EVENT_LBUTTONUP, "left", False),
+                                (cv2.EVENT_RBUTTONDOWN, "right", True)):
+            if event == e:
+                self.buttons.append((button, down))
+
+    def _there(self) -> bool:
+        try:
+            return tuple(self.wall_box) in hardware.displays()
+        except ValueError:
+            return False
+
+    def open_wall(self) -> bool:
+        if self.wall:
+            return True
+        if not self._there():
+            self.lost_wall = True
+            return False
+        x, y, w, h = self.wall_box
+        _open(WALL)
+        cv2.moveWindow(WALL, x + 40, y + 40)                  # full screen fills the screen it is on
+        cv2.imshow(WALL, np.zeros((h, w, 3), np.uint8))
+        cv2.waitKey(50)
+        app.set_fullscreen(WALL, True)
+        self.wall, self.lost_wall, self._checked = True, False, 0
+        return True
+
+    def close_wall(self) -> None:
+        app._close_window(WALL)
+        self.seen.discard(WALL)
+        self.wall = False
+
+    def poll(self):
+        struck = []                                           # every key that waits: on a slow computer two of them do
+        while len(struck) < 8 and (code := cv2.waitKeyEx(1)) >= 0:
+            struck.append("\x1b" if code & 0xFF == 27 else hardware.letter(code))
+        if hardware.closed(self.seen, (LAPTOP, WALL) if self.wall else (LAPTOP,)):
+            self.gone = True
+        if self.wall:
+            self._checked += 1
+            if self._checked % 30 == 0 and not self._there():
+                self.close_wall()
+                self.lost_wall = True
+        buttons, self.buttons = self.buttons, []
+        return [k for k in struck if k], self.mouse, buttons
+
+    def present(self, frame, panel, art_box, sheet=None) -> None:
+        self.renderer.draw(frame)
+        picture = self.renderer.read()
+        if panel is not None:
+            self.panel = panel.copy()
+        x, y, w, h = art_box
+        self.panel[y:y + h, x:x + w] = sheet if sheet is not None else cv2.resize(picture, (w, h), interpolation=cv2.INTER_AREA)
+        if self.gone:                                         # imshow would open a closed window again
+            return
+        cv2.imshow(LAPTOP, self.panel)
+        if self.wall:
+            _, _, ww, wh = self.wall_box
+            s = min(ww / 16, wh / 9)
+            pw, ph = round(16 * s), round(9 * s)
+            whole = np.zeros((wh, ww, 3), np.uint8)
+            left, top = (ww - pw) // 2, (wh - ph) // 2
+            whole[top:top + ph, left:left + pw] = picture if (pw, ph) == self.renderer.size else cv2.resize(
+                picture, (pw, ph), interpolation=cv2.INTER_LINEAR)
+            cv2.imshow(WALL, whole)
+
+    def set_tier(self, tier) -> None:
+        self.renderer.bloom = tier.bloom
+
+    def close(self) -> None:
+        self.close_wall()
+        app._close_window(LAPTOP)
+        self.renderer.release()
