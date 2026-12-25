@@ -250,7 +250,8 @@ def soak(a) -> dict:
         if now - marked >= a.every:
             marked = now
             n = studio.pace.numbers()
-            log.append({"minute": round((now - begin) / 60, 2), "scene": studio.session.key, "tier": studio.governor.tier + 1, "fps": n["fps"], "p95": n["p95"],
+            log.append({"minute": round((now - begin) / 60, 2), "scene": studio.session.key, "tier": studio.governor.tier + 1,
+                        "fps": n["fps"], "p95": n["p95"],
                         "pictures": studio.pace.pictures - pictures} | state(studio.windows))
             pictures = studio.pace.pictures
             if not selftest._finite(studio.session.scene.facts()):
@@ -264,7 +265,8 @@ def soak(a) -> dict:
     warm = [x for x in log if x["minute"] >= min(a.warm, a.minutes / 2)]
     t, mb = np.array([x["minute"] for x in warm]), np.array([x["MB"] for x in warm])
     slope = float(np.polyfit(t, mb, 1)[0] * 60) if len(warm) > 2 else None
-    result = {"minutes": a.minutes, "window": name, "pictures": whole, "worst gap ms": round(1000 * worst, 1), "gaps over 40 ms": late, "tiers": [x["tier"] for x in log],
+    result = {"minutes": a.minutes, "window": name, "pictures": whole, "worst gap ms": round(1000 * worst, 1), "gaps over 40 ms": late,
+              "tiers": [x["tier"] for x in log],
               "scenes seen": sorted(seen), "keys": pressed, "faults": faults, "log every s": a.every,
               "MB": {"after warm-up": warm[0]["MB"], "end": warm[-1]["MB"], "most": max(x["MB"] for x in log), "trend per hour": slope and round(slope, 1)},
               "threads": sorted({x["threads"] for x in warm}), "threads after the end": [before, threading.active_count()],
@@ -275,12 +277,14 @@ def soak(a) -> dict:
 
 
 def camera(a) -> dict:
-    """Arrival of a camera's picture -> submission of ours, with the real detector."""
+    """Every scene with the real detector: does it get the hands or the body, and how long after the camera's picture is ours
+    submitted?"""
     from livewall.studio.inputs.camera import Camera
     if (a.webcam is None) == (a.picture is None):
         raise SystemExit("camera: --picture FILE or --webcam N")
     out = {}
-    for what, key in (("hands", "field"), ("pose", "symmetry")):
+    for key in _scenes(a):
+        what = Session(key, 1, Look(0.17)).scene.needs
         if a.picture:
             source = Camera(0, what, capture=lambda i, size: _Still(a.picture)).start()
         else:
@@ -289,12 +293,22 @@ def camera(a) -> dict:
         studio.run(4.0)
         studio.pace = app.Pace()
         count = dict(source.count)
-        studio.run(a.seconds)
+        got, last = [], time.monotonic()                      # hands or joints that reached the scene, for every picture
+        end = last + a.seconds
+        while last < end and not studio.done:
+            now = time.monotonic()
+            studio.turn(now, now - last)
+            last = now
+            c = studio.session.last_controls
+            got.append(len(c.body.joints) if what == "pose" and c.body else len(c.hands))
         n = studio.pace.numbers()
+        came = {"pictures with somebody %": round(100 * float(np.mean(np.array(got) > 0)), 1), "hands or joints": float(np.median(got))}
+        if what == "pose" and studio.session.last_controls.body:
+            came["not seen"] = list(studio.session.last_controls.body.missing)
         got = {k: round((source.count[k] - count[k]) / a.seconds, 1) for k in count}
-        out[what] = n | {"per second": got, "detector ms p50 p95": [round(1000 * float(np.percentile(source.took, q)), 1) for q in (50, 95)]
+        out[key] = {"model": what} | came | n | {"per second": got, "detector ms p50 p95": [round(1000 * float(np.percentile(source.took, q)), 1) for q in (50, 95)]
                          if source.took else None, "tier": TIERS[a.tiers[-1] - 1].name}
-        print(what, out[what])
+        print(key, out[key])
         _end(studio)
     return {"clock": "wall time", "input": "a STILL PICTURE played as a webcam with 30 pictures per second" if a.picture else "a real webcam",
             "seconds": a.seconds, "what": "delay: arrival of the camera's picture -> submission of ours, ms", "result": out}
