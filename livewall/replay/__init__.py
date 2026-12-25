@@ -8,5 +8,5 @@
     check.py      may it be drawn there? Two crosses, and what the operator says
     main.py       `python -m livewall replay`: windows, keys, PNG files
 
-No camera, no tracker, no network. No other command imports this package.
+No camera, no tracker. Only udp.py sends anything, to Penumbra on this computer. No other command imports this package.
 """
