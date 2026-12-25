@@ -390,8 +390,8 @@ class BallTracker:
         return lo * D <= c.width <= hi * D
 
     def _is_part(self, c: Candidate) -> bool:
-        """Is this disc certainly less than the whole ball? Not to be told without the size of the ball
-        (`OutlineTracker`)."""
+        """Is this disc clearly smaller than the ball can look, so that its width need not be the ball's? Not to be told
+        without the size of the ball (`OutlineTracker`)."""
         return False
 
     def _whole(self, c: Candidate) -> bool:
@@ -400,9 +400,10 @@ class BallTracker:
                 and (self.sat_ball is None or c.sat >= self.sat_learned_frac * self.sat_ball))
 
     def _tells_size(self, c: Candidate) -> bool:
-        """The first whole view after a part of the ball. It may have any size a ball can have: the size of the part
-        was none, and the ball may be in front of the wall."""
-        return self.part and self._whole(c) and not self._is_part(c)
+        """The first whole view after a part of the ball. It may have any size a ball can have (`radius_range`): the
+        size of the part was none, and the ball may be in front of the wall."""
+        return (self.part and self._whole(c) and not self._is_part(c)
+                and c.width <= 2 * self.radius_range[1])
 
     def _moved_like_streak(self, c: Candidate, cands=()) -> bool:
         """An elongated blob is a ball only if it moved along its streak since the last frame: a blob of
@@ -766,10 +767,12 @@ class BallTracker:
                 return d <= near_pred
             return True
 
-        near = [c for c in cands if self._tells_size(c) and np.linalg.norm(c.centre - p) <= gate
-                and not self._stood_beside(c)]
-        if near:                       # the whole ball, not what is as small as its part was
-            return min(near, key=lambda c: np.linalg.norm(c.centre - p))
+        # the whole ball covers the place where a part of it was seen, and comes before what is as small as that part.
+        # A round thing beside it may be passing by: it has to compete like any other, and the part is still there
+        for c in cands:
+            if self._tells_size(c) and np.linalg.norm(c.centre - p) <= c.width / 2:
+                return c
+        near = []
         for c in cands:
             if np.linalg.norm(c.centre - p) > gate:
                 continue

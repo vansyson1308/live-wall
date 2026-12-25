@@ -362,19 +362,50 @@ def test_a_size_learnt_from_a_part_of_the_ball_yields_to_the_first_whole_view(ne
     assert known.r == pytest.approx(nearer * R, rel=0.05)
 
 
-@pytest.mark.parametrize("what", ["mark", "bright side"])
-def test_the_whole_ball_comes_before_a_small_thing_that_is_uncovered_with_it(what):
-    """The hand also covered a small orange mark beside the ball; or the ball is lit from the side, and only its bright
-    side was seen. Either is more like the part of the ball that was seen than the whole ball is."""
+@pytest.mark.parametrize("what, at, hole", [("mark", 150, 5), ("mark", 154, 3.5), ("bright side", 150, 5)])
+def test_the_whole_ball_comes_before_a_small_thing_that_is_uncovered_with_it(what, at, hole):
+    """The hand also covered a small orange mark beside the ball (whose middle or edge was seen); or the ball is lit from
+    the side, and only its bright side was seen. Either is more like the part that was seen than the whole ball is."""
     if what == "mark":
         img = _ball(_ball(_wall(), (150, 120)), (166, 120), r=3.5)
     else:
         img = _ball(_ball(_wall(), (150, 120), colour=(67, 111, 200)), (151, 121), r=5.3, colour=(18, 89, 230))
     tr = OutlineTracker(R)
     for i in range(12):
-        det = tr.update(_peep(img, (150, 120), 5 if i < 4 else 24), i / 60)
-        assert np.linalg.norm(det.px - (150, 120)) < (2 if i < 4 else 0.5)
+        det = tr.update(_peep(img, (at, 120), hole if i < 4 else 24), i / 60)
+        assert np.linalg.norm(det.px - (at if i < 4 else 150, 120)) < (2 if i < 4 else 0.5)
     assert tr.r == pytest.approx(R, rel=0.05)
+
+
+@pytest.mark.parametrize("what", ["part", "too large a radius"])
+def test_a_larger_round_thing_that_passes_is_not_the_whole_ball(what):
+    """The whole ball covers the place where its part was seen. Until the hand opens its part is still there. The same if
+    the radius on the wall is too large (a poor calibration): then the ball itself counts as a part."""
+    tr, ball = OutlineTracker(R if what == "part" else 1.4 * R), _ball(_wall(), (150, 120))
+    held = _peep(ball, (150, 120), 4) if what == "part" else ball
+    for i in range(50):
+        det = tr.update(_ball((held if i < 45 else ball).copy(), (9 * i, 140), r=1.5 * R), i / 60)
+        assert det is not None and np.linalg.norm(det.px - (150, 120)) < 2
+        assert tr.part == (i < 45 or what != "part")
+
+
+def test_a_ball_let_go_from_a_hand_is_followed_beside_the_place_of_its_part():
+    """The hand opens and the ball is a radius and a half further on: nothing else explains the track."""
+    tr = OutlineTracker(R)
+    for i in range(12):
+        c = (150 + 11 * max(i - 3, 0), 120)
+        det = tr.update(_peep(_ball(_wall(), c), c, 4) if i < 4 else _ball(_wall(), c), i / 60)
+        assert det is not None and np.linalg.norm(det.px - c) < 2
+
+
+def test_a_thing_larger_than_any_ball_is_not_the_whole_ball():
+    """A basketball is carried in front of the hand that holds the ball. The ball comes back elsewhere."""
+    ball, tr = _ball(_wall(), (60, 120)), OutlineTracker(R)
+    big = _ball(_wall(), (70, 125), r=tr.radius_range[1] + 5)
+    for i in range(50):
+        det = tr.update(_peep(ball, (60, 120), 4) if i < 8 else big if i < 20 else _ball(big.copy(), (260, 60)), i / 60)
+        assert (det is None) == (i in range(8, 20)) and tr.r < 1.1 * R
+    assert np.linalg.norm(det.px - (260, 60)) < 2
 
 
 def test_a_part_is_still_known_as_a_part_after_the_track_is_lost():
