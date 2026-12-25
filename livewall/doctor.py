@@ -365,8 +365,8 @@ def camera(a, seen):
         bad = f"sent only {n} pictures in {LIMIT_S} s", broken
     elif same == len(t) - 1:
         bad = (f"sends a picture that never changes: {same} of {same} are the same as the one before",
-               "it is a virtual camera, its lens is covered, or another program has it: take the cover off, close "
-               "other programs, or try another number: --webcam 0, 1 or 2")
+               "it is a virtual camera, its lens is covered, the room is all dark, or another program has it: take the "
+               "cover off, close other programs, or try another number: --webcam 0, 1 or 2")
     if bad:
         yield result("camera", FAILED, f"{name} ({backend}) {bad[0]}", bad[1], webcam=a.webcam, backend=backend,
                      pictures=n)
@@ -546,16 +546,17 @@ def operator(a, seen):
 
 
 # ---------------------------------------------------------------- the report
-CHECKS = (                    # in this order: what is looked at, whether that needs a cv2 that works, who asks for it
+CHECKS = (                    # in this order: what is looked at, whether that needs a cv2 that works, its options
     (python, False, None), (packages, False, None), (opencv, False, None), (window, True, None), (folder, False, None),
-    (screens, True, "display"), (camera, True, "webcam"), (calibration, True, "calib"), (operator, True, "show"))
+    (screens, True, "display display_pos"), (camera, True, "webcam"), (calibration, True, "calib"),
+    (operator, True, "show"))
 
 
 def examine(a) -> list[dict]:
     """All lines of the report. A check that breaks off leaves the others alone. What it looked for is unknown, but if
     it was asked for, the visit would stop there."""
     out, seen = [], {}
-    for check, needs_cv2, option in CHECKS:
+    for check, needs_cv2, options in CHECKS:
         name = check.__name__
         if needs_cv2 and not seen.get("cv2"):
             out.append(result(name, UNAVAILABLE, "not known: this needs an OpenCV that works",
@@ -565,7 +566,8 @@ def examine(a) -> list[dict]:
             for r in check(a, seen):
                 out.append(r)
         except Exception as e:
-            asked = option and getattr(a, option) not in (None, False)
+            given = [getattr(a, o) for o in (options or "").split()]
+            asked = any(x is not None and x is not False for x in given)        # number 0 is a number
             out.append(result(name, FAILED if asked else UNAVAILABLE, f"this check broke off ({type(e).__name__}: {e})",
                               "send this line to whoever looks after the program"))
     known = [Path.cwd(), Path.home(), sys.prefix, sys.base_prefix, *([Path(a.calib).parent] if a.calib else [])]

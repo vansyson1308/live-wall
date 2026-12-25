@@ -208,12 +208,14 @@ def test_options_that_make_no_sense(ready, capsys, args, why):
 def test_a_check_that_breaks_off_leaves_the_others_alone(ready, run):
     """It failed if it was asked for: the visit would stop there. Else nobody knows."""
     ready.setattr(hardware, "displays", lambda: 1 / 0)
-    for args, status in ((), "unavailable"), (("--display", 1), "failed"):
+    for args, status in (((), "unavailable"), (("--display", 1), "failed"), (("--display", 0), "failed"),
+                         (("--display-pos", "1920,0"), "failed")):
         found = run(*args)
         assert found["screens"]["status"] == status and "ZeroDivisionError" in found["screens"]["found"]
         assert found["camera"] and found["operator"]
-    cam = _camera(ready, [1 / 60] * 100 + [RuntimeError("boom")] * 2)
-    assert run("--webcam", 1)["camera"]["status"] == "failed" and cam.released == 1
+    for number in 1, 0:
+        cam = _camera(ready, [1 / 60] * 100 + [RuntimeError("boom")] * 2)
+        assert run("--webcam", number)["camera"]["status"] == "failed" and cam.released == 1
 
 
 def test_the_whole_is_not_ok_while_something_is_not_known(ready, run, capsys):
@@ -494,7 +496,7 @@ def test_a_picture_that_never_changes_is_no_camera(ready, run, tmp_path):
     found = run("--webcam", 1, "--calib", _room(tmp_path))
     r = found["camera"]
     assert r["status"] == "failed" and "never changes: 299 of 299" in r["found"] and cam.released == 1
-    for word in ("virtual camera", "cover", "another program", "another number: --webcam 0, 1 or 2"):
+    for word in ("virtual camera", "cover", "dark", "another program", "another number: --webcam 0, 1 or 2"):
         assert word in r["action"]
     assert "light" not in r["action"] and "no picture from the camera" in found["calibration and camera"]["found"]
 
