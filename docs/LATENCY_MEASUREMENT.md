@@ -194,7 +194,7 @@ press 21 at 13.88 s (camera frame 966): ok
 …
 saved presses.json
 give it to `g2g --video` with --log
-2181 frames | software ms p50 0.8 p95 1.1 | camera 640x360 at 60.0 fps, longest gap 17 ms | 50 presses answered, not to be counted: 20 | no tracker runs in this mode: its time per frame is not in this latency | no video kept
+2181 frames | software ms p50 0.8 p95 1.1 max …, NOT the latency (g2g --video measures that) | camera 640x360 at 60.0 fps, longest gap 17 ms | 50 presses answered, not to be counted: 20 | no tracker runs in this mode: its time per frame is not in this latency | no video kept
 ```
 `g2g --video` with `--presses 50 --log presses.json --out latency.json`:
 ```
@@ -300,7 +300,9 @@ short. The tool then says that a press got no answer or was double. Do not judge
 | `there is no file …`, `cannot write …: there is no folder …` | correct the path |
 | `… is there already and is not overwritten` | give another name. The old file may belong to another film. If it is `….manifest.json`, its file was moved or deleted |
 | `… is left from a session that did not end` | its presses are in there. Give `--log` another name |
-| `the visit … has no calibration yet` | `calibrate --run last` first |
+| `the projector is in use by …` | another LiveWall command shows something there, and it would be in the film. End that one: the message names it |
+| `the visit … has no calibration yet` | `calibrate --run last` first. If an earlier visit is named: use it only if camera and projector were not moved since |
+| `somebody renamed the newest visit` | `--run last` knows a folder only by the name that the program gave it. Give the one in the message with `--run "runs/…"` |
 
 ### The app during the test (window "LiveWall camera")
 The second line says `ready for a press`, `wait`, `the LED is on` or `not ready: …` with the reason. The third line,

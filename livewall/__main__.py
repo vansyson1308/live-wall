@@ -1,4 +1,4 @@
-"""CLI: python -m livewall {bench,demo,app,calibrate,scale-check,g2g,feasibility,protect} ..."""
+"""CLI: python -m livewall {bench,demo,app,doctor,calibrate,dot-check,scale-check,g2g,compare,replay,lesson,...} ..."""
 import argparse
 import math
 
@@ -11,6 +11,13 @@ SHEETS = (                             # in the help and at the start of `scale-
     "plain white A4, 4 or more, flat on the wall, one near each tape mark, half of them lying and half upright. Bare "
     "paper: no sleeve or frame, tape only at the corners, nothing printed near the edges. The edges of the paper are "
     "measured, and what covers them is measured with them.")
+
+FILMING = (                            # in the help and at the start of `compare`
+    "on a tripod, within 10 cm of the webcam: the two see a ball in front of the wall against different places of it, 0.3 cm "
+    "apart at 10 cm, 1.7 cm at 50 cm. 240 fps, all four tape marks in the picture, the original file. In every film the ball "
+    "must turn back or fly, best from rest: held still, then let go. Before a throw or a roll wave it to and fro by hand for "
+    "three or four seconds. Start the app before the film and stop it after, and in every log make the computer very busy "
+    "once, for a second, before the film begins")
 
 
 def _numbers(n: int, kind=float, least=None, each=None):
@@ -39,9 +46,9 @@ def _projector_screen(p) -> None:
                         "--display-pos=-1280,0 for one on the left")
 
 
-def _camera_size(p) -> None:
-    p.add_argument("--width", type=int, default=None, help="requested webcam width, px (default 1280)")
-    p.add_argument("--height", type=int, default=None, help="requested webcam height, px (default 720)")
+def _camera_size(p, default=("1280", "720")) -> None:
+    p.add_argument("--width", type=int, default=None, help=f"requested webcam width, px (default {default[0]})")
+    p.add_argument("--height", type=int, default=None, help=f"requested webcam height, px (default {default[1]})")
 
 
 def _run_folder(p) -> None:
@@ -126,6 +133,15 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--marks-px", type=_numbers(8), default=None, metavar="U,V,...",
                    help="camera pixels of the marks instead of clicks: bottom left, bottom right, top right, top left")
     c.add_argument("--settle-ms", type=float, default=400.0, help="wait after each pattern (default 400)")
+    d = sub.add_parser("dot-check", help="does light still land where the calibration says? With dots it did not use")
+    d.add_argument("--calib", default=None, metavar="ROOM.JSON",
+                   help="file written by `calibrate`; it is not changed (default with --run: the last one of the visit)")
+    d.add_argument("--out", default=None, metavar="JSON", help="write all distances to this new file")
+    _run_folder(d)
+    d.add_argument("--webcam", type=int, default=None, metavar="INDEX", help="camera index (default: as calibrated)")
+    _projector_screen(d)
+    _camera_size(d, ("as calibrated",) * 2)
+    d.add_argument("--settle-ms", type=float, default=400.0, help="wait after each dot (default 400)")
     k = sub.add_parser("scale-check", help="are the metres of a calibration right? Compare them with A4 sheets",
                        epilog="Sheets: " + SHEETS)
     k.set_defaults(sheets=SHEETS)
@@ -154,17 +170,43 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--out", default=None, metavar="JSON",
                    help="also write the verdict, with its reasons and all numbers, to this new file")
     _run_folder(g)
+    v = sub.add_parser("compare", help="is the ball where the position log says? Clicks in a slow-motion film against the "
+                       "log of `app --projector --log-positions` (AC-6.4)", epilog="Phone: " + FILMING)
+    v.set_defaults(filming=FILMING)
+    v.add_argument("--video", required=True, metavar="FILM", help="the phone's original film, 240 fps, under a minute")
+    v.add_argument("--log", required=True, metavar="CSV", help="file of --log-positions, one start of the app for one film. It is "
+                                                               "read only after the clicks are sealed")
+    v.add_argument("--calib", required=True, metavar="ROOM.JSON", help="the calibration that the log was made with")
+    v.add_argument("--clicks", default=None, metavar="JSON",
+                   help="file for the sealed clicks (default: FILM.clicks.json). If it is there, nothing is clicked again and no "
+                        "window opens")
+    v.add_argument("--out", default=None, metavar="JSON", help="new file for the report (default: FILM.CSV.compare.json)")
+    v.add_argument("--capture-fps", type=float, default=None,
+                   help="rate the phone filmed at, if the file is slowed down and does not say it")
     r = sub.add_parser("replay", help="show a recorded throw again, slowly, as a diagram: no camera, no network")
     r.add_argument("--log", default=None, metavar="CSV", help="file of `app --projector --log-positions`")
     r.add_argument("--calib", default=None, metavar="ROOM.JSON", help="the calibration that the log was made with")
     r.add_argument("--example", action="store_true", help="instead of --log and --calib: a synthetic throw")
     r.add_argument("--speed", type=float, default=0.25, help="1: as fast as the throw (default 0.25; keys 1 and 4)")
-    r.add_argument("--renderer", choices=("native",), default="native", help="what draws the picture")
+    r.add_argument("--renderer", choices=("native", "penumbra"), default="native",
+                   help="penumbra: also send it to a Penumbra project on this computer, which draws the picture for the "
+                        "class (integrations/penumbra/README.md)")
+    r.add_argument("--port", type=int, default=None, help="UDP port of the Penumbra project (default 7000)")
     r.add_argument("--display", type=int, default=None, metavar="N",
                    help="also show it on the projector, screen N, after a question: 0 is the main screen, 1 the next one "
                         "(default: only a window on this screen)")
     r.add_argument("--display-pos", type=_numbers(2, int), default=None, metavar="X,Y",
                    help="instead of --display: top-left corner of the projector's screen on the desktop")
+    r.add_argument("--on-wall", type=_numbers(4), default=None, metavar="X1,Y1,X2,Y2",
+                   help="with --display: draw the path at its real place on the wall, not as a diagram. First two "
+                        "crosses are shown, and you say whether they are on the tape marks that you measured at these "
+                        "places, in metres from the bottom left mark. Take points that the calibration did not use, "
+                        "far apart: the middles of the left and the right side, 0,0.75,3,0.75 (with a negative first "
+                        "number write --on-wall=-0.2,0.75,3.2,0.75). The crosses do not show a projector that was "
+                        "moved and aimed back at them (simulated: moved by 10 cm, a throw up to 4 cm off, by 30 cm, "
+                        "8 cm), nor a webcam that was moved before the throw. Never while something is measured")
+    r.add_argument("--run", default=None, metavar="FOLDER",
+                   help="--on-wall: keep the two answers in the folder of this visit; last: the newest visit in runs/")
     r.add_argument("--show-marker", action="store_true",
                    help="for a fault: also show where the live marker was put. It is a prediction, no measurement")
     r.add_argument("--png", default=None, metavar="FOLDER", help="write pictures there instead of opening a window")
@@ -220,9 +262,15 @@ def main(argv=None):
         else:
             from livewall.app import cli_main
         raise SystemExit(cli_main(a))
+    elif a.cmd == "dot-check":
+        from livewall import dotcheck
+        raise SystemExit(dotcheck.main(a))
     elif a.cmd == "scale-check":
         from livewall import scalecheck
         raise SystemExit(scalecheck.main(a))
+    elif a.cmd == "compare":
+        from livewall.compare import command
+        raise SystemExit(command.main(a))
     elif a.cmd == "replay":
         from livewall.replay.main import main as replay_main
         raise SystemExit(replay_main(a))

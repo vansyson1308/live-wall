@@ -142,6 +142,7 @@ class Throws:
         if s.kept is not None:                                # the recording failed: once more with the same guess
             return s
         self.visit.trial = evidence.new_id()
+        self.visit.begin()                                    # --run new: the guess is its first file, before the camera
         name = self.visit.name(None, "guess")
         who = {"session": self.visit.session, "trial": self.visit.trial}
         if problem := hardware.save(name, guess_file(s.target, who, self.calib)):
