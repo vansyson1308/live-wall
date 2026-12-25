@@ -1,6 +1,4 @@
 """For all tests."""
-import tempfile
-
 import pytest
 
 
@@ -10,6 +8,6 @@ def a_projector_of_our_own(tmp_path_factory):
     another test run on this computer, there, and must not hold it against them."""
     folder = str(tmp_path_factory.mktemp("temp"))
     with pytest.MonkeyPatch.context() as m:
-        m.setattr(tempfile, "tempdir", folder)
-        m.setenv("TMPDIR", folder)
+        for name in ("TMPDIR", "TMP"):                        # TMP on Windows
+            m.setenv(name, folder)
         yield

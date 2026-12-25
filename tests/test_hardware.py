@@ -1199,6 +1199,25 @@ def test_the_key_n_loses_no_press(monkeypatch, tmp_path, capsys, n_at, before, a
     assert f"; {before} presses from before the key n are in it and are not used" in why
 
 
+@pytest.mark.parametrize("hand_until, odd", [(None, ()), (75, ()), (100, ()), (None, (64, 65))])
+def test_n_during_a_press_costs_no_later_one(monkeypatch, hand_until, odd):
+    """A hand at the LED from when it goes off until the next press: no picture in between can be judged. Or pictures
+    that cannot be used in the middle of the press: its end is not one more press, with the key or without."""
+    def presses(key_at):
+        view = hardware.G2GView((400, 200, 40, 40))
+        for i in range(170):
+            f = _still()
+            if hand_until and 70 <= i < hand_until:
+                f[150:300, 380:398], f[205:215, 402:438] = 30, 25
+            if any(s <= i < s + 10 for s in (60, 100, 140)):
+                f[214:228, 412:428] = 250
+            view.step(i / 60, f[:500] if i in odd else f)
+            if i == key_at:
+                view.key("n")
+        return [len(p) for p in view.before_n], len(view.presses)
+    assert presses(62) == ([1], 2) and presses(None) == ([], 3)
+
+
 KILLED = """
 import os, sys
 import numpy as np
@@ -2011,6 +2030,7 @@ def test_a_mistake_in_the_command_leaves_no_empty_visit(visit, room_file, capsys
     first, taken = visit.folder(), visit.root / "taken.json"
     taken.write_text("{}")
     px, room = ["--marks-px", "100,500,800,500,800,100,100,100"], str(room_file)
+    cv2.imwrite(str(visit.root / "wall.png"), _still())
     capsys.readouterr()
     for args, why in ((["calibrate", *px, "--marks-m", "3,0"], "--marks-m needs"),
                       (["calibrate", "--marks-px", "1,2,3,4,5,6,7,8"], "marks"),
@@ -2024,9 +2044,22 @@ def test_a_mistake_in_the_command_leaves_no_empty_visit(visit, room_file, capsys
                       (["dot-check"], "a new visit has no calibration yet"),
                       (["dot-check", "--calib", room, "--out", "taken.json"], "is there already"),
                       (["scale-check", "--calib", room, "--image", "none.png"], "cannot read the picture"),
-                      (["g2g", "--video", "none.mp4"], "there is no file")):
+                      (["g2g", "--video", "none.mp4"], "there is no file"),
+                      (["calibrate", *px, "--display", "7"], "Is the projector on, and set to"),
+                      (["app", "--g2g", "--led-roi", "1,1,9,9", "--display", "7"], "Is the projector on, and set to")):
         assert _run(*args, "--run", "new") == 2 and why in capsys.readouterr().err, args
         assert list((visit.root / "runs").iterdir()) == [first], args
+    assert _run("calibrate", "--marks-px", "100,2500,800,2500,800,100,100,100", "--run", "new") == 1
+    assert "outside the camera's picture" in capsys.readouterr().err
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(Room, "isOpened", lambda self: False)
+        for args in (["calibrate", *px], ["app", "--g2g", "--led-roi", "1,1,9,9"], ["scale-check", "--calib", room]):
+            assert _run(*args, "--run", "new") == 2 and "cannot open webcam" in capsys.readouterr().err, args
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(app, "gui_problem", lambda *a, **k: "no windows here")
+        for args in (["calibrate", *px], ["app", "--g2g"], ["g2g", "--video", str(taken)],
+                     ["scale-check", "--calib", room, "--image", str(visit.root / "wall.png")]):
+            assert _run(*args, "--run", "new") == 2 and "no windows here" in capsys.readouterr().err, args
     with projector_lock.hold("replay"):
         assert visit.calibrate("new") == visit.g2g("--run", "new") == 2
     assert list((visit.root / "runs").iterdir()) == [first] and visit.projector("--run", "last") == 0
@@ -2047,17 +2080,20 @@ def test_an_empty_visit_names_the_one_before_that_has_a_calibration(visit, capsy
     assert "has one" not in capsys.readouterr().err
 
 
-def test_a_visit_that_somebody_renamed_is_not_passed_over_without_a_word(visit, capsys):
+@pytest.mark.parametrize("name", ["{} class 5A", "class 5A"])
+def test_a_visit_that_somebody_renamed_is_not_passed_over_without_a_word(visit, capsys, name):
+    """With another name altogether, the manifests in it say when it was."""
     assert visit.calibrate("new") == 0
-    old = visit.folder()
-    old.rename(old.with_name(old.name + " class 5A"))
+    old, name = visit.folder(), name.format(visit.folder().name)
+    old.rename(old.with_name(name))
     capsys.readouterr()
     assert visit.projector("--run", "last") == 2
     out, err = capsys.readouterr()
-    assert f"so `last` does not find it: --run \"runs/{old.name} class 5A\"" in out and "there is no visit" in err
+    assert f"so `last` does not find it: --run \"runs/{name}\"" in out and "there is no visit" in err
+    (visit.root / "runs" / "photos").mkdir()                                                   # no visit at all
     (visit.root / "runs" / "20200101T080000-aaaaaa").mkdir()                                   # an older one is there
     assert visit.projector("--run", "last") == 2 and "class 5A" in capsys.readouterr().out
-    assert visit.projector("--run", f"runs/{old.name} class 5A") == 0
+    assert visit.projector("--run", f"runs/{name}") == 0
     (visit.root / "runs" / "20990101T080000-aaaaaa").mkdir()                                   # and now a newer one
     (visit.root / "runs" / "20990101T080000-aaaaaa - Copy").mkdir()
     capsys.readouterr()
@@ -2186,7 +2222,7 @@ def test_a_command_that_shows_nothing_there_needs_no_projector(commands, monkeyp
 @pytest.mark.parametrize("fails", ["no folder", "full disk", "no locks", "not given back"])
 def test_a_lock_that_fails_costs_no_measurement(commands, tmp_path, monkeypatch, capsys, fails):
     if fails == "no folder":
-        monkeypatch.setattr(projector_lock.tempfile, "gettempdir", lambda: str(tmp_path / "gone"))
+        monkeypatch.setattr(projector_lock, "path", lambda: tmp_path / "gone" / "x.lock")
     elif fails == "no locks":
         monkeypatch.setattr(projector_lock, "_lock", lambda fd: (_ for _ in ()).throw(ValueError("no locks here")))
     else:
@@ -2200,7 +2236,8 @@ def test_a_lock_that_fails_costs_no_measurement(commands, tmp_path, monkeypatch,
     room, code = commands["app --projector"]()
     out = capsys.readouterr().out
     assert code == 0 and room.i == 60 and len(_rows(tmp_path / "p.csv")) == 60
-    assert ("WARNING: the projector is not kept for this command" in out) is (fails != "not given back")
+    assert ("WARNING: the projector is not kept for this command" in out) is (fails in ("no folder", "no locks"))
+    assert ("Another LiveWall command may have the projector already" in out) is (fails in ("no folder", "no locks"))
     monkeypatch.undo()
     with projector_lock.hold("replay"):                                 # and it is not locked for ever
         pass

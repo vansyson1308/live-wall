@@ -16,14 +16,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture(autouse=True)
 def folder(monkeypatch, tmp_path):
-    monkeypatch.setattr(projector_lock.tempfile, "gettempdir", lambda: str(tmp_path))
+    for name in ("TMPDIR", "TMP"):                                     # TMP on Windows
+        monkeypatch.setenv(name, str(tmp_path))
 
 
 def _other(tmp_path):
     """Another process that has the projector."""
-    code = ("import sys, time; from livewall import projector_lock as p; p.tempfile.gettempdir = lambda: sys.argv[1]\n"
+    code = ("import time; from livewall import projector_lock as p\n"
             "with p.hold('app --projector'):\n    print('has it', flush=True); time.sleep(60)")
-    other = subprocess.Popen([sys.executable, "-c", code, str(tmp_path)], stdout=subprocess.PIPE, text=True, cwd=ROOT)
+    other = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, cwd=ROOT,
+                             env={**os.environ, "TMPDIR": str(tmp_path), "TMP": str(tmp_path)})
     assert other.stdout.readline() == "has it\n"
     return other
 
@@ -106,8 +108,45 @@ def test_a_link_with_its_name_is_not_written_through(tmp_path):
     assert mine.read_text() == "years of work"
 
 
-def test_a_folder_that_is_not_there_is_an_error_and_no_free_projector(monkeypatch, tmp_path):
-    monkeypatch.setattr(projector_lock.tempfile, "gettempdir", lambda: str(tmp_path / "gone"))
+@pytest.mark.parametrize("system, env, place", [
+    ("posix", {}, "/tmp"), ("posix", {"TMPDIR": "/gone", "TMP": "/t"}, "/gone"), ("posix", {"TMPDIR": ""}, "/tmp"),
+    ("nt", {"TMP": "/gone", "TEMP": "/temp", "LOCALAPPDATA": "/me"}, "/gone"),
+    ("nt", {"TEMP": "/temp", "LOCALAPPDATA": "/me"}, "/temp"), ("nt", {"LOCALAPPDATA": "/me"}, "/me/Temp"),
+    ("nt", {}, None)])
+def test_the_place_is_one_and_does_not_depend_on_what_can_be_written(monkeypatch, system, env, place):
+    monkeypatch.setattr(projector_lock, "os", SimpleNamespace(**{**vars(os), "name": system, "environ": env}))
+    if place is None:
+        with pytest.raises(ValueError, match="cannot find out whether the projector is in use: there is no temp"):
+            projector_lock.path()
+    else:
+        assert projector_lock.path().parent == Path(place)
+
+
+def test_a_folder_that_cannot_be_used_is_an_error_and_no_free_projector(monkeypatch, tmp_path):
+    """tempfile.gettempdir() would go on to /var/tmp or the current folder, where nobody has the projector."""
+    monkeypatch.chdir(tmp_path)
+    for name in ("TMPDIR", "TMP"):
+        monkeypatch.setenv(name, str(tmp_path / "gone"))
     with pytest.raises(ValueError, match="cannot find out whether the projector is in use"):
         with hold("replay"):
             pass
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("first", ["before", "after"])
+def test_a_full_disk_does_not_give_the_projector_to_two(monkeypatch, tmp_path, first):
+    """The first command came before the disk was full, or after: the lock needs no room, only the name in it does."""
+    write, full = os.write, first == "after"
+
+    def no_room(fd, data):
+        if full and data:
+            raise OSError(28, "No space left on device")
+        return write(fd, data)
+    monkeypatch.setattr(projector_lock.os, "write", no_room)
+    with hold("app --projector"):
+        full = True
+        with pytest.raises(Busy, match="app --projector" if first == "before" else "another LiveWall command"):
+            with hold("replay"):
+                pass
+    with hold("replay"):
+        pass

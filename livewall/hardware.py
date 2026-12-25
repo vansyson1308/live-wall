@@ -435,7 +435,7 @@ def unfinished(log) -> Path:
 
 class Visit:
     """The names of the files of one command (--run: numbered in the folder of the visit) and their manifests. A command
-    asks for the names, checks what it can, and calls `begin` right before its first window or camera."""
+    asks for the names, checks what it can, opens its windows and the camera, and calls `begin` before the work."""
 
     def __init__(self, run: str | None):
         self.folder, self.trial, self.started = None, evidence.new_id(), evidence.utc()
@@ -449,41 +449,42 @@ class Visit:
             self.folder = Path(run)
             if not self.folder.is_dir():
                 raise ValueError(f"there is no folder {run}: `--run new` makes one in runs")
-        self.session = self._session()
+        self.session = self.folder and self._id(self.folder) or evidence.new_id()      # never a name somebody gave
 
     def _last(self) -> tuple[Path, list[Path]]:
         """The newest visit, also if it is empty because its first command was refused, and those before it. One that
-        somebody renamed ("<id> class 5A") is passed over, and that is said if it is the newest."""
+        somebody renamed ("<id> class 5A", "class 5A") is passed over, and that is said if it is the newest."""
         n = len(self.trial)
-        found = sorted(p for p in Path("runs").glob("*") if evidence.is_id(p.name[:n]) and p.is_dir())      # by time
-        ours = [p for p in found if evidence.is_id(p.name)]
-        if found and (not ours or found[-1].name[:n] > ours[-1].name):
-            print(f"WARNING: somebody renamed the newest visit, so `last` does not find it: --run \"{found[-1]}\"")
+        found = sorted((p.name[:n] if evidence.is_id(p.name[:n]) else self._id(p) or "", p)
+                       for p in Path("runs").glob("*") if p.is_dir())                                       # by time
+        ours = [p for _, p in found if evidence.is_id(p.name)]
+        if found and found[-1][0] > (ours[-1].name if ours else ""):
+            print(f"WARNING: somebody renamed the newest visit, so `last` does not find it: --run \"{found[-1][1]}\"")
         if not ours:
             raise ValueError("there is no visit in the folder runs: begin with `calibrate --run new`")
         return ours[-1], ours[:-1]
 
     def begin(self) -> None:
-        """Make the folder of --run new. Not earlier: a mistake in the command would leave an empty visit, and that is
-        `last` then. Not later: after a calibration that was refused, `last` must not be the visit of yesterday."""
+        """Make the folder of --run new. Not earlier: a mistake in the command, or a projector that is off, would leave
+        an empty visit, and that is `last` then. Not later: after a calibration that was refused, `last` must not be
+        the visit of yesterday."""
         if self._new:
             self.folder.mkdir(parents=True)
             self._new = False
             print(f"the files of this visit are in {self.folder}: go on with --run last")
 
-    def _session(self) -> str:
-        """The name of the folder if it is an id. A name that somebody gave stays out of the manifests: then the id in
-        those that are there, or a new one."""
-        if self.folder:
-            if evidence.is_id(name := self.folder.resolve().name):
-                return name
-            for p in sorted(self.folder.glob("*.manifest.json")):
-                try:
-                    if evidence.is_id(session := json.loads(p.read_text(encoding="utf-8"))["session"]):
-                        return session
-                except (OSError, ValueError, KeyError, TypeError):
-                    pass
-        return evidence.new_id()
+    @staticmethod
+    def _id(folder: Path) -> str | None:
+        """The id of a visit: the name of its folder, or if somebody gave it another one, that in its manifests."""
+        if evidence.is_id(name := folder.resolve().name):
+            return name
+        for p in sorted(folder.glob("*.manifest.json")):
+            try:
+                if evidence.is_id(session := json.loads(p.read_text(encoding="utf-8"))["session"]):
+                    return session
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        return None
 
     def _numbers(self, stem: str) -> list[int]:
         """The numbers in use, also by what is left of a file: presses2.unfinished.json, presses3.json.manifest.json."""
@@ -573,7 +574,6 @@ def calibrate_main(a) -> int:
             raise ValueError("--marks-m needs a width and a height in metres")
         if a.marks_px is not None and (why := marks_problem(np.reshape(a.marks_px, (4, 2)))):
             raise ValueError(why)
-        visit.begin()
         open_windows(a)
         cap, _, frames = open_source(a)
         try:
@@ -581,6 +581,7 @@ def calibrate_main(a) -> int:
             frames = app.watched(frames, seen)
             if a.marks_px is not None and (first := next(frames, None)):
                 check_inside(np.reshape(a.marks_px, (4, 2)), first[1].shape[1::-1])
+            visit.begin()
             capture = pattern_capture(frames, a.settle_ms / 1000)
             print("projecting 24 patterns: keep the camera still and stay out of the picture")
             report = calibrate_report(capture)
@@ -778,7 +779,7 @@ class G2GView:
 
     def step(self, t, frame) -> np.ndarray:
         out = self.r.render(t, frame)
-        self._over &= self.r.led_on is not False
+        self._over &= bool(self.r.led_on)                     # a picture that cannot be judged ends a press too
         if self.r.led_on and not self._over:
             if self._now is None:
                 self._now = {"t": t, "frame": self.r.counter, "first": self.r.reason, "later": None, "counts": True}
@@ -1047,7 +1048,6 @@ def app_main(a) -> int:
             if view is None and a.headless:
                 raise ValueError("--headless needs --led-roi x,y,w,h: nothing can be drawn")
         used = room_file and evidence.describe(room_file)     # the calibration as it is now, before the session
-        visit.begin()
         if not a.headless:
             open_windows(a)
         cap, live, frames = open_source(a)
@@ -1061,6 +1061,7 @@ def app_main(a) -> int:
                     raise Refused("no frame from the camera")
                 view = G2GView(draw_region(picture, "round the LED (on or off, no hand near it)",
                                            "and switch the LED off before you press Enter"), a.log)
+            visit.begin()
             if a.g2g:
                 print("no tracker runs in this mode. LED off and hands away until it says \"ready for a press\"; then "
                       "press at uneven intervals, 0.5 s apart or more")
@@ -1352,7 +1353,6 @@ def g2g_main(a) -> int:
                 [(p["t"] + p["lit_s"], p["counts"]) for p in logs[path]["presses"]], _before(logs[path])
             except (OSError, ValueError, TypeError, KeyError) as e:
                 raise ValueError(f"cannot read the log {path}: {e!r}") from e
-        visit.begin()
         rois = {"LED": a.led_roi, "wall patch": a.wall_roi}
         if None in rois.values():
             app.open_window(LAPTOP, instead="give --led-roi and --wall-roi")
@@ -1360,6 +1360,7 @@ def g2g_main(a) -> int:
             picture = lit_picture(a.video)
             rois = {k: v or draw_region(picture, where) for (k, v), where in
                     zip(rois.items(), ("round the LED", "inside the lit wall patch"))}
+        visit.begin()
         made = a.presses
         if made is None and sys.stdin is not None and sys.stdin.isatty():
             reply = input("How many times did you press the button while filming? (Enter: I do not know) ").strip()
@@ -1404,8 +1405,8 @@ def keep_projector(command: str | None):
         raise
     except (ValueError, OSError) as e:
         lock = None
-        print(f"WARNING: the projector is not kept for this command ({e}). It goes on: start no other LiveWall command "
-              "now")
+        print(f"WARNING: the projector is not kept for this command ({e}). It goes on. Another LiveWall command may "
+              "have the projector already: look, and start none now")
     try:
         yield
     finally:
