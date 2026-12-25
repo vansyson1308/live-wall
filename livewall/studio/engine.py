@@ -14,11 +14,14 @@ the last two comes from the snapshot that the scene made in ask(). The simulatio
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass, replace
+
+import numpy as np
 
 from livewall.studio import lesson
 from livewall.studio.clock import Steps
-from livewall.studio.contract import NOTHING, SCRIPT, Answer, Controls, Hand
+from livewall.studio.contract import CAMERA, NOTHING, SCRIPT, Answer, Controls, Hand
 from livewall.studio.hub import Hub
 from livewall.studio.paint import Frame
 from livewall.studio.scenes import make
@@ -27,7 +30,8 @@ from livewall.studio.scenes.base import DT
 EXPLORE, PREDICT, EXPLAIN = "explore", "predict", "explain"
 STATE_VI = {EXPLORE: "Khám phá", PREDICT: "Dự đoán", EXPLAIN: "Giải thích"}
 INVITE_AGAIN = 12.0                                           # seconds without a hand
-RESTED, SLOW, BACK = 0.3, 0.15, 0.6                           # s, canvas units per s, s: see _where_it_rested
+RESTED, SLOW, BACK, WAY = 0.3, 0.15, 0.6, 2.0                 # s, canvas units per s, s, s: see _where_it_rested
+SWAY, ROUND = 0.5, 0.07                                       # so many seconds in so small a circle is a place too
 AWHILE = 0.5                                                  # seconds: a hand that is lost for less was there all the time
 
 
@@ -108,7 +112,8 @@ class Session:
             self.said = self.scene.act(arg) or self.said
             pages = next((a.pages for a in self.scene.actions if a.key == arg), ())
             if self.state == EXPLAIN and self.page in pages:   # it begins again: words and picture say the same
-                self.text, self.since, self.rests, self.kept = self.scene.explain(self.page), self.time, {}, None
+                self.text, self.since = self.scene.explain(self.page), self.time
+                self.rests, self.ways, self.kept = {}, {}, None
 
     def _pin(self) -> None:
         if self.hub.pins:
@@ -151,7 +156,7 @@ class Session:
         self.state, self.since, self.over, self.rest, self.at_place = state, self.time, None, 0.0, None
         self.lying, self.been = None if self.alone < AWHILE else {}, {}          # None: where a hand lies has still to be seen
         self.asked, self.said = self.time, ""
-        self.rests, self.kept = {}, None
+        self.rests, self.ways, self.kept = {}, {}, None
         self.hub.forget(pins=False)                           # a hand that held on to something begins anew
 
     # ------------------------------------------------ time
@@ -193,20 +198,30 @@ class Session:
     def _where_it_rested(self, hands) -> tuple[Hand, ...]:
         """What a hand moves on a page of the explanation stays where that hand last rested, not where it went out of the
         picture: a pointer on its way to the buttons, an arm that is let down. So such a hand is there for BACK seconds more,
-        at that place."""
+        at that place: where it stood still, or, if that is longer ago than a way out takes, the middle of where it swayed.
+        A camera loses a hand also on its way: there nothing goes back before AWHILE, and a hand that comes back under a new
+        name has rested where the one before it did."""
+        before = (self.kept[0], self.kept[1]) if self.kept else (None, -math.inf)
         for h in hands:
-            near, slow, rest = self.rests.get(h.id, (h.point, 0.0, None))
+            way = self.ways.setdefault(h.id, deque(maxlen=round(WAY / DT)))
+            way.append(h.point)
+            near, slow, rest, when = self.rests.get(h.id, (h.point, 0.0, *before))
             x, y = (n + (p - n) * (1 - math.exp(-DT / 0.05)) for n, p in zip(near, h.point))
             slow = slow + DT if math.dist((x, y), h.point) < 0.05 * SLOW else 0.0
-            self.rests[h.id] = (x, y), slow, h if slow > RESTED else rest
+            self.rests[h.id] = (x, y), slow, *((h, self.time) if slow > RESTED else (rest, when))
             self.kept = None
-        gone = [r[2] for id, r in self.rests.items() if r[2] and not any(h.id == id for h in hands)]
-        self.rests = {h.id: self.rests[h.id] for h in hands}
+        gone = [(self.rests[id][2:], way) for id, way in self.ways.items() if not any(h.id == id for h in hands)]
+        self.rests, self.ways = ({h.id: d[h.id] for h in hands} for d in (self.rests, self.ways))
         if hands:
             return hands
         if gone:
-            self.kept = replace(gone[0], v=(0.0, 0.0), seen=True), self.time + BACK
-        return (self.kept[0],) if self.kept and self.time < self.kept[1] else ()
+            (rest, when), way = gone[0]
+            at = rest.point if rest else None
+            if self.time - when > WAY:
+                at = _swayed(np.array(way)) or at
+            if at:
+                self.kept = Hand(0, at, tip=at), when, self.time + (AWHILE if self.hub.seen.source == CAMERA else 0.0)
+        return (self.kept[0],) if self.kept and 0 <= self.time - self.kept[2] < BACK else ()
 
     def _choose(self, c: Controls) -> None:
         q = self.question
@@ -287,3 +302,14 @@ class Session:
     def exposure(self) -> float:
         """The operator's brightness; a scene comes out of the dark in half a second."""
         return self.look.bright * min((self.time - self.shown) / 0.5, 1.0)
+
+
+def _swayed(way: np.ndarray) -> tuple[float, float] | None:
+    """The middle of the last SWAY seconds in which a hand stayed in a small circle. way: a place for every step."""
+    n = round(SWAY / DT)
+    for end in range(len(way), n - 1, -4):
+        part = way[end - n:end]
+        middle = np.median(part, axis=0)                      # and not the mean: the first steps of the way out are in it
+        if np.hypot(*(part - middle).T).max() <= ROUND:
+            return tuple(map(float, middle))
+    return None
