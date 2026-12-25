@@ -154,10 +154,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="with --display: draw the path at its real place on the wall, not as a diagram. First two "
                         "crosses are shown, and you say whether they are on the tape marks that you measured at these "
                         "places, in metres from the bottom left mark. Take points that the calibration did not use, "
-                        "far apart: the middles of the left and the right side, 0,0.75,3,0.75. The crosses do not show "
-                        "a projector that was moved and aimed back at them (simulated: moved by 10 cm, a throw up to "
-                        "4 cm off, by 30 cm, 8 cm), nor a webcam that was moved before the throw. Never while "
-                        "something is measured")
+                        "far apart: the middles of the left and the right side, 0,0.75,3,0.75 (with a negative first "
+                        "number write --on-wall=-0.2,0.75,3.2,0.75). The crosses do not show a projector that was "
+                        "moved and aimed back at them (simulated: moved by 10 cm, a throw up to 4 cm off, by 30 cm, "
+                        "8 cm), nor a webcam that was moved before the throw. Never while something is measured")
     r.add_argument("--run", default=None, metavar="FOLDER",
                    help="--on-wall: keep the two answers in the folder of this visit; last: the newest visit in runs/")
     r.add_argument("--show-marker", action="store_true",
