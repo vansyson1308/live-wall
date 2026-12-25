@@ -456,7 +456,7 @@ class Waves(Scene):
         if len(past) == PERIOD and both < 0.18 * (one + two) and one + two > 0.05 * size:
             farther = abs(math.dist(at, w["a"]) - math.dist(at, w["b"])) / WAVE
             f.ring(at, 0.026, 0.0030, TURQUOISE, over=True)
-            covers = any(abs(p[0] - at[0]) < 0.27 and 0.0 < p[1] - at[1] < 0.16 for p in (w["a"], w["b"]))
+            covers = any(abs(p[0] - at[0]) < 0.31 and 0.0 < p[1] - at[1] < 0.17 for p in (w["a"], w["b"]))
             y = at[1] - 0.158 if covers and at[1] > 0.36 else at[1]           # over the ring if a source is under it
             f.text("phẳng lặng", (at[0], y + 0.072), 0.030, TURQUOISE)
             f.text(f"đường đi chênh {farther:.1f} bước sóng".replace(".", ","), (at[0], y + 0.120), 0.026, TURQUOISE)
