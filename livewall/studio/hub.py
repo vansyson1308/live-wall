@@ -24,7 +24,7 @@ from dataclasses import replace
 
 from livewall.studio.contract import ASPECT, CAMERA, NOTHING, Controls, Hand, Observation
 
-STALE = 0.25
+STALE = 0.21                                                  # and one more picture: gone after 0.25 s at 30 pictures a second
 AGED = 0.60
 AWAY = 0.08                                                   # canvas units
 GLIDE = 0.020
