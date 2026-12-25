@@ -242,6 +242,17 @@ def test_gaps_stay_open_in_both_panels():
     assert not img[v - 15:v + 15, x - 15:x + 15].any()
 
 
+def _fits_above_the_panels(one, two):
+    """Not off the edge, and nothing cut off what is written below: "Chiều" without its accent is another word."""
+    trial = _example()
+    alone, both = (board.board(trial.rect, trial=trial, part=(0, len(trial.t)), lines=x) for x in ((), (one, two)))
+    assert 24 + glyphs.width(two, 30) < 1276 and (both[60:110] != alone[60:110]).any(), two
+    for words, u, v, cap in ((draw.TITLE, 24, 147, 25), (board.HEIGHT, board.RIGHT[0] - 14, 147, 22)):
+        mine = np.zeros_like(alone)
+        glyphs.put(mine, words, (u, v), cap, (255, 255, 255))
+        assert (both[mine > 0] == alone[mine > 0]).all(), two
+
+
 def test_everything_the_class_reads_has_letters_and_fits():
     for f in ("board", "lesson", "flight", "lesson_main"):
         tree = ast.parse((ROOT / f"livewall/replay/{f}.py").read_text(encoding="utf-8"))
@@ -251,17 +262,8 @@ def test_everything_the_class_reads_has_letters_and_fits():
         assert 24 + glyphs.width(one, 40) < 1276, one
     seconds = (*flight.VI, lesson.OUTSIDE, lesson_main.CUT, lesson_main.FOREIGN, lesson_main.CHANGED,
                lesson_main.UNKNOWN, "cách điểm đoán 188 cm (±88 cm)", "Vận tốc thẳng đứng: 12,2 m/s")
-    trial = _example()
-    part = {"trial": trial, "part": (0, len(trial.t))}
-    alone = board.board(trial.rect, **part)
     for two in seconds:
-        assert 24 + glyphs.width(two, 30) < 1276, two
-        both = board.board(trial.rect, lines=("Chưa đủ dữ liệu", two), **part)
-        assert (both[60:110] != alone[60:110]).any()
-        for words, u, v, cap in ((draw.TITLE, 24, 147, 25), (board.HEIGHT, board.RIGHT[0] - 14, 147, 22)):
-            mine = np.zeros_like(alone)
-            glyphs.put(mine, words, (u, v), cap, (255, 255, 255))
-            assert (both[mine > 0] == alone[mine > 0]).all(), two      # "Chiều" without its accent is another word
+        _fits_above_the_panels("Chưa đủ dữ liệu", two)
     dark = ~board.board((0, 0, 3, 1.5), lines=("Điểm cao nhất đo được", "cách điểm đoán 50 cm")).any(axis=(1, 2))
     assert dark[:6].all() and dark[46:97].any() and dark[97:146].any()      # off the edge, and off each other
 

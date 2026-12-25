@@ -8,7 +8,8 @@ import re
 import cv2
 import numpy as np
 import pytest
-from test_lesson import ROOT, Stage, _has, _own_lock, _play, _shown, _throw, _trial  # noqa: F401 (one is a fixture)
+from test_lesson import (ROOT, Stage, _fits_above_the_panels, _has, _own_lock, _play, _shown,  # noqa: F401 (a fixture)
+                         _throw, _trial)
 
 from livewall.replay import board, draw, flight, glyphs, gravity, lesson, timeline
 from livewall.replay.main import EXAMPLE
@@ -79,9 +80,10 @@ def _refused(trial, first=0, stop=None):
 
 def test_a_flight_that_the_model_does_not_describe_is_refused():
     up = (0.3, 0.3), (1.8, 4.4), 9.81, 0.85, 45
+    hits = [_refused(_log(_fly(*up, hit=(0.35, (0.5 * math.cos(seed), 0.5 * math.sin(seed)))), seed=seed)[0])
+            for seed in range(12)]
+    assert set(hits) == {gravity.SUDDEN, flight.NOT_FREE} and hits.count(gravity.SUDDEN) >= 5
     for seed in range(5):
-        way = 0.6 * np.array([math.cos(seed), math.sin(seed)])
-        assert _refused(_log(_fly(*up, hit=(0.35, way)), seed=seed)[0]) in (gravity.SUDDEN, flight.NOT_FREE)
         assert _refused(_log(_fly(*up, towards=2.5), seed=seed)[0]) in (gravity.SUDDEN, gravity.POOR, flight.NOT_FREE)
         assert gravity.fitted(_log(_fly(*up), seed=seed)[0], 0, 52).off_m < 0.01
     feather = _fly((0.3, 0.3), (5.5, 3.0), 9.81, 0.7, 12)
@@ -142,13 +144,17 @@ def test_the_order_of_the_question():
     s = lesson.press(s, "g", now)
     assert s.step == "down" and s.model is None and lesson.words(s, now) == said
     np.testing.assert_array_equal(lesson.wall(s, now), seen)
-    assert lesson.press(lesson.press(s, "g", now), "c", now).model is None
+    s = lesson.press(s, "g", now)
+    assert lesson.press(s, "c", now).model is None
+    other = lesson.press(s, "p", now)                                      # another part, without a curve from this one
+    assert other.phase == "choose" and other.model is None and "SEEN THE RESULT" in lesson.help_lines(other, now)[0]
+    assert lesson.press(other, "\r", now).step == "up"
 
 
 def test_before_the_end_of_the_throw_the_key_does_nothing():
     s, now = _shown(timeline.load(*EXAMPLE)), 0.0
     for _ in range(3):
-        assert lesson.press(s, "g", now) == s
+        assert lesson.press(s, "g", now) == lesson.tick(s, now)
         s, now = _play(lesson.press(s, " ", now), now, now + 0.5)
         assert lesson.press(s, "g", now).step == s.step != "model"
         s, now = _play(s, now, now + 4) if s.step == "up" else (s, now)
@@ -223,9 +229,11 @@ def test_everything_the_class_reads_has_letters_and_fits():
     tree = ast.parse((ROOT / "livewall/replay/gravity.py").read_text(encoding="utf-8"))
     words = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     assert not glyphs.missing("".join(w for w in words if "\n" not in w))
-    for w in (*gravity.VI, lesson.WEAKER, lesson.ASSUMED, lesson.NO_MODEL, lesson.BEGIN_OUT,
-              "Mô phỏng: trọng lực một nửa Trái Đất, 4,9 m/s²"):
-        assert 24 + glyphs.width(w, 30) < 1276, w
+    name = "trọng lực một nửa Trái Đất, 4,9 m/s²"
+    for one, two in ((lesson.WEAKER, "T" + name[1:]), (f"Mô phỏng: {name}", lesson.ASSUMED),
+                     *((lesson.NO_MODEL, w) for w in (*gravity.VI, lesson.BEGIN_OUT))):
+        assert 24 + glyphs.width(one, 30) < 1276, one
+        _fits_above_the_panels(one, two)
 
 
 def test_with_real_keys_the_question_writes_nothing(tmp_path, monkeypatch, capsys):

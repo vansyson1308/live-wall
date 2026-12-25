@@ -17,12 +17,13 @@ ball that comes towards the camera, if it is fast enough) and
 - a velocity that changes suddenly by more than HIT m/s, and by more than HIT_SD times what noise makes of it: a hit.
 
 Where the limits come from, and how good the curve is. Simulated throws of the 66 mm ball, 20 to 60 g, with air drag,
-2.5 to 6 m/s, 0.3 to 0.95 s, 2 or 4 mm noise, 30 and 60 pictures per second, 15 cm in front of the wall. 5.1 % of them
-are too short (under 0.4 s at 30 per second), 0.4 % more are refused. A hit that changes the velocity by 0.3, 0.5 or
-1 m/s is refused in 59, 99 and 100 %, a flight towards the camera with 0.5, 1 or 2 m/s in 32, 77 and 98 %. At the end of
-the part the curve for half the gravity was off the simulated ball, which has air drag as a real one has, by 1.2 cm
-(median) and 2.7 cm (95 %) if the model begins at the top, and by 5.6 and 14.5 cm if it begins with the throw. That is
-why it begins at the top unless the operator wants the other. The limits were not tuned to a real log.
+2.5 to 6 m/s, 0.3 to 0.95 s, 2 or 4 mm noise, 30 and 60 pictures per second, 15 cm in front of the wall, camera 4 m
+away. 5 % of them are too short (under 0.4 s at 30 per second), 1 % more are refused. A hit that changes the velocity by
+0.3, 0.5 or 1 m/s is refused in 70, 99 and 100 %. At the end of the part the curve for half the gravity was off the
+simulated ball, which has air drag as a real one has, by 1.2 cm (median) and 2.7 cm (95 %) if the model begins at the
+top, and by 5.6 and 14.5 cm if it begins with the throw. That is why it begins at the top unless the operator wants the
+other. In whole attempts, from the hand to the floor, there was a curve for 98 % of the throws along the wall, and for
+20, 1 and 0 % of those with 0.5, 1 and 2 m/s towards the camera or away from it. No limit was tuned to a real log.
 """
 from __future__ import annotations
 
