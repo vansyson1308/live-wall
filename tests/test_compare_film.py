@@ -19,6 +19,7 @@ from livewall import app, evidence, poslog
 from livewall.__main__ import build_parser, main
 from livewall.compare import align, beforehand, clicks, film, selection, window
 from livewall.geometry import apply_h, estimate_homography
+from livewall.compare.rows import GAP
 from livewall.hardware import Refused
 
 SIZE = 640, 360
@@ -128,8 +129,9 @@ def uneven(seconds):
 
 
 # ---------------------------------------------------------------- the log and the calibration
-def make_log(path, off=(0.0, 0.0), begins=-1.0, seconds=6.0, lost=(), late=((0.1, 5),), motion=ball, made=" made " + MADE):
-    """60 pictures a second. The first is there at the moment `begins`, which is 0 on the log's clock, and was taken LAG
+def make_log(path, off=(0.0, 0.0), begins=-1.0, seconds=6.0, lost=(), late=((0.1, 5),), motion=ball, made=" made " + MADE,
+             came=lambda k: True):
+    """60 pictures a second, of which those came for which came(their number). The first is there at the moment `begins`, which is 0 on the log's clock, and was taken LAG
     before. off: how far it is wrong, m. lost: [from, to] on the log's clock without a ball. late: (at, n): n rows from then
     on, each with a picture that is 25 ms older than the others' and was there at once. Returns what must be added to a time
     of the film to get the log's."""
@@ -138,10 +140,13 @@ def make_log(path, off=(0.0, 0.0), begins=-1.0, seconds=6.0, lost=(), late=((0.1
     for at, n in late:
         k = int(at * 60)
         wait[k:k + n], taken[k:k + n] = 0.3, taken[k:k + n] - 0.025
-    rows = [HEAD]
+    rows, last = [HEAD], -1
     for k, (t, xy) in enumerate(zip(i / 60, motion(taken) + off)):
+        if not came(k):
+            continue
+        wait[k], last = wait[k] + 1000 / 60 * (k - last - 1), k
         there = not any(a <= t < b for a, b in lost)
-        rows.append(f"{k},{t:.4f},{'' if k == 0 else f'{wait[k]:.1f}'}," + (f"ball,{xy[0]:.4f},{xy[1]:.4f}" if there else "no ball,,")
+        rows.append(f"{len(rows) - 1},{t:.4f},{'' if k == 0 else f'{wait[k]:.1f}'}," + (f"ball,{xy[0]:.4f},{xy[1]:.4f}" if there else "no ball,,")
                     + f",,,,the ball has just come,62,given,room.json{made}")
     path.write_text("\n".join(rows) + "\n")
     return START - begins + LAG
@@ -550,23 +555,65 @@ def test_marks_that_are_wrong_are_not_taken(scene, original, monkeypatch):
     assert json.loads((scene / "film.clicks.json").read_text())["film_to_wall"]["marks_moved_cm"] < 0.5
 
 
-REFUSED = "for compare: this log will be refused: "
+AGAIN, BETTER, USABLE = "record again now: ", "better once more: ", "usable as far as its times go: "
+BUSY = "this computer was too busy (close other programs): up to "
+LIGHT = "the camera left out pictures (more light, 1280x720 or less): up to "
+
+
+def _both(folder, name, code, **log):
+    """What the app says about this log, and what compare says after the clicks."""
+    make_log(folder / name, **log)
+    said = beforehand.line(folder / name)
+    assert said.startswith("for compare: ") and "\n" not in said
+    return said.removeprefix("for compare: "), compare(folder, log=name, code=code)
 
 
 def test_what_the_app_says_at_its_end_is_what_compare_says_after_the_clicks(clicked):
-    """Four logs: without a busy second, busy in every third row, without a ball, and in order."""
-    def both(name, code, late, lost=()):
-        make_log(clicked / name, late=late, lost=lost)
-        return beforehand.line(clicked / name), compare(clicked, log=name, code=code)
-    said, r = both("no.csv", 1, ())
-    assert "the smallest wait for a picture is 8.3 ms" in said and said == f"{REFUSED}{r['reason']}. Record again now"
-    said, r = both("busy.csv", 1, [(k / 20 + 0.001, 1) for k in range(120)])
-    assert "clicks lie beside late rows of the log: this computer was too busy" in r["reason"]
-    assert "will probably be refused: 67 % of the time" in said and 0.6 < r["score"]["beside_a_late_row"] / 200 < 0.73
-    said, r = both("empty.csv", 1, ((0.1, 5),), lost=[(-2, 1000)])
-    assert r["result"] == "refused" and said == REFUSED + "the ball was never measured in it. Record again now"
-    said, r = both("good.csv", 0, ((0.1, 5),))
-    assert r["result"] == "measured" and "for compare: usable as far as its times go, 2 % beside late rows" in said
+    """Four logs: without a busy second, busy the whole time, without a ball, and in order."""
+    said, r = _both(clicked, "no.csv", 1, late=())
+    assert "the smallest wait for a picture is 8.3 ms" in said and said == f"{AGAIN}this log will be refused: {r['reason']}"
+    said, r = _both(clicked, "always.csv", 1, late=((0.1, 340),))
+    assert "the smallest wait for a picture is 0.3 ms" in r["reason"] and said.startswith(
+        AGAIN + "this computer was too busy the whole time") and "busy once" not in said
+    said, r = _both(clicked, "empty.csv", 1, lost=[(-2, 1000)])
+    assert r["result"] == "refused" and said == AGAIN + "this log will be refused: the ball was never measured in it"
+    said, r = _both(clicked, "good.csv", 0)
+    assert r["result"] == "measured" and said.startswith(USABLE + "at most 3 % of the clicks lost in any 4 s")
+
+
+@pytest.mark.parametrize("words, when, lost, code, log", [
+    # a minute in good order, and the filmed motion on a busy computer: 8 % of the whole log
+    (AGAIN + BUSY + "97 % of the clicks in 4 s would be left out", (4, 0), "late", 1,
+     dict(begins=-40.0, seconds=45, late=[(41, 230)])),
+    # the other way round: waved for 8 s on a busy computer, every other row late, and filmed after that
+    (AGAIN + BUSY + "100 % of the clicks in 4 s would be left out", (15, 6), "", 0,
+     dict(begins=-10.0, seconds=15, late=[(1 + k / 30 + 0.001, 1) for k in range(240)])),
+    # the busy second with the ball in the hand, before the film
+    (BETTER + BUSY + "26 % of the clicks in 4 s would be left out", (9, 6), "", 0,
+     dict(begins=-4.0, seconds=9, late=[(1, 60)])),
+    # every third row late, all through the film
+    (AGAIN + BUSY + "67 % of the clicks in 4 s would be left out", (6, 0), "late", 1,
+     dict(late=[(k / 20 + 0.001, 1) for k in range(120)])),
+    # 45 a second: every fourth picture is left out. And 30 a second from the middle of the film on
+    (AGAIN + LIGHT + "50 % of the clicks in 4 s would count as infinitely far", (5, 0), "gaps", 0,
+     dict(came=lambda k: k < 60 or k % 4 != 3, late=((0.1, 5),), lost=[(0, 0.5)])),
+    (AGAIN + LIGHT + "95 % of the clicks in 4 s would count as infinitely far", (4, 0), "gaps", 1,
+     dict(came=lambda k: k < 132 or k % 2 == 0, lost=[(0, 0.5)])),
+    # 50 a second: compare measures it, and the median is worse
+    (BETTER + LIGHT + "34 % of the clicks in 4 s would count as infinitely far", (6, 0), "", 0,
+     dict(came=lambda k: k % 6 != 5, lost=[(0, 0.5)]))])
+def test_a_bad_time_is_named_and_what_compare_makes_of_it_if_it_was_filmed(clicked, words, when, lost, code, log):
+    """The operator knows when the film ran, the app does not. The first row has no wait, so it is late in every log: that is
+    why a bad time in the first seconds begins with it."""
+    said, r = _both(clicked, "g.csv", code, **log)
+    assert said == (f"{words}, between {when[0]} and {when[1]} s before the end. If you did not film then, the log can be used")
+    assert len(said) < 240                                                       # two rows of a terminal
+    late, missed = r["score"]["beside_a_late_row"], r["score"]["missed"]
+    assert (late > 100) == (lost == "late") and (missed >= 100) == (lost == "gaps")
+    if not lost:
+        assert r["result"] == "measured" and not r["score"]["median"]["infinite"] and late == 0
+    else:
+        assert r["result"] == "refused" or r["score"]["median"]["infinite"]
 
 
 def test_a_ball_that_was_lost_makes_the_median_infinite_and_the_json_still_works(clicked, capsys):

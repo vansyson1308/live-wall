@@ -2,13 +2,17 @@
 be thrown again, and not at home after 200 clicks.
 
 Only the times are looked at, with the rules of `rows` and the limits of `report`. Whether the motion can be compared, and
-whether a film fits to this log, nobody knows before the clicks. So the line never says more than "usable as far as its times
-go", and it says nothing about where the log has the ball: whoever clicks later must not know that.
+whether a film fits to this log, nobody knows before the clicks. The line says when something was wrong, never where the
+ball was: whoever clicks later must not know that.
 
-The share is that of the time in which the ball was measured, because a click needs a ball that can be seen. The film may show
-a part of this time only, so what `compare` counts in the end can be more or less.
+Clicks are lost beside late rows (they are left out) and in gaps, where the camera left out a picture (they count as
+infinitely far). The film shows a part of the log, and which one the app cannot know. A share of the whole log misleads both
+ways: a minute in good order hides a bad throw, and a busy second that nobody filmed looks like a bad log. So the worst
+FILM_S decide, and the line says when the bad time was: the operator knows when the film ran.
 """
 from __future__ import annotations
+
+from math import ceil, floor
 
 import numpy as np
 
@@ -16,33 +20,54 @@ from livewall.compare import report, rows
 from livewall.hardware import Refused
 from livewall.poslog import read_log
 
-AFTER = "Film and motion are judged after the clicks"
+FILM_S = 4.0                 # with the ball in view: about one motion. 200 clicks need 0.83 s of it at 240 fps, and MANY_LATE of
+                             # 4 s is less than half of that: no film, however short, is refused for the times of a "usable" log
+AT_ONCE_MS = 1.0             # no camera is waited for: the picture was there already
+AGAIN, BETTER = "for compare: record again now: ", "for compare: better once more: "
+WHY = {rows.LATE: ("this computer was too busy (close other programs)", "be left out"),
+       rows.GAP: ("the camera left out pictures (more light, 1280x720 or less)", "count as infinitely far")}
 
 
 def line(path) -> str:
-    """One line for the operator about the position log at `path`, which is closed."""
+    """One line for the operator about the position log at `path`, which is closed: what to do, then why."""
     try:
-        share = beside_late_rows(rows.path_of(read_log(path)))
-        if share is None:
+        log = read_log(path)
+        wait = log.waited_ms[np.isfinite(log.waited_ms)]
+        if len(wait) and np.median(wait) < AT_ONCE_MS:
+            return AGAIN + ("this computer was too busy the whole time, nearly every picture had to wait for it: close other "
+                            "programs, or calibrate with a smaller picture")
+        if (found := worst(rows.path_of(log))) is None:
             raise Refused("the ball was never measured in it")
     except (Refused, ValueError) as e:                        # whole: its end helps who did make the computer busy
-        return f"for compare: this log will be refused: {e}. Record again now"
-    percent = f"{100 * share:.0f} %"
-    if share > 1 - report.LEAST_USED:
-        return (f"for compare: this log will probably be refused: {percent} of the time with a measured ball lies beside late "
-                "rows, this computer was too busy. Close other programs, make it busy only before the motion, and record "
-                "again now")
-    if share > report.MANY_LATE:
-        return (f"for compare: usable as far as its times go, but about {percent} of the clicks will be lost beside late rows: "
-                f"better record once more. {AFTER}")
-    return f"for compare: usable as far as its times go, {percent} beside late rows. {AFTER}"
+        return f"{AGAIN}this log will be refused: {e}"
+    percent, state, film, begin, end = found
+    if percent <= 100 * report.MANY_LATE:
+        return (f"for compare: usable as far as its times go: at most {percent} % of the clicks lost in any {film:.2g} s. Film "
+                "and motion are judged after the clicks")
+    why, lost = WHY[state]
+    # with more than this beside late rows compare refuses, with this many in gaps the median is infinite
+    verdict = AGAIN if percent >= 100 * (1 - report.LEAST_USED) else BETTER
+    return (f"{verdict}{why}: up to {percent} % of the clicks in {film:.2g} s would {lost}, between {ceil(begin - 1e-6)} and "
+            f"{floor(end + 1e-6)} s before the end. If you did not film then, the log can be used")
 
 
-def beside_late_rows(path: rows.Path) -> float | None:
-    """The share of the time with a measured ball in which rows.look_up calls every moment late; None without such a time.
-    Between two rows its answer is the same everywhere, so one moment stands for all. The ball counts as there if one of the
-    two rows has measured it."""
-    long, measured = np.diff(path.t), np.isfinite(path.xy[:, 0])
+def worst(path: rows.Path) -> tuple[int, str, float, float, float] | None:
+    """(% of the clicks lost in the worst FILM_S; to what most of them; the seconds looked at, fewer if the ball was not in
+    view for so long; begin and end of all the time in which a film loses more than MANY_LATE, s before the last picture).
+    None if the ball was never measured. Time without a ball does not count: nobody can click there. Between two rows
+    rows.look_up says the same everywhere, so one moment stands for all."""
+    long, ball = np.diff(path.t), np.isfinite(path.xy[:, 0])
     state, _, _ = rows.look_up(path, path.t[:-1] + long / 2)
-    long = np.where(measured[:-1] | measured[1:], long, 0)
-    return float(long[state == rows.LATE].sum() / long.sum()) if long.sum() else None
+    long = np.where(ball[:-1] | ball[1:], long, 0)
+    seen, late, gap = (np.r_[0, np.cumsum(np.where(k, long, 0))] for k in (True, state == rows.LATE, state == rows.GAP))
+    if not seen[-1]:
+        return None
+    film = min(FILM_S, seen[-1])
+    late, gap = (v - np.interp(seen - film, seen, v) for v in (late, gap))        # in the film that ends at each row
+    percent = np.ceil(100 * (late + gap) / film - 1e-6)
+    i, begin, end = percent.argmax(), 0.0, 0.0
+    if len(bad := np.flatnonzero(percent > 100 * report.MANY_LATE)):
+        lost = np.flatnonzero((long > 0) & np.isin(state, (rows.LATE, rows.GAP)))
+        lost = lost[(seen[lost + 1] > seen[bad[0]] - film) & (lost < bad[-1])]
+        begin, end = path.t[-1] - path.t[[lost[0], lost[-1] + 1]]
+    return int(percent[i]), rows.LATE if late[i] >= gap[i] else rows.GAP, float(film), float(begin), float(end)

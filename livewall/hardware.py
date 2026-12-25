@@ -1044,18 +1044,20 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
 
 
 def say_for_compare(log) -> None:
-    """The last line of `app --projector`: is this log any good for `compare`? The log and its manifest are finished, and
-    whatever goes wrong here costs only this line."""
+    """The last line of `app --projector`: is this log any good for `compare`? The log and its manifest are finished, the
+    projector is free, and why the session ended is said. Whatever goes wrong here, or Ctrl-C, costs only this line."""
     try:
         from livewall.compare import beforehand               # it needs this module
         print(beforehand.line(log))
-    except Exception as e:
+    except (Exception, KeyboardInterrupt) as e:
         print(f"for compare: this log was not checked: {type(e).__name__}: {e}")
 
 
 def app_main(a, lesson=None) -> int:
     """`app --projector FILE` and `app --g2g`. lesson: the Visit of a lesson, whose trial this is. The lesson has the
     projector already, before and after the throw too. Nothing else differs."""
+    finished = []                                             # the log, for the line after everything else
+
     def run():
         live, visit = a.video is None, lesson or Visit(a.run)
         settings = {"webcam": a.webcam, "video": a.video and Path(a.video).name, "display": a.display,
@@ -1146,11 +1148,14 @@ def app_main(a, lesson=None) -> int:
                     "loop_software_only_not_the_latency": times.data()})
         print(f"{timing} | {view.summary()} | no video kept\n{times.line()}")
         if a.projector and live and not lesson and view.made():
-            say_for_compare(view.log.path)
+            finished.append(view.log.path)
         if early or view.lost:
             raise Refused("; ".join(filter(None, (early, view.lost))))
-    return _exit("app", run, projector=None if a.headless or lesson else "app --g2g" if a.g2g else "app --projector",
+    code = _exit("app", run, projector=None if a.headless or lesson else "app --g2g" if a.g2g else "app --projector",
                  new=a.run == "new")
+    for log in finished:
+        say_for_compare(log)
+    return code
 
 
 # ---------------------------------------------------------------- g2g --video
