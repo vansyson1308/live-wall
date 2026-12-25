@@ -19,7 +19,7 @@ llvmpipe here: the processor does the work of a graphics card.
 | Camera picture → our picture submitted, p95 ≤ 80 ms | hands 120 to 129 ms, body 80 ms | **missed on this machine** (`symmetry` just at the limit) |
 | Hand of a silent source gone ≤ 250 ms after its last answer | 236 ms at 60 pictures/s; up to 314 ms where one picture takes the processor up to 100 ms | met at normal rates, missed when drawing is that slow |
 | Every scene 20 times, no growth | memory after 4 rounds = memory after 20 in all 7 scenes, 1 thread, 4 handles | met (accelerated) |
-| 30 minutes, mixed scenes, without a graphics card | no fault, no number that is not finite, 1 thread, 7 handles from the beginning to the end | met |
+| 30 minutes, mixed scenes, without a graphics card | once with each renderer: no fault, no number that is not finite, no growth of memory at the end, threads, handles and textures constant | met |
 
 ## Answer to a hand
 ```
@@ -137,7 +137,17 @@ Real time, real windows, written traces of all seven scenes one after the other,
 | Threads, handles | 1 and 7, from the beginning to the end |
 | Faults | none |
 
-@GLSOAK@
+The same with OpenGL (`--renderer gl`), again with other programs on the same cores and at low priority:
+
+| | |
+|---|---|
+| Pictures | 48,262; median 27.4 per second, median of the 95 % gap 51 ms, longest gap 1295 ms |
+| Memory | 284.8 MB after 5 minutes, 285.0 MB at the end and at most; trend 0 MB per hour |
+| Textures, buffers, programs | 114, 4, 17: the same in every line of the log from minute 5 to the end |
+| Threads, handles | 1 and 8, from minute 5 to the end |
+| Faults | none; 325 keys pressed by chance |
+
+OpenGL without a graphics card says nothing about the memory of a real one.
 
 ## What is not known
 Windows; a real webcam; a graphics card; a projector; two hours in a warm laptop; more than one person in the picture. The soak has no real
