@@ -46,8 +46,9 @@ Steps 1 and 2 once, 3 and 4 every time, in the folder of LiveWall. Nothing in th
    ```
    It starts paused: the Penumbra window shows "Sơ đồ", "Tạm dừng" and the frame, but no ball. Press the space bar in the
    LiveWall window. "Chưa thấy bóng" stays until the first measurement, then the ball must be there. All keys are the ones
-   of the native replay and work in the LiveWall window. LiveWall says how many packets it sent. That is no proof of a
-   picture: look.
+   of the native replay and work in the LiveWall window. An arrow key jumps in time and clears the line behind the ball
+   on purpose: the line is what was played, not what was jumped over. LiveWall says how many packets it sent. That is no
+   proof of a picture: look.
 
 **On the projector.** End every other LiveWall command first. In the editor of Penumbra select the node `projector`, open
 the list of `display`, choose the projector by its name, then turn on `active`. The id there (`EPSON PJ [SECA519] @ ...`)
@@ -57,8 +58,9 @@ the next recording and before you quit: only one program may use the projector.
 **What LiveWall refuses, and what it cannot see.** While the replay sends, the projector counts as taken, also if Penumbra
 shows the picture only in a window. The commands that use the projector (`calibrate`, `app --projector`, `scale-check`,
 `lesson`, `replay --display`) are refused then, and this replay while one of them runs. `app --headless` shows nothing and
-is not refused. All this ends with the replay, but Penumbra goes on: as long as `active` is on, "Chờ dữ liệu" covers the
-wall, also a picture of LiveWall there, and no command notices. Only `active` off frees the wall.
+is not refused. All this ends with the replay (`q`), but Penumbra goes on as long as `active` is on, and no command
+notices. Its "Chờ dữ liệu" may cover the wall, or lie hidden behind the picture of LiveWall and go on drawing there. Turn
+`active` off in both cases: only that frees the wall.
 
 **A start that takes the projector without a question.** Penumbra does that with a copy that was used before: `display` and
 `active` are saved in it. A double click on `penumbra.exe` opens the project of last time, and so does its list of recent

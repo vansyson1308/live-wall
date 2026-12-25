@@ -214,6 +214,8 @@ def penumbra(port: int | None, trial):
                 yield each
         finally:
             print(sender.report())
+            print("Penumbra goes on: turn `active` of the node `projector` off there, or quit Penumbra, before the next "
+                  "recording")
 
 
 def question(img, text: str, yes: str) -> bool | None:
