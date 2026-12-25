@@ -95,8 +95,8 @@ Lệnh hỏi hai khung: một khung **sát mép LED**, một khung nằm trong �
 | Lệnh nói | Nghĩa là | Làm gì |
 |---|---|---|
 | `COMPLETE` | đủ dữ liệu, dù đạt hay trượt | giữ tệp kết quả; chỉ xóa phim khi đã có người xem lại |
-| `NOT A GATE RESULT YET` | còn điều chưa rõ, lệnh nói rõ điều gì | giữ phim, làm theo câu đó |
-| `FILM AGAIN` | bỏ quá 10 % số lần bấm, không đủ 50 lần, hoặc bấm quá đều tay | quay lại, giữ cả phim cũ |
+| `NOT A GATE RESULT YET` | còn điều chưa rõ, lệnh nói rõ điều gì | giữ phim, làm theo câu đó. Có câu "too evenly spaced": bấm quá đều tay, quay lại với nhịp không đều |
+| `FILM AGAIN` | bỏ quá 10 % số lần bấm, hoặc không đủ 50 lần | quay lại, giữ cả phim cũ |
 | `REFUSED` | chưa đo được từ phim này | giữ phim, đọc lý do: có khi chỉ cần gõ lại với `--capture-fps 240` hoặc vẽ lại khung |
 
 Trễ hơn 60 ms là một **kết quả**, không phải buổi đo hỏng.
@@ -181,16 +181,16 @@ Thay 5 bằng số nhật ký của một cú ném. Lệnh hỏi trong PowerShel
 | Lệnh nói máy chiếu đang được dùng | một lệnh LiveWall khác còn chạy | kết thúc lệnh mà câu đó nêu tên |
 | calibrate không thấy ánh sáng máy chiếu | phòng quá sáng, ống kính bị che, sai màn hình | giảm sáng, kiểm tra màn hình, gõ lại lệnh |
 | dot-check: `MOVED` hoặc `NOT IN PLACE` | webcam hoặc máy chiếu đã dịch, xoay, hoặc đổi chế độ | hiệu chuẩn lại |
-| dot-check: `NO RESULT` | thấy chưa đủ 20 trên 24 chấm: phòng sáng, có người đứng che, ảnh tới chậm | giảm sáng, tránh ra, làm theo câu lệnh in ra, rồi chạy lại |
-| scale-check: `NOT OK`, `CHECK THE MARKS` hoặc `CANNOT TELL` | chữ thập không nằm trên dấu (webcam hoặc bàn đã xê dịch), dấu dán lệch, bấm góc giấy lệch, giấy không phẳng | chữ thập lệch: hiệu chuẩn lại. Còn lại: đo bốn cạnh và hai đường chéo; sửa dấu, hoặc hiệu chuẩn lại với số vừa đo, ví dụ `--marks-m 2.7,1.5` (dấu chấm cho số lẻ, dấu phẩy giữa hai số) |
+| dot-check: `NO RESULT` | thấy chưa đủ 20 trên 24 chấm, hoặc một góc hình thiếu chấm: phòng sáng, có người đứng che, ảnh tới chậm | giảm sáng, tránh ra, làm theo câu lệnh in ra, rồi chạy lại |
+| scale-check: `NOT OK`, `CHECK THE MARKS` hoặc `CANNOT TELL` | chữ thập không nằm trên dấu (webcam hoặc bàn đã xê dịch), dấu dán lệch, bấm góc giấy lệch, giấy không phẳng | chữ thập lệch: hiệu chuẩn lại. Còn lại: đo bốn cạnh và hai đường chéo; sửa dấu, hoặc hiệu chuẩn lại với số vừa đo, ví dụ `--marks-m 2.7,1.5` (dấu chấm cho số lẻ, dấu phẩy giữa hai số). Khi đó dấu phụ bên phải phải đọc ra 2.7, và ở bước 7 dùng `--on-wall 0,0.75,2.7,0.75` |
 | dòng `for compare` bảo ghi lại | máy quá bận, camera bỏ mất ảnh, chưa làm máy bận một giây, hoặc tường màu gỗ, vàng, cam (dòng dưới về "ball's colour") | xem bảng ở bước 4.5 |
 | scale-check: "Overexposed" | giấy quá sáng trong hình | che ống kính máy chiếu, bật đèn phòng |
-| "too much in the picture has the ball's colour" hoặc "too much of the ball's colour here" | cả hình là gỗ, gạch, vàng, cam hoặc đỏ | xoay camera để có một mảng tường trơn từ một phần ba hình, hoặc treo ga trải giường màu trắng |
+| "too much in the picture has the ball's colour" hoặc "too much of the ball's colour here" | cả hình là gỗ, gạch, vàng, cam hoặc đỏ; câu thứ hai cũng hiện khi lòng bàn tay ở sau bóng, hoặc bóng ở xa tường | trước hết cầm bóng bằng đầu ngón tay, sát tường. Vẫn vậy thì xoay camera để có một mảng tường trơn từ một phần ba hình, hoặc treo ga trải giường màu trắng |
 | Vòng xanh không hiện | tường vàng, cam, gỗ; lòng bàn tay ở sau bóng; bóng ở xa tường; số `--motion-to-photon-ms` quá lớn | đổi tường, cầm bóng bằng đầu ngón tay, xem lại số trễ |
 | Vòng xanh bám vào vật khác | có vật thứ hai màu cam | cất vật đó đi |
 | "… is there already and is not overwritten" | tên tệp đã dùng | đó là bảo vệ dữ liệu: dùng `--run last` hoặc tên mới, đừng xóa tệp cũ |
 | Lệnh tắt giữa chừng khi đo độ trễ | mất điện, rút cáp | các lần bấm đã ghi nằm trong tệp `*.unfinished.json`; giữ lại |
-| compare: "… is it the log of this film" hoặc "this is not the log of this film" | nhầm nhật ký của lần khác | xem bảng phim và nhật ký đã ghi ở bước 4, gõ lại lệnh với đúng nhật ký: 200 lần bấm vẫn dùng được |
+| compare: "… is it the log of this film" hoặc "this is not the log of this film" | nhầm nhật ký của lần khác | xem bảng phim và nhật ký đã ghi ở bước 4, gõ lại lệnh với đúng nhật ký: 200 lần bấm vẫn dùng được. Nhật ký đã đúng mà vẫn vậy: xem lại 4 dấu và các lần bấm; nếu tất cả đều đúng thì đó có thể là sai lệch thật của hệ thống, giữ báo cáo |
 | g2g hoặc compare: "cannot read …" | phim chưa chép xong | chép lại tệp gốc |
 | compare không tìm được độ lệch giờ | chỉ có lăn một chiều hoặc con lắc đều | quay lại, có vẫy tay trước hoặc đổi chiều |
 | "Chưa đủ dữ liệu" trên tường | đỉnh rơi vào đoạn mất bóng, hoặc không phải bóng bay tự do | đọc dòng thứ hai, ném lại; đừng đoán hộ |

@@ -19,10 +19,10 @@ Bản đã kiểm: main `3b22e2c`. Bench: 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP(PAS
 
 | Phần | Đã thử tới đâu | Còn chờ |
 |---|---|---|
-| Hiệu chuẩn, `dot-check`, `scale-check`, `app`, `g2g` | chạy trọn lệnh, cửa sổ thật trên Linux, camera và máy chiếu giả lập | Windows, webcam, máy chiếu, đèn LED, phim 240 khung/giây |
+| Hiệu chuẩn, `dot-check`, `scale-check`, `app`, `g2g` | chạy trọn lệnh, cửa sổ mở trên màn hình ảo (Linux), camera và máy chiếu giả lập | Windows, màn hình thật, webcam, máy chiếu, đèn LED, phim 240 khung/giây |
 | Cài đặt (`setup_desktop.py`) | cài thật trên Linux | Windows |
 | `compare` | phim vẽ bằng máy, độ lệch biết trước | phim điện thoại, ống kính thật |
-| `replay`, `lesson` | dữ liệu mẫu và camera giả lập, cửa sổ thật trên Linux | cú ném thật, chữ trên tường thật, người dạy |
+| `replay`, `lesson` | dữ liệu mẫu và camera giả lập, cửa sổ mở trên màn hình ảo (Linux) | màn hình thật, cú ném thật, chữ trên tường thật, người dạy |
 | `replay --renderer penumbra` | Penumbra 0.12.0 thật nhận gói tin trong cùng máy, vẽ bằng phần mềm | Windows, card đồ họa, máy chiếu |
 | AC-6.1 đến 6.8 | chưa có số nào | thiết bị thật; AC-6.6 cần ba phòng |
 
