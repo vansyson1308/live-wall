@@ -226,6 +226,8 @@ def build_parser() -> argparse.ArgumentParser:
     le.add_argument("--calib", default=None, metavar="ROOM.JSON",
                     help="the calibration of --log; with --run: instead of the last one of the visit")
     le.add_argument("--example", action="store_true", help="instead of a throw now: a synthetic one, no hardware")
+    le.add_argument("--preset", choices=("pendulum",), default=None,
+                    help="another question: where is a pendulum fastest, left, in the middle or right?")
     sub.add_parser("feasibility", help="reference implementations vs gate values -> reports/FEASIBILITY.md")
     sub.add_parser("protect", help="OWNER/QC ONLY: rewrite PROTECTED.sha256")
     return ap

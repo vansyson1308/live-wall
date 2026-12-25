@@ -43,9 +43,18 @@ and there is no top. How far they reach sideways, or half a step between two pic
 what the distance to a guess is worth. In time that is `spread_s`. In 97 % of the simulated throws the real top was
 within it. It knows nothing of an error of the calibration, nor of how far from the wall the ball was: with 5 to 30 cm,
 a camera 4 m away sees the top 5 cm beside its place (median; 95 %: 14 cm).
+
+A velocity must agree with the motion it was measured in. The velocity that is shown is that of LiveKinematics, from the
+last pictures only. If the ball was measured 2 cm beside its place in a few of them (something in front of it, or the
+ring on it because the delay was set wrong), it is wrong by up to 1.4 m/s, and the part still looks like a flight. The
+parabola of the whole part hardly moves: `v_mps`, simulated 0.04 m/s off at most, 0.11 with a wrong delay. It is only
+the check, and is not shown. AGREE was chosen with simulated throws and swings without such a fault: it refuses no throw
+at 60 pictures per second, no swing below 35 degrees and a tenth of those above 45. At 30 pictures per second it refuses
+a tenth of the throws: their top is less than 0.25 s after the hand, and what LiveKinematics has there is wrong.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -60,6 +69,8 @@ MIN_NOISE_M = 0.001          # a log has 0.1 mm steps, and no camera is this goo
 BAND = 2.0
 BEND, ON = 2.0, 4.0          # m/s^3; and a neighbour within this many times the noise goes on smoothly
 G = 9.81
+AGREE = 0.25                 # m/s
+CAUSES = "a string or hand in front of the ball, or --motion-to-photon-ms wrong?"
 
 SHORT = "Đoạn này quá ngắn"
 NOT_FREE = "Đường đo được không giống bóng bay tự do"
@@ -76,6 +87,16 @@ class Flight:
     top: int | None = None                        # row of the highest supported measurement
     spread_m: float = 0.0
     spread_s: float = 0.0
+    v_mps: tuple[float, float] = (0.0, 0.0)       # of the parabola at `top`: only to check the measured velocity
+
+    def no_speed(self, trial: Trial) -> str | None:
+        """Why the velocity that LiveKinematics has for the top is not shown, None if it is."""
+        if trial.v_why[self.top]:
+            return trial.v_why[self.top]
+        x, y = trial.v[self.top].tolist()
+        if math.dist((x, y), self.v_mps) <= AGREE:
+            return None
+        return f"{math.hypot(x, y):.1f} m/s, {math.hypot(*self.v_mps):.1f} fits the flight: just left the hand, {CAUSES}"
 
 
 def _fit(t, xy):
@@ -180,8 +201,9 @@ def examine(trial: Trial, first: int, stop: int) -> Flight:
     if near[0] <= max(a, first) or near[-1] >= min(b, stop) - 1:
         return Flight(first, stop, "the ball was not measured on both sides of its highest point", NO_TOP)
     x, y = trial.xy[near, 0] - trial.xy[top, 0], trial.xy[top - 1:top + 2, 0]
+    v = np.polyfit(t - trial.t[top], xy, 2)[1]
     return Flight(first, stop, None, None, top, float(max(abs(x).max(), abs(np.diff(y)).max() / 2)),
-                  float(max(abs(trial.t[near] - trial.t[top]).max(), step / 2)))
+                  float(max(abs(trial.t[near] - trial.t[top]).max(), step / 2)), tuple(v.tolist()))
 
 
 def _step(trial: Trial, rows, middle=np.median) -> float:
@@ -198,7 +220,7 @@ def time_dots(trial: Trial, first: int, stop: int) -> tuple[float, tuple[int, ..
     frame_s = _step(trial, rows, np.mean)                             # the median of uneven steps is not the rate
     n = 0.1 / frame_s
     step = 0.1 if abs(n - round(n)) < 0.05 or n >= 4.95 else 0.2
-    due = np.arange(trial.t[first], trial.t[stop - 1] + step / 2, step)
+    due = np.arange(trial.t[first], trial.t[stop - 1] + frame_s / 2, step)
     near = rows[abs(trial.t[rows][None] - due[:, None]).argmin(axis=1)]
     unbroken = np.any([(trial.t[a] <= due) & (due <= trial.t[b - 1]) for a, b in trial.runs], axis=0)
     return step, tuple(near[unbroken | (abs(trial.t[near] - due) <= frame_s / 2)].tolist())

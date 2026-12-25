@@ -225,6 +225,9 @@ def test_time_dots_are_measured_samples_and_gaps_have_none():
         assert step == (0.1 if fps in (30, 40) or fps >= 50 else 0.2), fps
         dots = trial.t[list(rows)]
         assert abs(dots - step * np.arange(len(dots))).max() <= 0.101 * step and len(dots) >= 0.8 / step
+        for stop in range(12, len(trial.t)):                           # also in a part, up to its last dot
+            dots = trial.t[list(flight.time_dots(trial, 0, stop)[1])]
+            assert abs(dots - step * np.arange(len(dots))).max() <= 0.101 * step, (fps, stop)
     late = np.random.default_rng(1).uniform(0, 0.012, 26)              # the times of a busy computer
     trial = _trial(np.arange(26) / 30 + late, _throw(30)[1])
     assert len(flight.time_dots(trial, 0, 26)[1]) == 9
@@ -445,10 +448,46 @@ def test_velocity_is_that_of_livekinematics_and_near_zero_only_within_the_noise(
     assert v[0] == trial.v[s.flight.top][0] and v[1] == 0 and 0 < abs(trial.v[s.flight.top][1]) <= G * s.flight.spread_s
     trial.v.flags.writeable = True
     trial.v[s.flight.top] = -1.26, 0.9
+    s = lesson.replace(s, flight=lesson.replace(s.flight, v_mps=(-1.2, 0.8)))              # not these: only the check
     assert lesson.words(lesson.replace(s, step="told"), 0) == ("Vận tốc ngang: 1,3 m/s", "Vận tốc thẳng đứng: 0,9 m/s")
+    trial.v[s.flight.top] = -1.26, -0.9                                # as fast, but down
+    assert lesson.velocity(s) is None
     short = _trial(*_throw(30, vy=2.2, end=0.45))                      # 7 pictures up to the top: no velocity yet
     s = _shown(short)
     assert s.flight.top is not None and lesson.words(lesson.replace(s, step="told"), 0) == (lesson.NO_SPEED,)
+    why = short.v_why[s.flight.top]
+    assert why and lesson.help_lines(lesson.replace(s, phase="choose"), 0)[2] == f"NO VELOCITY AT THE TOP: {why}"
+
+
+@pytest.mark.parametrize("fps", [30, 60])
+def test_a_velocity_that_does_not_fit_the_flight_is_not_said(fps):
+    """Two pictures at the top 25 mm beside the ball: LiveKinematics is wrong by 0.4 m/s, the flight still looks free."""
+    t, xy = _throw(fps)
+    clean = _shown(_trial(t, xy))
+    top = clean.flight.top
+    assert lesson.words(lesson.replace(clean, step="told"), 0)[0] == "Vận tốc ngang: 1,8 m/s"
+    assert "VELOCITY" not in lesson.help_lines(lesson.replace(clean, phase="choose"), 0)[2]
+    xy[top - 1:top + 1, 0] -= 0.025
+    trial = _trial(t, xy)
+    s = _shown(trial)
+    assert s.flight.top == top and abs(trial.v[top][0] - 1.8) > 0.4
+    assert lesson.velocity(s) is None
+    assert lesson.words(lesson.replace(s, step="told"), 0) == ("Không đo được vận tốc ở đỉnh",)
+    told = lesson.help_lines(lesson.replace(s, phase="choose"), 0)[2]
+    assert f"NO VELOCITY AT THE TOP: {np.hypot(*trial.v[top]):.1f} m/s, 1.8 fits the flight: just left the hand" in told
+    assert "string or hand in front of the ball" in told and "--motion-to-photon-ms" in told
+    assert 24 + glyphs.width(told, 11) < 1280                          # not made smaller
+
+
+def test_at_the_top_just_after_the_hand_the_last_pictures_are_not_only_of_the_flight():
+    """0.2 s after the hand, at 30 pictures a second. Without any fault in the measurements."""
+    for seed in range(4):
+        t, xy = _throw(30, vy=2.0, end=0.55)
+        trial = _trial(np.arange(30 + len(t)) / 30, np.vstack([_hand(30, 1.0), xy]), seed=seed)
+        s = _shown(trial)
+        top = s.flight.top
+        assert math.dist(trial.v[top], (1.8, 2.0 - G * (trial.t[top] - 1.0))) > 0.4
+        assert not trial.v_why[top] and lesson.velocity(s) is None
 
 
 def test_a_failed_recording_can_be_repeated_with_the_same_guess_only_while_nothing_was_shown():
@@ -894,7 +933,7 @@ def test_a_mistyped_name_is_a_wrong_argument(tmp_path, monkeypatch, capsys):
 
 def test_the_lesson_starts_no_thread_and_opens_no_socket():
     """Nothing beside the measurement: the modules know no way to, and no other command loads them."""
-    for f in ("lesson", "lesson_main", "board", "flight", "gravity"):
+    for f in ("lesson", "lesson_main", "board", "flight", "gravity", "pendulum"):
         code = ast.parse((ROOT / f"livewall/replay/{f}.py").read_text(encoding="utf-8"))
         names = {a.name for n in ast.walk(code) if isinstance(n, ast.Import) for a in n.names} \
             | {n.module for n in ast.walk(code) if isinstance(n, ast.ImportFrom)}
