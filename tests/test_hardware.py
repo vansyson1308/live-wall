@@ -6,9 +6,11 @@ import ctypes
 import hashlib
 import io
 import json
+import os
+import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
 
 import cv2
@@ -16,7 +18,7 @@ import numpy as np
 import pytest
 import yaml
 
-from livewall import app, evidence, hardware
+from livewall import app, evidence, hardware, projector_lock
 from livewall.__main__ import build_parser, main
 from livewall.projector import calibrate_report, patterns
 from livewall.synth.projcam import PROJ_H, PROJ_W, ProjectorCameraSim
@@ -218,6 +220,26 @@ def test_calibrate_reports_and_opens_the_right_screen(sim, monkeypatch, tmp_path
     assert names.index("open") < names.index("camera") and room.released == 1
     assert ("close", hardware.PROJECTOR) in room.events and ("size", hardware.LAPTOP, 1280, 720) in room.events
     assert room.asked[0][0] == cv2.CAP_PROP_FOURCC                     # before size and rate
+
+
+@pytest.mark.parametrize("where, size", [(("--display", "1"), [1280, 720]), (("--display", "0"), [1920, 1080]),
+                                         (("--display-pos=5,5",), None)])
+def test_calibrate_keeps_the_size_of_the_projectors_screen_and_no_number_changes(sim, monkeypatch, tmp_path, where,
+                                                                                 size):
+    Room(monkeypatch, _patterns(sim))
+    kept, make = {}, hardware.make_room
+    monkeypatch.setattr(hardware, "make_room", lambda *a: kept.update(make(*a)) or dict(kept))
+    f = tmp_path / "r.json"
+    px = ",".join(f"{v:.2f}" for v in sim.cam.to_img(MARKS_M).ravel())
+    assert _run("calibrate", *where, "--out", str(f), "--marks-px", px) == 0
+    room = json.loads(f.read_text())
+    assert room.pop("projector_screen") == size and room == json.loads(json.dumps(kept))
+    old = tmp_path / "old.json"                                        # as it was written before there was this key
+    old.write_text(json.dumps(room))
+    then, now = hardware.read_room(old), hardware.read_room(f)
+    assert "projector_screen" not in then and {**then, "projector_screen": size} == now
+    for a, b in zip(hardware.room_at(then, 960, 540), hardware.room_at(now, 960, 540)):
+        assert np.array_equal(getattr(a, "H_img_from_world", a), getattr(b, "H_img_from_world", b))
 
 
 def test_calibrate_takes_no_picture_of_the_pattern_before(sim, monkeypatch):
@@ -578,6 +600,69 @@ def test_a_computer_slower_than_the_camera_is_said(monkeypatch, capsys, work_ms,
     out = capsys.readouterr().out
     assert (out.count("slower than the camera") == 1) == slow == ("was slower than the camera" in text)
     assert ("The latency test does not show this delay" in out) == slow and "the camera stopped" in early
+
+
+def test_the_time_of_every_picture_counts_in_little_memory():
+    """Three hours at 60 fps. The film measures the latency; these numbers say what this program needs."""
+    rng, times = np.random.default_rng(0), hardware.LoopTimes()
+    ms = rng.lognormal(1.5, 0.6, 3 * 3600 * 60)
+    for v in ms:
+        times.add("track", v)
+    times.pictures = len(ms)
+    got = times.data()["ms"]["track"]
+    assert [got["median"], got["p95"], got["max"]] == pytest.approx([*np.percentile(ms, (50, 95)), ms.max()], rel=0.005)
+    assert len(times._often["track"]) < 4000
+
+
+@pytest.mark.parametrize("how", ["q", "crash", "ctrl+c"])
+def test_the_loops_own_time_and_the_gaps_are_kept_with_the_log(room_file, tmp_path, monkeypatch, capsys, how):
+    """However the session ends. A gap can be a picture that came late or one that was lost: nobody knows that here, so
+    it is not called a lost one."""
+    room = Room(monkeypatch, lambda t, out: _still())
+    _ends(monkeypatch, room, how, 200)
+    grab = room.grab
+
+    def with_gaps():
+        room.i += 2 * (room.i in (50, 120))                    # the camera leaves two pictures out, twice
+        return grab()
+    monkeypatch.setattr(room, "grab", with_gaps)
+    monkeypatch.setattr(app.ProjectorRenderer, "render", _with_stages(app.ProjectorRenderer.render))
+    _code(how, "app", "--projector", str(room_file), "--log-positions", str(tmp_path / "p.csv"))
+    loop = evidence.manifest_of(tmp_path / "p.csv")["settings"]["loop_software_only_not_the_latency"]
+    assert loop["pictures"] == pytest.approx(196, abs=2) and loop["gaps_over_1.5_pictures"] == 2
+    assert loop["ms_between_pictures"]["median"] == pytest.approx(1000 / 60, rel=0.005)
+    assert loop["ms_between_pictures"]["max"] == pytest.approx(3000 / 60, rel=0.005)
+    assert loop["ms"]["track"] == {"median": 3.0, "p95": 3.0, "max": 40.0} and not loop["slower_than_the_camera"]
+    assert loop["not_used_too_soon_after_the_last"] == 0
+    out = capsys.readouterr().out
+    assert ("track 3.0/3.0/40.0, predict 0.1/0.1/0.1, draw 1.0/1.0/1.0 | 2 gaps longer than 1.5 pictures (25 ms): pic"
+            in out) == (how == "q")
+
+
+def _with_stages(render):
+    """The renderer with times that are known: the 30th picture took the tracker 40 ms."""
+    n = iter(range(10 ** 6))
+
+    def known(self, t, frame):
+        out = render(self, t, frame)
+        self.stage_ms = {"mask": 0.5, "track": 40.0 if next(n) == 30 else 3.0, "predict": 0.1, "draw": 1.0}
+        return out
+    return known
+
+
+def test_pictures_out_of_a_buffer_are_counted(monkeypatch, room_file):
+    """After a stall the driver hands over its pictures at once. The renderer does not use them, and says so."""
+    now, times = [0.0], hardware.LoopTimes()
+    monkeypatch.setattr(hardware, "clock", lambda: now[0])
+    view = hardware.ProjectorView(hardware.read_room(room_file), 0.06, "baseline")
+
+    def frames():
+        for i in range(60):
+            now[0] += 0.001 if 30 <= i < 34 else 1 / 60
+            yield now[0], _still()
+    hardware.session(frames(), view, True, times=times)
+    assert times.data()["not_used_too_soon_after_the_last"] == 4
+    assert "4 pictures not used: they came too soon after the one before" in times.line()
 
 
 def test_a_driver_that_waits_after_the_time_was_taken_is_not_called_slow(monkeypatch, capsys):
@@ -1114,10 +1199,10 @@ def test_a_disk_that_is_slow_and_fails_says_both(monkeypatch, tmp_path):
     assert "the last press is not in p.unfinished.json: " in view.problem and "needed 500 ms" in view.problem
 
 
-@pytest.mark.parametrize("n_at, before, after, n_during", [(240, 4, 0, 4), (130, 2, 2, 0), (65, 1, 4, 0)])
+@pytest.mark.parametrize("n_at, before, after, n_during", [(240, 4, 0, 4), (130, 2, 2, 0), (65, 1, 3, 0)])
 def test_the_key_n_loses_no_press(monkeypatch, tmp_path, capsys, n_at, before, after, n_during):
     """It belongs before the film. Pressed after it, the presses of the film are still there, though nothing uses them;
-    also while the session goes on, and while the LED is on."""
+    also while the session goes on. Pressed while the LED is on, that press is one from before it and not two."""
     log, part, start = tmp_path / "p.json", tmp_path / "p.unfinished.json", (60, 107, 169, 210)
     room, held = _led_room(monkeypatch, lambda i: any(s <= i < s + 10 for s in start), keys={n_at: "n", 250: "q"}), {}
     get = room.grab
@@ -1132,6 +1217,25 @@ def test_the_key_n_loses_no_press(monkeypatch, tmp_path, capsys, n_at, before, a
         assert [len(p) for p in json.loads(held[n_at + 2])["before_n"]] == [n_during]
     why = hardware.latency_verdict(_clean()[0], 50, d)["reasons"][0]["text"]                # does not fit: say so
     assert f"; {before} presses from before the key n are in it and are not used" in why
+
+
+@pytest.mark.parametrize("hand_until, odd", [(None, ()), (75, ()), (100, ()), (None, (64, 65))])
+def test_n_during_a_press_costs_no_later_one(monkeypatch, hand_until, odd):
+    """A hand at the LED from when it goes off until the next press: no picture in between can be judged. Or pictures
+    that cannot be used in the middle of the press: its end is not one more press, with the key or without."""
+    def presses(key_at):
+        view = hardware.G2GView((400, 200, 40, 40))
+        for i in range(170):
+            f = _still()
+            if hand_until and 70 <= i < hand_until:
+                f[150:300, 380:398], f[205:215, 402:438] = 30, 25
+            if any(s <= i < s + 10 for s in (60, 100, 140)):
+                f[214:228, 412:428] = 250
+            view.step(i / 60, f[:500] if i in odd else f)
+            if i == key_at:
+                view.key("n")
+        return [len(p) for p in view.before_n], len(view.presses)
+    assert presses(62) == ([1], 2) and presses(None) == ([], 3)
 
 
 KILLED = """
@@ -1803,6 +1907,9 @@ def test_files_without_a_manifest_work_and_are_called_unverified(visit, room_fil
     assert "old.json has no manifest: unverified" in capsys.readouterr().out
     m = evidence.manifest_of("p.csv")                                       # it says so, and which file it was
     assert m["settings"]["calibration_manifest"] == "unverified" and m["calibration"] == evidence.describe("old.json")
+    loop = m["settings"]["loop_software_only_not_the_latency"]
+    assert loop["pictures"] > 0 and set(loop["ms"]) == {"all", "mask", "track", "predict", "draw"}
+    assert all(0 <= v["median"] <= v["p95"] <= v["max"] for v in loop["ms"].values())
     assert visit.g2g("--log", "a.json") == 0 and evidence.manifest_of("a.json")["calibration"] is None
     evidence.manifest_path("a.json").unlink()
     assert visit.film(FIRST, "--log", "a.json", "--out", "r.json") == 0
@@ -1937,6 +2044,103 @@ def test_last_is_the_visit_just_begun_also_when_its_first_command_failed(visit, 
     assert [p.name for p in old.iterdir()] == ["room1.json"] and visit.projector("--run", "last") == 0
 
 
+def test_a_mistake_in_the_command_leaves_no_empty_visit(visit, room_file, capsys):
+    """It would be `last`, and hide the visit that has the calibration."""
+    assert visit.calibrate("new") == 0
+    first, taken = visit.folder(), visit.root / "taken.json"
+    taken.write_text("{}")
+    px, room = ["--marks-px", "100,500,800,500,800,100,100,100"], str(room_file)
+    cv2.imwrite(str(visit.root / "wall.png"), _still())
+    capsys.readouterr()
+    for args, why in ((["calibrate", *px, "--marks-m", "3,0"], "--marks-m needs"),
+                      (["calibrate", "--marks-px", "1,2,3,4,5,6,7,8"], "marks"),
+                      (["app", "--projector"], "a new visit has no calibration yet: `calibrate --run new` begins one"),
+                      (["app", "--projector", room, "--motion-to-photon-ms", "0.06"], "it is in milliseconds"),
+                      (["app", "--projector", room, "--log-positions", "taken.json"], "is there already"),
+                      (["app", "--g2g", "--log", "taken.json"], "is there already"),
+                      (["app", "--g2g", "--log", ""], "without a name"),
+                      (["app", "--g2g", "--headless"], "needs --led-roi"),
+                      (["scale-check"], "a new visit has no calibration yet"),
+                      (["dot-check"], "a new visit has no calibration yet"),
+                      (["dot-check", "--calib", room, "--out", "taken.json"], "is there already"),
+                      (["scale-check", "--calib", room, "--image", "none.png"], "cannot read the picture"),
+                      (["g2g", "--video", "none.mp4"], "there is no file"),
+                      (["calibrate", *px, "--display", "7"], "Is the projector on, and set to"),
+                      (["app", "--g2g", "--led-roi", "1,1,9,9", "--display", "7"], "Is the projector on, and set to")):
+        assert _run(*args, "--run", "new") == 2 and why in capsys.readouterr().err, args
+        assert list((visit.root / "runs").iterdir()) == [first], args
+    assert _run("calibrate", "--marks-px", "100,2500,800,2500,800,100,100,100", "--run", "new") == 1
+    assert "outside the camera's picture" in capsys.readouterr().err
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(Room, "isOpened", lambda self: False)
+        for args in (["calibrate", *px], ["app", "--g2g", "--led-roi", "1,1,9,9"], ["scale-check", "--calib", room],
+                     ["dot-check", "--calib", room]):
+            assert _run(*args, "--run", "new") == 2 and "cannot open webcam" in capsys.readouterr().err, args
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(app, "gui_problem", lambda *a, **k: "no windows here")
+        for args in (["calibrate", *px], ["app", "--g2g"], ["g2g", "--video", str(taken)],
+                     ["scale-check", "--calib", room, "--image", str(visit.root / "wall.png")],
+                     ["dot-check", "--calib", room]):
+            assert _run(*args, "--run", "new") == 2 and "no windows here" in capsys.readouterr().err, args
+    with projector_lock.hold("replay"):
+        assert visit.calibrate("new") == visit.g2g("--run", "new") == 2
+    assert list((visit.root / "runs").iterdir()) == [first] and visit.projector("--run", "last") == 0
+
+
+def test_an_empty_visit_names_the_one_before_that_has_a_calibration(visit, capsys):
+    runs = visit.root / "runs"
+    for day in (1, 2, 3, 4):
+        (runs / f"2020010{day}T080000-aaaaaa").mkdir(parents=True)
+    (runs / "20200101T080000-aaaaaa" / "room1.json").write_text("{}")
+    (runs / "20200102T080000-aaaaaa" / "room2.json").write_text("{}")
+    (runs / "20200103T080000-aaaaaa" / "room1.json.manifest.json").write_text("{}")            # its file is gone
+    assert visit.projector("--run", "last") == 2
+    err = capsys.readouterr().err
+    assert "the visit runs/20200104T080000-aaaaaa has no calibration yet: `calibrate --run runs/20200104" in err
+    assert "The visit runs/20200102T080000-aaaaaa has one: --run runs/20200102T080000-aaaaaa, if camera and pro" in err
+    assert visit.projector("--run", "runs/20200103T080000-aaaaaa") == 2                        # asked for by its name
+    assert "has one" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["{} class 5A", "class 5A"])
+def test_a_visit_that_somebody_renamed_is_not_passed_over_without_a_word(visit, capsys, name):
+    """With another name altogether, the manifests in it say when it was."""
+    assert visit.calibrate("new") == 0
+    old, name = visit.folder(), name.format(visit.folder().name)
+    old.rename(old.with_name(name))
+    capsys.readouterr()
+    assert visit.projector("--run", "last") == 2
+    out, err = capsys.readouterr()
+    assert f"so `last` does not find it: --run \"runs/{name}\"" in out and "there is no visit" in err
+    (visit.root / "runs" / "photos").mkdir()                                                   # no visit at all
+    (visit.root / "runs" / "20200101T080000-aaaaaa").mkdir()                                   # an older one is there
+    assert visit.projector("--run", "last") == 2 and "class 5A" in capsys.readouterr().out
+    assert visit.projector("--run", f"runs/{name}") == 0
+    (visit.root / "runs" / "20990101T080000-aaaaaa").mkdir()                                   # and now a newer one
+    (visit.root / "runs" / "20990101T080000-aaaaaa - Copy").mkdir()
+    capsys.readouterr()
+    assert visit.projector("--run", "last") == 2 and "WARNING" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("typed", ["Nguyen//class/b.csv", "./Nguyen/class/b.csv", "Nguyen/class/../class/b.csv"])
+def test_no_folder_gets_into_the_manifest_however_the_path_was_typed(visit, room_file, monkeypatch, typed):
+    (visit.root / "Nguyen" / "class").mkdir(parents=True)
+    monkeypatch.setattr(hardware, "open", lambda *a, **k: _FullDisk(open(*a, **k), 1500), raising=False)
+    assert visit.projector(str(room_file), "--log-positions", typed) == 1
+    problem = evidence.manifest_of(typed)["problem"]
+    assert re.fullmatch(r"the position log b\.csv ends after \d+ rows: the disk is full", problem)
+
+
+@pytest.mark.parametrize("typed", ["C:/Users/Nguyen/b.csv", "C:\\Users\\Nguyen\\b.csv", "Nguyen/b.csv", "b.csv",
+                                   "//server/Nguyen/b.csv", "C:b.csv"])
+def test_no_folder_gets_into_the_manifest_on_windows(monkeypatch, typed):
+    """There / works too, and a Path writes it as \\."""
+    monkeypatch.setattr(hardware, "Path", PureWindowsPath)
+    log = hardware.PositionLog(typed, 60, "given", "room.json")
+    log._end("ends after 3 rows")
+    assert hardware._no_folder(log.problem, log.path) == "the position log b.csv ends after 3 rows"
+
+
 def test_a_name_that_somebody_gave_a_folder_is_not_in_the_manifests(visit):
     d = visit.root / "Somebody at home"
     d.mkdir()
@@ -1959,6 +2163,123 @@ def test_the_next_number_is_never_one_that_was_used(visit):
     for name in ("presses1.unfinished.json", "presses3.json.manifest.json"):
         (visit.folder() / name).write_text("{}")
     assert visit.g2g("--run", "last") == 0 and (visit.folder() / "presses4.json").is_file()
+
+
+# ---------------------------------------------------------------- one command at a time has the projector
+@pytest.fixture
+def commands(sim, room_file, tmp_path, monkeypatch):
+    """{name for the lock: start(how it ends) -> (room, exit code)} of the commands that show something there."""
+    def start(picture, args, how="q", at=60):
+        room = Room(monkeypatch, picture)
+        _ends(monkeypatch, room, how, at)
+        return room, _run(*args) if args[0] == "calibrate" else _code(how, *args)
+    px = ",".join(f"{v:.2f}" for v in sim.cam.to_img(MARKS_M).ravel())
+    calibrate = ["calibrate", "--out", str(tmp_path / "new.json"), "--marks-px", px]
+    dots = ["dot-check", "--calib", str(room_file), "--out", str(tmp_path / "dots.json")]
+    return {"calibrate": lambda how="q": start(_patterns(sim), calibrate, "" if how == "q" else how),
+            "dot-check": lambda how="q": start(_patterns(sim), dots, "" if how == "q" else how),
+            "app --projector": lambda how="q", *more: start(lambda t, out: _still(), [
+                "app", "--projector", str(room_file), "--log-positions", str(tmp_path / "p.csv"), *more], how),
+            "app --g2g": lambda how="q", *more: start(lambda t, out: _still(), [
+                "app", "--g2g", "--led-roi", "400,200,40,40", "--log", str(tmp_path / "p.json"), *more], how)}
+
+
+COMMANDS = pytest.mark.parametrize("name", ["calibrate", "dot-check", "app --projector", "app --g2g"])
+
+
+@COMMANDS
+def test_a_projector_in_use_is_left_alone(commands, tmp_path, capsys, name):
+    with projector_lock.hold("replay"):
+        before = projector_lock.path().read_text()
+        room, code = commands[name]()
+        assert code == 2 and not room.events and not any(tmp_path.iterdir())
+        assert projector_lock.path().read_text() == before
+    err = capsys.readouterr().err
+    assert f"the projector is in use by `livewall replay`, process {os.getpid()}, since" in err
+    assert "Close that command first" in err
+    assert commands[name]()[1] == 0
+
+
+@COMMANDS
+@pytest.mark.parametrize("how", ENDS)
+def test_the_projector_is_kept_until_the_last_window_is_closed(commands, monkeypatch, name, how):
+    """However it ends. From before the first window: a replay that starts in between would be on the film."""
+    free, had = [], []
+
+    def look(event):
+        def act(*a):
+            try:
+                with projector_lock.hold("replay"):
+                    free.append((event, a))
+            except projector_lock.Busy as e:
+                had.append(event)
+                assert f"`livewall {name}`" in str(e)
+        return act
+    real = Room.__init__
+
+    def init(room, *a, **k):
+        real(room, *a, **k)
+        for f, event in (("namedWindow", "open"), ("destroyWindow", "close")):
+            monkeypatch.setattr(cv2, f, look(event))
+        monkeypatch.setattr(cv2, "VideoCapture", lambda i: look("camera")() or room._open(i))
+        release = room.release
+        monkeypatch.setattr(room, "release", lambda: (look("release")(), release()))
+    monkeypatch.setattr(Room, "__init__", init)
+    code = {**ENDS, **({"window": 1} if name in ("calibrate", "dot-check") else {}),
+            **({"crash": 1} if name == "calibrate" else {})}[how]
+    assert commands[name](how)[1] == code and not free
+    assert had == ["open", "open", "camera", "release", "close", "close"]
+    with projector_lock.hold("replay"):
+        pass
+    assert projector_lock.path().read_text() == ""
+
+
+def test_a_command_that_shows_nothing_there_needs_no_projector(commands, monkeypatch, capsys):
+    with projector_lock.hold("replay"):
+        for name in ("app --projector", "app --g2g"):
+            assert commands[name]("", "--headless", "--max-frames", "5")[1] == 0
+        assert _run("g2g", "--video", "nothing.mp4") == 2 and "there is no file" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("fails", ["no folder", "full disk", "no locks", "not given back"])
+def test_a_lock_that_fails_costs_no_measurement(commands, tmp_path, monkeypatch, capsys, fails):
+    if fails == "no folder":
+        monkeypatch.setattr(projector_lock, "path", lambda: tmp_path / "gone" / "x.lock")
+    elif fails == "no locks":
+        monkeypatch.setattr(projector_lock, "_lock", lambda fd: (_ for _ in ()).throw(ValueError("no locks here")))
+    else:
+        write = projector_lock._write
+
+        def fail(fd, text):
+            if bool(text) is (fails == "full disk"):
+                raise OSError(28, "No space left on device")
+            write(fd, text)
+        monkeypatch.setattr(projector_lock, "_write", fail)
+    room, code = commands["app --projector"]()
+    out = capsys.readouterr().out
+    assert code == 0 and room.i == 60 and len(_rows(tmp_path / "p.csv")) == 60
+    assert ("WARNING: the projector is not kept for this command" in out) is (fails in ("no folder", "no locks"))
+    assert ("Another LiveWall command may have the projector already" in out) is (fails in ("no folder", "no locks"))
+    monkeypatch.undo()
+    with projector_lock.hold("replay"):                                 # and it is not locked for ever
+        pass
+
+
+def test_what_a_killed_command_left_does_not_block_the_next_one(commands, capsys):
+    """A real process, killed with SIGKILL in the middle: the operating system gives its lock back."""
+    code = "import time\nfrom livewall import hardware as h\nh._exit('app', lambda: print('has it', flush=True) or " \
+           "time.sleep(60), projector='app --g2g')"
+    other = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True,
+                             cwd=Path(hardware.__file__).parents[1])
+    try:
+        assert other.stdout.readline() == "has it\n"
+        room, code = commands["calibrate"]()
+        assert code == 2 and not room.events and f"process {other.pid}" in capsys.readouterr().err
+    finally:
+        other.kill()
+        other.wait()
+        other.stdout.close()
+    assert commands["calibrate"]()[1] == 0 and "did not end cleanly" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------- screens

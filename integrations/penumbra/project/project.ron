@@ -1,0 +1,25 @@
+// LiveWall replay as a diagram. Original work, no sample media. See ../README.md
+(
+    version: 2,
+    nodes: {
+        "/about": (kind: "ui.note", params: {"height": 250, "text": "# LiveWall: replay as a diagram\n`packets` takes one JSON object per datagram from this computer, port 7000 (`python -m livewall replay ... --renderer penumbra`). `receiver` decides whether anybody is sending and which packet counts; `diagram` draws only what `receiver` says.\n- `preview` shows the picture in a window.\n- `projector` is off and has no display. Choose one there by its name in the list (not LiveWall's `--display 1`), then turn on `active`. Turn it off before you quit: this copy of the project remembers it. Start the next time with a new copy (README.md).\n- Keep the clock running (the status bar): while it is stopped nobody can tell whether data is still coming, and the picture goes empty.", "width": 1100}, pos: [0.0, -330.0]),
+        "/black": (kind: "tex.constant", params: {"format": "32f", "height": 1, "keep_size": true, "width": 8}, pos: [200.0, 0.0]),
+        "/diagram": (kind: "tex.shader", params: {"file": "diagram.wgsl", "height": 1080, "keep_size": true, "resolution": "custom", "width": 1920}, inputs: {"in0": "path", "in1": "receiver", "in2": "word_diagram", "in3": "word_paused", "in4": "word_outside", "in5": "words_no_ball", "in6": "word_waiting", "in7": "words_origin"}, pos: [1000.0, 0.0]),
+        "/packets": (kind: "chan.data_in", params: {"format": "json", "lan": false, "port": 7000, "transport": "udp"}, pos: [0.0, 130.0]),
+        "/path": (kind: "tex.feedback", params: {"persist": false}, inputs: {"previous": "diagram:out1"}, pos: [800.0, -130.0]),
+        "/preview": (kind: "out.projector", params: {"active": true, "correct": false, "window": true}, inputs: {"in": "diagram"}, pos: [1250.0, 0.0]),
+        "/projector": (kind: "out.projector", params: {"active": false}, inputs: {"in": "diagram"}, pos: [1250.0, 160.0]),
+        "/receiver": (kind: "tex.shader", params: {"file": "receiver.wgsl", "format": "32f", "height": 1, "keep_size": true, "resolution": "custom", "width": 8}, inputs: {"in0": "remembered"}, binds: {"begins": "packets:reset", "dark": "packets:dark", "ended": "packets:end", "epoch": "packets:epoch", "outside": "packets:outside", "place.0": "packets:u", "place.1": "packets:v_down", "playing": "packets:playing", "proto": "packets:v", "run": "packets:run", "seen": "packets:seen", "seq": "packets:seq", "session": "packets:session", "size_m.0": "packets:width_m", "size_m.1": "packets:height_m", "speed.0": "packets:vx_mps", "speed.1": "packets:vy_mps", "speed_valid": "packets:speed_valid", "synthetic": "packets:synthetic", "t_s": "packets:t_s", "valid": "packets:valid", "video": "packets:video"}, pos: [600.0, 0.0]),
+        "/remembered": (kind: "tex.feedback", params: {"persist": false}, inputs: {"initial": "black", "previous": "receiver"}, pos: [400.0, 0.0]),
+        "/word_diagram": (kind: "tex.text", params: {"align": "left", "height": 110, "keep_size": true, "position": [0.0, 0.5], "size": 69.0, "text": "Sơ đồ", "width": 900}, pos: [600.0, 200.0]),
+        "/word_lost": (kind: "tex.text", params: {"height": 110, "keep_size": true, "size": 51.0, "text": "Không đo được bóng", "width": 900}, pos: [600.0, 590.0]),
+        "/word_not_yet": (kind: "tex.text", params: {"height": 110, "keep_size": true, "size": 51.0, "text": "Chưa thấy bóng", "width": 900}, pos: [400.0, 590.0]),
+        "/word_outside": (kind: "tex.text", params: {"height": 110, "keep_size": true, "size": 51.0, "text": "Bóng ở ngoài hình", "width": 900}, pos: [600.0, 460.0]),
+        "/word_paused": (kind: "tex.text", params: {"height": 110, "keep_size": true, "size": 51.0, "text": "Tạm dừng", "width": 900}, pos: [600.0, 330.0]),
+        "/word_synthetic": (kind: "tex.text", params: {"align": "right", "height": 110, "keep_size": true, "position": [1.0, 0.5], "size": 42.0, "text": "Dữ liệu mô phỏng", "width": 900}, pos: [600.0, 850.0]),
+        "/word_video": (kind: "tex.text", params: {"align": "right", "height": 110, "keep_size": true, "position": [1.0, 0.5], "size": 42.0, "text": "Dữ liệu từ video", "width": 900}, pos: [600.0, 980.0]),
+        "/word_waiting": (kind: "tex.text", params: {"height": 220, "keep_size": true, "size": 105.0, "text": "Chờ dữ liệu", "width": 1400}, pos: [600.0, 720.0]),
+        "/words_no_ball": (kind: "tex.shader", params: {"file": "stack.wgsl", "height": 220, "keep_size": true, "resolution": "custom", "width": 900}, inputs: {"in0": "word_lost", "in1": "word_not_yet"}, pos: [800.0, 590.0]),
+        "/words_origin": (kind: "tex.shader", params: {"file": "stack.wgsl", "height": 220, "keep_size": true, "resolution": "custom", "width": 900}, inputs: {"in0": "word_synthetic", "in1": "word_video"}, pos: [800.0, 900.0]),
+    },
+)

@@ -491,7 +491,7 @@ def test_all_words_of_the_picture_have_letters():
     assert words and words <= set(draw.TEXTS)                         # no word that the check above does not see
 
 
-# ---------------------------------------------------------------- the wall, for later
+# ---------------------------------------------------------------- the wall
 SKEWED = {"example": {}, "keystone": {"H_cam_from_proj": [[0.7, 0.12, 150.0], [-0.05, 0.75, 90.0], [-2e-4, 3e-4, 1.0]]},
           "other camera": {"H_img_from_world": [[260.0, 30.0, 220.0], [20.0, -250.0, 560.0], [0.05, -0.03, 1.0]]}}
 
@@ -541,7 +541,7 @@ class Desk:
         monkeypatch.setattr(command, "clock", lambda: self.now)
         monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
         monkeypatch.setattr(hardware, "displays", lambda: [(0, 0, 1920, 1080), (1920, 0, 1280, 800)])
-        monkeypatch.setattr(projector_lock.tempfile, "gettempdir", lambda: str(tmp_path))
+        monkeypatch.setattr(projector_lock, "path", lambda: tmp_path / "projector.lock")
         monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: tty))
         monkeypatch.setattr("builtins.input", self._ask)
         monkeypatch.setattr("socket.socket", self._never)
@@ -745,7 +745,7 @@ def test_the_owners_command_parses():
 def test_other_commands_do_not_load_the_replay():
     code = ("import sys\nfrom livewall.__main__ import build_parser\nbuild_parser()\n"
             "import livewall.app, livewall.hardware, livewall.scalecheck, livewall.poslog\n"
-            "bad = [m for m in sys.modules if m.startswith('livewall.replay') or m == 'livewall.projector_lock']\n"
+            "bad = [m for m in sys.modules if m.startswith('livewall.replay')]\n"
             "assert not bad, bad")
     subprocess.run([sys.executable, "-c", code], check=True, cwd=ROOT)
 
@@ -760,8 +760,8 @@ def _imports(f):
 
 def test_the_native_replay_imports_no_referee_and_no_network():
     package = ROOT / "livewall/replay"
-    native = [package / f"{m}.py" for m in ("__init__", "timeline", "playback", "draw", "glyphs", "spatial", "main",
-                                            "flight", "gravity", "board", "lesson", "lesson_main")]
+    native = [package / f"{m}.py" for m in ("__init__", "timeline", "playback", "draw", "glyphs", "spatial", "check",
+                                             "main", "flight", "gravity", "board", "lesson", "lesson_main")]
 
     def bad(files, names):
         return [(f.name, m) for f in files for m in _imports(f) if any(m == b or m.startswith(b + ".") for b in names)]
@@ -769,5 +769,5 @@ def test_the_native_replay_imports_no_referee_and_no_network():
     assert not bad([*package.rglob("*.py")], (*referee, "PIL"))
     native.append(ROOT / "livewall/projector_lock.py")
     assert not bad(native, ("socket", "asyncio", "http", "urllib", "subprocess"))
-    pure = ("timeline", "playback", "draw", "spatial", "flight", "gravity", "board", "lesson")
+    pure = ("timeline", "playback", "draw", "spatial", "check", "flight", "gravity", "board", "lesson")
     assert not bad([f for f in native if f.stem in pure], ("time",))

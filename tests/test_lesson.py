@@ -736,6 +736,33 @@ def test_the_recording_is_that_of_app_projector_unchanged(visit, film, monkeypat
     assert x == y
 
 
+def test_the_lesson_keeps_the_projector_while_the_throw_is_recorded(visit, film, monkeypatch, capsys):
+    """From the first question to the end, no other command gets it, and the recording is not refused for that. The
+    visit may be a new one."""
+    tried = []
+
+    def picture(t, out):
+        with pytest.raises(projector_lock.Busy, match="livewall lesson"), projector_lock.hold("replay"):
+            pass
+        tried.append(t)
+        return film.picture(t, out)
+
+    def operator(st):
+        yield (400, 400)
+        yield "\r"
+        yield from _wait(st, 1.2)
+        yield "q"
+    Stage(monkeypatch, picture, operator, ends=[60])
+    monkeypatch.chdir(visit.parent)
+    assert _run("lesson", "--run", "new", "--calib", str(visit / "room1.json"), "--display", "1") == 0
+    new, = Path("runs").iterdir()
+    assert {p.name for p in new.iterdir()} == {"guess1.json", "positions1.csv", "positions1.csv.manifest.json",
+                                               "lesson1.json"}
+    assert len(tried) > 20 and "in use" not in capsys.readouterr().err
+    with projector_lock.hold("replay"):
+        pass
+
+
 def test_a_recording_without_a_ball_can_be_done_again_with_the_same_guess(visit, film, monkeypatch):
     def operator(st):
         yield (300, 400)
