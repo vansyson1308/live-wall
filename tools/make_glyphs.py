@@ -26,7 +26,7 @@ LETTERS = sorted({c for v in VIETNAMESE for c in (v, v.upper())} | {chr(c) for c
 def main(font_file: str, out: Path, name: str = "DejaVu Sans Bold 2.37") -> None:
     font = ImageFont.truetype(font_file, EM, layout_engine=ImageFont.Layout.BASIC)
     glyphs, rows, x, y, tall = {}, [], 0, 0, 0
-    for c in ["", *LETTERS]:
+    for c in ["", *(c for c in LETTERS if _has(font, c))]:
         drawn = c or "\uffff"
         left, top, right, bottom = font.getbbox(drawn, anchor="ls")
         w, h = right - left, bottom - top
@@ -48,6 +48,12 @@ def main(font_file: str, out: Path, name: str = "DejaVu Sans Bold 2.37") -> None
     (out / "atlas.json").write_text(f"{head}\n{lines}\n}}}}\n", encoding="utf-8", newline="\n")
     print(f"{len(glyphs)} glyphs, {atlas.size[0]}x{atlas.size[1]} px, {(out / 'atlas.png').stat().st_size} bytes, "
           f"{np.count_nonzero(np.asarray(atlas))} px of ink")
+
+
+def _has(font, c: str) -> bool:
+    """Not the box for a letter that is missing."""
+    box = "\uffff"
+    return c == " " or font.getlength(c) != font.getlength(box) or bytes(font.getmask(c)) != bytes(font.getmask(box))
 
 
 if __name__ == "__main__":

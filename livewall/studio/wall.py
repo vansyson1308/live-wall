@@ -5,8 +5,9 @@ is refused, and the other way round.
 """
 from __future__ import annotations
 
+import re
 import sys
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 from livewall import hardware, projector_lock
 
@@ -33,7 +34,11 @@ def names(found) -> list[str]:
 
 def choose(display: int | None, pos=None) -> tuple[int, int, int, int]:
     """(x, y, width, height) of the screen that is meant."""
-    found = screens()
+    try:
+        found = screens()
+    except ValueError as e:
+        raise Refused("Không hỏi được hệ thống đang có những màn hình nào. Chạy lệnh này trên chính laptop, trong màn hình "
+                      "Windows của nó") from e
     text = "; ".join(names(found)) or "không có"
     if pos is not None:
         box = next((d for d in found if d[:2] == tuple(pos)), None)
@@ -52,8 +57,17 @@ def choose(display: int | None, pos=None) -> tuple[int, int, int, int]:
 
 @contextmanager
 def taken(display: int | None, pos=None, ask=input):
-    """The wall for the time of the block. ValueError (Refused, projector_lock.Busy) if it cannot be had."""
-    with projector_lock.hold("studio"):
+    """The wall for the time of the block. Refused if it cannot be had."""
+    with ExitStack() as last:
+        try:
+            last.enter_context(projector_lock.hold("studio"))
+        except projector_lock.Busy as e:
+            who = re.search(r"`(.+?)`, process (\d+)", str(e))
+            who = f" (lệnh {who[1]}, tiến trình số {who[2]})" if who else ""
+            raise Refused(f"Một lệnh LiveWall khác đang giữ máy chiếu{who}. Đóng lệnh đó trước. Studio chưa đổi gì") from e
+        except ValueError as e:
+            raise Refused("Không kiểm tra được máy chiếu có đang bận không: không ghi được vào thư mục tạm của máy. Khởi động lại "
+                          "máy rồi thử lại. Studio chưa đổi gì") from e
         x, y, w, h = box = choose(display, pos)
         if sys.stdin is None or not sys.stdin.isatty():
             raise Refused("Chỉ phủ kín màn hình tường sau khi có người gõ đồng ý ở cửa sổ lệnh")

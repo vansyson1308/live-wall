@@ -10,7 +10,8 @@ from livewall.__main__ import build_parser, main
 
 ROOT = Path(__file__).parent.parent
 DOCS = ("README.md", "docs/HARDWARE_RUNBOOK.md", "docs/LATENCY_MEASUREMENT.md", "docs/HANDOFF.md",
-        "docs/STUDY_PROTOCOL.md", "docs/BUOI_DO.md", "docs/BAI_HOC_DINH_QUY_DAO.md", "integrations/penumbra/README.md")
+        "docs/STUDY_PROTOCOL.md", "docs/BUOI_DO.md", "docs/BAI_HOC_DINH_QUY_DAO.md", "integrations/penumbra/README.md",
+        "docs/STUDIO.md")
 START = "python -m livewall"
 PLACEHOLDER = re.compile(r"<[^<>]+>|\b[A-Z][A-Z_]*(?:\.[A-Z]+)?\b|(?<=[ ,=])[xywhXYWHUV](?=[, ]|$)")
 
@@ -36,7 +37,11 @@ def filled(command: str) -> list[str]:
     return shlex.split(PLACEHOLDER.sub("60", command))[len(START.split()):]
 
 
-ALL = [(doc, c) for doc in DOCS for c in commands((ROOT / doc).read_text(encoding="utf-8"))]
+def read(doc: str) -> str:
+    return (ROOT / doc).read_text(encoding="utf-8").replace("& $py -m livewall", START)          # the studio has a python of its own
+
+
+ALL = [(doc, c) for doc in DOCS for c in commands(read(doc))]
 
 
 def test_the_commands_are_found():
@@ -48,7 +53,7 @@ def test_the_commands_are_found():
                                   ["g2g", "--video", "60", "--led-roi", "60,60,60,60"],
                                   ["app", "--projector", "room.json", "--motion-to-photon-ms", "60"]])
     for doc in DOCS:
-        written = (ROOT / doc).read_text(encoding="utf-8").count(START)
+        written = read(doc).count(START)
         assert len([d for d, _ in ALL if d == doc]) == written, f"a command of {doc} was not understood by this test"
     assert len(ALL) >= 20
 

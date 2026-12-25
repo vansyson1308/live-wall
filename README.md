@@ -41,6 +41,14 @@ python -m livewall doctor                                # is this computer read
 penumbra` sends a replay to a [Penumbra](https://github.com/alexanderalber/penumbra) 0.12.0 project on the same computer
 (`integrations/penumbra/`); so far tried on Linux only.
 
+**Studio**: lessons in light that follow a hand (or a mouse), with question, prediction and explanation. No ball, no calibration; it is no
+measurement and is kept apart from the commands above, with its own environment:
+```powershell
+py -3.11 scripts\setup_studio.py
+.\.venv-studio\Scripts\python.exe -m livewall studio --scene field --input mouse
+```
+or a double-click on `Studio.cmd`. Guide, camera and projector: [`docs/STUDIO.md`](docs/STUDIO.md) (Vietnamese). Tried on Linux only.
+
 | Doc | What |
 |---|---|
 | docs/SPEC.md | what is built, conventions, modes, milestones |
@@ -48,6 +56,7 @@ penumbra` sends a replay to a [Penumbra](https://github.com/alexanderalber/penum
 | docs/STUDY_PROTOCOL.md | Study A (thresholds) and Study B (learning) |
 | docs/BUOI_DO.md | the first visit, step by step, with what to do when something goes wrong (Vietnamese) |
 | docs/BAI_HOC_DINH_QUY_DAO.md | script for the two lessons (Vietnamese) |
+| docs/STUDIO.md, docs/studio/ | Studio: start, camera, projector, trouble, what was tried; a teacher's card per scene (Vietnamese) |
 | docs/HARDWARE_RUNBOOK.md | the owner's runbook for the visit |
 | docs/LATENCY_MEASUREMENT.md | glass-to-glass method for the hardware phase |
 | docs/HANDOFF.md, docs/PROGRESS.md | where things stand; what was tried and what is left |

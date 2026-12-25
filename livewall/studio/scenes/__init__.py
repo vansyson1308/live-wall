@@ -1,9 +1,9 @@
-"""The seven scenes, in the order of the keys 1 to 7. Agent-owned (system side)."""
+"""The scenes that are there, in the order of the keys 1 to 7. Agent-owned (system side)."""
 from __future__ import annotations
 
 from importlib import import_module
 
-ORDER = ("field", "waves", "light", "orbits", "shoal", "symmetry", "garden")
+ORDER = ("field",)
 
 
 def make(key: str, **how):

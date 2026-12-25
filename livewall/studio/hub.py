@@ -3,10 +3,16 @@
     hub.take(observation)            the newest answer, if there is one; older or repeated ones are refused
     controls = hub.step(now, dt)     the hands that count now, and what happened to them since the last step
 
-An answer is worth something for STALE seconds. After that every hand of the source is lost, whether the camera was pulled
-out, the detector hangs or a person went away: a scene never keeps a force that nobody holds. A hand that is lost has not
-let go: its id goes to `lost`, not to `released`. One that comes back has a new id and starts anew: what it does then is
-never joined to what it did before.
+An answer is worth something until STALE seconds after it came. After that every hand of the source is lost, whether the
+camera was pulled out, the detector hangs or a person went away: a scene never keeps a force that nobody holds. A slow
+detector is not a silent one: it has a new answer before the last one is that old. An answer about a picture older than AGED
+says nothing about now, and is not used at all.
+
+A hand that is lost has not let go: its id goes to `lost`, not to `released`. One that comes back has a new id and starts
+anew, also if its source still calls it by the old one: what it does then is never joined to what it did before.
+
+The hand that put down a pinned source is not counted beside it before it has moved AWAY: two sources in one place would be
+one of twice the strength, and the other hand would have no room.
 
 Between two answers of a camera (30 a second) a hand glides to its newest place, 20 ms behind it, so that it does not move
 in jerks on a screen with 60 pictures a second. Nothing is predicted.
@@ -19,6 +25,8 @@ from dataclasses import replace
 from livewall.studio.contract import ASPECT, CAMERA, NOTHING, Controls, Hand, Observation
 
 STALE = 0.25
+AGED = 0.60
+AWAY = 0.08                                                   # canvas units
 GLIDE = 0.020
 HANDS = 2
 PIN = 1_000_000                                               # ids of pinned hands begin here
@@ -32,6 +40,9 @@ class Hub:
         self.body = None
         self.refused = {"old": 0, "not valid": 0, "too late": 0}
         self._next_pin = PIN
+        self._from: dict[int, tuple[float, float]] = {}       # hands that pinned something, and where
+        self._names: dict[int, int] = {}                      # what the source calls a hand -> its id here
+        self._highest = 0
         self._pressed: set[int] = set()                       # pinches that were already told
         self._told: set[int] = set()
 
@@ -52,12 +63,12 @@ class Hub:
         """Another scene, another source, a reset, the end of a pause: no hand and no pinch goes over."""
         self.hands, self.body = {}, None
         if pins:
-            self.pins = {}
+            self.unpin()
         self._pressed, self._told = set(), set()
 
     def new_source(self) -> None:
         self.forget()
-        self.seen = None
+        self.seen, self._names = None, {}
 
     # ------------------------------------------------ pinned hands
     def pin(self, id: int | None = None) -> int | None:
@@ -67,27 +78,49 @@ class Hub:
             return None
         self._next_pin += 1
         self.pins[self._next_pin] = replace(hand, id=self._next_pin, v=(0.0, 0.0), pinned=True, side=None)
+        self._from[hand.id] = hand.xy
         return self._next_pin
 
     def unpin(self) -> bool:
         had = bool(self.pins)
-        self.pins = {}
+        self.pins, self._from = {}, {}
         return had
 
     # ------------------------------------------------ out
     def fresh(self, now: float) -> bool:
-        return self.seen is not None and self.seen.valid and now - self.seen.captured <= STALE
+        """Is the newest answer worth anything now?"""
+        o = self.seen
+        return o is not None and o.valid and now - o.result <= STALE and o.result - o.captured <= AGED
+
+    def _counted(self, seen) -> dict[int, Hand]:
+        """The hands that there is room for, by their ids here. Who counted in the last step goes on counting."""
+        there = {}
+        for h in sorted(seen, key=lambda h: h.id):
+            id = self._names.get(h.id)
+            if id is None:                                    # new, or back after it was lost
+                self._highest = id = max(h.id, self._highest + 1)
+            there[h.id] = id
+        self._names = there
+        named = [replace(h, id=there[h.id]) if there[h.id] != h.id else h for h in seen]
+        self._from = {id: xy for id, xy in self._from.items() if id in there.values()}
+        for h in named:
+            if h.id in self._from and math.dist(h.xy, self._from[h.id]) > AWAY:
+                del self._from[h.id]
+        free = [h for h in named if h.id not in self._from]
+        free.sort(key=lambda h: h.id not in self.hands)
+        return {h.id: h for h in free[:HANDS - len(self.pins)]}
 
     def step(self, now: float, dt: float) -> Controls:
         o, use = self.seen, self.fresh(now)
         if o is not None and o.valid and not use and self.hands:
             self.refused["too late"] += 1
-        room = HANDS - len(self.pins)
-        aims = {h.id: h for h in o.hands[:room]} if use else {}
+        aims = self._counted(o.hands if use else ())
         k = 1.0 if o is None or o.source != CAMERA else 1 - math.exp(-dt / GLIDE)
         hands = {}
         for id, aim in aims.items():
             old = self.hands.get(id)
+            if old is not None and not aim.seen:              # not in this picture: that is not a pinch that was let go
+                aim = replace(aim, pinch=old.pinch)
             hands[id] = aim if old is None or k >= 1 else replace(
                 aim, xy=_toward(old.xy, aim.xy, k), tip=aim.tip if old.tip is None or aim.tip is None else
                 _toward(old.tip, aim.tip, k))

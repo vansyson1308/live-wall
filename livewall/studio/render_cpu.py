@@ -102,12 +102,18 @@ class CPU:
     def _read(self, op) -> None:
         w, h = self.size
         if isinstance(op, paint.Text):
-            x = op.at[0] * h - {"start": 0.0, "middle": 0.5, "end": 1.0}[op.align] * text.width(op.text, op.cap * h)
-            text.put(self._picture, op.text, (x, op.at[1] * h), round(op.cap * h * 2) / 2, _bgr(op.rgb), op.alpha)
+            cap = round(op.cap * h * 2) / 2
+            x = op.at[0] * h - {"start": 0.0, "middle": 0.5, "end": 1.0}[op.align] * text.width(op.text, cap)
+            text.put(self._picture, op.text, (x, op.at[1] * h), cap, _bgr(op.rgb), op.alpha)
             return
         if not isinstance(op, (paint.Strokes, paint.Mesh)):
             raise TypeError(f"{type(op).__name__} does not go over a finished picture")
-        for poly, rgba in zip(*_faces(op)):
+        if isinstance(op, paint.Mesh) and len(op.tri) > 2:    # as one thing: faces that touch must not add up to a line
+            for where, colour, a in self._cover(op, w, h):
+                part = self._picture[where]
+                part[:] = np.rint(part * (1 - a) + 255 * colour[:, :, ::-1] * a)
+            return
+        for poly, rgba in zip(*_faces(op, h)):
             _fill(self._picture, poly * h, rgba)
 
     def _cover(self, op, w: int, h: int):
@@ -125,7 +131,7 @@ class CPU:
                 part[:, :, 3:].astype(F) / 255
 
     def _shapes(self, ink: np.ndarray, op, h: int, light: float) -> None:
-        polys, rgba = _faces(op)
+        polys, rgba = _faces(op, h)
         at = np.rint(polys * (h * (1 << SHIFT))).astype(np.int32)
         for poly, c in zip(at, _ink(rgba, light)):
             cv2.fillConvexPoly(ink, poly, c, cv2.LINE_AA, SHIFT)
@@ -156,14 +162,16 @@ def _bgr(rgb) -> tuple[float, float, float]:
     return tuple(255 * float(np.clip(v, 0, 1)) for v in rgb[2::-1])
 
 
-def _faces(op) -> tuple[np.ndarray, np.ndarray]:
+def _faces(op, h: int) -> tuple[np.ndarray, np.ndarray]:
     """Corners in canvas units (k, 3 or more, 2) and one colour (k, 4) of every triangle, or of every piece of a line."""
     if isinstance(op, paint.Mesh):
         flat = len(op.xy) and np.ptp(op.rgba, 0).max() < 1e-6
         if flat and len(op.tri) == len(op.xy) - 2 and (op.tri[:, 0] == 0).all():              # Frame.area: one shape
             return op.xy[None], op.rgba[:1]
         return op.xy[op.tri], op.rgba[op.tri].mean(1)
-    xy, rgba, _, tri = paint.ribbon(op, 0.0)
+    grown = 0.75 / h                                          # OpenCV's soft edge makes a shape so much wider on every side
+    xy, rgba, _, tri = paint.ribbon(op, -grown)
+    rgba = rgba * (1, 1, 1, min(max(2 * float(op.r.max()) * h / 1.7, 0.25), 1.0))
     n = len(tri) // 2
     a, b, c, d = tri[:n, 0], tri[:n, 1], tri[:n, 2], tri[n:, 1]
     return xy[np.stack([a, b, d, c], 1)], (rgba[a] + rgba[c]) / 2

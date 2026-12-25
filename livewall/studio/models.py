@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -41,6 +42,12 @@ POSE = Model("pose", "pose_landmarker/pose_landmarker_lite/float16/1/pose_landma
 ALL = {m.key: m for m in (HANDS, POSE)}
 
 
+def command() -> str:
+    """What to type for them, with the Python that runs now: after a double click there may be no other."""
+    exe, root = Path(sys.executable), Path(__file__).resolve().parents[2]
+    return f"{exe.relative_to(root) if exe.is_relative_to(root) else 'python'} -m livewall studio --prepare-models"
+
+
 def cache() -> Path:
     """Outside the project: nothing of it can be committed, and a second checkout finds the same files."""
     if os.environ.get("LIVEWALL_CACHE"):
@@ -60,8 +67,11 @@ def problem(m: Model) -> str | None:
     return None if hashlib.sha256(data).hexdigest() == m.sha256 else "nội dung không đúng bản đã kiểm tra"
 
 
-def prepare(say=print, fetch=None) -> bool:
-    """Download what is missing. True if both are here now. fetch(url, target): for the tests."""
+def prepare(say=print, fetch=None, source=None, target=None) -> bool:
+    """Download what is missing, or take it from the folder source. True if both are here now. target: a folder that gets a
+    copy, for a computer without a network. fetch(url, file): for the tests."""
+    if source:
+        fetch = lambda url, file: shutil.copyfile(Path(source) / Path(url).name, file)            # noqa: E731
     fetch, good = fetch or _fetch, True
     for m in ALL.values():
         if problem(m) is None:
@@ -81,10 +91,14 @@ def prepare(say=print, fetch=None) -> bool:
             say(f"xong   {m.file.name}")
         except (OSError, ValueError) as e:
             good = False
-            say(f"HỎNG   {m.file.name}: {e}. Kiểm tra mạng rồi chạy lại đúng lệnh này")
+            say(f"HỎNG   {m.file.name}: {e}. {'File đó phải nằm trong ' + str(source) if source else 'Kiểm tra mạng rồi chạy lại'}")
         finally:
             if part and os.path.exists(part):
                 os.unlink(part)
+    if good and target:
+        Path(target).mkdir(parents=True, exist_ok=True)
+        for m in ALL.values():
+            shutil.copyfile(m.file, Path(target) / m.file.name)
     return good
 
 
