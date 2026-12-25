@@ -41,6 +41,10 @@ legitimately has, and initialises / re-acquires only on candidates that pass the
   ball's learnt colour are read as ball. A candidate recovered from under our light is believed only
   as the continuation of the track (never acquired), and is not used to learn the ball's size or
   colour. Elsewhere, and until the model and the ball's colour are known, the mask is blanked.
+- **a background of the ball's colour** (a wall of light wood or brick): hundreds of blobs, or one as large as the
+  picture. If that colour is everywhere in the picture (`_unsuitable`) the ball is not looked for: `refused` says why,
+  and what was known of its motion is not shown any more, not even as a coast. A room with a plain part is looked
+  at, whatever else is in it (a wooden floor and door, a panel, garlands): that costs time, not the ball.
 
 Acquisition, one rule: a track searches its gate with relaxed shape priors (paler candidates only
 while it is live, i.e. fewer than `max_coast` misses); whenever its prediction is not shown (see
@@ -75,6 +79,10 @@ from livewall.track.base import Detection
 from livewall.track.unproject import ProjectionModel
 
 _K3 = np.ones((3, 3), np.uint8)
+_FIELDS = 24                  # the picture is looked at in fields: a square one would be so many wide and high
+_WALL = 0.85                  # in so many of the fields more than a tenth is of the ball's colour: that is the wall
+_MOST = 8                     # pictures of boxes: the limit for the work of a frame, whatever is in it
+WALL_REFUSED = "too much in the picture has the ball's colour (a wooden, yellow, orange or red wall, or many spots?)"
 
 
 @dataclass
@@ -370,6 +378,7 @@ class BallTracker:
         self.pm = ProjectionModel()
         self.ball_bgr = None           # learned gain-normalised colour of the ball seen in clean views
         self._proj = None
+        self.refused = None            # why the ball was not looked for in the last picture (`_unsuitable`)
 
     # ------------------------------------------------------------------ priors
     def _diam(self):
@@ -458,9 +467,11 @@ class BallTracker:
 
     def _date_blobs(self, blobs, t):
         """Carry each blob's `born` time over from the same blob (place and size) of the last frame."""
+        at = np.array([p.centre for p in self.prev_all]).reshape(-1, 2)
         for c in blobs:
             same = max(2.0, 0.25 * c.width)
-            c.born = next((p.born for p in self.prev_all if np.linalg.norm(p.centre - c.centre) < same
+            near = np.flatnonzero((np.abs(at - c.centre) <= same).all(1))      # of hundreds on a wooden wall, a few
+            c.born = next((p.born for p in (self.prev_all[i] for i in near) if np.linalg.norm(p.centre - c.centre) < same
                            and abs(p.area - c.area) <= 0.25 * c.area), t)
 
     def _stood_beside(self, c: Candidate) -> bool:
@@ -511,6 +522,21 @@ class BallTracker:
         return c.width > 1.6 * D or c.area > np.pi * (D / 2) ** 2 * 3 + D * max(c.length - c.width, 0)
 
     # ------------------------------------------------------------------ detection
+    @staticmethod
+    def _unsuitable(m, w, h, area) -> bool:
+        """Is the background of the ball's colour, everywhere? From the mask `m` and the widths, heights and areas (px)
+        of the things in it, before any of them is measured. A ball needs a plain place to be seen, so the question is
+        how much of the picture has none, not how much is coloured: the grain of a wooden wall may colour a quarter of
+        it. A plain part of 30 % is enough, with anything round it; lights or leaves spread over the wall are no wall.
+        The second limit is for the time alone. The pixels of all boxes cost time, and one thing about as much as a
+        field: at most 8 pictures of boxes, or 4608 things. The most that a drawn room had is 5.4 (fine parquet on two
+        thirds of a picture of 1920 x 1080)."""
+        wall = area.sum() > 0.1 * _WALL * m.size       # else it cannot be: an ordinary picture is done here
+        if wall:
+            rows, cols = (round(n * _FIELDS / m.size ** 0.5) for n in m.shape)
+            wall = (cv2.resize(m, (cols, rows), interpolation=cv2.INTER_AREA) > 25).mean() > _WALL
+        return wall or (w * h / m.size).sum() + len(w) / _FIELDS ** 2 > _MOST
+
     def _candidates(self, image, proj_mask, g, patch=None):
         """Colour components of the camera image. What we projected is blanked, except inside `patch`
         (x0, y0, BGR: the gate around the prediction, with our own light explained away)."""
@@ -528,6 +554,10 @@ class BallTracker:
         n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
         sat = hsv[..., 1]
         cands, big = [], []
+        _, _, *seen = st[1:][st[1:, cv2.CC_STAT_AREA] >= self.min_area].T
+        if self._unsuitable(m, *seen):
+            self.refused = WALL_REFUSED
+            return hsv, m, cands, big
         for i in range(1, n):
             x, y, w, h, a = st[i]
             if a < self.min_area:
@@ -652,6 +682,7 @@ class BallTracker:
 
     # ------------------------------------------------------------------ main loop
     def update(self, image, t, proj_mask=None):
+        self.refused = None
         if not np.isfinite(t):           # no time, no motion model: the frame is ignored
             warnings.warn(f"frame time {t}: the frame is ignored", stacklevel=2)
             return None
@@ -687,6 +718,10 @@ class BallTracker:
                 image = raw.copy()
                 image[y0:y0 + bgr.shape[0], x0:x0 + bgr.shape[1]] = bgr
         hsv, cmask, cands, big = self._candidates(image, proj_mask, g, patch)
+        if self.refused:                 # nothing is known of the ball, a prediction included: the track is not live
+            self.misses = max(self.misses, self.max_coast)
+            self.prev_cands = []         # what a streak left behind is asked of the frame before, not of an older one
+            return self._coast(t)
         self._date_blobs(cands + big, t)
 
         # One rule for acquiring and re-acquiring. A track looks in its gate with relaxed shape priors
