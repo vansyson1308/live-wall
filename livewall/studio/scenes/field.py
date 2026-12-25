@@ -271,7 +271,9 @@ class Field(Scene):
                         (Option(f"Về nguồn {names[0]}", a, "triangle"), Option("Vẫn đứng yên", probe, "circle"),
                          Option(f"Về nguồn {names[1]}", b, "square")), right, None,
                         "Hai lực bằng nhau, ngược chiều: chúng triệt tiêu.", dict(self.lesson),
-                        ("Hai tay quá gần nhau hoặc quá sát mép: Studio dời hai nguồn vào chỗ thấy rõ" if moved else "",
+                        ("Hai tay quá gần nhau hoặc quá sát mép: Studio dời hai nguồn vào chỗ thấy rõ" if moved else
+                         "Có tay đang chụm mạnh hơn: trong câu hỏi Studio cho hai nguồn mạnh bằng nhau"
+                         if any(abs(s.strength - 1) > 0.15 for s in live) else "",
                          "Mới có một tay: Studio tự đặt nguồn thứ hai" + (", và dời nguồn kia vào chỗ thấy rõ" if moved else
                                                                           " ở phía đối diện"),
                          "Chưa có tay nào: Studio tự đặt cả hai nguồn")[added])

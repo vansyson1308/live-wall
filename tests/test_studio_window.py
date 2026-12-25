@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from livewall.studio import selftest
+from livewall.studio import panel, selftest, window_cv
 from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
 from livewall.studio.paint import Frame
 from livewall.studio.render_cpu import CPU
@@ -25,6 +25,26 @@ def test_the_self_test_fails_when_something_is_wrong():
              (seen, done | {"snapshot": []}), (seen, done | {"finite": False})]
     assert all(len(selftest.judge(*w)) == 1 for w in wrong)
     assert selftest._finite({"a": [1, 2.0, "x"]}) and not selftest._finite({"a": [1.0, {"b": float("nan")}]})
+
+
+# ------------------------------------------------ OpenCV
+def test_the_windows_of_opencv_come_without_its_menu(monkeypatch):
+    """With the menu of Qt a right click stops the program as long as it is open, and the wall stays lit after B."""
+    made = []
+    monkeypatch.setattr(window_cv.app, "require_gui", lambda *a: None)
+    monkeypatch.setattr(window_cv.cv2, "namedWindow", lambda name, flags: made.append((name, flags)))
+    monkeypatch.setattr(window_cv.cv2, "setWindowProperty", lambda *a: None)
+    window_cv._open("one")
+    assert made[0] == ("one", window_cv.cv2.WINDOW_NORMAL | window_cv.cv2.WINDOW_GUI_NORMAL)
+
+
+@pytest.mark.parametrize("size", [(620, 350), (960, 540), (1600, 900)])
+def test_the_whole_help_is_on_its_sheet(size, monkeypatch):
+    rows = []
+    monkeypatch.setattr(panel.text, "put", lambda img, words, at, cap, rgb: rows.append((words, at[1], cap)))
+    panel.help_sheet(*size)
+    assert all(a[1] + 1.3 * a[2] < b[1] for a, b in zip(rows, rows[1:])) and rows[-1][1] < 0.98 * size[1]
+    assert "Bấm H để đóng" in rows[-1][0] and rows[-1][2] >= 5.5
 
 
 # ------------------------------------------------ OpenGL

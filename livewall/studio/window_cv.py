@@ -16,6 +16,15 @@ LAPTOP, WALL = "LiveWall Studio", "LiveWall Studio: wall"
 INSTEAD = "without a window: python -m livewall studio --self-test --headless"
 
 
+def _open(name: str) -> None:
+    """A window of livewall/app.py without the menu that OpenCV with Qt opens at the right button: while that menu is there
+    nothing goes on, and the wall would stay lit after B."""
+    app.require_gui(INSTEAD)
+    app._qt_gets_all_events()                                 # before the first window, as there
+    cv2.namedWindow(name, cv2.WINDOW_NORMAL | cv2.WINDOW_GUI_NORMAL)
+    app.open_window(name, instead=INSTEAD)
+
+
 class Windows:
     name, why, hertz = "cpu", "", 60.0
 
@@ -25,7 +34,7 @@ class Windows:
         self.mouse, self.buttons, self.gone, self.lost_wall = None, [], False, False
         self.seen, self.panel = set(), None
         os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")                 # Linux: a window of this size, not of twice as much
-        app.open_window(LAPTOP, instead=INSTEAD)
+        _open(LAPTOP)
         cv2.resizeWindow(LAPTOP, *size)
         cv2.setMouseCallback(LAPTOP, self._pointer)
         if wall:
@@ -51,7 +60,7 @@ class Windows:
             self.lost_wall = True
             return False
         x, y, w, h = self.wall_box
-        app.open_window(WALL, instead=INSTEAD)
+        _open(WALL)
         cv2.moveWindow(WALL, x + 40, y + 40)                  # full screen fills the screen it is on
         cv2.imshow(WALL, np.zeros((h, w, 3), np.uint8))
         cv2.waitKey(50)

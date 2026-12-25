@@ -142,10 +142,14 @@ class Session:
             self.text, self.alone, self.busy = "", 0.0, 0.0
             self._enter(EXPLORE)
 
+    def look_again(self) -> None:
+        """The hands have been doing something else, for instance the setup of their reach: where one lies now is no choice."""
+        self.lying, self.been, self.asked, self.over, self.rest = None, {}, self.time, None, 0.0
+
     def _enter(self, state: str) -> None:
         self.state, self.since, self.over, self.rest, self.at_place = state, self.time, None, 0.0, None
         self.lying, self.been = None if self.alone < AWHILE else {}, {}          # None: where a hand lies has still to be seen
-        self.said = ""
+        self.asked, self.said = self.time, ""
         self.hub.forget(pins=False)                           # a hand that held on to something begins anew
 
     # ------------------------------------------------ time
@@ -178,11 +182,15 @@ class Session:
             self.scene.question_step()
             self._choose(c)
         else:
-            self.scene.explain_step(c)
+            self.scene.explain_step(replace(c, hands=self._own(c)))
+
+    def _own(self, c: Controls) -> tuple[Hand, ...]:
+        """The hands that somebody moves now, for the choices and the pages: no pin, and no pointer that left the picture."""
+        return () if self.away else tuple(h for h in c.hands if not h.pinned)
 
     def _choose(self, c: Controls) -> None:
         q = self.question
-        hands = [h for h in c.hands if not h.pinned and not self.away]
+        hands = self._own(c)
         if q.options:
             hit = self._meant(hands, {h.id: lesson.pointed(q, h) for h in hands}, c.pressed)
             over = hit[0] if hit else None
@@ -205,7 +213,7 @@ class Session:
         """The first choice that a hand means. A hand that already lay on one when the question came has not chosen it. It
         does if it comes to it from elsewhere, if it clicks, or if nobody was there for AWHILE: a hand that is lost for a
         moment has another id when it is seen again."""
-        if self.lying is None and (hands or self.time - self.since > AWHILE):
+        if self.lying is None and (hands or self.time - self.asked > AWHILE):
             self.lying = {i: 0.0 for i in on.values() if i is not None}
         lying = self.lying or {}
         for i in list(lying):
