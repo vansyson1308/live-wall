@@ -1,0 +1,381 @@
+"""How fast and how steady the Studio is on this computer. Development only; not a gate, and nothing about the measurements.
+
+    .venv-studio/bin/python tools/studio_report.py response                     is a hand answered within two pictures?
+    .venv-studio/bin/python tools/studio_report.py pace [--renderer cpu]        pictures per second of every scene
+    .venv-studio/bin/python tools/studio_report.py silence                      how long a hand stays that nobody reports any more
+    .venv-studio/bin/python tools/studio_report.py cycles --times 20            every scene again and again, faster than real time
+    .venv-studio/bin/python tools/studio_report.py soak --minutes 30            the whole program, in real time, with an unquiet operator
+    .venv-studio/bin/python tools/studio_report.py camera --picture hand.jpg    a still picture played as a webcam
+    .venv-studio/bin/python tools/studio_report.py camera --webcam 0            a real one (it is opened only if you write this)
+
+Every part writes one JSON file into --out (default: studio-report, a new name for each run) with the machine, the versions,
+the command and the clock that was used. pace, soak and camera open a window on this screen, never on the wall. No picture
+of a camera is kept. "Submission" is the moment at which a picture is handed to the system: when it is on a screen, and when a
+person sees it, is not known here. docs/studio/REPORT.md has the numbers of the computer on which the Studio was made.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import gc
+import json
+import os
+import platform
+import random
+import sys
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from livewall.studio import app, selftest, tours  # noqa: E402
+from livewall.studio.contract import CAMERA, NOTHING, Hand, Observation  # noqa: E402
+from livewall.studio.engine import EXPLORE, Look, Session  # noqa: E402
+from livewall.studio.hub import STALE  # noqa: E402
+from livewall.studio.pace import TIERS, Governor  # noqa: E402
+from livewall.studio.scenes import ORDER  # noqa: E402
+
+KINDS = "Texture", "Buffer", "Framebuffer", "Renderbuffer", "VertexArray", "Program"
+
+
+def machine() -> dict:
+    import importlib.metadata as meta
+
+    def version(name):
+        try:
+            return meta.version(name)
+        except meta.PackageNotFoundError:
+            return None
+    return {"system": f"{platform.system()} {platform.release()}", "processor": platform.machine(), "cores": os.cpu_count(),
+            "python": platform.python_version(),
+            "packages": {n: version(n) for n in ("numpy", "opencv-contrib-python", "moderngl", "glfw", "mediapipe")}}
+
+
+# ------------------------------------------------ what the system says about this process
+def memory() -> float:
+    """Megabytes of memory in use."""
+    if os.name == "nt":
+        from ctypes import wintypes
+
+        class Counters(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD)] + [(n, ctypes.c_size_t) for n in (
+                "peak", "now", "a", "b", "c", "d", "pagefile", "pagefile_peak")]
+        c = Counters(cb=ctypes.sizeof(Counters))
+        me = ctypes.windll.kernel32.GetCurrentProcess
+        me.restype = wintypes.HANDLE
+        ask = ctypes.windll.psapi.GetProcessMemoryInfo
+        ask.argtypes = wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD
+        ask(me(), ctypes.byref(c), c.cb)
+        return c.now / 1e6
+    return int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE") / 1e6
+
+
+def handles() -> int:
+    if os.name == "nt":
+        from ctypes import wintypes
+        me = ctypes.windll.kernel32.GetCurrentProcess
+        me.restype = wintypes.HANDLE
+        n, ask = wintypes.DWORD(), ctypes.windll.kernel32.GetProcessHandleCount
+        ask.argtypes = wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)
+        ask(me(), ctypes.byref(n))
+        return n.value
+    return len(os.listdir("/proc/self/fd"))
+
+
+def graphics(find) -> dict | None:
+    """How many objects the graphics card holds for the current context, asked of itself. find(name): address of a function."""
+    out = {}
+    for kind in KINDS:
+        address = find(f"glIs{kind}")
+        if not address:
+            return None
+        there = ctypes.CFUNCTYPE(ctypes.c_ubyte, ctypes.c_uint)(address)
+        out[kind] = sum(1 for i in range(1, 4096) if there(i))
+    return out
+
+
+def state(windows=None) -> dict:
+    gc.collect()
+    gl = None
+    if getattr(windows, "name", "") == "gl":
+        import glfw
+        gl = graphics(lambda name: ctypes.cast(glfw.get_proc_address(name), ctypes.c_void_p).value)
+    return {"MB": round(memory(), 1), "threads": threading.active_count(), "handles": handles(), "graphics": gl}
+
+
+# ------------------------------------------------ the parts
+def response(a) -> dict:
+    from livewall.studio.render_cpu import CPU
+    renderer, out = CPU((960, 540)), {}
+    for key in _scenes(a):
+        out[key] = [selftest.response(key, renderer, seed) for seed in range(1, a.times + 1)]
+        print(key, [(x["picture"], x["pixels"], x["distance"]) for x in out[key]])
+    return {"clock": "scene time, 60 pictures per second", "input": "written trace", "picture": "960x540", "renderer": "cpu",
+            "what": "first picture after the hand came in that differs from the run of the same seed without a hand",
+            "seeds": list(range(1, a.times + 1)), "scenes": out}
+
+
+def pace(a) -> dict:
+    out = {}
+    for tier in a.tiers:
+        for key in _scenes(a):
+            studio = _studio(a, key, tier - 1)
+            studio.tour = tours.Loop(studio.session)
+            studio.run(2.0)                                   # shaders are made, memory is taken
+            studio.pace, dropped = app.Pace(), studio.session.clock.dropped
+            studio.run(a.seconds)
+            out[f"{key} {TIERS[tier - 1].name}"] = n = studio.pace.numbers() | {
+                "pictures": studio.pace.pictures, "scene seconds dropped": round(studio.session.clock.dropped - dropped, 2)}
+            print(f"{key:9} {TIERS[tier - 1].name:9} {n['fps']} fps, p50 {n['p50']} p95 {n['p95']} p99 {n['p99']} worst {n['worst']} ms, "
+                  f"{n['late']} of {n['pictures']} over 40 ms")
+            _end(studio)
+    return {"clock": "wall time", "input": "written trace, in real time", "seconds": a.seconds, "scenes": out,
+            "what": "ms between two submissions; the whole program, with the panel of the operator"}
+
+
+class Held:
+    """A camera that sees one pinched hand, with an answer every 1/30 s, until it stops."""
+    kind, name, reason, lost, what, mirror = CAMERA, "Held", None, False, "hands", False
+
+    def __init__(self):
+        self.on, self.seq, self.last = True, 0, None
+
+    def poll(self, now):
+        if self.on and (self.last is None or now - self.last.result >= 1 / 30):
+            self.seq += 1
+            self.last = Observation(self.seq, now - 0.05, now, (Hand(1, (0.7, 0.5), pinch=True),))
+        return self.last
+
+    def close(self):
+        pass
+
+
+def silence(a) -> dict:
+    """The source says nothing any more, not even that the hand is gone."""
+    from livewall.studio.render_cpu import CPU
+    out = {}
+    for name, draw in (("60 pictures per second", None), ("as fast as this renderer draws", CPU((960, 540)))):
+        took = []
+        for key in _scenes(a):
+            if key == "symmetry":                             # its body: tests/test_studio_symmetry.py
+                continue
+            s, source = Session(key, 1, Look(0.17)), Held()
+            begin = last = time.monotonic()
+            while True:
+                now = time.monotonic()
+                s.advance(source, now - last, now)
+                last = now
+                if draw:
+                    draw.draw(s.frame())
+                else:
+                    time.sleep(max(1 / 60 - (time.monotonic() - now), 0))
+                if source.on and now - begin > 1.0:
+                    assert s.last_controls.hands, key
+                    source.on = False
+                if not source.on and not s.last_controls.hands:
+                    took.append(1000 * (time.monotonic() - source.last.result))
+                    break
+        out[name] = {"ms": [round(t) for t in took], "most": round(max(took))}
+        print(name, out[name])
+    return {"clock": "wall time", "input": "a source that stops in the middle of a pinch", "limit ms": 1000 * STALE, "renderer": "none; cpu 960x540",
+            "what": "last answer of the source -> the first picture that was made without its hand", "result": out}
+
+
+def cycles(a) -> dict:
+    """Every scene is begun, played to its end and left, `times` times. Every third time it is left in the middle of a hand."""
+    from livewall.studio.render_cpu import CPU
+    renderer, out, dice = CPU((480, 270)), {}, random.Random(5)
+    for key in _scenes(a):
+        s, marks, begin = Session(ORDER[0], 1, Look(0.17)), [], time.monotonic()
+        for i in range(a.times):
+            s.switch(key)
+            script = s.scene.rehearsal()
+            script.begin = s.time
+            s.hub.new_source()
+            stop = s.time + (script.length if i % 3 else dice.uniform(0.2, 0.8) * script.length)
+            pictures = 0
+            while s.time < stop and not script.over(s.time):
+                s.advance(script, 1 / 60, 0.0)
+                pictures += 1
+                if pictures % 15 == 0:
+                    renderer.draw(s.frame())
+            assert selftest._finite(s.scene.facts()), (key, i)
+            s.switch(ORDER[(ORDER.index(key) + 1) % len(ORDER)])
+            s.advance(None, 1 / 60, 0.0)
+            assert s.last_controls == NOTHING or not s.last_controls.hands, "nothing of the scene before"
+            marks.append(state())
+        warm = marks[min(3, len(marks) - 1)]
+        out[key] = {"times": a.times, "MB after 4": warm["MB"], "MB at the end": marks[-1]["MB"], "most MB": max(m["MB"] for m in marks),
+                    "threads": marks[-1]["threads"], "handles": [warm["handles"], marks[-1]["handles"]],
+                    "seconds": round(time.monotonic() - begin, 1)}
+        print(key, out[key])
+    return {"clock": "ACCELERATED: scene time, as fast as the processor can", "input": "written traces", "renderer": "cpu 480x270, every 15th picture",
+            "scenes": out}
+
+
+def soak(a) -> dict:
+    """The whole program with its window, tour after tour, while keys are pressed that a class would press."""
+    studio, dice = _studio(a, ORDER[0], None), random.Random(a.seed)
+    studio.tour = tours.Tour(studio.session)
+    keys = ["pause", "black", "calm", "help", "pin", "brighter", "darker", "reset", "wall", "retry", "scene", "mouse"]
+    log, pressed, seen, faults, undo = [], {}, set(), [], []
+    begin = marked = time.monotonic()
+    strike, last = begin + 5, begin
+    end = begin + 60 * a.minutes
+    pictures = 0
+    while time.monotonic() < end and not studio.done:
+        now = time.monotonic()
+        studio.turn(now, now - last)
+        last = now
+        seen.add(studio.session.key)
+        for item in [x for x in undo if now >= x[0]]:
+            undo.remove(item)
+            studio.do(item[1])
+        if now >= strike:
+            strike = now + dice.uniform(2, 9)
+            key = dice.choice(keys)
+            pressed[key] = pressed.get(key, 0) + 1
+            if key in ("pause", "black", "help", "calm"):     # and again after a while
+                undo.append((now + dice.uniform(0.3, 3), key))
+            if key == "scene":
+                studio.do(f"scene:{dice.choice(ORDER)}")
+            else:
+                studio.do(key)
+            if studio.tour is None:                           # a scene was chosen, or the mouse: the traces go on after that
+                studio.tour = tours.Tour(studio.session)
+        if now - marked >= a.every:
+            marked = now
+            n = studio.pace.numbers()
+            log.append({"minute": round((now - begin) / 60, 2), "scene": studio.session.key, "fps": n["fps"], "p95": n["p95"],
+                        "pictures": studio.pace.pictures - pictures} | state(studio.windows))
+            pictures = studio.pace.pictures
+            if not selftest._finite(studio.session.scene.facts()):
+                faults.append(f"{studio.session.key}: a number that is not finite at minute {log[-1]['minute']}")
+            print(json.dumps(log[-1]), flush=True)
+            studio.pace.rest()
+            last = time.monotonic()                           # the look at the system is no slow picture
+    whole, worst, late = studio.pace.pictures, studio.pace.worst, studio.pace.late
+    before = threading.active_count()
+    name = _end(studio)
+    warm = [x for x in log if x["minute"] >= min(a.warm, a.minutes / 2)]
+    t, mb = np.array([x["minute"] for x in warm]), np.array([x["MB"] for x in warm])
+    slope = float(np.polyfit(t, mb, 1)[0] * 60) if len(warm) > 2 else None
+    result = {"minutes": a.minutes, "window": name, "pictures": whole, "worst gap ms": round(1000 * worst, 1), "gaps over 40 ms": late,
+              "scenes seen": sorted(seen), "keys": pressed, "faults": faults, "log every s": a.every,
+              "MB": {"after warm-up": warm[0]["MB"], "end": warm[-1]["MB"], "most": max(x["MB"] for x in log), "trend per hour": slope and round(slope, 1)},
+              "threads": sorted({x["threads"] for x in warm}), "threads after the end": [before, threading.active_count()],
+              "handles": [warm[0]["handles"], warm[-1]["handles"], max(x["handles"] for x in warm)],
+              "graphics": [warm[0]["graphics"], warm[-1]["graphics"]], "log": log}
+    print(json.dumps({k: v for k, v in result.items() if k != "log"}, indent=1))
+    return {"clock": "wall time", "input": f"written traces in real time, keys by chance (seed {a.seed})", "result": result}
+
+
+def camera(a) -> dict:
+    """Arrival of a camera's picture -> submission of ours, with the real detector."""
+    from livewall.studio.inputs.camera import Camera
+    if (a.webcam is None) == (a.picture is None):
+        raise SystemExit("camera: --picture FILE or --webcam N")
+    out = {}
+    for what, key in (("hands", "field"), ("pose", "symmetry")):
+        if a.picture:
+            source = Camera(0, what, capture=lambda i, size: _Still(a.picture)).start()
+        else:
+            source = Camera(a.webcam, what).start()
+        studio = _studio(a, key, a.tiers[-1] - 1, source)
+        studio.run(4.0)
+        studio.pace = app.Pace()
+        count = dict(source.count)
+        studio.run(a.seconds)
+        n = studio.pace.numbers()
+        got = {k: round((source.count[k] - count[k]) / a.seconds, 1) for k in count}
+        out[what] = n | {"per second": got, "detector ms p50 p95": [round(1000 * float(np.percentile(source.took, q)), 1) for q in (50, 95)]
+                         if source.took else None, "tier": TIERS[a.tiers[-1] - 1].name}
+        print(what, out[what])
+        _end(studio)
+    return {"clock": "wall time", "input": "a STILL PICTURE played as a webcam with 30 pictures per second" if a.picture else "a real webcam",
+            "seconds": a.seconds, "what": "delay: arrival of the camera's picture -> submission of ours, ms", "result": out}
+
+
+class _Still:
+    def __init__(self, file):
+        import cv2
+        img = cv2.imdecode(np.fromfile(file, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise SystemExit(f"{file}: not a picture")
+        self.img = cv2.resize(img, (round(img.shape[1] * 720 / img.shape[0]), 720))
+        self.n, self.next = 0, time.monotonic()
+
+    def read(self):
+        self.next = max(self.next + 1 / 30, time.monotonic() - 0.1)
+        time.sleep(max(self.next - time.monotonic(), 0))
+        self.n += 1
+        out = np.full((720, 1280, 3), 70, np.uint8)
+        x = int(100 + 80 * np.sin(self.n / 15))               # it moves a little, as a person does
+        w = min(self.img.shape[1], 1280 - x)
+        out[:, x:x + w] = self.img[:, :w]
+        return True, out
+
+    def release(self):
+        pass
+
+
+# ------------------------------------------------ help
+def _scenes(a):
+    return ORDER if a.scene == "all" else (a.scene,)
+
+
+def _studio(a, key: str, tier: int | None, source=None):
+    """The program as `python -m livewall studio` puts it together, without a wall. tier None: it chooses by itself."""
+    from livewall.studio.inputs.mouse import Mouse
+    if a.renderer == "gl":
+        from livewall.studio.window_gl import Windows
+    else:
+        from livewall.studio.window_cv import Windows
+    first = 0 if a.renderer == "gl" else 3
+    windows = Windows("LiveWall Studio: đo", tier=TIERS[first if tier is None else tier])
+    s = Session(key, 1, Look(TIERS[first if tier is None else tier].amount))
+    return app.Studio(s, source or Mouse(), windows, setup=False, governor=Governor(first if tier is None else tier, tier is not None))
+
+
+def _end(studio) -> str:
+    name = studio.windows.name
+    studio.windows.close()
+    studio.close()
+    return name
+
+
+PARTS = {f.__name__: f for f in (response, pace, silence, cycles, soak, camera)}
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("part", choices=PARTS)
+    p.add_argument("--scene", choices=("all", *ORDER), default="all")
+    p.add_argument("--renderer", choices=("gl", "cpu"), default="gl")
+    p.add_argument("--tiers", type=lambda t: [int(x) for x in t.split(",")], default=[1, 4], help="1 (most lights) to 4 (fewest)")
+    p.add_argument("--seconds", type=float, default=15.0)
+    p.add_argument("--times", type=int, default=3)
+    p.add_argument("--minutes", type=float, default=30.0)
+    p.add_argument("--every", type=float, default=15.0, help="soak: seconds between two lines of the log")
+    p.add_argument("--warm", type=float, default=5.0, help="soak: minutes that do not count for the trend")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--picture", default=None, metavar="FILE")
+    p.add_argument("--webcam", type=int, default=None, metavar="N")
+    p.add_argument("--out", default="studio-report", metavar="FOLDER")
+    a = p.parse_args()
+    folder = Path(a.out)
+    file = folder / f"{a.part}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    result = PARTS[a.part](a)
+    folder.mkdir(parents=True, exist_ok=True)
+    words = [w if a.picture is None or w != a.picture else "<picture>" for w in sys.argv[1:]]
+    about = {"command": "tools/studio_report.py " + " ".join(words), "machine": machine()}
+    file.write_text(json.dumps(about | result, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"written: {file}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
