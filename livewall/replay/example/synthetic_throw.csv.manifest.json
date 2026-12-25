@@ -1,0 +1,24 @@
+{
+ "format": "livewall.manifest",
+ "version": 1,
+ "kind": "position_log",
+ "session": "synthetic",
+ "trial": "synthetic-throw",
+ "file": {
+  "name": "synthetic_throw.csv",
+  "bytes": 32468,
+  "sha256": "e32497d3f606d3e7a74434b7a8ea0c667405aeeb30d6cb84a5e72b24c65916df"
+ },
+ "calibration": {
+  "name": "synthetic_room.json",
+  "bytes": 821,
+  "sha256": "d07224ee2c1d07e03338334593f6b0cd49447bd533c1483ef402635ab7ffa7a2"
+ },
+ "settings": {
+  "synthetic": "synthetic example: calculated, no camera and no projector were used"
+ },
+ "started_utc": null,
+ "written_utc": "2026-01-01T00:00:00Z",
+ "complete": true,
+ "problem": null
+}

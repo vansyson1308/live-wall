@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
-from livewall import app, hardware, scalecheck as sc
+from livewall import app, evidence, hardware, scalecheck as sc
 from livewall.__main__ import build_parser, main
 from livewall.geometry import WallCamera, apply_h, estimate_homography
 from livewall.hardware import Refused
@@ -386,6 +386,39 @@ def test_the_command_from_a_still(files, tmp_path, capsys):
     args, clicks = files(RECT * 0.95, NEAR_MARKS[:2])
     assert _run([*args, "--sheets-px", _text(clicks)]) == 0
     assert "RESULT: NOT OK. By the sheets" in capsys.readouterr().out
+
+
+def test_the_numbers_are_kept_in_the_folder_of_the_visit(files, tmp_path, monkeypatch, capsys):
+    """--run: the last calibration of the visit, a numbered result and its manifest. --out alone works too."""
+    monkeypatch.chdir(tmp_path)
+    args, clicks = files()
+    visit = tmp_path / "runs" / "20261224T080000-abcdef"
+    visit.mkdir(parents=True)
+    still, px = ["--image", "still.png"], ["--sheets-px", _text(clicks)]
+    assert _run(["scale-check", "--run", "last", *still, *px]) == 2
+    assert "has no calibration yet" in capsys.readouterr().err and not any(visit.iterdir())
+    (tmp_path / "room.json").rename(visit / "room2.json")
+    (visit / "room1.json").write_text("an older one")
+    assert _run(["scale-check", "--run", "last", *still, *px]) == 0
+    out, r, m = capsys.readouterr().out, visit / "scale1.json", evidence.manifest_of(visit / "scale1.json")
+    d = json.loads(r.read_text())
+    assert f"saved runs/{visit.name}/scale1.json" in out and "room2.json has no manifest: unverified" in out
+    assert d["verdict"] == m["verdict"] == "OK" and len(d["sheets"]) == 4 and d["sheets"][0]["edges_found"] is True
+    all_ = d["scales"]["all edges"]
+    assert all_["verdict"] == "within 2 %" and all_["ci95"][0] < all_["sheets_over_calibration"] < all_["ci95"][1]
+    assert np.allclose(np.sort(np.ravel(d["sheets"][0]["corners_px"])), np.sort(np.ravel(clicks[0])), atol=4)
+    assert (m["kind"], m["session"], m["still"]["name"]) == ("scale_check", visit.name, "still.png")
+    assert m["calibration"] == evidence.describe(visit / "room2.json")
+    assert m["settings"] == {"webcam": None, "picture": [W, H], "calibration_manifest": "unverified",
+                             "corners": "given"}
+    calib = ["scale-check", "--calib", str(visit / "room2.json"), *still, *px]
+    before = r.read_bytes()
+    assert _run([*calib, "--out", str(r)]) == 2 and "is not overwritten" in capsys.readouterr().err
+    assert _run([*calib, "--out", "b.json"]) == 0 and evidence.manifest_of("b.json") and r.read_bytes() == before
+    monkeypatch.setattr(evidence, "write_new", lambda *a: (_ for _ in ()).throw(OSError(28, "No space left")))
+    assert _run([*calib, "--out", "c.json"]) == 1                       # the numbers are on the screen all the same
+    got = capsys.readouterr()
+    assert "RESULT: OK." in got.out and "No space left" in got.err
 
 
 def test_the_result_says_what_to_do_next(monkeypatch):
