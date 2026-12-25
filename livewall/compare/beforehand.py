@@ -21,8 +21,9 @@ from livewall.hardware import Refused
 from livewall.poslog import read_log
 
 FILM_S = 4.0                 # with the ball in view: about one motion. MANY_LATE of it is less than half of the 0.83 s that 200
-                             # clicks need at 240 fps: a "usable" log is not refused for its times if the film is ONE piece, at up
-                             # to 240 fps, with the ball measured. Short throws that are marked one by one can still be refused
+                             # clicks need at 240 fps: with a "usable" log a film in ONE piece, at up to 240 fps, with the ball
+                             # measured, does not lose half of its clicks. Below about 2 s it can still be refused: the rest shows
+                             # too little motion. So can short throws that are marked one by one
 AT_ONCE_MS = 1.0             # no camera is waited for: the picture was there already
 AGAIN, BETTER = "for compare: record again now: ", "for compare: better once more: "
 WHY = {rows.LATE: ("this computer was too busy (close other programs)", "be left out"),

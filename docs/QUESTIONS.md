@@ -287,6 +287,8 @@ you think the gate or the referee is wrong. Never change a protected file instea
   are in HANDOFF section 5.
 - Ask: (1) is AC-6.4 the measured position (my reading)? (2) Should a next round build the comparison as a command that takes the CSV, the film and 200 clicks? It exists as a tested
   function of 31 lines, not in the repository.
+- **Answered (D-023): the measured position, and a command.** Built in #46 as `python -m livewall compare`. Tested on simulated films only: the first real film decides whether its
+  limits (0.2 cm for the time offset, 1 cm for the marks) are right.
 
 ## Q-24 (2026-12-22) The bench builds its tracker without the ball's radius, so no tracking gate sees what the app has
 - With `app` and a real calibration the tracker knows how large the ball looks at every place of the wall (#38). `bench_tracking` calls `TRACKERS["baseline"]()` without arguments, so S1–S5
@@ -309,6 +311,9 @@ you think the gate or the referee is wrong. Never change a protected file instea
   points: a ball that is half free beside an arm is not taken at once (the three sets above; not understood yet why the outline of #38 does not take it), and the first learnt size (962117).
 - **Answer (owner, 2026-12-23): "Tạm chấp nhận AC-1.8" (AC-1.8 is accepted for now).**
 - Note by the lead: the gate, its threshold and the sign-off rule are unchanged. Still to do, from the proposal: the next tracking round, then ten new sets.
+- Why the outline of #38 does not take the half free ball (round 4, #57, closed without a merge): it is asked only when a blob is new, and in 19 of the 20 lost frames of 1532378, 1742639 and 1700111 only 158-202
+  degrees of the ball's edge are free, where 205 are needed. The limit stays, because half a disc sticker under an arm looks the same in one picture. Asking again whenever a tenth more is in view
+  gives loss runs of 7 -> 7, 7 -> 6 and 6 -> 6 on these three (chosen because they fail, so no evidence), and too little on the hold-out clips (PROGRESS, "Tried and failed").
 
 ## Q-26 (2026-12-24) AC-6.1: which pixels, which points, and what is a point worth that was not seen?
 - Gate: AC-6.1 `HW.proj_cam_reproj_mean_px` <= 3.0. `acceptance.yaml` gives no more than that. `docs/ACCEPTANCE.md` defines only its simulated counterpart: `PROJ.sim_reproj_mean_px` (AC-5.1) is the
@@ -325,3 +330,19 @@ you think the gate or the referee is wrong. Never change a protected file instea
   count as a failure instead of being listed?
 - Until you answer, `dot-check` calls itself a diagnostic and no command claims AC-6.1. `docs/HARDWARE_RUNBOOK.md` (your file), section 2, step 1, still gives the number of `calibrate` as its check: the words I
   propose instead are in `docs/HANDOFF.md`.
+
+## Q-27 (2026-12-25) Weaker gravity: from the highest point or from the throw?
+- Your text for the lesson: "Keep the same estimated initial state and starting time." `g` in `lesson` (#55) begins the model at the **highest measured point** and offers the throw with key `t`.
+- Why: the velocity at the top is known better. Simulated throws, distance of the curve from the true one at its end, median / 95 %: 1.2 / 2.7 cm from the top, 5.6 / 14.0 cm from the throw; for whole throws down
+  to the floor 2.6 / 5.8 against 15 / 21 cm. From the throw the curve also leaves the diagram often.
+- Ask: keep the top as the beginning, or turn it round? Both are there, only the default differs.
+
+## Q-28 (2026-12-25) The base install brings an OpenCV that cannot open windows
+- `pyproject.toml` asks for `opencv-python-headless` (right for CI). A visit needs `opencv-python`, and the two write over each other's files. So every `pip install -e .` breaks the windows again.
+- Without touching the packaging: `py -3.11 scripts\setup_desktop.py` (#48) makes `.venv-desktop` with one OpenCV that has windows, and `doctor` says when two are there. An extra (`[gui]`) would
+  not help, because it installs the headless one too.
+- Ask: is that enough, or should OpenCV leave the base dependencies (then CI and everybody else has to name the one they want)? My proposal: enough.
+
+## Q-29 (2026-12-25) Penumbra on the laptop
+- `replay --renderer penumbra` (#47, #58) was tried with Penumbra 0.12.0 on Linux, headless, with software rendering. Windows, a graphics card and a projector were not.
+- Ask: when the measurements are done, run the test of `integrations/penumbra/README.md`, step 2, once on the laptop (five to ten minutes, no window). Until it passes there, do not use it for a class.
