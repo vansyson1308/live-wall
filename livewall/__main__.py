@@ -63,6 +63,21 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--suite-nuisance", default="CLEAN")
     d.add_argument("--delay-ms", type=float, default=0.0, help="injected display latency")
     d.add_argument("--out", default="reports/demo.mp4")
+    o = sub.add_parser("doctor", help="is this computer ready for a visit, and what to do if not. Without an option it "
+                                      "opens no camera and no window, and it never writes a file",
+                       epilog="Exit code 0: nothing failed (warnings and unknown things are listed), 1: something did.")
+    o.add_argument("--webcam", type=int, default=None, metavar="INDEX",
+                   help="take pictures from this camera and measure how fast they come; none is kept")
+    o.add_argument("--frames", type=int, default=300, metavar="N", help="--webcam: pictures to measure (default 300)")
+    _camera_size(o)
+    o.add_argument("--display", type=int, default=None, metavar="N",
+                   help="this screen is meant to be the projector: 0 is the main screen, 1 the next one")
+    o.add_argument("--display-pos", type=_numbers(2, int), default=None, metavar="X,Y",
+                   help="instead of --display: top-left corner of its screen on the desktop, --display-pos=-1280,0")
+    o.add_argument("--show", action="store_true",
+                   help="show a test picture on that screen, and ask what you see: right screen, whole, not distorted?")
+    o.add_argument("--calib", default=None, metavar="ROOM.JSON", help="does this calibration still fit?")
+    o.add_argument("--json", action="store_true", help="print the same result as JSON")
     p = sub.add_parser("app", help="live screen demo: webcam (or a recorded clip) -> tracker -> overlay; "
                                    "keeps no video", epilog=" ".join(("With --projector:", *PROJECTOR_NOTES)))
     p.set_defaults(notes=PROJECTOR_NOTES)
@@ -179,6 +194,9 @@ def main(argv=None):
     elif a.cmd == "demo":
         from livewall.demo import render_demo
         render_demo(a.scene, a.suite_nuisance, a.delay_ms, a.out)
+    elif a.cmd == "doctor":
+        from livewall import doctor
+        raise SystemExit(doctor.main(a))
     elif a.cmd == "app":
         for flag, ok in (("display", a.projector or a.g2g), ("display_pos", a.projector or a.g2g), ("led_roi", a.g2g),
                          ("log", a.g2g), ("motion_to_photon_ms", a.projector), ("log_positions", a.projector),
