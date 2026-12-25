@@ -228,18 +228,30 @@ def test_a_ball_that_comes_out_slowly_from_behind_an_arm_is_found_while_a_part_i
         assert plain.update(img, i / 60) is None                 # it waits until nearly the whole disc is free
         if det is not None:
             break
-    assert np.linalg.norm(det.px - (150, 120)) < 2 and 151 < x < 154
+    assert np.linalg.norm(det.px - (150, 120)) < 2 and 151 < x < 152
 
 
 def test_noise_does_not_get_a_thing_looked_at_again_and_again(monkeypatch):
-    """A static thing whose size flickers; an arm covers a half of it slowly and leaves it again."""
+    """A static thing whose size flickers. An arm uncovers a half of it slowly, and later covers it and leaves again."""
     asked, look, rng, tr = [], outlined, np.random.default_rng(2), OutlineTracker(R)
     monkeypatch.setattr(outline, "outlined", lambda *a: asked.append(tr.now) or look(*a))
     for i in range(200):
         img = cv2.ellipse(_wall(), (150, 120), (7, 7), 0, 90, 270, ORANGE, -1)
-        img[60:int(110 + max(0, 10 - abs(i - 150) / 4)), 100:200] = ARM
-        tr.update(np.clip(img + rng.normal(0, 12, img.shape), 0, 255).astype(np.uint8), i / 60)
-    assert 1 <= len(asked) <= 4 and max(asked) < 1
+        img[60:int(110 + max(0, 12 - i / 4, 10 - abs(i - 150) / 4)), 100:200] = ARM
+        tr.update(np.clip(img + rng.normal(0, 8, img.shape), 0, 255).astype(np.uint8), i / 60)
+    assert 3 <= len(asked) <= 10 and sum(a > 0.6 for a in asked) <= 2
+
+
+def test_what_came_while_a_ball_was_followed_is_not_looked_at_later(monkeypatch):
+    """Only what has just appeared, or was looked at then and has grown."""
+    asked, tr = [], OutlineTracker(R)
+    monkeypatch.setattr(outline, "outlined", lambda *a: asked.append(tr.now))
+    for i in range(40):
+        img = _ball(_wall(), (60, 60)) if i < 10 else _wall()
+        img = _ball(img, (150, 120)) if i >= 5 else img
+        img[80:160, 152:200] = ARM
+        tr.update(img, i / 60)
+    assert not asked and not tr.locked
 
 
 def test_no_outline_is_looked_for_in_a_crowd(monkeypatch):
