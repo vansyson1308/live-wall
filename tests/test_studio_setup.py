@@ -30,15 +30,18 @@ def setup(tmp_path, monkeypatch):
     return module
 
 
-def steps(setup, monkeypatch, there=(), works=True, version=None, pip=True, args=(), doctor=0, torn=()):
+def steps(setup, monkeypatch, there=(), works=True, version=None, pip=True, args=(), doctor=0, torn=(), hands=True, noise=""):
     done, version = [], version or "%d.%d" % sys.version_info[:2]
 
     def run(cmd, input=None, **k):
         assert "shell" not in k and k.get("cwd") in (None, setup.ROOT)
         if input:
-            return SimpleNamespace(stdout=json.dumps([version, list(there), works, list(torn)]))
+            return SimpleNamespace(stdout=noise + json.dumps([version, list(there), works, list(torn)]) + "\n")
         if cmd[-1] == "--version":
             return SimpleNamespace(returncode=not pip)
+        if "m.problem" in str(cmd[-1]):                            # are the models of the hand and the body there?
+            assert not setup.READY.exists()
+            return SimpleNamespace(returncode=not hands)
         done.append(" ".join(map(str, cmd[1:])))
         assert not setup.READY.exists(), "nobody may start it before the last step"
         if "install" in cmd:
@@ -58,6 +61,22 @@ def test_it_makes_its_own_environment_and_takes_only_what_the_lock_names(setup, 
     assert done[2] == "-B -m livewall studio --doctor"
     assert "desktop" not in " ".join(done)
     assert "Studio.cmd" in capsys.readouterr().out
+
+
+def test_it_ends_with_the_command_for_hands_or_with_how_to_get_the_models(setup, monkeypatch, capsys):
+    steps(setup, monkeypatch)
+    out = capsys.readouterr().out
+    assert "--input hands --webcam 0" in out and "--prepare-models" not in out
+    steps(setup, monkeypatch, hands=False)
+    out = capsys.readouterr().out
+    assert "--prepare-models" in out and "--input hands" not in out
+
+
+def test_a_broken_package_that_talks_does_not_stop_its_repair(setup, monkeypatch):
+    setup.PYTHON.parent.mkdir(parents=True)
+    setup.PYTHON.touch()
+    done = steps(setup, monkeypatch, [setup.ONE], works=False, torn=["numpy"], noise="OpenCV bindings requires numpy\n\n")
+    assert [d for d in done if "uninstall" in d and "numpy" in d] and any("install -" in d or " install " in d for d in done)
 
 
 def test_a_setup_that_did_not_come_to_its_end_is_not_called_ready(setup, monkeypatch, capsys):

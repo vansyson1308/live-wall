@@ -216,6 +216,38 @@ def test_the_lights_stand_still_only_when_they_have_moved_by_the_two_sources_of_
     assert set(s.scene.facts()["sources"]) == {h.id for h in s.last_controls.hands}, "the hands have them back"
 
 
+def test_wherever_two_hands_are_both_sources_are_clear_of_the_words():
+    """Also close together and one above the other, up at the sentence or down at the choices."""
+    rng, s = np.random.default_rng(3), Field(1, 0.17)
+    pairs = [((0.80, 0.25), (0.85, 0.40)), ((0.80, 0.65), (0.85, 0.80)), ((0.9, 0.5), (0.9, 0.5))]
+    for i in range(1500):
+        a = rng.uniform((0, 0), (ASPECT, 1))
+        b = np.clip(a + rng.normal(0, 0.12, 2), (0, 0), (ASPECT, 1)) if i % 2 else rng.uniform((0, 0), (ASPECT, 1))
+        pairs.append((tuple(a), tuple(b)))
+    for pair in pairs:
+        s.last = list(pair)
+        q = s.ask()
+        w = s.lesson
+        both = np.array([w["a"], w["b"]])
+        assert (both > field.ROOM[0] - 1e-9).all() and (both < field.ROOM[1] + 1e-9).all(), pair
+        assert (np.array(w["probe"]) > field.MIDDLE[0] - 1e-9).all() and (np.array(w["probe"]) < field.MIDDLE[1] + 1e-9).all(), pair
+        assert math.dist(*both) > 0.4499 and q.right == STAY, pair
+
+
+def test_after_a_black_wall_nothing_is_drawn_from_where_the_lights_were_before():
+    s = Session("field", 1, SMALL)
+    play(s, two_hands(9, (0.5, 0.85), (1.2, 0.85)), 3.0)
+    s.frame()
+    s.do("next")
+    s.do("black")
+    for _ in range(150):
+        s.advance(None, 1 / 60, 0.0)
+        s.frame()
+    s.do("black")
+    trails = next(o for o in s.frame().art if type(o).__name__ == "Trails")
+    assert len(trails.a) == s.scene._n and np.array_equal(trails.a, trails.b)
+
+
 def test_two_equal_hands_with_room_are_the_question_itself():
     s = Session("field", 1, SMALL)
     play(s, two_hands(9), 2.0)

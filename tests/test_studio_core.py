@@ -442,6 +442,66 @@ def test_a_hand_that_lay_there_when_the_question_came_has_not_chosen():
     assert s.answer.choice == 2, "or it clicked"
 
 
+@pytest.mark.parametrize("fps", [10, 30, 60])
+def test_a_hand_that_slides_from_the_choice_it_lay_on_to_another_one_means_that(fps):
+    """The plates reach further than they look, so there is next to no room between them."""
+    s = session()
+    s.do("next")
+    middle = [(x + w / 2, y + h / 2) for x, y, w, h in lesson.plates(s.question)]
+    for first, then in ((0, 1), (0, 2), (2, 1), (1, 0)):
+        s.do("reset")
+        s.hub.new_source()
+        hand = Script([Move(0.0, 1.0, (middle[first],) * 2), Move(1.0, 1.0 + 0.2, (middle[first], middle[then])), Move(1.2, 9.0, (middle[then],) * 2)],
+                      begin=s.time)
+        seen, step = {}, s.hub.step
+        s.hub.step = lambda now, dt: one_name(step(now, dt), seen)
+        run(s, hand, 0.4, fps)
+        s.do("next")
+        run(s, hand, 2.4, fps)
+        s.hub.step = step
+        assert s.answer and s.answer.choice == then, (first, then)
+
+
+def one_name(c, seen):
+    """The same hand all the time, as a camera has it: a Script calls every Move another hand."""
+    return Controls(tuple(replace(h, id=1) for h in c.hands[:1]), frozenset(), frozenset())
+
+
+def test_a_hand_that_is_lost_for_a_moment_lay_there_all_the_time():
+    s = session()
+    s.do("next")
+    plates = [(x + w / 2, y + h / 2) for x, y, w, h in lesson.plates(s.question)]
+    s.do("reset")
+    hands = ()
+    s.hub.step = lambda now, dt: Controls(hands)
+
+    def rest(seconds, *now):
+        nonlocal hands
+        hands = now
+        for _ in range(round(seconds / DT)):
+            s._step(0.0)
+    lies, again, other = (Hand(i, plates[0], tip=plates[0]) for i in (1, 2, 3))
+    for before in ((), (lies,)):                               # not seen, or seen, at the moment of the question
+        s.do("reset")
+        rest(0.1, lies)
+        rest(0.01, *before)
+        s.do("next")
+        rest(0.3, *before)
+        rest(0.3)
+        rest(3.0, again)
+        assert s.answer is None, before
+        rest(0.2, again, replace(other, xy=(0.2, 0.4), tip=(0.2, 0.4)))
+        rest(1.2, again, other)
+        assert s.answer.choice == 0, "one that comes from elsewhere means it"
+    s.do("reset")
+    rest(0.1, lies)
+    s.do("next")
+    rest(0.2, lies)
+    rest(0.7)
+    rest(1.2, again)
+    assert s.answer.choice == 0, "nobody was there for a while: this is a new hand"
+
+
 def test_a_place_can_be_the_answer():
     s = session()
     s.question = Question("Ở đâu?", place=(0.5, 0.5))
