@@ -105,6 +105,7 @@ def test_no_film_in_one_piece_outside_of_the_times_that_are_named_loses_half_of_
         said, path = beforehand.line(f), rows.path_of(read_log(f))
         seen[next(v for v in seen if v in said)] += 1
         bad = [(path.t[-1] - a, path.t[-1] - b) for a, b in beforehand.worst(path)[3]]
+        assert all(b < c for (_, b), (c, _) in zip(bad, bad[1:])), bad                # one after the other, none inside another
         apart += len(bad) > 1
         for start in rng.uniform(0, path.t[-1] - 4, 100):
             at = np.arange(start, start + rng.uniform(200, 960) / 240, 1 / 240)
