@@ -114,7 +114,8 @@ def test_the_same_error_in_the_room_gives_the_same_number_for_ac_6_1_at_every_si
         size, scale = (width, width * 9 // 16), np.diag([width / W, width / W, 1.0])
         room = _room(scale @ KEYSTONE) | {"image_size": list(size)}
         room["H_img_from_world"] = (scale @ np.array(room["H_img_from_world"])).tolist()
-        return dc.check(_camera(scale @ _shift(2.0, 0) @ KEYSTONE, size=size), room)["ac_6_1"]["mean_px"]
+        cam = _camera(scale @ _shift(2.0, 0) @ KEYSTONE, size=size, change=lambda img, n: img + np.linspace(0, 40, width))
+        return dc.check(cam, room)["ac_6_1"]["mean_px"]                              # brighter on the right, as in a room
     assert [number(w) for w in (960, 1280, 1920)] == pytest.approx([2.0 * 1280 / W] * 3, abs=0.03)
 
 
