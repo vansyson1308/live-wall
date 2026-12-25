@@ -317,7 +317,8 @@ def test_the_first_pictures_show_the_hand_and_its_image():
     at = np.stack([(x + 0.5) / 360, (y + 0.5) / 360], 1)
     here, there = np.hypot(*(at - (0.45, 0.70)).T), np.hypot(*(at - (ASPECT - 0.45, 0.70)).T)
     assert (here < 0.05).sum() > 40 and (there < 0.05).sum() > 10
-    assert (np.minimum(here, there) < 0.20).mean() > 0.98          # the wing opens round them, nothing else
+    back = (np.abs(at[:, 0] - ASPECT / 2) < 0.02) & (at[:, 1] > 0.75)       # the axis comes back where the invitation goes
+    assert (back | (np.minimum(here, there) < 0.20)).mean() > 0.98          # the wing opens round them, and nothing else
 
 
 def test_calm_and_few_lights_change_no_number():
