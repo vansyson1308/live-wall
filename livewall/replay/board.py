@@ -29,7 +29,7 @@ RIGHT = 890, 1246            # the time axis
 TOP, DIM = (120, 255, 120), (110, 110, 110)
 ARROW_PX, ARROW_MAX = 60, 200                     # px for 1 m/s
 GUESSED, LATER = "Điểm đoán", "Đoán sau khi ném"
-MEASURED, HIGHEST, HEIGHT = "Đường bóng đo được", "Điểm cao nhất đo được", "Chiều cao"
+MEASURED, HIGHEST, HEIGHT = "Đường bóng đo được", "Điểm cao nhất đo được của đoạn này", "Chiều cao"
 
 
 def place(rect, size=SIZE) -> Layout:
@@ -164,7 +164,7 @@ def board(rect, *, target=None, later=False, trial: Trial | None = None, part=No
         text(f"Mỗi {step:g} giây".replace(".", ","), 612, 656)
     if top:
         _triangle(img, xy(590, 724), s)
-        text(HIGHEST, 612, 700)
+        text(HIGHEST, 612, 700, 22)
     text(origin, 1256, 656, right=True)
     return img
 

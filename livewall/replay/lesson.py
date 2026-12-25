@@ -40,6 +40,7 @@ from livewall.replay.timeline import NotEnough, Trial
 TITLE, QUESTION = "Đoán đỉnh quỹ đạo", "Ở đỉnh, bóng có dừng lại không?"
 ASK = "Đỉnh sẽ ở đâu?"
 NO_SPEED, OUTSIDE = "Không đo được vận tốc ở đỉnh", "Đỉnh nằm ngoài sơ đồ"
+HIGHER_M = 0.05              # a measurement this much above the top of the chosen part is no noise
 STILL_X = 0.15               # m/s; a horizontal velocity below this may be noise (simulated: 0.16 for 95 % at 4 mm)
 ENTER = ("\r", "\n")
 SEEN = "nothing", "the path", "the question", "the velocity", "the fall", "the result"
@@ -227,6 +228,9 @@ def help_lines(s: State, now: float) -> tuple[str, str]:
                   f"{t[runs[-1][1] - 1] - t[runs[0][0]]:.2f} s measured there   |   ")
         what = f"NO SCORE: {f.why}" if f.top is None else (
             f"free flight, highest measured point at {s.trial.xy[f.top][0]:.2f} m, {s.trial.xy[f.top][1]:.2f} m")
+        row = int(np.nanargmax(s.trial.xy[:, 1]))
+        if f.top is not None and (more := s.trial.xy[row, 1] - s.trial.xy[f.top, 1]) > HIGHER_M:
+            what += f"   |   THE BALL WAS MEASURED {more:.2f} m HIGHER, at {t[row]:.2f} s: is this only a bounce?"
         return found + what + dark, "n next part   left/right start   down/up end   Enter show it to the class" + end
     if s.phase == "show":
         p, begins = s.play, float(s.trial.t[s.flight.first])

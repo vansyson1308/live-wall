@@ -50,8 +50,8 @@ def _hand(fps, s, at=(0.6, 0.2)):
 @pytest.fixture(autouse=True)
 def _own_lock(monkeypatch, tmp_path_factory):
     """Not the lock of this computer's user: a lesson may be running."""
-    folder = str(tmp_path_factory.mktemp("lock"))
-    monkeypatch.setattr(projector_lock.tempfile, "gettempdir", lambda: folder)
+    lock = tmp_path_factory.mktemp("lock") / "projector.lock"
+    monkeypatch.setattr(projector_lock, "path", lambda: lock)
 
 
 # ---------------------------------------------------------------- which part is a flight
@@ -90,21 +90,25 @@ def test_what_no_free_fall_in_the_plane_of_the_wall_looks_like_is_refused(more, 
     assert flight.propose(trial) == ()
 
 
-def _attempt(vz, fps, vx, grams=40.0, camera_m=4.0, seed=0):
+def _attempt(vz, fps, vx, grams=40.0, camera_m=4.0, seed=0, bounce=0.0):
     """Hand, throw with air drag, floor, as a camera in front of the middle of the marks sees it on the wall. vz: the
-    speed towards the camera. (Trial, first row of the flight, row after it, its highest point along the wall)"""
+    speed towards the camera. bounce: the part of its speed that the floor leaves. (Trial, first row of the flight, row
+    after it, its highest point along the wall)"""
     p, v, path, dt = np.array([1.2, 0.3, 0.1]), np.array([vx, 4.4, vz]), [], 1 / 1200
+    lands = None
     drag = 0.5 * 1.2 * 0.47 * math.pi * 0.033 ** 2 / (grams / 1000)
-    while p[1] > 0.1:
+    while p[1] > 0.1 or bounce:
+        if p[1] <= 0.1:
+            p, v, bounce, lands = p * (1, 0, 1) + (0, 0.101, 0), v * (1, -bounce, 1), 0.0, len(path)
         path.append(p)
         v = v - dt * (np.array([0, G, 0]) + drag * np.linalg.norm(v) * v)
         p = p + dt * v
-    path = np.array(path)
+    path, stop = np.array(path), fps + math.ceil((lands or len(path)) / (1200 // fps))
     middle = np.array([1.5, 0.75])
     seen = middle + (path[:, :2] - middle) * (camera_m / (camera_m - path[:, 2]))[:, None]
     xy = seen[::1200 // fps]
     xy = np.vstack([_hand(fps, 1.0, xy[0]), xy, [xy[-1]] * fps])
-    return _trial(np.arange(len(xy)) / fps, xy, seed=seed), fps, len(xy) - fps, path[path[:, 1].argmax(), :2]
+    return _trial(np.arange(len(xy)) / fps, xy, seed=seed), fps, stop, path[path[:, 1].argmax(), :2]
 
 
 @pytest.mark.parametrize("fps", [30, 60])
@@ -135,6 +139,26 @@ def test_a_throw_along_the_wall_is_found_whole_also_with_a_light_ball(fps):
         f = flight.examine(trial, a, b)
         assert abs(a - first) <= 3 and abs(b - stop) <= 3 and f.why is None
         assert math.dist(trial.xy[f.top], top) < 0.1                   # the ball is 10 cm before the wall
+
+
+@pytest.mark.parametrize("fps", [30, 60])
+def test_the_bounce_of_a_refused_throw_is_not_taken_for_the_throw(fps):
+    """A ball of 6 g: the air bends its throw too much for a score, but not the slower bounce. The first part is the
+    throw, and why it gets no score. If the operator goes on to the bounce, he reads that the ball was higher before,
+    and the class that this is the highest point of this part."""
+    for seed in range(12):
+        trial, _, stop, _ = _attempt(0.0, fps, 0.1 * seed - 0.6, grams=6, seed=seed, bounce=0.6)
+        s = lesson.loaded(lesson.click(lesson.begin(trial.rect, True), (1.2, 1.4)), trial)
+        assert s.flight.stop <= stop + 1 and s.flight.top is None and "very light ball" in s.flight.why
+        s = lesson.press(s, "n", 0)
+        assert s.flight.first >= stop - 1 and s.flight.top is not None
+        assert re.search(r"THE BALL WAS MEASURED 0\.[4-9]\d m HIGHER, at 1\.[34]\d s", lesson.help_lines(s, 0)[0])
+        s = lesson.replace(lesson.press(s, "\r", 0), step="down")
+        s = lesson.replace(s, play=s.play.seek(1e9, 0))
+        assert lesson.words(s, 0)[0] == board.HIGHEST == "Điểm cao nhất đo được của đoạn này"
+    trial, first, _, _ = _attempt(0.0, fps, 1.0, bounce=0.6)           # and a good throw with a bounce
+    s = lesson.loaded(lesson.begin(trial.rect, True), trial)
+    assert abs(s.flight.first - first) <= 3 and s.flight.top is not None and "HIGHER" not in lesson.help_lines(s, 0)[0]
 
 
 @pytest.mark.parametrize("held, thrown, ok", [(15, 60, True), (60, 30, True), (60, 25, True), (60, 15, False)])
@@ -262,7 +286,8 @@ def test_everything_the_class_reads_has_letters_and_fits():
             mine = np.zeros_like(alone)
             glyphs.put(mine, words, (u, v), cap, (255, 255, 255))
             assert (both[mine > 0] == alone[mine > 0]).all(), two      # "Chiều" without its accent is another word
-    dark = ~board.board((0, 0, 3, 1.5), lines=("Điểm cao nhất đo được", "cách điểm đoán 50 cm")).any(axis=(1, 2))
+    assert 612 + glyphs.width(board.HIGHEST, 22) < 1276 and 24 + glyphs.width(board.HIGHEST, 30) < 1276
+    dark = ~board.board((0, 0, 3, 1.5), lines=(board.HIGHEST, "cách điểm đoán 50 cm")).any(axis=(1, 2))
     assert dark[:6].all() and dark[46:97].any() and dark[97:146].any()      # off the edge, and off each other
 
 
@@ -303,7 +328,7 @@ def test_the_whole_order_of_the_lesson():
     assert s.step == "told" and lesson.words(s, now) == ("Vận tốc ngang: 2,2 m/s", "Vận tốc thẳng đứng: gần 0")
     s, now = _play(lesson.press(s, " ", now), now, now + 20)
     off = 100 * math.dist((1.2, 1.4), trial.xy[top])
-    assert lesson.words(s, now) == ("Điểm cao nhất đo được", f"cách điểm đoán {off:.0f} cm (±11 cm)")
+    assert lesson.words(s, now) == ("Điểm cao nhất đo được của đoạn này", f"cách điểm đoán {off:.0f} cm (±11 cm)")
     assert "± is only the noise" in lesson.help_lines(s, now)[0]
     again = lesson.press(s, " ", now)
     assert again.step == "up" and again.play.at(now) == trial.t[s.flight.first] and again.play.running(now)
