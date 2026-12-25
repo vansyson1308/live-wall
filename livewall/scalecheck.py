@@ -474,4 +474,4 @@ def main(a) -> int:
                          verdict=c.verdict, settings={
                              "webcam": None if a.image else a.webcam, "picture": [w, h],
                              "calibration_manifest": state, "corners": "clicked" if a.sheets_px is None else "given"})
-    return hardware._exit("scale-check", run, projector=None if a.image else "scale-check")
+    return hardware._exit("scale-check", run, projector=None if a.image else "scale-check", new=a.run == "new")

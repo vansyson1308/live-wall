@@ -2111,6 +2111,13 @@ def test_a_visit_that_did_not_begin_is_said_and_what_last_is_then(visit, monkeyp
                        (["app", "--g2g", "--led-roi", "1,1,9,9", "--display", "7"], 2), (["scale-check"], 2)):
         assert _run(*args, "--run", "new") == code
         assert f"no visit was begun: --run last is still the one before, {first}" in capsys.readouterr().err
+    with projector_lock.hold("replay"):                                        # refused before the visit has a name
+        for args in ["calibrate"], ["app", "--g2g"], ["app", "--projector"], ["scale-check"], ["dot-check"]:
+            assert _run(*args, "--run", "new") == 2
+            err = capsys.readouterr().err
+            assert "in use by `livewall replay`" in err, args
+            assert f"no visit was begun: --run last is still the one before, {first}" in err, args
+            assert _run(*args, "--run", "last") == 2 and "no visit was begun" not in capsys.readouterr().err
     assert _run("calibrate", "--marks-m", "3,0", "--run", "last") == _run("calibrate", "--marks-m", "3,0", "--out",
                                                                           "x.json") == 2
     assert "no visit was begun" not in capsys.readouterr().err

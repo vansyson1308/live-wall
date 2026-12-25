@@ -660,7 +660,7 @@ def calibrate_main(a) -> int:
               "the ball at one or two other measured points, for example the middle of the rectangle")
         if lost:
             raise Refused(lost)
-    return _exit("calibrate", run, projector="calibrate")
+    return _exit("calibrate", run, projector="calibrate", new=a.run == "new")
 
 
 # ---------------------------------------------------------------- app --projector, app --g2g
@@ -1136,7 +1136,8 @@ def app_main(a, lesson=None) -> int:
         print(f"{timing} | {view.summary()} | no video kept\n{times.line()}")
         if early or view.lost:
             raise Refused("; ".join(filter(None, (early, view.lost))))
-    return _exit("app", run, projector=None if a.headless or lesson else "app --g2g" if a.g2g else "app --projector")
+    return _exit("app", run, projector=None if a.headless or lesson else "app --g2g" if a.g2g else "app --projector",
+                 new=a.run == "new")
 
 
 # ---------------------------------------------------------------- g2g --video
@@ -1465,8 +1466,9 @@ def keep_projector(command: str | None):
                 lock.__exit__(None, None, None)
 
 
-def _exit(cmd: str, run, projector: str | None = None) -> int:
-    """Run a command and give its exit code. projector: its name for others, if it shows something there."""
+def _exit(cmd: str, run, projector: str | None = None, new: bool = False) -> int:
+    """Run a command and give its exit code. projector: its name for others, if it shows something there. new: it was
+    asked to begin a visit; without the projector it does not come as far as the names for one."""
     Visit.of_this_command = None
     if hasattr(sys.stdout, "reconfigure"):                    # a letter that the terminal does not know ends no session
         sys.stdout.reconfigure(errors="replace")
@@ -1487,6 +1489,6 @@ def _exit(cmd: str, run, projector: str | None = None) -> int:
     except KeyboardInterrupt as e:
         print(f"livewall {cmd}: interrupted" + (f": {e}" if str(e) else ""), file=sys.stderr)
         code = 130
-    if (visit := Visit.of_this_command) and (text := visit.not_begun()):
+    if (visit := Visit.of_this_command or new and Visit("new")) and (text := visit.not_begun()):
         print(text, file=sys.stderr)
     return code

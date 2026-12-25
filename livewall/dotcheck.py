@@ -259,7 +259,7 @@ def main(a) -> int:
                 "settle_ms": a.settle_ms, "calibration_manifest": state, "camera": app.camera_line(seen)})
         if res["reason"] or lost:
             raise Refused("; ".join(filter(None, (res["reason"], lost))))
-    return hardware._exit("dot-check", run, projector="dot-check")
+    return hardware._exit("dot-check", run, projector="dot-check", new=a.run == "new")
 
 
 def _same_exposure(dark, grey) -> np.ndarray:
