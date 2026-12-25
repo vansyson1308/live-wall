@@ -15,8 +15,9 @@ anew, `reset` marks the first packet of it. `t_ms` is the time of the sender sin
 again at 0 after 4.6 hours, like `seq` at 2**24): the receiver finds packets with it that waited somewhere. `fresh_ms`: how
 long ago the last answer about the hands came.
 
-Whole numbers stay below 2**24 and all others are multiples of 1/4096 below 4096: float32 holds both exactly. So the receiver
-can work out `check` again from what it reads: a packet with a field that is missing, no number or damaged does not count.
+Whole numbers stay below 2**24: float32 holds them exactly. All others are the nearest steps of 1/4096, written with five
+decimals, and below 1000: float32 is always nearer to the right step than to the next. So the receiver can work out `check`
+again from what it reads: a packet with a field that is missing, no number or damaged does not count.
 
 The words are on a sheet that lies in the project (words.png, tools/make_penumbra_words.py). A packet names the row.
 """
@@ -43,7 +44,7 @@ SLOTS, PLATES, ARROWS = ("a", "b"), ("o1", "o2", "o3"), ("one", "two", "sum")
 FIELDS: dict[str, tuple] = {
     "studio": (VERSION, VERSION), "check": WHOLE, "session": WHOLE, "seq": WHOLE, "t_ms": WHOLE, "epoch": WHOLE, "reset": FLAG, "end": FLAG,
     "dark": FLAG, "paused": FLAG, "sample": FLAG, "calm": FLAG, "bright": (0.0, 2.0),
-    "state": (0, 2), "page": (0, 7), "state_s": (0.0, 600.0),
+    "state": (0, 2), "page": (0, 7), "state_s": (0.0, 600.0), "moving": FLAG,
     "hands": (0, 2), "fresh": FLAG, "fresh_ms": (0, 60000)}
 for _s in SLOTS:                                              # the sources: held by a hand or pinned, or fading after it
     FIELDS |= {f"{_s}_on": FLAG, f"{_s}_pin": FLAG, f"{_s}_x": FAR, f"{_s}_y": FAR, f"{_s}_vx": (-32.0, 32.0),
@@ -88,7 +89,7 @@ def check(p: dict) -> int:
 def _number(x, low, high):
     x = float(x)
     x = min(max(x, low), high) if math.isfinite(x) else min(max(0.0, low), high)
-    x = round(x) if isinstance(low, int) else round(x * udp.STEP) / udp.STEP
+    x = round(x) if isinstance(low, int) else round(round(x * udp.STEP) / udp.STEP, 5)
     return int(x) if x == int(x) else x                       # "0" and not "0.0": a packet has more than a hundred numbers
 
 
@@ -146,14 +147,14 @@ def tell(s, now: float) -> dict:
            "fresh_ms": 1000 * age if math.isfinite(age) else 60000}
     if s.key != SCENE:
         return out
-    if s.state == EXPLORE:
+    out["moving"] = moving = s.state == EXPLORE or s.scene.move > 0     # a question can move the lights first
+    if moving:
         shown = sorted(s.scene.sources.values(), key=lambda x: (not x.held, x.gone))[:2]
         for name, x in zip(SLOTS, sorted(shown, key=lambda x: x.id)):
             out |= {f"{name}_{k}": v for k, v in
                     {"on": x.held, "pin": x.pinned, "x": x.xy[0], "y": x.xy[1], "vx": x.v[0], "vy": x.v[1],
                      "s": x.strength, "age": x.age, "gone": x.gone, "turn": x.turn, "x0": x.begun[0], "y0": x.begun[1]}.items()}
-        return out | {"invite": s.inviting()}
-    return out | _lesson(s, t)
+    return out | ({"invite": s.inviting()} if s.state == EXPLORE else _lesson(s, t))
 
 
 def _lesson(s, t: float) -> dict:

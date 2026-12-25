@@ -1,6 +1,6 @@
 // The light of the scene, without an upper limit: night (in0), the ways of the lights (in1), the threads (in2: their heights),
 // the lights (in3), and the rims of the sources. in4: the texels of receiver.wgsl. During the lesson all of it stands still
-// and is darker, and the rims are at the two sources of the lesson.
+// and is darker, and the rims are at the two sources of the lesson. (In a question it can move for a moment until then.)
 const ASPECT = 1.7777778;
 const CORE = 0.050;
 const LINES = 15;
@@ -71,7 +71,7 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     var c = textureLoad(in0, pixel, 0).rgb * select(1.0, 0.6, lesson);
     c += textureLoad(in1, pixel, 0).rgb * select(1.0, 0.45, lesson);
     c += (vec3f(0.16, 0.62, 0.66) * threads(p, px) + textureLoad(in3, pixel, 0).rgb) * select(1.0, 0.30, lesson);
-    if (lesson) {
+    if (lesson && told(28).w != 1.0) {
         c = rim(c, p, told(13).xy, told(13).z, 1.0, px);
         c = rim(c, p, told(14).xy, told(14).z, 1.0, px);
     } else {

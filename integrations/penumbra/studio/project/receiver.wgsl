@@ -28,7 +28,7 @@
 //  20  there is a way, arrow one, two, sum (2: longer in truth)    21  first row of the sentence, rows, invitation, own guess
 //  22  row, shape and width of the guess, number of choices        23, 24, 25  each choice: x, width, row, shape
 //  26  choice under a hand, chosen one, part of the resting time, number of hands to draw      27  their x, y, x, y
-//  28  foot of the words "sum = 0": x, y, they are there
+//  28  foot of the words "sum = 0": x, y, they are there; the lights move (also in a question, until they stand)
 //
 // @param proto int = 0
 // @param check int = 0
@@ -46,6 +46,7 @@
 // @param state int = 0
 // @param page int = 0
 // @param state_s float = 0
+// @param moving bool
 // @param hands int = 0
 // @group sources
 // @param a vec4 = [0, 0, 0, 0]
@@ -116,7 +117,7 @@ fn total() -> i32 {
     n = whole(whole(whole(whole(n, params.session), params.seq), params.t_ms), params.epoch);
     n = four(n, vec4f(f32(params.ended), f32(params.dark), f32(params.paused), f32(params.sample)));
     n = four(n, vec4f(f32(params.calm), params.bright, f32(params.state), f32(params.page)));
-    n = two_(n, vec2f(params.state_s, f32(params.hands)));
+    n = two_(one_(n, params.state_s), vec2f(f32(params.moving), f32(params.hands)));
     n = four(two_(n, vec2f(f32(params.a_on), f32(params.a_pin))), params.a);
     n = two_(four(n, vec4f(params.a_more.xyz, f32(params.a_turn))), params.a_from);
     n = four(two_(n, vec2f(f32(params.b_on), f32(params.b_pin))), params.b);
@@ -147,7 +148,7 @@ fn possible() -> bool {
 }
 
 // One result and no `return` inside the switch: a compiler of Direct3D refuses that (Penumbra's shaders.md).
-fn told(i: i32, exploring: bool) -> vec4f {
+fn told(i: i32, moving: bool) -> vec4f {
     var r = vec4f(0.0);
     switch i {
         case 3: { r = vec4f(1.0, f32(params.dark), f32(params.paused), f32(params.state)); }
@@ -172,10 +173,10 @@ fn told(i: i32, exploring: bool) -> vec4f {
         case 25: { r = params.o3; }
         case 26: { r = params.pick; }
         case 27: { r = params.cursors; }
-        case 28: { r = vec4f(params.zero, f32(params.zero_on), 0.0); }
+        case 28: { r = vec4f(params.zero, f32(params.zero_on), f32(params.moving)); }
         default: {}
     }
-    return select(r, old(i), i >= 7 && i <= 12 && !exploring);       // in the lesson the lights stand, so their sources too
+    return select(r, old(i), i >= 7 && i <= 12 && !moving);          // when the lights stand, their sources stand too
 }
 
 @fragment
@@ -215,18 +216,19 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     }
     past.w = now;
     let gone = next.z != 1.0 || (counts && skipped) || (!counts && (age > params.hold || age < 0.0));
-    let exploring = params.state == 0;
+    let moving = params.moving != 0u;
     var out = old(i);
     if (!known) { out = vec4f(0.0); }
-    if (counts) { out = told(i, exploring); }
+    if (counts) { out = told(i, moving); }
     let stale = !counts && age > params.stale;
     if (stale && (i == 8 || i == 10)) { out.x = 0.0; out.w += frame; }     // as if its hand was lost: it fades
     if (stale && i == 26) { out.w = 0.0; }
     // the state that holds in this picture: of the packet that came, or of the last one that counted
     var act = before;
-    if (counts) { act = told(3, exploring); }
+    if (counts) { act = told(3, moving); }
     if (gone) { act = vec4f(0.0); }
-    next.w = select(0.0, min(frame, LONGEST), act.x == 1.0 && act.z == 0.0 && act.w == 0.0);
+    let go = select(old(28).w == 1.0, moving, counts);
+    next.w = select(0.0, min(frame, LONGEST), act.x == 1.0 && act.z == 0.0 && go);
     if (i == 0) { out = who; }
     if (i == 1) { out = past; }
     if (i == 2) { out = next; }
@@ -243,7 +245,7 @@ fn main(v: PnVertex) -> @location(0) vec4f {
         // the threads follow a hand softly, and fall back when it is gone
         var lean = select(vec2f(0.0), old(6).xy, known);
         let aim = select(vec2f(f32(params.a_on) * params.a_more.x, f32(params.b_on) * params.b_more.x), vec2f(0.0), stale);
-        if (act.x == 1.0 && exploring) { lean += (aim - lean) * (1.0 - exp(-next.w / 0.12)); }
+        if (act.x == 1.0 && go) { lean += (aim - lean) * (1.0 - exp(-next.w / 0.12)); }
         if (begins) { lean = vec2f(0.0); }
         out = vec4f(lean, frame, f32(params.calm));
     }

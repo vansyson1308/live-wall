@@ -63,7 +63,7 @@ def wrong(p):
         elif ok and "enum" in rule:
             ok = v in rule["enum"]
         elif ok:
-            ok = rule["minimum"] <= v <= rule["maximum"] and (isinstance(v, int) if rule["type"] == "integer" else v * 4096 % 1 == 0)
+            ok = rule["minimum"] <= v <= rule["maximum"] and (isinstance(v, int) if rule["type"] == "integer" else abs(v * 4096 - round(v * 4096)) < 0.03)
         if not ok and name in p:
             out.append(f"{name}: {v!r}")
     return out
@@ -71,7 +71,7 @@ def wrong(p):
 
 HANDS = Script([Move(1.0, 9.0, ((0.42, 0.72), (0.60, 0.50), (0.60, 0.50)), ((3.0, 5.0),)), Move(2.0, 9.0, ((1.55, 0.70), (1.20, 0.50)))], [], 99.0)
 STORY = [("nobody", 0.95, ""), ("one hand", 1.75, ""), ("two hands", 2.8, ""), ("one is stronger", 4.9, ""), ("the question", 5.8, "next"),
-         ("chosen", 6.0, "choose:1"), ("equal", 8.2, "next"), ("one is twice as strong", 11.0, "next"), ("in flight", 13.5, "next"),
+         ("chosen", 6.8, "choose:1"), ("equal", 8.6, "next"), ("one is twice as strong", 11.0, "next"), ("in flight", 13.5, "next"),
          ("a free probe", 15.0, "next"), ("paused", 15.2, "pause"), ("black", 15.4, "black")]
 
 
@@ -142,10 +142,12 @@ def test_a_bad_packet_does_not_fit_the_schema():
     assert len(bad) == 9 and all(wrong({k: v for k, v in p.items() if k != "why"}) for p in bad), [p["why"] for p in bad]
 
 
-def test_every_packet_is_whole_and_small_and_float32_holds_it(told):
+def test_every_packet_is_whole_and_small_and_float32_tells_every_step(told):
     for name, p in told.items():
         assert p.keys() == penumbra.FIELDS.keys(), name
-        assert all(float(np.float32(v)) == v for v in p.values()), name
+        for k, v in p.items():
+            at = float(np.float32(v)) * (1 if isinstance(v, int) else 4096)
+            assert abs(at - round(v * (1 if isinstance(v, int) else 4096))) < (1e-9 if isinstance(v, int) else 0.2), (name, k)
         assert len(udp.encode(p)) < 1472, "one Ethernet frame, although it never leaves the computer"
 
 
@@ -163,8 +165,9 @@ def test_what_is_absent_is_zero_and_a_flag_says_so(told):
     assert (one["hands"], one["a_on"], one["b_on"], one["invite"]) == (1, 1, 0, 0) and one["b_x"] == 0
     lessons = [k for k in penumbra.FIELDS if re.match("p_|q_|probe|grain|way|one|two|sum|say|opts|o[123]_|guess", k)]
     assert not any(one[k] for k in lessons)
-    for name in ("the question", "equal"):
-        assert not any(told[name][k] for k in slot), "in the lesson there are no sources of hands"
+    assert told["the question"]["moving"] == 1 and told["the question"]["a_on"] == 1, "the lights go over to the two sources"
+    for name in ("chosen", "equal"):
+        assert not any(told[name][k] for k in (*slot, "moving")), "then they stand, and no source of a hand is left"
 
 
 def test_hands_sources_and_strengths(told):
@@ -229,7 +232,7 @@ def test_a_new_beginning_is_a_new_epoch_and_the_time_only_goes_up(ear):
 def test_numbers_that_go_round_and_numbers_that_are_none():
     p = penumbra.packet(session=udp.COUNT + 5, seq=udp.COUNT, epoch=3, t_ms=udp.COUNT - 1, a_x=math.nan, a_s=math.inf, bright=-3, state=2, p_y=0.1)
     assert (p["session"], p["seq"], p["t_ms"]) == (5, 0, udp.COUNT - 1) and wrong(p) == []
-    assert (p["a_x"], p["a_s"], p["bright"], p["p_y"]) == (0, 0, 0, round(0.1 * 4096) / 4096)
+    assert (p["a_x"], p["a_s"], p["bright"], p["p_y"]) == (0, 0, 0, round(410 / 4096, 5))
     with pytest.raises(ValueError, match="no such field"):
         penumbra.packet(session=1, seq=1, epoch=1, name=3)
 
