@@ -347,6 +347,7 @@ def test_the_whole_order_of_the_lesson():
 def test_speed_and_pause_do_not_change_what_is_shown():
     s = _shown(_example())
     fast = lesson.press(lesson.press(s, "1", 0), " ", 0)
+    assert [lesson.press(s, k, 0).speed for k in "14fs"] == [1, 0.25, 1, 0.25]
     slow = lesson.press(s, " ", 0)
     np.testing.assert_array_equal(lesson.wall(fast, 0.1), lesson.wall(slow, 0.4))
     held = lesson.press(slow, " ", 0.4)

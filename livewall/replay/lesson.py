@@ -147,8 +147,8 @@ def _show(s: State, key: str, now: float) -> State:
     s = tick(s, now)
     if key == "p":
         return replace(s, phase="choose", play=None, step="up", model=None, no=None)
-    if key in ("1", "4"):
-        return replace(s, speed=1 / int(key), play=s.play.at_speed(1 / int(key), now))
+    if speed := playback.SPEED_KEYS.get(key):
+        return replace(s, speed=speed, play=s.play.at_speed(speed, now))
     if key == "r" and s.step == "model":
         return replace(s, play=s.play.restart(now, playing=False))
     if key == "r" or key == " " and s.step == "down" and s.play.ended(now):
@@ -289,7 +289,7 @@ def help_lines(s: State, now: float) -> tuple[str, str, str]:
                 + "   |   ± is only the noise and the time between two pictures" * (words(s, now)[0] == board.HIGHEST)
                 + (f"   |   CALCULATED: {s.model.g} m/s^2 from {s.model.t0 - begins:.2f} s on" if s.model else "")
                 + dark,
-                "space play/pause/next   1 full speed   4 quarter speed   r from the start   p another part" + (
+                "space play/pause/next   1/f full speed   4/s quarter speed   r from the start   p another part" + (
                     "   g next gravity   t other beginning" if s.model else
                     "   g weaker gravity" if s.step == "down" and p.ended(now) else "") + end, "")
     where = "click where the top will be" if s.target is None else f"{s.target[0]:.2f} m, {s.target[1]:.2f} m"

@@ -217,6 +217,19 @@ def open_windows(a) -> tuple[int, int]:
     return position
 
 
+# With the Vietnamese layout, and Telex and VNI off, the row 1 2 3 4 ... 0 types these letters. As waitKeyEx gives them:
+# the X11 names of keys, or their low byte (Qt), or a byte of code page 1258, on Windows not tried. In 1252, the English
+# Windows, the first and the last do not exist: so everything that asks for a digit also takes a letter.
+NUMBER_ROW = {code: digit for digit, codes in {"1": (0x1E3, 0x1C3, 0xE3), "2": (0xE2, 0xC2), "3": (0xEA, 0xCA),
+                                               "4": (0xF4, 0xD4), "0": (0x1F0, 0x1D0, 0xF0)}.items() for code in codes}
+
+
+def number_row(code: int) -> str:
+    """The digit printed on the key, if a Vietnamese keyboard typed its letter instead, else "". code: of cv2.waitKeyEx,
+    not waitKey: in its 8 bits Alt and Ctrl alone look like two of these letters."""
+    return NUMBER_ROW.get(code & (0xFF if code < 0 else 0xFFFF), "")          # Qt: a byte with a sign
+
+
 def enlarge(width: int, height: int) -> None:
     """Fit the laptop's window to a picture of this shape. Windows opens it with 320 x 320 px and leaves it so: too
     small to click a mark or to read the status."""

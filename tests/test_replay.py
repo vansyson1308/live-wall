@@ -689,8 +689,9 @@ def test_keys_of_windows_and_x11():
         for code in codes:
             assert command.press(p, command.letter(code), 1.0).at(1.0) == pytest.approx(t), hex(code)
     assert command.press(p, command.letter(ord(" ")), 1.0).playing
-    assert [command.press(p, k, 1.0).speed for k in "14"] == [1.0, 0.25]
+    assert [command.press(p, k, 1.0).speed for k in "14fs"] == [1.0, 0.25, 1.0, 0.25]
     assert command.letter(ord("Q")) == "q" and command.letter(0x100000 + 27) == "\x1b"
+    assert [command.letter(c) for c in (0x1E3, -0x3E, 0xF4, -0x2C, -0x1D, 0xE9)] == ["1", "2", "4", "4", "1", ""]
 
 
 def test_png_files_are_chosen_pictures_and_never_overwrite(throw, tmp_path, capsys):

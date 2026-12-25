@@ -398,6 +398,17 @@ def test_another_webcam_number_is_said_before_the_question(tmp_path, capsys):
         assert ("WARNING: the log was made with another webcam number" in before[0]) == warned
 
 
+@pytest.mark.parametrize("one, two", [(0x1E3, -0x3E), (0xE3, 0xE2), ("a", "k"), ("A", "K")])
+def test_the_crosses_can_be_answered_on_a_vietnamese_keyboard(monkeypatch, tmp_path, capsys, one, two):
+    """Its number row types a with a breve and a with a hat where 1 and 2 are printed. One that is held down still
+    answers one cross only."""
+    d = _desk(monkeypatch, tmp_path, {**{1 + k / 25: one for k in range(30)}, 3: two, 4: "q"})
+    assert _replay(_files(tmp_path), ON_WALL) == 0
+    out = capsys.readouterr().out
+    assert "checked by the operator at two points" in out and "1 or a yes" in out and "2 or k yes" in out
+    assert d.shown[hardware.PROJECTOR][-1][1].shape == (1080, 1920, 3) and d.now >= 104
+
+
 def test_a_closed_projector_ends_it_and_the_answer_is_kept(monkeypatch, tmp_path, capsys):
     files = _files(tmp_path)
     d = _desk(monkeypatch, tmp_path, {1: "1"}, gone={2: hardware.PROJECTOR})

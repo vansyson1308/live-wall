@@ -16,10 +16,10 @@ that does not take that lock is not noticed: so the operator is asked whether an
 the picture only. Its window is closed and the projector is free again when the command ends, however it ends.
 
 --on-wall draws the path at its real place on the wall instead, without the frame. First it projects two crosses, at the
-two points given in wall metres, and asks the operator whether they are on the tape marks there (check.py): key 1 is the
-yes for cross 1, key 2 for cross 2. Without two yes it is the diagram, and the terminal says why. With --run the answers
-are kept in the visit. No camera is open. It must not run while something is measured: light on the wall misleads the
-camera.
+two points given in wall metres, and asks the operator whether they are on the tape marks there (check.py): key 1 or a
+is the yes for cross 1, key 2 or k for cross 2. Without two yes it is the diagram, and the terminal says why. With --run
+the answers are kept in the visit. No camera is open. It must not run while something is measured: light on the wall
+misleads the camera.
 
 --png writes pictures at chosen times of the log into a folder, a new one if need be, and opens no window. No camera, in
 any mode, and no network.
@@ -49,8 +49,10 @@ OPERATOR = "LiveWall replay"
 EXAMPLE = tuple(Path(__file__).resolve().parent / "example" / f for f in ("synthetic_throw.csv", "synthetic_room.json"))
 SPEEDS = 0.05, 4.0
 STRIP_PX, LINE_PX = 64, 26    # for two lines of the operator's text; each one more
-KEYS = ("space play/pause   1 full speed   4 quarter speed   left/right 0.1 s   up/down 1 s   r restart   b black   "
-        "q quit")
+KEYS = ("space play/pause   1/f full speed   4/s quarter speed   left/right 0.1 s   up/down 1 s   r restart   "
+        "b black   q quit")
+SECOND = {"1": "a", "2": "k"}         # for the crosses, because not every keyboard types digits (hardware.NUMBER_ROW):
+                                      # letters that do nothing afterwards, if one is still held down
 ARROWS = {0xFF51: "left", 0xFF52: "up", 0xFF53: "right", 0xFF54: "down",                          # X11: GTK and Qt
           0x250000: "left", 0x260000: "up", 0x270000: "right", 0x280000: "down",                  # Windows
           0xF702: "left", 0xF700: "up", 0xF703: "right", 0xF701: "down"}                          # macOS
@@ -215,10 +217,11 @@ def penumbra(port: int | None, trial):
 
 def question(img, text: str, yes: str) -> bool | None:
     """Show a picture on the projector, and below it the question, only to the operator. True or False for the key `yes`
-    or n in one of the two windows, None for q, Esc or a closed window of the operator. Other keys do nothing, so with
-    another `yes` for each question a key that is held down or struck twice answers only one. Not at the terminal: the
-    windows would not be served meanwhile, and Windows greys out one that does not answer, also on the projector."""
-    keys, seen = f"{yes} yes   n no   q no answer: show the diagram", set()
+    (or its SECOND) or n in one of the two windows, None for q, Esc or a closed window of the operator. Other keys do
+    nothing, so with another `yes` for each question a key that is held down or struck twice answers only one. Not at
+    the terminal: the windows would not be served meanwhile, and Windows greys out one that does not answer, also on the
+    projector."""
+    keys, seen = f"{yes} or {SECOND[yes]} yes   n no   q no answer: show the diagram", set()
     app.open_window(OPERATOR)
     cv2.resizeWindow(OPERATOR, draw.SIZE[0], draw.SIZE[1] + STRIP_PX)
     cv2.imshow(PROJECTOR, img)
@@ -231,8 +234,8 @@ def question(img, text: str, yes: str) -> bool | None:
                 app._close_window(OPERATOR)
                 raise Refused(f"the window \"{gone}\" was closed")
             return None
-        if key in (yes, "n", "q", "\x1b"):
-            return {yes: True, "n": False}.get(key)
+        if key in (yes, SECOND[yes], "n", "q", "\x1b"):
+            return {yes: True, SECOND[yes]: True, "n": False}.get(key)
 
 
 def windows(trial, no, options, speed: float, name: str, size, on_wall: bool, each=None, at=None) -> None:
@@ -273,6 +276,8 @@ def windows(trial, no, options, speed: float, name: str, size, on_wall: bool, ea
 
 def letter(code: int) -> str:
     """What was pressed: a small letter, "left", "right", "up", "down", or "" for nothing. code: of cv2.waitKeyEx."""
+    if digit := hardware.number_row(code):
+        return digit
     if code < 0:
         return ""
     name = ARROWS.get(code) or ARROWS.get(code & 0xFFFF)                 # X11 adds bits for Num Lock and Shift
@@ -282,8 +287,8 @@ def letter(code: int) -> str:
 def press(p: playback.Playback, key: str, now: float) -> playback.Playback:
     if key == " ":
         return p.toggle(now)
-    if key in ("1", "4"):
-        return p.at_speed(1 / int(key), now)
+    if key in playback.SPEED_KEYS:
+        return p.at_speed(playback.SPEED_KEYS[key], now)
     if key in SEEK_S:
         return p.seek(p.at(now) + SEEK_S[key], now)
     return p.restart(now) if key == "r" else p
