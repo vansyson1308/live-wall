@@ -399,6 +399,29 @@ def test_the_search_finds_a_still_place_and_goes_on_without_a_jump():
     assert np.abs(s.pond.seen() - water).max() < 0.5
 
 
+@pytest.mark.parametrize("side", [lambda x: x, lambda x: ASPECT - x], ids=["left", "right"])
+def test_the_words_of_a_still_place_at_the_side_stay_in_the_picture(side):
+    s = w.Waves(1)
+    s.last = {0: ((side(0.82), 0.28), 0.0), 1: ((side(0.97), 0.75), 0.0)}      # one above the other: still places at the side
+    s.ask()
+    s.explain(3)
+    for _ in range(4 * w.PERIOD):
+        s.explain_step(NOTHING)
+    found = 0
+    for x in (0.08, 0.14, 0.20):
+        for y in np.arange(0.30, 0.80, 0.05):
+            for _ in range(60):                               # the probe follows the hand
+                s.explain_step(Controls((Hand(1, (side(x), float(y))),)))
+            f = Frame()
+            s.draw_page(f, 3, 2.0)
+            words = [o for o in f.over if isinstance(o, Text)]
+            found += any(o.text == "phẳng lặng" for o in words)
+            for o in words:
+                half = text.width(o.text, o.cap) / 2
+                assert half <= o.at[0] <= ASPECT - half, (o.text, x, y)
+    assert found
+
+
 def test_columns_show_the_heights_and_calm_or_few_change_nothing():
     """The columns in the picture are measured: up is a crest, and they compare like the numbers."""
     drawn = []

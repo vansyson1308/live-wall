@@ -35,12 +35,13 @@ class Rested:
         if self.slow > STILL:
             self.rest, self.ago = tuple(at), 0.0
 
-    def place(self) -> tuple[float, float] | None:
-        """Where it stood still; if that is longer ago than a way out takes, the middle of where it swayed."""
-        return self.ago > WAY and self._swayed() or self.rest
+    def place(self, way_out: float = WAY) -> tuple[float, float] | None:
+        """Where it stood still; if that is longer ago than a way out takes, the middle of where it swayed since then.
+        A pointer waits over a button on its way out. A hand does not: way_out = 0."""
+        return self.ago > way_out and self._swayed() or self.rest
 
     def _swayed(self) -> tuple[float, float] | None:
-        way, n = np.array(self.way), round(SWAY / DT)
+        way, n = np.array(self.way)[-round(min(self.ago, WAY) / DT):], round(SWAY / DT)
         for end in range(len(way), n - 1, -4):
             part = way[end - n:end]
             middle = np.median(part, axis=0)                  # and not the mean: the first steps of the way out are in it
