@@ -1,0 +1,86 @@
+"""What every scene can do. Agent-owned (system side).
+
+A scene has one simulation and three states of a lesson on it. The engine calls, in this order:
+
+    step(controls)               Khám phá: DT seconds of the simulation
+    ask() -> Question            the moment is frozen. What is asked, the right answer and everything that is drawn later
+                                 come from the snapshot that is made here, never from a table
+    explain(page) -> str         Giải thích, page 0, 1, ...: the sentence for the wall. A page changes exactly one thing
+                                 against the page before it, and says so
+    explain_step(controls)       DT seconds of that page
+    resume()                     back to Khám phá
+
+    draw(frame, part)            the art, in every state. part: 0..1 between the last two steps
+    draw_question(frame), draw_page(frame, page, seconds)      arrows, probes and labels over it: canvas units, few words
+
+The sentence, the options and the choice of the class are drawn by the engine (lesson.py), the same way in all scenes.
+`calm` asks for less motion, `amount` for fewer particles: neither may change a number that is taught.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from livewall.studio.contract import Controls, Question
+from livewall.studio.paint import Frame
+
+DT = 1 / 120
+
+
+@dataclass(frozen=True)
+class Action:
+    """Something only this scene can do: a button on the laptop, and a key for it."""
+    key: str
+    label: str
+
+
+class Scene:
+    key = title = invite = ""
+    needs = "hands"                                           # which provider the camera has to run: hands or pose
+    pages = 1
+    actions: tuple[Action, ...] = ()
+    steps = {}                                                # seconds of the tour trace at which the lesson goes on
+
+    def __init__(self, seed: int = 1, amount: float = 1.0, calm: bool = False):
+        self.seed, self.amount, self.calm = seed, amount, calm
+        self.reset()
+
+    # ------------------------------------------------ the simulation
+    def reset(self) -> None:
+        raise NotImplementedError
+
+    def step(self, c: Controls) -> None:
+        raise NotImplementedError
+
+    def act(self, key: str) -> str | None:
+        """An action was chosen. Returns one line for the laptop."""
+        return None
+
+    def set_amount(self, amount: float) -> None:
+        self.amount = amount
+
+    # ------------------------------------------------ the lesson
+    def ask(self) -> Question:
+        raise NotImplementedError
+
+    def explain(self, page: int) -> str:
+        raise NotImplementedError
+
+    def explain_step(self, c: Controls) -> None:
+        pass
+
+    def resume(self) -> None:
+        pass
+
+    # ------------------------------------------------ the picture
+    def draw(self, frame: Frame, part: float = 1.0) -> None:
+        raise NotImplementedError
+
+    def draw_question(self, frame: Frame) -> None:
+        pass
+
+    def draw_page(self, frame: Frame, page: int, seconds: float) -> None:
+        pass
+
+    def facts(self) -> dict:
+        """Numbers of the simulation for the tests and for `--self-test`. Not for the wall."""
+        return {}

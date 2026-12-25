@@ -1,0 +1,113 @@
+"""From the answers of a source to what a scene gets in one step. Agent-owned (system side).
+
+    hub.take(observation)            the newest answer, if there is one; older or repeated ones are refused
+    controls = hub.step(now, dt)     the hands that count now, and what happened to them since the last step
+
+An answer is worth something for STALE seconds. After that every hand of the source is lost, whether the camera was pulled
+out, the detector hangs or a person went away: a scene never keeps a force that nobody holds. A hand that is lost has not
+let go: its id goes to `lost`, not to `released`. One that comes back has a new id and starts anew: what it does then is
+never joined to what it did before.
+
+Between two answers of a camera (30 a second) a hand glides to its newest place, 20 ms behind it, so that it does not move
+in jerks on a screen with 60 pictures a second. Nothing is predicted.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+from livewall.studio.contract import ASPECT, CAMERA, NOTHING, Controls, Hand, Observation
+
+STALE = 0.25
+GLIDE = 0.020
+HANDS = 2
+PIN = 1_000_000                                               # ids of pinned hands begin here
+
+
+class Hub:
+    def __init__(self):
+        self.seen: Observation | None = None
+        self.hands: dict[int, Hand] = {}
+        self.pins: dict[int, Hand] = {}
+        self.body = None
+        self.refused = {"old": 0, "not valid": 0, "too late": 0}
+        self._next_pin = PIN
+        self._pressed: set[int] = set()                       # pinches that were already told
+        self._told: set[int] = set()
+
+    # ------------------------------------------------ in
+    def take(self, o: Observation | None) -> bool:
+        """True if o is new and is used from now on."""
+        if o is None or o is self.seen:
+            return False
+        if self.seen is not None and (o.seq <= self.seen.seq or o.captured < self.seen.captured):
+            self.refused["old"] += 1
+            return False
+        if not o.valid:
+            self.refused["not valid"] += 1
+        self.seen = o
+        return True
+
+    def forget(self, pins: bool = True) -> None:
+        """Another scene, another source, a reset, the end of a pause: no hand and no pinch goes over."""
+        self.hands, self.body = {}, None
+        if pins:
+            self.pins = {}
+        self._pressed, self._told = set(), set()
+
+    def new_source(self) -> None:
+        self.forget()
+        self.seen = None
+
+    # ------------------------------------------------ pinned hands
+    def pin(self, id: int | None = None) -> int | None:
+        """Leave a source where this hand (or the first one) is. None if there is no hand, or no room for another."""
+        hand = self.hands.get(id) if id is not None else next(iter(self.hands.values()), None)
+        if hand is None or len(self.pins) >= HANDS:
+            return None
+        self._next_pin += 1
+        self.pins[self._next_pin] = replace(hand, id=self._next_pin, v=(0.0, 0.0), pinned=True, side=None)
+        return self._next_pin
+
+    def unpin(self) -> bool:
+        had = bool(self.pins)
+        self.pins = {}
+        return had
+
+    # ------------------------------------------------ out
+    def fresh(self, now: float) -> bool:
+        return self.seen is not None and self.seen.valid and now - self.seen.captured <= STALE
+
+    def step(self, now: float, dt: float) -> Controls:
+        o, use = self.seen, self.fresh(now)
+        if o is not None and o.valid and not use and self.hands:
+            self.refused["too late"] += 1
+        room = HANDS - len(self.pins)
+        aims = {h.id: h for h in o.hands[:room]} if use else {}
+        k = 1.0 if o is None or o.source != CAMERA else 1 - math.exp(-dt / GLIDE)
+        hands = {}
+        for id, aim in aims.items():
+            old = self.hands.get(id)
+            hands[id] = aim if old is None or k >= 1 else replace(
+                aim, xy=_toward(old.xy, aim.xy, k), tip=aim.tip if old.tip is None or aim.tip is None else
+                _toward(old.tip, aim.tip, k))
+        self.hands, self.body = hands, o.body if use else None
+        every = {**self.pins, **hands}
+        pinching = {id for id, h in every.items() if h.pinch}
+        began, lost = every.keys() - self._told, self._told - every.keys()
+        pressed = pinching - self._pressed - began            # a hand that comes in already pinched has not clicked
+        released = {id for id in self._pressed - pinching if id in every}
+        self._told, self._pressed = set(every), pinching
+        if not every and self.body is None and not lost:
+            return NOTHING
+        return Controls(tuple(sorted(every.values(), key=lambda h: h.id)), self.body, frozenset(began), frozenset(lost),
+                        frozenset(pressed), frozenset(released))
+
+
+def _toward(a, b, k: float) -> tuple[float, float]:
+    return a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k
+
+
+def inside(xy) -> tuple[float, float]:
+    """The nearest place on the canvas."""
+    return min(max(xy[0], 0.0), ASPECT), min(max(xy[1], 0.0), 1.0)

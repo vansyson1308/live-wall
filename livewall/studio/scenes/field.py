@@ -1,0 +1,489 @@
+"""1 · "Vũ điệu lực hút": two sources of attraction in a sky of small lights. Agent-owned (system side).
+
+What is taught (`pull`, `path`): softened attraction to each source, a = s d / (|d|^2 + EPS^2)^(3/2), d from the sample to
+the source, added up. No drag, no limit, nothing else: the arrows, the answer and the released grain of the lesson come from
+these two functions and the frozen positions and strengths.
+
+What is shown (`_art_step`): the same force moves the lights, and a second layer makes it a picture. That layer is not
+physics and no number of it is shown: stars go back to their place in the sky where the pull is weak, get a turn round a
+source instead of a heap in its middle, are carried a little by a fast hand, grow old and begin anew, and have a top speed.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+
+from livewall.studio.contract import ASPECT, Controls, Option, Question
+from livewall.studio.paint import CORAL, F, IVORY, TURQUOISE, Backdrop, Frame, Trails, grid
+from livewall.studio.scenes.base import DT, Action, Scene
+
+EPS = 0.075                      # canvas units: how soft a source is
+PULL = 0.085                     # strength 1, canvas units^3 / s^2
+STARS = 12000
+CORE = 0.050                     # radius of the dark middle
+LEFT, STAY, RIGHT = 0, 1, 2
+
+
+def pull(at: np.ndarray, sources) -> np.ndarray:
+    """(k, n, 2): what each source (x, y, strength) does to a grain at each of n places."""
+    at = np.asarray(at, float).reshape(-1, 2)
+    out = np.empty((len(sources), len(at), 2))
+    for k, (x, y, s) in enumerate(sources):
+        d = (x, y) - at
+        out[k] = s * d / ((d * d).sum(1) + EPS * EPS)[:, None] ** 1.5
+    return out
+
+
+def path(at, v, sources, seconds: float, dt: float = 1 / 480) -> np.ndarray:
+    """Places of a grain that is let go at `at` with velocity v: velocity Verlet, no drag."""
+    x, v = np.array(at, float), np.array(v, float)
+    a = pull(x, sources).sum(0)[0]
+    out = [x.copy()]
+    for _ in range(round(seconds / dt)):
+        v += a * dt / 2
+        x = x + v * dt
+        a = pull(x, sources).sum(0)[0]
+        v += a * dt / 2
+        out.append(x.copy())
+    return np.array(out)
+
+
+class Source:
+    """A hand that pulls. strength follows the pinch smoothly; after the hand is lost only its light fades."""
+
+    def __init__(self, id: int, xy, turn: int):
+        self.id, self.xy, self.v, self.turn = id, tuple(xy), (0.0, 0.0), turn
+        self.strength, self.age, self.held, self.gone, self.pinned = 1.0, 0.0, True, 0.0, False
+        self.begun = tuple(xy)
+
+
+class Field(Scene):
+    key, title, invite = "field", "Vũ điệu lực hút", "Giơ tay để gọi ánh sáng"
+    pages = 4
+    actions = (Action("v", "Đổi nguồn mạnh gấp đôi"),)
+
+    # ------------------------------------------------ the sky
+    def reset(self) -> None:
+        rng = np.random.default_rng(self.seed)
+        self.threads = _threads(rng)
+        self.home = _constellation(rng, STARS, self.threads)
+        self.mass = rng.random(STARS).astype(F)               # 0..1: decides size, colour and how lazily a star answers
+        self.phase = (rng.random(STARS) * 2 * math.pi).astype(F)
+        self.life = (5 + 9 * rng.random(STARS)).astype(F)
+        self.age = (rng.random(STARS) * self.life).astype(F)
+        self.x = self.home.copy()
+        self.v = np.zeros((STARS, 2), F)
+        self.drawn = self.x.copy()                            # where the last picture had them: for the trails
+        self.kick = np.zeros(STARS, F)                        # light left over from a ripple
+        self.bent = self.threads.copy()
+        self.sources: dict[int, Source] = {}
+        self.time, self.quiet, self.last = 0.0, 9.0, []
+        self.fresh, self.stood = True, 0.0
+        self.double = RIGHT
+        self.lesson = None
+        self.set_amount(self.amount)
+
+    def set_amount(self, amount: float) -> None:
+        super().set_amount(amount)
+        self._n = max(int(STARS * amount), 1200)
+
+    # ------------------------------------------------ explore
+    def step(self, c: Controls) -> None:
+        self.time += DT
+        self._hands(c)
+        live = [s for s in self.sources.values() if s.held]
+        self.quiet = 0.0 if live else self.quiet + DT
+        if live:
+            self.last = [s.xy for s in live[:2]]
+        elif self.quiet > 8:
+            self.last = []
+        self._art_step(live)
+
+    def _hands(self, c: Controls) -> None:
+        for h in c.hands:
+            s = self.sources.get(h.id)
+            if s is None:
+                turns = {o.turn for o in self.sources.values() if o.held}
+                s = self.sources[h.id] = Source(h.id, h.xy, -1 if 1 in turns else 1)
+            s.xy, s.v, s.pinned = h.xy, h.v, h.pinned
+            s.strength += ((2.2 if h.pinch else 1.0) - s.strength) * (1 - math.exp(-DT / 0.18))
+        now = {h.id for h in c.hands}
+        for s in list(self.sources.values()):
+            s.age += DT
+            if s.id not in now:
+                s.held, s.gone = False, s.gone + DT
+                if s.gone > 1.6:
+                    del self.sources[s.id]
+
+    def _art_step(self, live: list[Source]) -> None:
+        n = self._n
+        x, v, home = self.x[:n], self.v[:n], self.home[:n]
+        a = np.zeros_like(x)
+        lazy, older = 0.65 + 0.7 * self.mass[:n], np.ones(n, F)
+        for s in live:
+            d = np.float32(s.xy) - x
+            r2 = (d * d).sum(1)
+            r = np.sqrt(r2) + F(1e-6)
+            reach = np.clip((0.10 + 1.9 * s.age - r) / 0.25, 0, 1)              # it spreads from the hand outwards
+            g = F(PULL * s.strength) * reach / (r2 + F(EPS * EPS)) ** F(1.5)
+            a += d * g[:, None]
+            # a turn round the source at the speed of a circle, in place of a fall into the middle
+            speed = np.sqrt(np.maximum(g, 0)) * r
+            near = np.exp(-(r / 0.50) ** 2) * reach
+            side = np.stack([-d[:, 1], d[:, 0]], 1) / r[:, None] * F(s.turn)
+            a += (side * speed[:, None] - v) * (3.2 * near)[:, None]
+            older += 3.0 * np.exp(-(r / 0.16) ** 2)                             # and no heap: close by, light is short
+            a -= d / r[:, None] * (9.0 * np.clip(1 - r / (1.25 * CORE), 0, 1))[:, None]
+            quick = math.hypot(*s.v)
+            if quick > 0.05:                                                    # a sweep takes along what is close
+                a += (np.float32(s.v) - v) * (min(quick, 1.5) * 9 * np.exp(-(r / 0.10) ** 2))[:, None]
+            front = 1.15 * s.age                                                # one soft ripple when the hand comes
+            if front < 1.6:
+                hit = np.exp(-((r - front) / 0.035) ** 2) * math.exp(-1.6 * s.age)
+                a -= d / r[:, None] * (2.4 * hit)[:, None]
+                self.kick[:n] = np.maximum(self.kick[:n], hit)
+        if len(live) == 2:
+            self._stream(live, x, v, a)
+        to = home - x
+        far = (to * to).sum(1)
+        free = 1 / (1 + ((a * a).sum(1) / 0.12) ** 1.5)                         # where nothing pulls, a star goes home
+        near = free * np.exp(-far / 0.10 ** 2)
+        swell = 0.004 * math.sin(self.time * 0.8)
+        a += (to + swell * (home - (ASPECT / 2, 0.5))) * (2.2 * near)[:, None] - v * (0.10 + 1.1 * free + 1.4 * near)[:, None]
+        if not live:                                                            # one that is lost far away fades there
+            older += 6.0 * np.clip(self.quiet / 1.5, 0, 1) * (1 - np.exp(-far / 0.05 ** 2))
+        v += a * (F(DT) / lazy)[:, None]
+        quick = np.sqrt((v * v).sum(1))
+        top = F(1.1 if self.calm else 2.2)
+        v *= np.minimum(1, top / np.maximum(quick, F(1e-6)))[:, None]
+        x += v * F(DT)
+        self.kick[:n] *= F(math.exp(-DT / 0.35))
+        self.age[:n] += F(DT) * older
+        old = np.flatnonzero(self.age[:n] > self.life[:n])
+        if len(old):                                                            # begins again at its place in the sky
+            self.age[old] = 0
+            self.x[old] = self.drawn[old] = self.home[old]
+            self.v[old] = 0
+        self._bend(live)
+
+    def _stream(self, live: list[Source], x, v, a) -> None:
+        """One star in twelve threads its way from the first source to the second."""
+        p, q = np.float32(live[0].xy), np.float32(live[1].xy)
+        long = float(np.hypot(*(q - p)))
+        if long < 3 * CORE:
+            return
+        u = (q - p) / F(long)
+        who = np.flatnonzero(self.mass[:len(x)] < 0.085)
+        d = x[who] - p
+        along = d @ u
+        across = d @ np.float32([-u[1], u[0]])
+        part = along / long
+        bow = 0.020 * np.sin(part * 2 * math.pi + self.time * 1.3) + 0.012 * np.sin(self.phase[who] + 5 * part)
+        there = (part > 0.10) & (part < 0.93) & (np.abs(across) < 0.09)
+        flow = F(0.42) * u + np.float32([-u[1], u[0]]) * ((bow - across) * 7)[:, None]
+        a[who[there]] = (flow[there] - v[who[there]]) * F(9)
+        new = who[~there & (self.age[who] > 0.35 * self.life[who])]             # begins again at the first rim
+        turn = self.phase[new] * 0.12 - 0.38
+        out = np.stack([u[0] * np.cos(turn) - u[1] * np.sin(turn), u[1] * np.cos(turn) + u[0] * np.sin(turn)], 1)
+        x[new] = self.drawn[new] = p + out * F(CORE * 1.5 + 0.11 * long)
+        v[new], self.age[new] = F(0.3) * u, 0.2 * self.phase[new] / 6.3 * self.life[new]
+
+    def _bend(self, live: list[Source]) -> None:
+        """The long threads: every knot hangs on its place and leans to the hands."""
+        aim = self.threads.copy()
+        for s in live:
+            d = np.float32(s.xy) - self.threads
+            r = np.sqrt((d * d).sum(2)) + F(1e-6)
+            reach = np.clip((0.12 + 1.5 * s.age - r) / 0.2, 0, 1)
+            lean = np.minimum(0.055 * s.strength * reach / (r + F(0.10)) * np.exp(-(r / 0.55) ** 2), 0.7 * r)
+            aim += d / r[:, :, None] * lean[:, :, None]
+        self.bent += (aim - self.bent) * F(1 - math.exp(-DT / 0.12))
+
+    def act(self, key: str) -> str | None:
+        if key != "v":
+            return None
+        self.double = LEFT if self.double == RIGHT else RIGHT
+        if self.lesson and self.lesson.get("page") == 1:
+            self.explain(1)
+        return f"Nguồn mạnh gấp đôi: {self._names()[0 if self.double == LEFT else 1]}"
+
+    # ------------------------------------------------ the lesson
+    def ask(self) -> Question:
+        """Two equal sources where the hands are, or were until a moment ago. A missing one is put opposite, and the
+        snapshot says so."""
+        places, added = list(self.last), 2 - len(self.last)
+        if not places:
+            places = [(0.55, 0.5), (ASPECT - 0.55, 0.5)]
+        elif len(places) == 1:
+            x, y = places[0]
+            far = max(abs(ASPECT - 2 * x), 0.7)
+            places.append((x + far if x < ASPECT / 2 else x - far, y))
+        a, b = (np.array(p, float) for p in places)
+        middle = (a + b) / 2
+        if math.hypot(*(b - a)) < 0.45:                       # so close that nothing can be drawn between them: apart
+            u = (b - a) / (math.hypot(*(b - a)) or 1.0) if (a != b).any() else np.array([1.0, 0.0])
+            a, b = middle - u * 0.225, middle + u * 0.225
+        shift = np.clip(middle, (0.30, 0.24), (ASPECT - 0.30, 0.78)) - middle
+        a, b = sorted((tuple(a + shift), tuple(b + shift)), key=lambda p: p[0] if abs(a[0] - b[0]) >= abs(a[1] - b[1])
+                      else p[1])
+        self.lesson = {"a": a, "b": b, "s": (PULL, PULL), "probe": tuple((np.array(a) + b) / 2), "added": added,
+                       "page": None, "upright": abs(a[0] - b[0]) < abs(a[1] - b[1]), "t": 0.0}
+        names, probe = self._names(), self.lesson["probe"]
+        force = self._sum(probe)
+        right = STAY if np.hypot(*force) < 1e-9 else LEFT if force @ (np.array(a) - probe) > 0 else RIGHT
+        return Question("Hai nguồn mạnh bằng nhau. Ở giữa, một hạt đang đứng yên sẽ bắt đầu đi về đâu?",
+                        (Option(f"Về nguồn {names[0]}", a, "triangle"), Option("Vẫn đứng yên", probe, "circle"),
+                         Option(f"Về nguồn {names[1]}", b, "square")), right, None,
+                        "Hai lực bằng nhau, ngược chiều: chúng triệt tiêu.", dict(self.lesson))
+
+    def _names(self) -> tuple[str, str]:
+        return ("bên trên", "bên dưới") if self.lesson and self.lesson["upright"] else ("bên trái", "bên phải")
+
+    def _pair(self):
+        (ax, ay), (bx, by), (sa, sb) = self.lesson["a"], self.lesson["b"], self.lesson["s"]
+        return (ax, ay, sa), (bx, by, sb)
+
+    def _sum(self, at) -> np.ndarray:
+        return pull(at, self._pair()).sum(0)[0]
+
+    def explain(self, page: int) -> str:
+        w = self.lesson
+        middle = tuple((np.array(w["a"]) + w["b"]) / 2)
+        w.update(page=page, t=0.0, probe=middle, s=(PULL, PULL), go=(0.0, 0.0))
+        across = np.array([-(w["b"][1] - w["a"][1]), w["b"][0] - w["a"][0]])
+        across = across / np.hypot(*across)
+        across = across if across[1] < 0 else -across
+        text = "Hai lực bằng nhau, ngược chiều: cộng lại bằng 0. Hạt vẫn đứng yên."
+        if page == 1:
+            w["s"] = (2 * PULL, PULL) if self.double == LEFT else (PULL, 2 * PULL)
+            text = f"Chỉ đổi một điều: nguồn {self._names()[0 if self.double == LEFT else 1]} mạnh gấp đôi. Hạt đi về phía đó."
+        elif page == 2:
+            w["go"] = tuple(0.34 * across)
+            text = "Vẫn hai nguồn bằng nhau, nhưng hạt đang bay: lực bằng 0 không làm nó dừng lại."
+        elif page == 3:
+            text = "Đưa tay dời hạt thử. Ở đâu hai lực triệt tiêu?"
+        way = path(middle, w["go"], self._pair(), 2.6) if page in (1, 2) else np.array([middle])
+        there = np.flatnonzero(np.minimum(*(np.hypot(*(way - p).T) for p in (w["a"], w["b"]))) < CORE)
+        w["path"] = way[:there[0]] if len(there) else way     # the picture ends where the grain reaches a source
+        return text
+
+    def explain_step(self, c: Controls) -> None:
+        w = self.lesson
+        w["t"] += DT
+        if w["page"] == 3 and c.hands:
+            at, k = np.array(w["probe"]), 1 - math.exp(-DT / 0.08)
+            w["probe"] = tuple(at + (np.clip(c.hands[0].point, (0.05, 0.16), (ASPECT - 0.05, 0.84)) - at) * k)
+
+    def resume(self) -> None:
+        self.lesson = None
+        self.stood = 0.0
+
+    # ------------------------------------------------ the picture
+    def draw(self, f: Frame, part: float = 1.0) -> None:
+        n, dim = self._n, 0.30 if self.lesson else 1.0
+        elapsed = 0.0 if self.lesson else self.time - self.stood
+        f.art.append(Backdrop("field", _night, 1.0 if not self.lesson else 0.6))
+        now = self.x[:n] - self.v[:n] * F((1 - part) * DT)
+        quick = np.sqrt((self.v[:n] ** 2).sum(1))
+        t = self.age[:n]
+        alive = np.clip(t / 0.8, 0, 1) * np.clip((self.life[:n] - t) / 1.2, 0, 1)
+        twinkle = 0.75 + 0.25 * np.sin(self.phase[:n] + F(self.time) * (0.6 + self.mass[:n]))
+        heat = np.clip(quick / 0.9, 0, 1)[:, None]
+        slow, fast = np.float32([1.0, 0.86, 0.64]), np.float32([0.10, 0.72, 0.80])
+        gold = np.float32([1.0, 0.60, 0.24])
+        warm = np.where((self.mass[:n] > 0.72)[:, None], gold, slow)
+        rgb = warm * (1 - heat) + fast * heat
+        # so that a smaller number of lights makes a sky of the same brightness
+        fill = min((STARS / n) ** 0.5, 2.2)
+        light = alive * (0.13 + 1.1 * self.mass[:n] ** 9 + 0.10 * heat[:, 0] + 1.3 * self.kick[:n]) * twinkle * fill
+        jump = np.abs(now - self.drawn[:n]).max(1) > 0.15
+        a = np.where(jump[:, None], now, self.drawn[:n])
+        glow = (0.25 + 0.75 * heat[:, 0]) * alive * np.clip((quick - 0.02) / 0.15, 0, 1) * fill * 0.055
+        some = 0 if self.lesson else n                        # frozen: the light that is there stays, none is added
+        f.art.append(Trails("field", a[:some], now[:some], rgb[:some] * glow[:some, None], 0.0011,
+                            0.25 if self.calm else 0.55, max(elapsed, 0.0), self.fresh, 0.45 if self.lesson else 1.0))
+        if not self.lesson:
+            self.drawn[:n], self.stood, self.fresh = now, self.time, False
+        self._draw_threads(f, dim)
+        f.dots(now, (0.0009 + 0.0024 * self.mass[:n] ** 9) * F(fill ** 0.5), rgb * (light * dim * 1.9)[:, None])
+        for s in self.sources.values() if not self.lesson else ():
+            self._draw_source(f, s)
+        if self.lesson:
+            for (x, y, s) in self._pair():
+                self._rim(f, (x, y), (s / PULL) ** 0.5, 1.0)
+
+    def _draw_threads(self, f: Frame, dim: float) -> None:
+        lines, knots, _ = self.bent.shape
+        moved = np.sqrt(((self.bent - self.threads) ** 2).sum(2))
+        ends = np.sin(np.linspace(0, math.pi, knots, dtype=F)).clip(0) ** 0.7
+        alpha = (0.10 + np.clip(moved / 0.06, 0, 1) * 0.55) * ends * dim
+        rgba = np.concatenate([np.broadcast_to(np.float32([0.16, 0.62, 0.66]), (lines, knots, 3)), alpha[:, :, None]], 2)
+        f.lines(self.bent.reshape(-1, 2), 0.0009 + 0.0010 * np.clip(moved.ravel() / 0.06, 0, 1), rgba.reshape(-1, 4),
+                np.arange(lines) * knots, add=True)
+
+    def _draw_source(self, f: Frame, s: Source) -> None:
+        shine = min(s.age / 0.25, 1.0) if s.held else max(1 - s.gone / 0.5, 0.0)
+        front = 1.15 * s.age
+        if front < 1.6:
+            f.ring(s.begun, 0.02 + front, 0.0016, (0.5, 1.0, 0.95), 0.32 * math.exp(-2.0 * s.age), add=True)
+        if shine > 0:
+            self._rim(f, s.xy, s.strength ** 0.5, shine)
+
+    def _rim(self, f: Frame, at, size: float, shine: float) -> None:
+        r = CORE * (0.72 + 0.28 * size)
+        n = 40
+        ring = np.linspace(0, 2 * math.pi, n, endpoint=False)
+        round_ = np.stack([np.cos(ring), np.sin(ring)], 1)
+        xy = np.concatenate([[at], at + round_ * r, at + round_ * r * 1.9])
+        rgba = np.zeros((2 * n + 1, 4), F)
+        rgba[:, :3], rgba[:n + 1, 3] = (0.002, 0.003, 0.010), 0.86 * shine
+        k = np.arange(n)
+        j = (k + 1) % n
+        tri = np.concatenate([np.stack([0 * k, 1 + k, 1 + j], 1), np.stack([1 + k, 1 + n + k, 1 + j], 1),
+                              np.stack([1 + j, 1 + n + k, 1 + n + j], 1)])
+        f.mesh(xy, rgba, tri)
+        f.ring(at, r, 0.0016, (1.7, 1.45, 1.05), shine, add=True)
+        f.ring(at, r * 1.12, 0.0030, (0.5, 0.34, 0.15), 0.35 * shine, add=True)
+        f.ring(at, r * 1.24, 0.0045, (0.4, 0.26, 0.10), 0.16 * shine, add=True)
+
+    # ------------------------------------------------ arrows
+    def draw_question(self, f: Frame) -> None:
+        self._marks(f, 0.5)
+        self._grain(f, self.lesson["probe"])
+
+    def _marks(self, f: Frame, alpha: float) -> None:
+        a, b = self.lesson["a"], self.lesson["b"]
+        p, q = np.array(a), np.array(b)
+        u = (q - p) / np.hypot(*(q - p))
+        for k in np.arange(CORE * 1.5, np.hypot(*(q - p)) - CORE * 1.5, 0.028):
+            f.disc(p + u * k, 0.0018, IVORY, 0.5 * alpha, over=True)
+
+    def _grain(self, f: Frame, at) -> None:
+        f.disc(at, 0.0125, (0.02, 0.03, 0.08), 0.9, over=True)
+        f.ring(at, 0.0125, 0.0022, IVORY, over=True)
+        f.disc(at, 0.0055, IVORY, over=True)
+
+    def arrows(self) -> dict:
+        """What the picture shows at the probe, in canvas units per second^2."""
+        w = self.lesson
+        one, two = pull(w["probe"], self._pair())[:, 0]
+        return {"a": tuple(one), "b": tuple(two), "sum": tuple(one + two), "at": tuple(w["probe"])}
+
+    def draw_page(self, f: Frame, page: int, seconds: float) -> None:
+        w = self.lesson
+        self._marks(f, 0.8)
+        for (x, y, s), name in zip(self._pair(), ("a", "b")):
+            if abs(s / PULL - 1) > 1e-9:
+                f.text(f"×{s / PULL:.0f}", (x, y + 0.013), 0.026, IVORY)
+        at = w["probe"]
+        if page in (1, 2):
+            way = w["path"]
+            here = min(int(max(w["t"] - 1.6, 0) * 480), len(way) - 1)
+            if here > 2:
+                f.line(way[:here:6], 0.0022, IVORY, 0.75, over=True)
+            at = tuple(way[here])
+            self._grain(f, way[0]) if page == 1 else None
+        show = {k: np.array(v) for k, v in self.arrows().items()}
+        grow = _ease(seconds / 0.7)
+        scale = _arrow_scale(show, w)
+        for name, colour, off in (("a", TURQUOISE, 1), ("b", CORAL, -1)):
+            v = show[name] * scale * grow
+            u = v / (np.hypot(*v) or 1)
+            side = np.array([-u[1], u[0]]) * 0.020 * off
+            start = np.array(w["probe"]) + u * 0.022 + side * (1 if page != 3 else 0)
+            f.arrow(start, start + v, 0.0042, colour)
+        total = show["sum"] * scale
+        if seconds > 0.9:
+            far = np.hypot(*total) * _ease((seconds - 0.9) / 0.5)
+            if far > 0.012:
+                u = total / np.hypot(*total)
+                p = np.array(w["probe"]) + u * 0.022
+                f.arrow(p, p + u * far, 0.0072, IVORY)
+            else:
+                f.ring(w["probe"], 0.030 + 0.003 * math.sin(3 * seconds), 0.0026, IVORY, over=True)
+        self._grain(f, at)
+        if page == 0 and seconds > 1.0:
+            x, y = w["probe"]
+            f.text("tổng = 0", (x, y + 0.105 if not w["upright"] else y + 0.012), 0.026,
+                   align="middle" if not w["upright"] else "start")
+
+    def facts(self) -> dict:
+        n = self._n
+        live = [s for s in self.sources.values() if s.held]
+        near = {s.id: int((np.hypot(*(self.x[:n] - s.xy).T) < 0.15).sum()) for s in live}
+        return {"stars": n, "sources": {s.id: (s.xy, s.strength) for s in live}, "near": near,
+                "speed": float(np.sqrt((self.v[:n] ** 2).sum(1)).mean()),
+                "bent": float(np.abs(self.bent - self.threads).max())}
+
+
+SCENE = Field
+
+
+def _ease(t: float) -> float:
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def _arrow_scale(show: dict, w: dict) -> float:
+    """One length scale for the three arrows of a picture, so that they can be compared."""
+    longest = max(np.hypot(*show["a"]), np.hypot(*show["b"]), np.hypot(*show["sum"]), 1e-9)
+    room = 0.5 * math.dist(w["a"], w["b"]) - CORE - 0.05
+    return min(max(room, 0.09), 0.26) / longest
+
+
+def _constellation(rng, n: int, threads: np.ndarray) -> np.ndarray:
+    """Places for the stars: most hang on the threads like dew, in knots and gaps, some in loose drifts, few alone."""
+    veil = rng.random((n, 2)) * (ASPECT + 0.1, 1.1) - 0.05
+    lines, knots, _ = threads.shape
+    line = rng.integers(0, lines, n)
+    k = rng.random(n) * (knots - 1)
+    for i in range(3):                                        # towards the bright places of each thread
+        k += 5.0 * np.sin(k / (4.1 + 1.7 * i) + line * 2.4 + i)
+    k = np.clip(k, 0, knots - 1.001)
+    j = k.astype(int)
+    on = threads[line, j] + (threads[line, j + 1] - threads[line, j]) * (k - j)[:, None]
+    on += rng.normal(0, 1, (n, 2)) * (0.0035 + 0.022 * rng.random(n) ** 3)[:, None]
+    count = 7
+    middle = rng.random((count, 2)) * (ASPECT, 1.0)
+    turn = rng.normal(-0.45, 0.35, count)
+    long, wide = rng.uniform(0.10, 0.28, count), rng.uniform(0.015, 0.045, count)
+    of = rng.integers(0, count, n)
+    s, q = rng.normal(0, 1, n) * long[of], rng.normal(0, 1, n) * wide[of]
+    drift = middle[of] + np.stack([s * np.cos(turn[of]) - q * np.sin(turn[of]) + 0.25 * s ** 2,
+                                   s * np.sin(turn[of]) + q * np.cos(turn[of])], 1)
+    kind = rng.random(n)[:, None]
+    out = np.where(kind < 0.60, on, np.where(kind < 0.80, drift, veil))
+    return np.where(((out < -0.08) | (out > (ASPECT + 0.08, 1.08))).any(1)[:, None], veil, out).astype(F)
+
+
+def _threads(rng) -> np.ndarray:
+    """(lines, knots, 2): long quiet curves from side to side."""
+    lines, knots = 15, 96
+    x = np.linspace(-0.05, ASPECT + 0.05, knots)
+    out = np.empty((lines, knots, 2), F)
+    for i in range(lines):
+        y = (i + 0.5 + rng.uniform(-0.25, 0.25)) / lines
+        p, q = rng.uniform(0, 2 * math.pi, 2)
+        out[i, :, 0] = x
+        out[i, :, 1] = (y + 0.060 * np.sin(1.7 * x + 0.9 + 0.16 * i) + 0.020 * np.sin(3.9 * x + 0.35 * i + 0.4 * p)
+                        + 0.006 * np.sin(9 * x + q))
+    return out
+
+
+def _night(w: int, h: int) -> np.ndarray:
+    """Indigo, a little lighter where the threads are, with a faint dust of stars that never move."""
+    x, y = grid(w, h)
+    rng = np.random.default_rng(7)
+    cloud = np.zeros_like(x)
+    for k in range(1, 5):
+        a, b = rng.uniform(0, 2 * math.pi, 2)
+        turn = rng.uniform(-0.6, 0.3)
+        cloud += np.sin(2.3 * k * (x * math.cos(turn) + y * math.sin(turn)) + a) * np.sin(2.9 * k * (y - 0.3 * x) + b) / k
+    cloud = np.clip(0.5 + 0.32 * cloud, 0, 1) ** 2
+    edge = 1 - 0.55 * np.clip(((x / ASPECT - 0.5) ** 2 + (y - 0.5) ** 2) * 2.2, 0, 1)
+    base = np.stack([0.0030 + 0.0075 * cloud, 0.0042 + 0.0090 * cloud, 0.0165 + 0.0300 * cloud], 2) * edge[:, :, None]
+    n = 900
+    px, py = (rng.random(n) * w).astype(int), (rng.random(n) * h).astype(int)
+    base[py, px] += (0.02 + 0.10 * rng.random(n) ** 5)[:, None] * np.float32([1.0, 0.92, 0.80])
+    return base.astype(F)
