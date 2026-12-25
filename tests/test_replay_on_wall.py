@@ -2,6 +2,7 @@
 the operator are simulated here: nothing in this file is a measurement."""
 import dataclasses
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -325,7 +326,8 @@ def test_two_yes_put_the_path_at_its_place(monkeypatch, tmp_path, capsys):
     assert {i.shape for _, i in wall[1:]} == {(1080, 1920, 3)}                   # the screen's own pixels
     assert {i.shape for _, i in desk} == {(720 + command.STRIP_PX, 1280, 3)}     # the laptop's window stays small
     assert "Cross 1 of 2, at x 0.00 m, y 0.75 m: is the middle of the tape mark inside the ring?" in out
-    assert "checked by the operator at two points" in out and "at most 2.1 cm off" in out and "1:1" not in out
+    assert "checked by the operator at two points" in out and "at most 2.1 cm off" in out
+    assert not re.search(r"\b1:1\b", out)                       # not "1:1" alone: the time 01:31:11 has it too
     assert "aimed back" in out and "This holds for this run only" in out and not d.open and d.held
     kept = json.loads((tmp_path / "wallcheck1.json").read_text())
     assert [(a["cross"], a["xy_m"], a["operator_said"]) for a in kept["answers"]] == \
