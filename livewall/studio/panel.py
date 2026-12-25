@@ -226,7 +226,8 @@ def _line(img, words: str, at, cap: float, colour, room: float) -> None:
 def help_sheet(w: int, h: int) -> np.ndarray:
     """BGR, laid over the preview of the laptop while H is on."""
     img = np.full((h, w, 3), 18, np.uint8)
-    cap = max(h / 42, 7.0)
+    rows = len(keys.HELP) + 2
+    cap = min(max(h / 42, 7.0), h * 0.76 / (rows * 2.35))     # all of it, however long the list is
     text.put(img, "Phím và nút. Mọi phím đều có nút bên phải.", (w * 0.06, h * 0.11), cap * 1.15, MAIN)
     for i, words in enumerate(keys.HELP):
         text.put(img, words, (w * 0.06, h * 0.20 + i * cap * 2.35), cap, INK)

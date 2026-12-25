@@ -76,10 +76,10 @@ class Studio:
                 self._finish_setup(True)
         s = self.session
         s.hushed = self.setup is not None
-        s.advance(None if self.setup else self.source, elapsed, now)
+        s.advance(None if self.setup else self.source, 0.0 if self.setup and s.state != EXPLORE else elapsed, now)
         frame = s.frame()
         if self.setup and not s.black:
-            lesson.reaching(frame, self.setup, self.source, s.time)
+            lesson.reaching(frame, self.setup, self.source, now)
         elif self.source.kind == SCRIPT and not s.black:
             lesson.sample(frame)
         if self.sender:
@@ -283,6 +283,7 @@ class Studio:
             self.session.said = self.windows.why
         self.setup = None
         self.session.hub.forget()
+        self.session.look_again()
 
     # ------------------------------------------------ what the panel shows
     def _look(self, now: float) -> panel.View:
