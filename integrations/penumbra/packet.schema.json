@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "One playback state of LiveWall, one UDP datagram to 127.0.0.1",
+  "description": "Written by livewall/replay/udp.py, whose text says what the fields mean. Whole numbers are below 2^24, all others are multiples of 1/4096 below 4096: float32 holds both exactly.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "session", "seq", "epoch", "run", "playing", "valid", "outside", "seen", "speed_valid", "projection_valid", "synthetic", "video", "dark", "reset", "end", "width_m", "height_m"],
+  "properties": {
+    "v": {"const": 1, "description": "version of this format"},
+    "session": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "one per started replay; a later one is higher, around the end too"},
+    "seq": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "goes up with every packet, also while paused; 0 follows 16777215"},
+    "epoch": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "another number: forget the history"},
+    "run": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "another number: something between the two positions was not measured, join no line"},
+    "t_s": {"type": "number", "minimum": 0, "exclusiveMaximum": 4096, "multipleOf": 0.000244140625, "description": "time in the recording; absent: not known"},
+    "playing": {"enum": [0, 1]},
+    "valid": {"enum": [0, 1], "description": "1: measured at t_s and inside the diagram"},
+    "outside": {"enum": [0, 1], "description": "1: measured, but outside the diagram, so not valid"},
+    "seen": {"enum": [0, 1], "description": "1: something was measured up to t_s of the recording; 0: nothing yet"},
+    "speed_valid": {"enum": [0, 1]},
+    "projection_valid": {"const": 0, "description": "1 is for a mapping to the projector's pixels, which this version does not have"},
+    "synthetic": {"enum": [0, 1], "description": "1: calculated, not measured. The picture must say so"},
+    "video": {"enum": [0, 1], "description": "1: from a film, not from a camera at the wall. The picture must say so"},
+    "dark": {"enum": [0, 1], "description": "1: show nothing at all"},
+    "reset": {"enum": [0, 1], "description": "1: the first packet of its epoch"},
+    "end": {"enum": [0, 1], "description": "1: the sender leaves, nothing follows"},
+    "width_m": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 4096, "multipleOf": 0.000244140625, "description": "size of the marked rectangle"},
+    "height_m": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 4096, "multipleOf": 0.000244140625},
+    "x_m": {"type": "number", "exclusiveMinimum": -4096, "exclusiveMaximum": 4096, "multipleOf": 0.000244140625, "description": "in the wall's metres, to the right"},
+    "y_m": {"type": "number", "exclusiveMinimum": -4096, "exclusiveMaximum": 4096, "multipleOf": 0.000244140625, "description": "up"},
+    "u": {"type": "number", "minimum": -0.125, "maximum": 1.125, "multipleOf": 0.000244140625, "description": "0 at the left edge of the marked rectangle, 1 at the right; the diagram goes on a little"},
+    "v_down": {"type": "number", "minimum": -0.25, "maximum": 1.25, "multipleOf": 0.000244140625, "description": "0 at its top edge, 1 at the bottom"},
+    "vx_mps": {"type": "number", "exclusiveMinimum": -4096, "exclusiveMaximum": 4096, "multipleOf": 0.000244140625},
+    "vy_mps": {"type": "number", "exclusiveMinimum": -4096, "exclusiveMaximum": 4096, "multipleOf": 0.000244140625, "description": "up"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"valid": {"const": 1}}},
+      "then": {"required": ["x_m", "y_m", "u", "v_down"], "properties": {"outside": {"const": 0}, "seen": {"const": 1}}},
+      "else": {"properties": {"x_m": false, "y_m": false, "u": false, "v_down": false, "speed_valid": {"const": 0}}}
+    },
+    {
+      "if": {"properties": {"outside": {"const": 1}}},
+      "then": {"properties": {"seen": {"const": 1}}}
+    },
+    {
+      "if": {"properties": {"speed_valid": {"const": 1}}},
+      "then": {"required": ["vx_mps", "vy_mps"]},
+      "else": {"properties": {"vx_mps": false, "vy_mps": false}}
+    },
+    {
+      "if": {"properties": {"end": {"const": 1}}},
+      "then": {"properties": {"valid": {"const": 0}, "outside": {"const": 0}, "playing": {"const": 0}}}
+    }
+  ]
+}

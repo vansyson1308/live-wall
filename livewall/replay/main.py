@@ -5,6 +5,7 @@
     python -m livewall replay --log throw.csv --calib room.json --display 1      ... and the projector, after a yes
     python -m livewall replay --log throw.csv --calib room.json --display 1 --on-wall 0,0.75,3,0.75
     python -m livewall replay --log throw.csv --calib room.json --png out --at 0.9,1.4
+    python -m livewall replay --log throw.csv --calib room.json --renderer penumbra      ... and to Penumbra, port 7000
 
 The log is the one of `app --projector --log-positions`, the calibration the one it was made with. It starts paused.
 
@@ -20,8 +21,11 @@ yes for cross 1, key 2 for cross 2. Without two yes it is the diagram, and the t
 are kept in the visit. No camera is open. It must not run while something is measured: light on the wall misleads the
 camera.
 
---png writes pictures at chosen times of the log into a folder, a new one if need be, and opens no window. No camera, no
-network, in any mode.
+--png writes pictures at chosen times of the log into a folder, a new one if need be, and opens no window. No camera, in
+any mode, and no network.
+
+--renderer penumbra also sends every state to a Penumbra project on this computer (integrations/penumbra, udp.py). The
+window here keeps the keys and shows the same throw. Penumbra has its own choice of the screen, so --display is refused.
 
 If the log cannot be shown, the terminal says why, the picture says "Chưa đủ dữ liệu" with the reason in Vietnamese, and
 the exit code is 1. It is 2 if the log or its manifest was changed or is damaged.
@@ -66,6 +70,11 @@ def main(a) -> int:
             raise ValueError("--at goes with --png")
         if a.png and (a.display is not None or a.display_pos is not None):
             raise ValueError("--png opens no window: leave out --display")
+        if a.renderer == "penumbra" and (a.png or a.on_wall or a.display is not None or a.display_pos is not None):
+            raise ValueError("--renderer penumbra: leave out --png, --display and --on-wall. The projector is chosen in "
+                             "Penumbra, by its name on the node `projector`")
+        if a.port is not None and a.renderer != "penumbra":
+            raise ValueError("--port goes with --renderer penumbra")
         if a.on_wall and a.display is None and a.display_pos is None:
             raise ValueError("--on-wall needs the projector: --display N")
         if a.run and not a.on_wall:
@@ -90,11 +99,13 @@ def main(a) -> int:
             if visit and a.log and visit.folder.resolve() != log.resolve().parent:
                 print(f"WARNING: the answers go into the visit {visit.folder}, but the log is in {log.parent}. To keep "
                       f"them together, answer n and give --run {log.parent}")
-            with projector(a) if wanted else nullcontext(draw.SIZE) as size:
+            sending = a.renderer == "penumbra" and trial
+            with projector(a) if wanted else nullcontext(draw.SIZE) as size, \
+                    penumbra(a.port, trial) if sending else nullcontext() as each:
                 if a.on_wall and trial:
                     screen = hardware.screen_size(a.display_pos or hardware.displays()[a.display][:2])
                     at, lost = check.on_wall(trial, log, calib, screen, a.on_wall, question, visit, a.show_marker)
-                windows(trial, no, options, a.speed, log.name, at.size if at else size, on_wall=wanted, at=at)
+                windows(trial, no, options, a.speed, log.name, at.size if at else size, wanted, each, at)
         if lost:
             raise Refused(lost)
         if no:
@@ -182,6 +193,24 @@ def projector(a):
                 yield size
         finally:
             print("the projector is free again")
+
+
+@contextmanager
+def penumbra(port: int | None, trial):
+    """Gives the hook for `windows` that sends every state to Penumbra."""
+    from livewall.replay import udp
+    say, sender, told = udp.teller(trial), udp.Sender(udp.PORT if port is None else port, clock), []
+
+    def each(*now):
+        sender.show(**say(*now))
+        if sender.seq >= 50 and not told:                             # after a second: does anybody listen at all?
+            told.append(print(sender.report()))
+    print("the picture for the class is Penumbra's. It must run already, with a new copy of integrations/penumbra/project")
+    try:
+        with sender:
+            yield each
+    finally:
+        print(sender.report())
 
 
 def question(img, text: str, yes: str) -> bool | None:
