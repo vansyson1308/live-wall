@@ -359,6 +359,24 @@ def test_anything_else_is_the_diagram_as_before(monkeypatch, tmp_path, capsys, k
     assert f"shown as a diagram, not at its place on the wall: {why}" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("now", [[(0, 0, 1280, 720), (1280, 0, 1280, 720)], [(0, 0, 1280, 720)]])
+@pytest.mark.parametrize("since", [0.0, 1.5])
+def test_a_screen_that_changes_after_the_question_gives_the_diagram(monkeypatch, tmp_path, capsys, since, now):
+    """The operator's yes was then about crosses in other pixels than those of the path. Its size counts as it was when
+    the projector was taken, and is not read anew for the crosses."""
+    files = _files(tmp_path)
+    d = _desk(monkeypatch, tmp_path, YES)
+    before = hardware.displays()
+    monkeypatch.setattr(hardware, "displays", lambda: now if d.asked and d.now >= 100 + since else before)
+    assert _replay(files, ON_WALL, "--run", tmp_path) == 0
+    wall, kept = d.shown[hardware.PROJECTOR], json.loads((tmp_path / "wallcheck1.json").read_text())
+    np.testing.assert_array_equal(wall[1][1], check.crosses(_at(files)[1], np.reshape(SIDES, (2, 2))))
+    assert wall[-1][1].shape == (720, 1280, 3) and [a["operator_said"] for a in kept["answers"]] == ["yes", "yes"]
+    why = kept["why_diagram"]
+    assert "the projector's screen had 1920x1080 pixels at the start" in why and kept["shown"] == "diagram"
+    assert why in capsys.readouterr().out
+
+
 def test_a_key_held_down_or_struck_early_is_not_the_other_yes(monkeypatch, tmp_path):
     """Cross 2 waits for its own key, however long the first one is held, and does not take one from before."""
     files = _files(tmp_path)

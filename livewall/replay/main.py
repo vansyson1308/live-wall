@@ -102,11 +102,11 @@ def main(a) -> int:
                 print(f"WARNING: the answers go into the visit {visit.folder}, but the log is in {log.parent}. To keep "
                       f"them together, answer n and give --run {log.parent}")
             sending = a.renderer == "penumbra" and trial
-            with projector(a) if wanted else nullcontext(draw.SIZE) as size, \
+            with projector(a) if wanted else nullcontext((None, draw.SIZE, None)) as (corner, size, screen), \
                     penumbra(a.port, trial) if sending else nullcontext() as each:
                 if a.on_wall and trial:
-                    screen = hardware.screen_size(a.display_pos or hardware.displays()[a.display][:2])
-                    at, lost = check.on_wall(trial, log, calib, screen, a.on_wall, question, visit, a.show_marker)
+                    at, lost = check.on_wall(trial, log, calib, screen, a.on_wall, question, visit, a.show_marker,
+                                             lambda: hardware.screen_size(corner))
                 windows(trial, no, options, a.speed, log.name, at.size if at else size, wanted, each, at)
         if lost:
             raise Refused(lost)
@@ -150,25 +150,22 @@ def pictures(trial, no, options, folder: Path, at) -> None:
 
 
 # ---------------------------------------------------------------- windows
-def ask(a, what: str) -> tuple[tuple[int, int], tuple[int, int]]:
-    """(position of the projector's screen, size of the pictures for it), after a yes to `what`. The pictures have the
-    shape of that screen, so that nothing is stretched."""
+def ask(a, what: str) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int] | None]:
+    """(position of the projector's screen, size of the pictures for it, size of the screen or None), after a yes to
+    `what`. The pictures have the shape of that screen, so that nothing is stretched."""
     at = hardware.projector_position(a.display, a.display_pos)
-    try:
-        w, h = next(d[2:] for d in hardware.displays() if d[:2] == at)
-        screen = f"screen of {w}x{h}"
-    except (ValueError, StopIteration):                           # no known screen starts there
-        (w, h), screen = draw.SIZE, "screen"
+    screen = hardware.screen_size(at)                             # None: no known screen starts there
+    (w, h), whole = screen or draw.SIZE, "screen of {}x{}".format(*screen) if screen else "screen"
     if sys.stdin is None or not sys.stdin.isatty():
         raise Refused("the projector is taken only after a yes at the keyboard")
     try:
-        reply = input(f"Cover the whole {screen} at {at[0]},{at[1]} {what}? Is it the projector, and does no other "
+        reply = input(f"Cover the whole {whole} at {at[0]},{at[1]} {what}? Is it the projector, and does no other "
                       "program need it now? (y/N) ")
     except EOFError:
         reply = ""
     if reply.strip().lower() not in ("y", "yes"):
         raise Refused("the projector was not taken")
-    return at, (max(round(draw.SIZE[1] * w / h), 1), draw.SIZE[1])
+    return at, (max(round(draw.SIZE[1] * w / h), 1), draw.SIZE[1]), screen
 
 
 @contextmanager
@@ -187,12 +184,12 @@ def full_screen(at):
 
 @contextmanager
 def projector(a):
-    """The projector for the replay. Gives the size of the pictures."""
+    """The projector for the replay. Gives what `ask` found."""
     with projector_lock.hold("replay"):
-        at, size = ask(a, "with the replay")
+        found = ask(a, "with the replay")
         try:
-            with full_screen(at):
-                yield size
+            with full_screen(found[0]):
+                yield found
         finally:
             print("the projector is free again")
 
