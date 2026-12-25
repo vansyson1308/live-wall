@@ -511,6 +511,22 @@ def test_lamps_that_nobody_holds_wait_at_their_places_on_the_last_page():
     assert max(li.lights(li.GROUP, stage.lamps())) < 0.1
 
 
+def test_a_lamp_taken_on_its_way_to_its_place_goes_there_and_not_back_into_the_ring():
+    s = li.Light(1)
+    s.ask()
+    for page in range(4):
+        s.explain(page)
+        for _ in range(200):
+            s.explain_step(NOTHING)
+    s.explain(4)
+    for i in range(60):                                       # a hand that is on its way out when the page begins
+        s.explain_step(Controls((at(1, (0.62 + 0.012 * i, 0.52)),)))
+    s.explain_step(Controls(lost=frozenset({1})))
+    for _ in range(300):
+        s.explain_step(NOTHING)
+    assert np.abs(s.lesson["stage"].at - li.START).max() < 0.02
+
+
 def test_the_note_says_what_was_done_to_the_lamps():
     s = li.Light(1)
     assert "dời" in s.ask().note and "sáng hết" not in s.ask().note       # nobody has touched anything
