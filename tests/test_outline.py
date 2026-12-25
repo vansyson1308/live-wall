@@ -215,6 +215,33 @@ def test_an_outline_is_looked_at_once_when_the_thing_appears(monkeypatch):
     assert set(asked) == {0.0, 20 / 60}
 
 
+@pytest.mark.parametrize("speed", [0.1, 0.25, 0.5])
+def test_a_ball_that_comes_out_slowly_from_behind_an_arm_is_found_while_a_part_is_hidden(speed):
+    """It appears as a sliver, and is still the same blob in the frame in which enough of its edge is free."""
+    tr, plain = OutlineTracker(R), BallTracker()
+    for i in range(200):
+        x = 144 + speed * i                                      # the edge of the arm; the ball is at 143 .. 157
+        img = _ball(_wall(), (150, 120))
+        img[80:160, int(x) + 1:200] = ARM
+        img[80:160, int(x)] = (x % 1) * img[80:160, int(x)] + (1 - x % 1) * np.array(ARM)
+        det = tr.update(img, i / 60)
+        assert plain.update(img, i / 60) is None                 # it waits until nearly the whole disc is free
+        if det is not None:
+            break
+    assert np.linalg.norm(det.px - (150, 120)) < 2 and 151 < x < 154
+
+
+def test_noise_does_not_get_a_thing_looked_at_again_and_again(monkeypatch):
+    """A static thing whose size flickers; an arm covers a half of it slowly and leaves it again."""
+    asked, look, rng, tr = [], outlined, np.random.default_rng(2), OutlineTracker(R)
+    monkeypatch.setattr(outline, "outlined", lambda *a: asked.append(tr.now) or look(*a))
+    for i in range(200):
+        img = cv2.ellipse(_wall(), (150, 120), (7, 7), 0, 90, 270, ORANGE, -1)
+        img[60:int(110 + max(0, 10 - abs(i - 150) / 4)), 100:200] = ARM
+        tr.update(np.clip(img + rng.normal(0, 12, img.shape), 0, 255).astype(np.uint8), i / 60)
+    assert 1 <= len(asked) <= 4 and max(asked) < 1
+
+
 def test_no_outline_is_looked_for_in_a_crowd(monkeypatch):
     """On a wall of nearly the ball's colour `BallTracker` alone takes a second for its many specks."""
     img, asked = _wall(), []

@@ -13,8 +13,9 @@ wall (`wall_radius`) it can still be told: the free part of its edge is an arc o
 - Clearly more than half a circle is enough where something visibly covers all of the rest (no wall is seen there: a
   cut-off sticker has nothing over it). Where the ball merges with a poster, all but a neck must be free (else a corner
   or a bar would do).
-- A blob is judged so once, when it appears, and not if that place looked the same before (the round end of a bar, when
-  an arm covers the rest).
+- A blob is judged so when it appears, and again each time a tenth more of it is seen than ever before: a ball that
+  comes out slowly from behind an arm appears as a sliver, and is the same blob when enough of its edge is free. Never
+  if that place looked the same before (the round end of a bar, when an arm covers the rest).
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ from livewall.track.base import Detection
 
 _K3 = np.ones((3, 3), np.uint8)
 _CROWD = 30                   # with more ball-coloured things in view (a wooden wall) an outline would take too long
+_GROWN = 1.1                  # a blob that has grown so much since its outline was looked for is looked at again
 _DIFFERS = 24                 # sum|BGR - colour| from which two colours are not the same surface
 _OUTLINE_R = 14.0             # an outline is measured in a picture scaled so that the ball has this radius (px)
 _RAYS = 48                    # and in this many directions
@@ -219,7 +221,7 @@ class OutlineTracker(BallTracker):
         return found
 
     def _first_sight(self, t):
-        """The ball in a blob that has just appeared, known by its outline, or None. A fist in a sleeve has such an
+        """The ball in a blob that has just appeared or grown, known by its outline, or None. A fist in a sleeve has such an
         outline too, but is paler, also in warm light. So the ball must be as saturated as the one that was here
         before it, and clearly more than `BallTracker` asks of a whole disc."""
         image, g, hsv, cmask, cands, big = self._view
@@ -229,7 +231,10 @@ class OutlineTracker(BallTracker):
         seen_before = [v for v, seen in kept if t - seen <= self.cut_keep_s]
         sat = max(self.sat_prior / self.sat_learned_frac, self.sat_learned_frac * max(seen_before, default=0))
         for b in cands + big:
-            found = outlined(image, hsv, cmask, self._proj, self.lo, self.hi, b, self.wall_r) if b.born == t else None
+            if b.born != t and not 0 < _GROWN * b.asked <= b.area:       # noise makes no blob grow again and again
+                continue
+            b.asked = b.area
+            found = outlined(image, hsv, cmask, self._proj, self.lo, self.hi, b, self.wall_r)
             if found is not None and found[0].sat >= sat and not self.around.knows(image, g, *found[1:]):
                 return found[0]
         return None

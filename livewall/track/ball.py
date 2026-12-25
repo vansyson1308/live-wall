@@ -93,6 +93,7 @@ class Candidate:
     solidity: float = 1.0         # contour area / convex hull area (a disc, or a disc cut by a line, ~1)
     cut: bool = False             # acquired as a partly hidden ball (cut disc), not as a whole one
     born: float | None = None     # time since which the same blob (place and size) has been in view
+    asked: float = 0.0            # its area when its outline was last looked for (`OutlineTracker`)
     colour: np.ndarray | None = None   # distractors only: median gain-normalised BGR of their pixels
     spread: float = 0.0                # distractors only: median sum|BGR - colour| over their pixels
     lit: float = 0.0                   # share of its pixels recovered from under our own projection
@@ -457,11 +458,12 @@ class BallTracker:
                 and c.mec_r <= 0.6 * D and c.solidity >= 0.9)
 
     def _date_blobs(self, blobs, t):
-        """Carry each blob's `born` time over from the same blob (place and size) of the last frame."""
+        """Carry each blob's `born` time (and `asked`) over from the same blob (place and size) of the last frame."""
         for c in blobs:
             same = max(2.0, 0.25 * c.width)
-            c.born = next((p.born for p in self.prev_all if np.linalg.norm(p.centre - c.centre) < same
-                           and abs(p.area - c.area) <= 0.25 * c.area), t)
+            was = next((p for p in self.prev_all if np.linalg.norm(p.centre - c.centre) < same
+                        and abs(p.area - c.area) <= 0.25 * c.area), None)
+            c.born, c.asked = (t, 0.0) if was is None else (was.born, was.asked)
 
     def _stood_beside(self, c: Candidate) -> bool:
         """Was `c` already there, somewhere else, when the ball was last measured? Then it is another
