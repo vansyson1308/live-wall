@@ -18,6 +18,7 @@ from dataclasses import dataclass, fields
 
 import numpy as np
 
+from livewall.studio import text
 from livewall.studio.contract import ASPECT, Controls, Option, Question
 from livewall.studio.inputs.script import Move, Script
 from livewall.studio.paint import CORAL, F, IVORY, MIST, NIGHT, TURQUOISE, Backdrop, Frame, Shade, grid
@@ -42,8 +43,8 @@ RULES = ("apart", "same", "together")
 NAMES = ("Đừng quá gần bạn", "Bơi cùng hướng với bạn", "Lại gần các bạn")
 
 CUE, SIGHT, MILD = 0.8, 0.25, 0.7        # the lesson's hand: seconds it is there, how far it is seen, how strong it is
-LAST = 3.5                       # seconds in which the fish that turn are counted
-TRIES = 3                        # moments that are tried for the question
+LAST = 2.0                       # seconds in which the fish that turn are counted: later a school turns by itself too
+TRIES, GOOD = 4, 0.75            # moments that are tried for the question, and what is good enough
 STEEP, SIZE = 0.5, (0.17, 0.11)  # its school: sine of the steepest way, and standard deviations along and across at most
 
 JOINTS = 7
@@ -185,6 +186,20 @@ def turned(a, start: float) -> np.ndarray:
     return np.cos(np.asarray(a) - start) < math.cos(math.pi / 4)
 
 
+class Count:
+    """Of the fish of a lesson, from its first step on: who saw the hand, whom the edge has turned, and who has turned."""
+
+    def __init__(self, start: float):
+        self.start = start
+        self.saw, self.edge, self.new = np.zeros((3, FISH), bool)
+
+    def add(self, s: School, felt=False, edge=False) -> None:
+        self.saw |= felt
+        now = turned(s.a, self.start)
+        self.edge |= edge & ~now & ~self.new & ~self.saw      # what it does from now on it does not have from the others
+        self.new |= now & ~self.edge
+
+
 # ------------------------------------------------ the scene
 class Shoal(Scene):
     key, title, invite = "shoal", "Đàn cá dưới trăng", "Đưa tay qua mặt nước để rẽ đàn cá"
@@ -292,9 +307,10 @@ class Shoal(Scene):
     def ask(self) -> Question:
         """The question is whether a school CAN turn together. A hand is put before the first fish for CUE seconds, and the
         same `swim` as always tells what happens in LAST seconds. For this the school is moved and turned as a whole to open
-        water, so that nothing but the hand and the neighbours can turn a fish, and one that is torn apart is drawn
-        together (`_place`). In this model not every turn goes through all: when it does not, a moment a little later is
-        tried, and if none of TRIES is good, the best is shown and the answer is another."""
+        water, so that the edge turns nobody, and one that is torn apart is drawn together (`_place`). A school also wanders
+        by itself: the same LAST seconds are played without the hand, and a moment is looked for in which few turn then.
+        In this model not every turn goes through all: when it does not, a moment a little later is tried, and if none of
+        TRIES is good, the best is shown and the answer is another."""
         s, rng = self.school, np.random.default_rng([self.seed, 5, 2, self.school.tick])
         w, tries = {"rank": -9.0}, 0
         for wait in range(8):
@@ -307,7 +323,7 @@ class Shoal(Scene):
                 new |= {"start": _mean(s.a), "cue": (x, y + low)}
                 new |= self._outcome(new)
                 w, tries = max(w, new, key=lambda o: o["rank"]), tries + 1
-                if w["rank"] > 0.6 or tries == TRIES:
+                if w["rank"] > GOOD or tries == TRIES:
                     break
             for _ in range(90):
                 swim(s, rng)
@@ -315,7 +331,7 @@ class Shoal(Scene):
         self.lesson = w
         s, middle = w["school"], w["school"].x.mean(0)
         w["one"] = self._typical(s, w["saw"])
-        together = w["common"][-1]
+        together = w["common"]
         right = w["right"] = 0 if w["turned"] > 0.8 * FISH and together > 0.75 else 2 if together < 0.6 else 1
         return Question("Nếu mỗi con chỉ nhìn những con gần nó, cả đàn có thể cùng đổi hướng không?",
                         (Option("Có, cả đàn cùng đổi", tuple(middle), "circle"),
@@ -324,29 +340,22 @@ class Shoal(Scene):
                         "Mỗi con theo các bạn ở gần, nên lượt đổi hướng truyền từ con này sang con khác."
                         + ("" if right == 0 else " Lần này nó không truyền hết đàn."),
                         {"places": tuple(map(tuple, s.x)), "headings": tuple(s.a), "cue": w["cue"], "saw": int(w["saw"].sum()),
-                         "turned": w["turned"], "common": together})
+                         "turned": w["turned"], "alone": w["alone"], "common": together})
 
-    def _run(self, w: dict, on=(1, 1, 1)):
+    def _run(self, w: dict, on=(1, 1, 1), hand: bool = True):
         """The lesson's school from its beginning, step by step: (school, which fish the hand turns, which the edge turns)."""
         s, rng = w["school"].copy(), np.random.default_rng(w["seed"])
         while True:
-            yield s, *swim(s, rng, on, ((*w["cue"], SIGHT, MILD),) if s.tick < round(CUE / DT) else ())
+            yield s, *swim(s, rng, on, ((*w["cue"], SIGHT, MILD),) if hand and s.tick < round(CUE / DT) else ())
 
     def _outcome(self, w: dict) -> dict:
-        saw, own, new = np.zeros((3, FISH), bool)
-        same, gap = [common(w["school"].a)], [spacing(w["school"].x)]
-        for s, felt, edge in self._run(w):
-            saw |= felt
-            new |= turned(s.a, w["start"])
-            own |= edge & ~new & ~saw                         # turned by the edge, not by the others
-            if s.tick % (3 * LOOK) == 0:
-                same.append(common(s.a))
-                gap.append(spacing(s.x))
-            if s.tick == round(LAST / DT):
-                break
-        now = (new & ~own).sum()
-        return {"saw": saw, "turned": int(now), "common": same, "spacing": gap, "own": int(own.sum()), "end": s.x[:, 0].mean(),
-                "rank": now / FISH * same[-1] - 3 * own.sum() / FISH - 2 * max(saw.sum() / FISH - 0.2, 0)}
+        count, alone = Count(w["start"]), Count(w["start"])
+        for _, (s, felt, edge), (other, _, _) in zip(range(round(LAST / DT)), self._run(w), self._run(w, hand=False)):
+            count.add(s, felt, edge)
+            alone.add(other)
+        saw, own, now = count.saw, count.edge.sum() / FISH, count.new.sum()
+        return {"saw": saw, "turned": int(now), "common": common(s.a), "end": s.x[:, 0].mean(), "alone": int(alone.new.sum()),
+                "rank": now / FISH * common(s.a) - 3 * own - 2 * max(saw.mean() - 0.2, 0) - alone.new.mean()}
 
     def _typical(self, s: School, saw) -> int:
         """The fish that is shown: it does not see the hand, and has about as many neighbours as most."""
@@ -362,13 +371,14 @@ class Shoal(Scene):
             w["one"] = self._typical(self.school, np.zeros(FISH, bool))
             return "Đưa tay chọn một con cá: nó chỉ nhìn các bạn trong vòng sáng."
         w["run"] = self._run(w, [page == 0 or k != self.off for k in range(3)])
-        w["now"], w["felt"], w["new"] = w["school"], np.zeros(FISH, bool), np.zeros(FISH, bool)
-        w["numbers"] = w["common"][0], w["spacing"][0]
+        w["now"], w["count"] = w["school"], Count(w["start"])
+        w["all"] = self._run(w) if page == 1 else None        # beside it, not shown: the same with all three rules
+        w["numbers"] = w["whole"] = common(w["now"].a), spacing(w["now"].x)
         if page == 1:
             return "Chỉ đổi một điều: tắt một trong ba luật. Đàn cá sẽ ra sao?"
         saw = int(w["saw"].sum())
         end = ("Không con nào dẫn đầu.", "Lần này không truyền hết đàn.", "Mỗi con một ngả, đàn tan ra.")[w["right"]]
-        return f"{saw} con thấy bàn tay, {w['turned']} con đổi hướng. {end}"
+        return f"Lần lượt {saw} con thấy bàn tay, {w['turned']} con đổi hướng. {end}"
 
     def explain_step(self, c: Controls) -> None:
         w = self.lesson
@@ -377,13 +387,14 @@ class Shoal(Scene):
             if c.hands:
                 w["one"] = int(np.argmin(np.hypot(*(self.school.x - c.hands[0].point).T)))
             return
-        w["now"], felt, _ = next(w["run"])
+        w["now"], felt, edge = next(w["run"])
+        whole = next(w["all"])[0] if w["all"] else w["now"]
         follow(w["now"])
-        w["felt"] |= felt
         if w["now"].tick <= round(LAST / DT):                 # one that has turned stays gold, as it is counted
-            w["new"] |= turned(w["now"].a, w["start"])
+            w["count"].add(w["now"], felt, edge)
         if w["now"].tick % (3 * LOOK) == 0:
             w["numbers"] = common(w["now"].a), spacing(w["now"].x)
+            w["whole"] = common(whole.a), spacing(whole.x)
 
     def resume(self) -> None:
         self.lesson = None
@@ -438,7 +449,7 @@ class Shoal(Scene):
         if not w:
             return rgb
         if w["page"] in (0, 1):
-            new = w["new"][:, None]
+            new = w["count"].new[:, None]
             return np.where(new, np.array([1.25, 0.72, 0.26]) * (0.55 + 0.45 * z), silver * (0.12 + 0.20 * z))
         i, j, *_ = seen(s.x, way(s.a))
         friends = j[i == w["one"]]
@@ -533,10 +544,11 @@ class Shoal(Scene):
         w = self.lesson
         self._sight(f, w["school"], w["one"])
         self._hand_cue(f, 1.0)
-        n = int(w["saw"].sum())
-        x, y = min(max(w["cue"][0], 0.24), ASPECT - 0.24), w["cue"][1] - 0.055
-        f.plate((x - 0.165, y - 0.036, 0.33, 0.050), NIGHT, 0.70, corner=0.012)
-        f.text(f"{n} con thấy tay", (x, y), 0.030, CORAL)
+        words = f"{(np.hypot(*(w['school'].x - w['cue']).T) < SIGHT).sum()} con đang thấy tay"     # those in the circle
+        half = text.width(words, 0.030) / 2 + 0.018
+        x, y = min(max(w["cue"][0], half + 0.05), ASPECT - half - 0.05), w["cue"][1] - 0.055
+        f.plate((x - half, y - 0.036, 2 * half, 0.050), NIGHT, 0.70, corner=0.012)
+        f.text(words, (x, y), 0.030, CORAL)
 
     def _hand_cue(self, f: Frame, alpha: float) -> None:
         at = self.lesson["cue"]
@@ -563,7 +575,7 @@ class Shoal(Scene):
         if w["t"] < CUE + 0.4:
             self._hand_cue(f, min((CUE + 0.4 - w["t"]) / 0.4, 1.0))
         else:
-            for at in w["now"].x[w["felt"]]:                  # these have seen it with their own eyes
+            for at in w["now"].x[w["count"].saw]:             # these have seen it with their own eyes
                 f.disc(at, 0.0062, CORAL, over=True)
         if seconds > 0.3:
             self._numbers(f, page)
@@ -572,10 +584,9 @@ class Shoal(Scene):
         """One number that a class can say aloud. Page 1: the same moment with all rules above, without one below."""
         w = self.lesson
         gap = page == 1 and self.off != 1
-        k = min(int(w["now"].tick - w["school"].tick) // (3 * LOOK), len(w["common"]) - 1)
         rows = [("Cả đàn cùng hướng", w["numbers"][gap], (1.0, 0.72, 0.30))]
         if page == 1:
-            rows = [("Đủ ba luật", (w["spacing"] if gap else w["common"])[k], MIST), ("Tắt một luật", rows[0][1], CORAL)]
+            rows = [("Đủ ba luật", w["whole"][gap], MIST), ("Tắt một luật", rows[0][1], CORAL)]
         wide, tall = 0.80, 0.055 * len(rows) + (0.125 if page else 0.030)
         x, y = 0.05 if w["end"] > ASPECT / 2 else ASPECT - 0.05 - wide, (0.955 if page else 0.850) - tall
         f.plate((x, y, wide, tall), NIGHT, 0.80, corner=0.02)
@@ -598,18 +609,19 @@ class Shoal(Scene):
         w, s = self.lesson, self.school
         one = w["one"]
         self._sight(f, s, one)
-        for name, v, rgb in zip(range(3), wishes(s.x, way(s.a))[:, one], (CORAL, TURQUOISE, IVORY)):
-            much = math.hypot(*v)
-            if much > 1e-9:
-                v = v / much * min(0.020 * much, 0.17)
+        wants = wishes(s.x, way(s.a))[:, one]
+        longest = np.hypot(*wants.T).max()
+        for k, (v, rgb) in enumerate(zip(wants * min(0.020, 0.17 / max(longest, 1e-9)), (CORAL, TURQUOISE, IVORY))):
+            if math.hypot(*v) > 0.012:
                 f.arrow(s.x[one], s.x[one] + v, 0.0040, rgb)
+                f.text(str(k + 1), tuple(s.x[one] + v * (1 + 0.024 / math.hypot(*v)) + (0, 0.010)), 0.026, rgb)
         low = s.x[one][1] < 0.62 or s.x[one][0] > 0.9
         x, y = 0.05, 0.725 if low else 0.23
         f.plate((x, y, 0.82, 0.225), NIGHT, 0.80, corner=0.02)
-        for k, (text, rgb) in enumerate(zip(NAMES, (CORAL, TURQUOISE, IVORY))):
+        for k, (name, rgb) in enumerate(zip(NAMES, (CORAL, TURQUOISE, IVORY))):
             base = y + 0.055 + 0.050 * k
             f.arrow((x + 0.025, base - 0.012), (x + 0.085, base - 0.012), 0.0040, rgb)
-            f.text(text, (x + 0.105, base), 0.027, rgb, align="start")
+            f.text(f"{k + 1}. {name}", (x + 0.105, base), 0.027, rgb, align="start")
         f.text("Mô hình đơn giản, không đúng cho mọi loài", (x + 0.025, y + 0.202), 0.026, MIST, align="start")
 
     @staticmethod
@@ -623,7 +635,7 @@ class Shoal(Scene):
                "speed": [float(s.v.min()), float(s.v.max())], "middle": s.x.mean(0).tolist()}
         w = self.lesson
         if w:
-            out |= {"saw": int(w["saw"].sum()), "turned": w["turned"], "lesson": [w["common"][-1], w["spacing"][-1]]}
+            out |= {"saw": int(w["saw"].sum()), "turned": w["turned"], "lesson": w["common"]}
             if w["page"] in (0, 1):
                 out["now"] = list(w["numbers"])
         return out

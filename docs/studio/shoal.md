@@ -8,7 +8,7 @@
 1. Mời một em đưa tay ngang qua đàn cá. Đàn cá vòng tránh bàn tay rồi nhập lại.
 2. Bấm **E**. Đọc to câu hỏi: "Nếu mỗi con chỉ nhìn những con gần nó, cả đàn có thể cùng đổi hướng không?" Chỉ vào con cá sáng nhất: nó chỉ nhìn các bạn trong vòng sáng.
 3. Cả lớp chọn. Bấm **E** và xem: một bàn tay hiện ra trước mặt đàn cá. Con nào đã đổi hướng thì thành màu vàng. Con có **chấm cam** là con đã tự thấy bàn tay.
-4. Đọc câu trên hình: bao nhiêu con thấy tay, bao nhiêu con đổi hướng. Hỏi: "Những con không thấy tay, sao cũng đổi hướng?"
+4. Đọc câu trên hình: lần lượt bao nhiêu con thấy tay, bao nhiêu con đổi hướng trong 2 giây. Hỏi: "Những con không thấy tay, sao cũng đổi hướng?"
 
 ## 10 phút
 5. Bấm **E**: xem lại đúng lúc đó, chỉ tắt **một** luật: "bơi cùng hướng với bạn". So hai thanh "cả đàn cùng hướng".
@@ -37,6 +37,7 @@ Bàn tay nắm lại, hoặc bị che, bị mất dấu thì **không** rắc m�
 - Đây là **mô hình đơn giản** của việc bơi thành đàn, **không phải** luật chung cho mọi loài. Cá thật còn nhìn, nghe và cảm thấy dòng nước quanh mình.
 - Mỗi con chỉ biết các bạn cách nó dưới khoảng 2,5 thân cá và không ở ngay sau lưng. Ba luật và độ mạnh của chúng do người làm phần mềm chọn để đàn cá trông giống thật, không đo từ cá thật.
 - Con cá nào cũng quay và bơi trong một giới hạn tốc độ. Gần mép hình thì nó quay vào.
-- Cho câu hỏi, đàn cá được dời ra giữa hồ. Nếu tay vừa làm đàn cá tan ra, máy gom nó lại trước. Nếu lượt đổi hướng không truyền hết đàn, máy thử một lúc sau đó, nhiều nhất ba lần. Vẫn không được thì câu trả lời đúng là câu khác, và hình nói rõ.
+- Cho câu hỏi, đàn cá được dời ra giữa hồ. Nếu tay vừa làm đàn cá tan ra, máy gom nó lại trước. Nếu lượt đổi hướng không truyền hết đàn, máy thử một lúc sau đó, tất cả nhiều nhất bốn lần. Vẫn không được thì câu trả lời đúng là câu khác, và hình nói rõ. Vì vậy sau khi bấm **E**, hình có thể đứng yên khoảng một giây.
+- Đàn cá này cũng **tự đổi hướng** sau vài giây dù không có tay. Vì vậy máy chỉ đếm 2 giây đầu, và chọn lúc mà không có tay thì ít con đổi. Thử 60 lần: có tay thì một nửa số lần cả 159 con trở lên đổi, không có tay thì một nửa số lần chưa tới 16 con đổi.
 - "Đổi hướng" nghĩa là lệch hơn 45 độ so với lúc đầu. "Cả đàn cùng hướng" là 100 % khi mọi con bơi một hướng, gần 0 % khi mỗi con một ngả.
 - Trăng, lá, gợn nước, độ sâu, thân và đuôi uốn, tốc độ ăn mồi là phần cho đẹp. Chúng không vào con số nào.

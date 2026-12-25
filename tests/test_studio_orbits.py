@@ -9,7 +9,7 @@ from livewall.studio import text
 from livewall.studio.contract import ASPECT, NOTHING, Controls, Hand
 from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
 from livewall.studio.inputs.script import Move, Script
-from livewall.studio.paint import Frame, Mesh, Text
+from livewall.studio.paint import Frame, Mesh, Strokes, Text
 from livewall.studio.scenes.base import DT
 from livewall.studio.scenes.orbits import (AU, CIRCLE, ELLIPSE, ESCAPE, FACTORS, FALL, FAR, FAST, GAIN, GM, HIT, PLANETS, STAR,
                                            YEAR, Orbits, Planet, circular, conic, elements, fate, fly)
@@ -361,9 +361,8 @@ def test_arrows_are_as_long_as_the_speeds():
     f = Frame()
     scene.draw_question(f)
     heads = [np.asarray(m.xy[0], float) for m in f.over if isinstance(m, Mesh) and len(m.xy) == 3]
-    out = np.array(q.snapshot["place"]) / math.hypot(*q.snapshot["place"])
-    long = [math.hypot(*(h - STAR - np.array(q.snapshot["place"]) - (h - STAR - np.array(q.snapshot["place"])) @ out * out))
-            for h in heads]
+    tails = [np.asarray(m.xy[0], float) for m in f.over if isinstance(m, Strokes) and len(m.xy) == 2]
+    long = [min(math.dist(h, t) for t in tails) for h in heads]
     assert len(long) == 2 and long[1] / long[0] == pytest.approx(q.snapshot["k"], rel=1e-3)
 
 

@@ -5,7 +5,7 @@
 **Một mục tiêu:** học sinh dự đoán được: phóng từ **cùng một vị trí**, chỉ **tốc độ** quyết định hành tinh đi vòng tròn, đi bầu dục hay bay đi mãi.
 
 ## 3 phút
-1. Mời một em chụm ngón tay, kéo ra rồi thả. Mũi tên càng dài, hành tinh đi càng nhanh. Đường mảnh cho thấy trước đường bay.
+1. Mời một em chụm ngón tay, kéo ra rồi thả. Mũi tên càng dài, hành tinh đi càng nhanh. Hai cung tròn mảnh cho biết mũi tên dài đến đâu thì thành vòng tròn.
 2. Bấm **E**. Đọc to câu hỏi: "Cùng một vị trí, phóng nhanh gấp 1,2 lần thì quỹ đạo đổi thế nào?" Vị trí lấy từ chỗ em vừa phóng.
 3. Cả lớp chọn. Bấm **E**: hai hành tinh cùng xuất phát, một chậm, một nhanh. Các dấu trên đường cách nhau **thời gian bằng nhau**.
 4. Bấm **E**: chỉ đổi tốc độ, gấp 1,5 lần. Nó đi luôn.

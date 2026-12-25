@@ -302,7 +302,7 @@ def test_the_answer_is_what_the_model_does_from_the_snapshot(seed):
         changed |= np.cos(s.a - start) < math.sqrt(0.5)
         if k == 0:
             assert np.allclose(s.wish, slow_wishes(np.array(known["places"]), np.array(known["headings"])).sum(0), atol=1e-9)
-    assert known["saw"] == saw.sum() and 0 <= changed.sum() - known["turned"] <= w["own"]
+    assert known["saw"] == saw.sum() and known["turned"] == changed.sum()                 # the edge has turned nobody here
     assert known["common"] == pytest.approx(common(s.a))
     all_ = changed.mean() > 0.8 and known["common"] > 0.75
     assert q.options[q.right].text == ("Có, cả đàn cùng đổi" if all_ else q.options[q.right].text) and all_ == (q.right == 0)
@@ -310,7 +310,39 @@ def test_the_answer_is_what_the_model_does_from_the_snapshot(seed):
     assert f"{saw.sum()} con thấy" in said and f"{known['turned']} con đổi hướng" in said
     for _ in range(round(LAST / DT)):                                          # and page 0 shows just that
         scene.explain_step(NOTHING)
-    assert np.array_equal(w["now"].x, s.x) and np.array_equal(w["felt"], saw) and np.array_equal(w["new"], changed)
+    assert np.array_equal(w["now"].x, s.x)
+    assert np.array_equal(w["count"].saw, saw) and np.array_equal(w["count"].new, changed)
+
+
+def test_the_turn_comes_from_the_hand_and_not_from_the_wandering_of_the_school():
+    """A school turns by itself after a while. The lesson takes a moment in which few do so without the hand."""
+    turned_, alone = np.array([(k["turned"], k["alone"]) for k in (lesson(seed).asked.snapshot for seed in (1, 2, 3, 4))]).T
+    assert np.median(turned_) > 0.8 * FISH and np.median(alone) < 0.25 * FISH and (alone < 0.6 * turned_).all()
+    scene = lesson(1)
+    w, start = scene.lesson, shoal._mean(scene.lesson["school"].a)
+    s, rng, changed = w["school"].copy(), np.random.default_rng(w["seed"]), np.zeros(FISH, bool)
+    for _ in range(round(LAST / DT)):
+        swim(s, rng)
+        changed |= np.cos(s.a - start) < math.sqrt(0.5)
+    assert changed.sum() == scene.asked.snapshot["alone"]
+
+
+def test_a_fish_that_the_edge_turned_is_not_counted_and_not_lit():
+    s, count = shoal._place(lesson(1).school), shoal.Count(0.0)
+    s.a[:] = 0.0
+    edge = np.arange(FISH) < 5
+    count.add(s, edge=edge)
+    s.a[:9] = 2.0
+    count.add(s)
+    assert np.flatnonzero(count.new).tolist() == [5, 6, 7, 8]
+
+
+def test_the_number_at_the_frozen_hand_is_what_a_class_can_count():
+    scene = lesson(2)
+    f, w = Frame(), scene.lesson
+    scene.draw_question(f)
+    inside = (np.hypot(*(w["school"].x - w["cue"]).T) < SIGHT).sum()
+    assert [t.text for t in f.over if isinstance(t, Text)] == [f"{inside} con đang thấy tay"] and 0 < inside < w["saw"].sum()
 
 
 def test_most_that_turn_have_not_seen_the_hand():
@@ -349,7 +381,13 @@ def test_page_one_leaves_out_one_rule_and_nothing_else(off):
     scene.draw_page(f, 1, 3.0)
     words = [t.text for t in f.over if isinstance(t, Text)]
     assert f"Tắt luật: {shoal.NAMES[off].lower()}" in words
-    of, value = (common, w["common"][-1]) if off == 1 else (spacing, w["spacing"][-1])
+    other, rng = before.copy(), np.random.default_rng(w["seed"])                          # the same moment with all three rules
+    for k in range(round(LAST / DT) + 1):
+        swim(other, rng, cues=((*w["cue"], SIGHT, MILD),) if k * DT < CUE - 1e-9 else ())
+        if other.tick % (3 * LOOK) == 0:
+            both = common(other.a), spacing(other.x)
+    assert w["whole"] == both
+    of, value = (common, both[0]) if off == 1 else (spacing, both[1])
     now = of(w["now"].a if off == 1 else w["now"].x)
     assert now < 0.6 * value if off == 1 else now > 1.2 * value if off == 2 else now < 0.4 * value
 
@@ -483,6 +521,6 @@ def test_the_trace_of_the_tour_goes_through_the_lesson():
             seen_.append((s.state, s.page))
     assert seen_ == [(EXPLORE, 0), (PREDICT, 0), (EXPLAIN, 0), (EXPLAIN, 1)]
     facts = s.scene.facts()
-    assert facts["now"][0] < 0.5 * facts["lesson"][0]                          # without the rule: less than half in common
+    assert facts["now"][0] < 0.5 * facts["lesson"]                          # without the rule: less than half in common
     numbers = [v for x in facts.values() for v in (x if isinstance(x, list) else [x])]
     assert all(map(math.isfinite, numbers))
