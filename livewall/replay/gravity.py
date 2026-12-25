@@ -23,7 +23,7 @@ away. 5 % of them are too short (under 0.4 s at 30 per second), 1 % more are ref
 simulated ball, which has air drag as a real one has, by 1.2 cm (median) and 2.7 cm (95 %) if the model begins at the
 top, and by 5.6 and 14.5 cm if it begins with the throw. That is why it begins at the top unless the operator wants the
 other. In whole attempts, from the hand to the floor, there was a curve for 98 % of the throws along the wall, and for
-20, 1 and 0 % of those with 0.5, 1 and 2 m/s towards the camera or away from it. No limit was tuned to a real log.
+18, 0.5 and 0 % of those with 0.5, 1 and 2 m/s towards the camera or away from it. No limit was tuned to a real log.
 """
 from __future__ import annotations
 

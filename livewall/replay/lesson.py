@@ -177,7 +177,7 @@ def _model(s: State, g: float, now: float) -> State:
         if not board.shows(s.rect, m.xy_m):
             raise NotEnough("the model would begin outside the diagram", BEGIN_OUT)
     except NotEnough as e:
-        return replace(s, step="model", model=None, no=e)
+        return replace(s, step="model", model=None, no=e, from_top=True)         # another place would stay refused
     return replace(s, step="model", model=m, no=None, play=s.play.another(m.t0, float(t[f.stop - 1]), now))
 
 

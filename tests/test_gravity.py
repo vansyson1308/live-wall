@@ -196,11 +196,24 @@ def test_the_curve_ends_at_the_border_and_leaves_what_was_measured_as_it_is():
     assert 0.4 < np.mean(hit) < 1.0                                                        # dashes, on the curve
     for colour in (draw.PATH, draw.WHITE):
         measured = _has(plain, colour)[104:612]
-        near = np.zeros(measured.shape, bool)
-        for u, v in (left[0], (board.RIGHT[0], left[0, 1])):
-            near[int(v) - 140:int(v) - 60, int(u) - 40:int(u) + 40] = True                 # the marks of the beginning
-        kept = _has(img, colour)[104:612]
-        assert kept[measured & ~near].mean() > 0.995
+        assert _has(img, colour)[104:612][measured].mean() > 0.995                         # nothing lies over it
+
+
+@pytest.mark.parametrize("fps", [30, 60])
+def test_between_two_pictures_the_calculated_ball_is_not_ahead_of_the_measured_one(fps):
+    t, xy = _throw(fps)
+    trial, begins = _trial(t, xy), int(np.argmax(xy[:, 1]))
+    m = gravity.fitted(trial, 0, len(t)).model(float(t[begins]), MOON)
+    right = {}
+    for now in t[-1] - np.arange(9) / 240:                                 # late: there the diamond is clear of the ring
+        img, row = board.board(trial.rect, trial=trial, part=(0, len(t)), t=now, model=m), trial.at(now).row
+        pink, white = _has(img, board.MODEL)[156:570], _has(img, draw.WHITE)[156:570]
+        ring = board.place(trial.rect).px(xy[row])[0, 0]
+        cross = 890 + int(np.argmax(white[:, 890:].sum(axis=0)))           # the line through the ball in the height panel
+        for name, end, ball in (("diagram", np.flatnonzero(pink[:, :852].any(axis=0))[-1], ring),
+                                ("height", 890 + np.flatnonzero(pink[:, 890:].any(axis=0))[-1], cross)):
+            right.setdefault(name, []).append(end - ball)                  # to the right corner of the diamond
+    assert all(np.ptp(v) <= 3 and 17 < np.median(v) < 25 for v in right.values()), right
 
 
 @pytest.mark.parametrize("size", [(1920, 1080), (1280, 800), (1024, 768)])
@@ -223,6 +236,15 @@ def test_a_throw_without_a_model_says_why_and_the_way_back_is_the_same_key():
     assert s.model is None and lesson.words(s, now) == (lesson.NO_MODEL, gravity.HOLE)
     assert "no model" in lesson.help_lines(s, now)[0] and not _has(lesson.wall(s, now), board.MODEL).any()
     assert lesson.words(lesson.press(s, "g", now), now) == end and lesson.press(s, "t", now) == s
+
+
+def test_a_beginning_outside_the_diagram_does_not_lock_out_the_curve_from_the_top():
+    s, now = _asked(_trial(*_throw(x0=-0.9, vx=2.4)))
+    good = lesson.press(s, "g", now)
+    out = lesson.press(good, "t", now)
+    assert good.model and out.model is None and lesson.words(out, now) == (lesson.NO_MODEL, lesson.BEGIN_OUT)
+    s = lesson.press(out, "g", now)
+    assert s.step == "down" and lesson.press(s, "g", now).model == good.model
 
 
 def test_everything_the_class_reads_has_letters_and_fits():
