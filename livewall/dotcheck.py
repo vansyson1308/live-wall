@@ -113,6 +113,14 @@ def find_dot(frame, dark, area: float, white):
     return (float(c[0]), float(c[1])), None
 
 
+def same_size(frame, size) -> np.ndarray:
+    """The frame, if its pixels are those of the calibration: size is its (width, height)."""
+    if frame.shape[1::-1] != tuple(size):
+        raise ValueError(f"the camera delivers {frame.shape[1]}x{frame.shape[0]}, the calibration was made at "
+                         f"{size[0]}x{size[1]}, so its pixels are others: give --width and --height as there")
+    return frame
+
+
 def check(capture, room: dict, slower: str = "a larger --settle-ms") -> dict:
     """Show the dots with `capture` (hardware.pattern_capture) and compare. A dict for JSON. slower: what helps against
     pictures that come late."""
@@ -120,11 +128,7 @@ def check(capture, room: dict, slower: str = "a larger --settle-ms") -> dict:
     size = tuple(room["image_size"])
 
     def picture(img) -> np.ndarray:
-        frame = capture(img)
-        if frame.shape[1::-1] != size:
-            raise ValueError(f"the camera delivers {frame.shape[1]}x{frame.shape[0]}, the calibration was made at "
-                             f"{size[0]}x{size[1]}, so its pixels are others: give --width and --height as there")
-        return _grey(frame)
+        return _grey(same_size(capture(img), size))
     white, dark = picture(np.full((PROJ_H, PROJ_W), 255, np.uint8)), picture(pattern())
     if cv2.blur(white - dark, (9, 9)).max() < MIN_RANGE:
         raise Refused("no result: the white picture is not brighter than the black one. Is the projector on, its lens "
@@ -243,6 +247,9 @@ def main(a) -> int:
         cap, _, frames = hardware.open_source(a)
         seen: dict = {}
         try:
+            if (first := next(frames, None)) is None:
+                raise hardware.CameraStopped("the camera stopped")
+            same_size(first[1], room["image_size"])            # a mistake in the command begins no visit
             visit.begin()
             print(f"projecting {COLS * ROWS} dots: keep the camera still and stay out of the picture")
             res = check(hardware.pattern_capture(app.watched(frames, seen), a.settle_ms / 1000), room,

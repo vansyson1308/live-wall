@@ -366,7 +366,9 @@ def test_the_command_from_a_still(files, tmp_path, capsys):
     assert "the edges of the paper were found" in out and "RESULT: OK." in out and out.count("within 2 %\n") == 3
     assert "sheet 4 at x 2.50, y 0.35 m, lying: 297 x 210 mm, by the calibration 29" in out
     line = [s for s in out.splitlines() if s.startswith("For reports/HW_<date>.md: ")][0]
-    assert "2026-12-22 13:40" in line and "sheets: 4" in line and "; OK; --sheets-px " in line
+    assert "2026-12-22 13:40" in line and "sheets: 4" in line
+    assert "; OK; crosses on the marks: not asked; --sheets-px " in line
+    assert "NOT CHECKED: are the crosses of the calibration on the marks? The corners were given" in out
     assert _run([*args, "--sheets-px", line.split("--sheets-px ")[1]]) == 0       # the line repeats the measurement
     assert "RESULT: OK." in capsys.readouterr().out
     assert sorted(p.name for p in tmp_path.iterdir()) == before                   # nothing is saved
@@ -411,6 +413,8 @@ def test_the_numbers_are_kept_in_the_folder_of_the_visit(files, tmp_path, monkey
     assert m["calibration"] == evidence.describe(visit / "room2.json")
     assert m["settings"] == {"webcam": None, "picture": [W, H], "calibration_manifest": "unverified",
                              "corners": "given"}
+    assert d["crosses"]["on_the_marks"] is None and "nobody was asked" in d["crosses"]["reason"]      # never "yes"
+    assert np.allclose(d["crosses"]["px"], apply_h(P, RECT))
     calib = ["scale-check", "--calib", str(visit / "room2.json"), *still, *px]
     before = r.read_bytes()
     assert _run([*calib, "--out", str(r)]) == 2 and "is not overwritten" in capsys.readouterr().err
@@ -538,25 +542,31 @@ def test_damaged_marks_are_refused_before_anything_else(files, tmp_path, capsys,
 
 # ---------------------------------------------------------------- with a window and a camera
 class Desk:
-    """Stands in for the windows, the mouse and the camera. todo: clicks (x, y) and keys, one for each waitKey(20)."""
+    """Stands in for the windows, the mouse and the camera. todo: clicks (x, y), keys or their codes, and None for
+    nothing, one for each waitKey(20). early: keys pressed while the camera opens. They wait for the next waitKey."""
 
     def __init__(self, monkeypatch, todo=(), picture=None, screens=((0, 0, 1920, 1080), (1920, 0, 1280, 720)),
-                 frames=99):
-        self.todo, self.picture, self.left = list(todo), picture, frames
+                 frames=99, early=()):
+        self.todo, self.picture, self.left, self.early, self.queue = list(todo), picture, frames, early, []
         self.shown, self.asked, self.opened, self.there, self.mouse, self.released = {}, {}, [], True, None, 0
         monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
         monkeypatch.setattr(hardware, "displays", lambda: list(screens))
         for name, f in {"VideoCapture": self._open, "imshow": lambda n, i: self.shown.__setitem__(n, i.copy()),
-                        "waitKey": self._key, "namedWindow": lambda *a: None, "destroyWindow": lambda *a: None,
+                        "waitKey": self._key, "waitKeyEx": self._key, "namedWindow": lambda *a: None,
+                        "destroyWindow": lambda *a: None,
                         "moveWindow": lambda *a: None, "setWindowProperty": lambda *a: None,
                         "resizeWindow": lambda *a: None, "getWindowProperty": lambda *a: float(self.there),
                         "setMouseCallback": lambda n, f: setattr(self, "mouse", f)}.items():
             monkeypatch.setattr(cv2, name, f)
 
     def _key(self, ms):
+        if self.queue:
+            return ord(self.queue.pop(0))
         if ms != 20:
             return -1
         step = self.todo.pop(0)
+        if step is None or isinstance(step, int):
+            return -1 if step is None else step
         if isinstance(step, str):
             self.there = step != "close"
             return ord(step) if self.there else -1
@@ -565,6 +575,7 @@ class Desk:
 
     def _open(self, index):
         self.opened.append(index)
+        self.queue = list(self.early)
         return self
 
     def isOpened(self):
@@ -591,6 +602,9 @@ def _points(clicks):
     return [tuple(int(v) for v in p) for p in clicks]
 
 
+LOOK = [None] * (hardware.LOOK_MS // 20)                                         # the operator looks before he answers
+
+
 def test_sheets_are_clicked_and_a_click_can_be_redone(monkeypatch):
     px = [np.round(_px(*p)) for p in NEAR_MARKS[:2]]
     grey = _picture([_px(*p) for p in NEAR_MARKS[:2]])
@@ -609,10 +623,104 @@ def test_sheets_are_clicked_and_a_click_can_be_redone(monkeypatch):
             sc.click_sheets(picture, _wall(), [], 1.0)
 
 
+def test_a_webcam_or_a_table_that_was_moved_is_never_ok(files, tmp_path, monkeypatch, capsys):
+    """The sheets come out right all the same, so only somebody who looks at the marks can know it."""
+    monkeypatch.chdir(tmp_path)
+    args, clicks = files()
+    visit, still = tmp_path / "runs" / "20261224T080000-abcdef", args[-1]
+    visit.mkdir(parents=True)
+    (tmp_path / "room.json").rename(visit / "room1.json")
+    given = [p for c in clicks for p in _points(c)]
+    run = ["scale-check", "--run", "last", "--image", still]
+    desk = Desk(monkeypatch, [*LOOK, "n", *given])
+    assert _run(run) == 0 and desk.todo == given                                 # no sheet is asked for any more
+    out, d = " ".join(capsys.readouterr().out.split()), json.loads((visit / "scale1.json").read_text())
+    assert "RESULT: NOT OK. The crosses are not on the marks: " in out and "calibrate again" in out
+    assert ", NOT OK; crosses on the marks: no" in out
+    assert d["verdict"] == evidence.manifest_of(visit / "scale1.json")["verdict"] == "NOT OK" and d["scales"] is None
+    assert d["crosses"]["on_the_marks"] is False and np.allclose(d["crosses"]["px"], apply_h(P, RECT))
+    Desk(monkeypatch, [*LOOK, "Y", *given, "\r"])                                # Caps Lock
+    assert _run(run) == 0
+    out, d = capsys.readouterr().out, json.loads((visit / "scale2.json").read_text())
+    assert "RESULT: OK." in out and "; OK; crosses on the marks: yes; --sheets-px" in out and "NOT CHECKED" not in out
+    assert d["verdict"] == "OK" and d["crosses"]["on_the_marks"] is True and d["crosses"]["reason"] is None
+
+
+def test_only_y_and_n_answer_the_question_about_the_crosses(files, monkeypatch, capsys):
+    args, _ = files()
+    codes = 0x1008FF59, 0xFF51, 0xFE51              # X11: change the screen, arrow left, an accent: Y and Q in 8 bits
+    others = [*LOOK, *(step for key in ("\r", "\n", " ", "u", "1", "a", "k", "\xff", *codes) for step in (key, *LOOK))]
+    for end, why in ("q", "given up at the question about the crosses"), ("\x1b", "given up"), ("close", "was closed"):
+        desk = Desk(monkeypatch, [*others, end])
+        assert _run(args) == 1 and why in capsys.readouterr().err and not desk.todo
+
+
+@pytest.mark.parametrize("early, held", [
+    ("y", []), ("n", []), ("python", []), ("yq", []),
+    ("y", [*[None] * 50, *["y", None] * 99]),                                    # held down: it repeats after 1 s
+    ("", ["y"])])                                                                # nobody has read it that fast
+def test_a_key_from_before_the_question_is_no_answer(files, monkeypatch, capsys, early, held):
+    """Pressed while the camera opens, it waits in the queue. With a table that was pushed that was RESULT: OK."""
+    args, clicks = files()
+    picture, rest = cv2.imread(args[-1]), [*[p for c in clicks for p in _points(c)], "\r"]
+    for answer, todo, result in ("n", [], "NOT OK. The crosses"), ("y", rest, "OK. The metres"):
+        desk = Desk(monkeypatch, [*held, *LOOK, answer, *todo], picture, early=early)
+        assert _run(args[:3]) == 0 and not desk.todo and not desk.queue
+        assert f"RESULT: {result}" in capsys.readouterr().out
+
+
+def test_the_question_shows_every_mark_from_near(monkeypatch):
+    """Four parts of the camera's picture, as they lie on the wall, with the cross in the middle: a mark 5 px beside it
+    is 20 px beside it."""
+    px = np.array([[200, 600], [1100, 610], [1090, 100], [210, 90]], float)
+    picture = np.full((H, W, 3), 90, np.uint8)
+    for u, v in px.astype(int) + [5, 0]:
+        picture[v - 2:v + 3, u - 1:u + 2] = 255
+    Desk(monkeypatch, [*LOOK, "y"])
+    shown = {}
+    monkeypatch.setattr(cv2, "imshow", lambda n, img: shown.update({n: img.copy()}))
+    assert sc.crosses_fit(picture, px)
+    img = shown[hardware.LAPTOP]
+    assert img.shape == (H + sc.TEXT_PX, W, 3)
+    for name, (u, v) in zip(hardware.MARKS, ((320, 540), (960, 540), (960, 180), (320, 180))):
+        assert ("right" in name, "top" in name) == (u > W / 2, v < H / 2)
+        assert tuple(img[v + 1, u - 8]) == (0, 255, 255) and tuple(img[v + 3, u - 8]) == (0, 0, 0), name
+        assert tuple(img[v + 6, u + 20]) == (255, 255, 255) and tuple(img[v + 6, u - 20]) == (90, 90, 90)
+
+
+@pytest.mark.parametrize("w, h", [(960, 540), (1280, 720), (1920, 1080)])
+def test_every_arm_of_a_cross_is_yellow_in_the_window(monkeypatch, w, h):
+    """The window makes the picture smaller by leaving out pixels: an arm of 1 px was black, like black tape. 0.9 is
+    for the window's own buttons."""
+    Desk(monkeypatch, [*LOOK, "y"])
+    shown = {}
+    monkeypatch.setattr(cv2, "imshow", lambda n, img: shown.update({n: img.copy()}))
+    sc.crosses_fit(np.full((h, w, 3), 90, np.uint8), apply_h(P, RECT) * [w / W, h / H])
+    img = shown[hardware.LAPTOP]
+    s = 0.9 * min(hardware.WINDOW_PX[0] / w, hardware.WINDOW_PX[1] / len(img))
+    for shift in range(3):
+        small = cv2.resize(img[shift:, shift:], None, fx=s, fy=s, interpolation=cv2.INTER_NEAREST)
+        yellow = (small == (0, 255, 255)).all(2)
+        for u, v in np.multiply([(1, 1), (3, 1), (1, 3), (3, 3)], (w / 4 * s, h / 4 * s)).astype(int):
+            near, arm = yellow[v - 20:v + 20, u - 20:u + 20], range(8, 13)
+            assert min(near[:, arm].sum(0)) >= 3 and min(near[arm].sum(1)) >= 3
+
+
+def test_a_calibration_without_the_places_of_the_marks_asks_nothing_and_says_so(files, tmp_path, monkeypatch, capsys):
+    args, clicks = files()
+    room = json.loads((tmp_path / "room.json").read_text())
+    (tmp_path / "room.json").write_text(json.dumps({**room, "marks_px": None}))
+    Desk(monkeypatch, [p for c in clicks for p in _points(c)] + ["\r"])
+    assert _run([*args, "--out", str(tmp_path / "a.json")]) == 0
+    crosses = json.loads((tmp_path / "a.json").read_text())["crosses"]
+    assert crosses["on_the_marks"] is None and "does not say where" in crosses["reason"] and crosses["px"] == []
+    assert "NOT CHECKED: are the crosses" in capsys.readouterr().out
+
+
 def test_the_command_with_the_camera(files, monkeypatch, capsys):
     args, clicks = files()
     picture = cv2.imread(args[-1])
-    todo = [p for c in clicks for p in _points(c)] + ["\r"]
+    todo = [*LOOK, "y"] + [p for c in clicks for p in _points(c)] + ["\r"]
     desk = Desk(monkeypatch, todo, picture)
     assert _run(args[:3]) == 0
     out = capsys.readouterr().out
@@ -622,7 +730,7 @@ def test_the_command_with_the_camera(files, monkeypatch, capsys):
     assert 0 <= out.find("Sheets: plain white A4") < out.find("taking the picture") and "no sleeve" in out
     big = cv2.resize(picture, None, fx=1.25, fy=1.25)                            # a still of another size
     cv2.imwrite(args[-1], big)
-    desk = Desk(monkeypatch, [p if isinstance(p, str) else (1.25 * p[0], 1.25 * p[1]) for p in todo])
+    desk = Desk(monkeypatch, [p if not isinstance(p, tuple) else (1.25 * p[0], 1.25 * p[1]) for p in todo])
     assert _run(args) == 0 and "RESULT: OK." in capsys.readouterr().out
     for u, v in np.round(1.25 * apply_h(P, RECT)).astype(int):                   # the crosses are where the marks are
         assert tuple(desk.shown[hardware.LAPTOP][v, u]) == (0, 255, 255)
@@ -640,7 +748,7 @@ def test_the_command_with_the_camera(files, monkeypatch, capsys):
 def test_the_projector_is_only_taken_if_it_is_free_and_needed(files, monkeypatch, capsys):
     """Busy is not "there is no projector": the picture of the other command would be on the sheets."""
     args, clicks = files()
-    todo = [p for c in clicks for p in _points(c)] + ["\r"]
+    todo = [*LOOK, "y"] + [p for c in clicks for p in _points(c)] + ["\r"]
     with projector_lock.hold("replay"):
         desk = Desk(monkeypatch, todo, cv2.imread(args[-1]))
         assert _run(args[:3]) == 2 and not desk.opened and not desk.shown

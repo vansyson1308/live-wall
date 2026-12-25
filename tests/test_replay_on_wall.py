@@ -427,6 +427,18 @@ def test_the_crosses_can_be_answered_on_a_vietnamese_keyboard(monkeypatch, tmp_p
     assert d.shown[hardware.PROJECTOR][-1][1].shape == (1080, 1920, 3) and d.now >= 104
 
 
+def test_a_key_from_before_a_cross_was_shown_says_nothing_about_it(monkeypatch, tmp_path, capsys):
+    """1 while the window opens, then n; 1 and 2 in one go, then n for the second cross."""
+    files = _files(tmp_path)
+    d = _desk(monkeypatch, tmp_path, {0.0: "1", 0.3: "a", 2: "n", 4: "q"})
+    assert _replay(files, ON_WALL) == 0
+    assert "operator said no: cross 1" in capsys.readouterr().out and not d.keys
+    d = _desk(monkeypatch, tmp_path, {2: "1", 2.01: "2", 4: "n", 6: "q"})
+    assert _replay(files, ON_WALL) == 0
+    out = capsys.readouterr().out
+    assert "operator said yes: cross 1" in out and "operator said no: cross 2" in out and not d.keys
+
+
 def test_a_closed_projector_ends_it_and_the_answer_is_kept(monkeypatch, tmp_path, capsys):
     files = _files(tmp_path)
     d = _desk(monkeypatch, tmp_path, {1: "1"}, gone={2: hardware.PROJECTOR})

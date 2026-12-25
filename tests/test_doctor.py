@@ -688,10 +688,12 @@ def test_the_folder_of_a_file_is_left_out_as_it_was_typed(ready, run, typed):
 
 # ---------------------------------------------------------------- the operator
 class Operator:
-    """Presses the keys, one for each new question; a key can also be the name of the window that is closed."""
+    """Presses the keys, one for each new question; a key can also be the name of the window that is closed. early: keys
+    pressed before the first question. held: how often a key repeats itself after its answer."""
 
-    def __init__(self, monkeypatch, keys):
+    def __init__(self, monkeypatch, keys, early=(), held=0):
         self.keys, self.shown, self.events, self.gone = list(keys), {}, [], set()
+        self.early, self.held = list(early), held
         for name, f in {"namedWindow": lambda n, *a: self.events.append(("open", n)),
                         "destroyWindow": lambda n: self.events.append(("close", n)),
                         "moveWindow": lambda *a: self.events.append(("move", *a)),
@@ -699,18 +701,22 @@ class Operator:
                         "resizeWindow": lambda *a: self.events.append(("size", *a)),
                         "getWindowProperty": lambda n, *a: 0.0 if n in self.gone else 1.0,
                         "imshow": lambda n, p: self.shown.setdefault(n, []).append(p.copy()),
-                        "waitKey": self._key}.items():
+                        "waitKey": lambda ms: -1, "waitKeyEx": self._key}.items():
             monkeypatch.setattr(cv2, name, f)
         self.idle = 0
 
     def _key(self, ms):
         self.idle += 1
-        if ms < 20 or self.idle % 3:                                  # nobody answers at once
+        if self.early:
+            self.idle = 0
+            return ord(self.early.pop(0))
+        if self.idle % (hardware.LOOK_MS // ms + 1):                          # nobody answers at once
             return -1
         key = self.keys.pop(0)
         if len(key) > 1:
             self.gone.add(key)
             return -1
+        self.early = [key] * self.held
         return ord(key)
 
 
@@ -763,6 +769,13 @@ def test_what_the_operator_did_not_answer_stays_unknown(ready, run, keys, want):
     assert ("close", hardware.PROJECTOR) in op.events
 
 
+def test_a_key_from_before_a_question_is_no_answer(ready, run):
+    """Pressed while the windows opened, or held down since the question before."""
+    Operator(ready, "ynyn", early="yyy", held=9)                       # `run` runs it once more, with --json
+    found = run("--display", 1, "--show")
+    assert (found["right screen"]["status"], found["not a copy"]["status"]) == ("ok", "failed")
+
+
 def test_the_wrong_camera_does_not_stop_the_questions_about_the_screen(ready, run):
     _camera(ready, [1 / 60] * 500)
     Operator(ready, "nyyyy")
@@ -779,7 +792,7 @@ def test_ctrl_c_at_a_question_keeps_what_was_found_before(ready, run):
         if not op.keys:
             raise KeyboardInterrupt
         return press(ms)
-    ready.setattr(cv2, "waitKey", key)
+    ready.setattr(cv2, "waitKeyEx", key)
     found = run("--webcam", 1, "--display", 1, "--show")
     assert found["camera"]["status"] == found["right camera"]["status"] == "ok"
     assert found["right screen"]["status"] == found["circle"]["status"] == "unavailable"
