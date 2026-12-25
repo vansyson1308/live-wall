@@ -65,9 +65,8 @@ def test_light_where_the_calibration_says():
     assert (res["seen"], res["seen_in_quarters"], res["reason"]) == (24, [6, 6, 6, 6], None)
     assert res["mean_camera_err_px"] < 0.1 and res["of_seen_camera_err_px"]["max"] < 0.25
     text = "\n".join(dc.lines(res))
-    assert "24 of 24 dots were seen" in text and "DIAGNOSTIC" in text and "Q-26" in text and "MOVED" not in text
+    assert "24 of 24 dots were seen" in text and "within the limit" in text and "MOVED" not in text
     assert "mean of 24 of 24 dots 0.0" in text and "far off" not in text and "NOT IN PLACE" not in text
-    assert res["status"].startswith("diagnostic")
 
 
 def test_a_moved_camera_is_measured_in_all_three_units():
@@ -90,10 +89,34 @@ def test_a_far_dot_is_still_its_own_dot():
     assert res["mean_camera_err_px"] == pytest.approx(80, abs=0.2) and res["seen"] == 24
 
 
-def test_an_error_below_ours_is_not_worth_a_word_and_no_gate_decides():
-    """AC-6.1 does not say which pixels its 3 are, so 3 is not where the text changes."""
-    text = {dx: "\n".join(dc.lines(dc.check(_camera(_shift(dx, 0) @ KEYSTONE), _room()))) for dx in (0.3, 2.9, 3.1)}
+def test_an_error_below_ours_is_not_worth_a_word_and_the_gate_does_not_decide_that():
+    text = {dx: "\n".join(dc.lines(dc.check(_camera(_shift(dx, 0) @ KEYSTONE), _room()))) for dx in (0.3, 2.0, 2.5)}
     assert ["MOVED" in text[dx] for dx in text] == [False, True, True]
+    assert ["OVER THE LIMIT" in text[dx] for dx in text] == [False, False, True]
+
+
+@pytest.mark.parametrize("width, off, within", [(960, 2.2, True), (960, 2.3, False), (1280, 2.95, True),
+                                                (1280, 3.05, False), (1920, 4.4, True), (1920, 4.6, False)])
+def test_the_limit_of_ac_6_1_is_one_of_a_picture_1280_px_wide(width, off, within):
+    """Q-26: the mean of the dots, camera px scaled to that width."""
+    dots = [{"projector_px": at.tolist(), "expected_px": [100.0, 100.0], "seen_px": [100.0, 100.0 + off], "reason": None,
+             "camera_err_px": off, "projector_err_px": off, "wall_err_cm": 1.0} for at in dc.places()]
+    res = dc.summary(dots, (width, width * 9 // 16))
+    assert res["ac_6_1"] == {"mean_px": pytest.approx(off * 1280 / width), "of_a_picture_px_wide": 1280, "limit_px": 3.0,
+                             "within_limit": within}
+    assert f"FOR AC-6.1: mean of 24 of 24 dots {off * 1280 / width:.2f} camera px" in "\n".join(dc.lines(res))
+    res["ac_6_1"] |= {"mean_px": 3.0012, "within_limit": False}
+    assert "24 dots 3.0012 camera px" in "\n".join(dc.lines(res))                       # not "3.00 ... OVER THE LIMIT"
+
+
+def test_the_same_error_in_the_room_gives_the_same_number_for_ac_6_1_at_every_size():
+    def number(width):
+        size, scale = (width, width * 9 // 16), np.diag([width / W, width / W, 1.0])
+        room = _room(scale @ KEYSTONE) | {"image_size": list(size)}
+        room["H_img_from_world"] = (scale @ np.array(room["H_img_from_world"])).tolist()
+        cam = _camera(scale @ _shift(2.0, 0) @ KEYSTONE, size=size, change=lambda img, n: img + np.linspace(0, 40, width))
+        return dc.check(cam, room)["ac_6_1"]["mean_px"]                              # brighter on the right, as in a room
+    assert [number(w) for w in (960, 1280, 1920)] == pytest.approx([2.0 * 1280 / W] * 3, abs=0.03)
 
 
 def test_one_wrong_dot_says_nothing_about_the_others():
@@ -158,13 +181,14 @@ def test_covered_dots_are_said_and_are_no_small_error():
     assert res["seen"] == 20 and res["seen_in_quarters"] == [6, 4, 6, 4] and res["mean_camera_err_px"] < 0.1
     text = "\n".join(dc.lines(res))
     assert text.count("- not seen") == 4 and "projector px 1220,60: no new light" in text
-    assert text.count("mean of 20 of 24 dots") == 3 and "came late" not in text
+    assert text.count("mean of 20 of 24 dots") == 4 and "came late" not in text
     res = dc.check(_camera(change=cover(560)), _room())
     assert res["seen"] < 20 and res["reason"] == f"{res['seen']} of 24 dots were seen, 20 are needed"
     assert all(res[f"mean_{k}"] is None for k in ("camera_err_px", "projector_err_px", "wall_err_cm"))
     assert res["of_seen_camera_err_px"]["mean"] < 0.1                       # it is said, but not as the result
     text = "\n".join(dc.lines(res))
-    assert "NOT a result" in text and "NO RESULT: " in text and "DIAGNOSTIC" not in text
+    assert "NOT a result" in text and "NO RESULT: " in text and "FOR AC-6.1" not in text
+    assert res["ac_6_1"]["mean_px"] is None and res["ac_6_1"]["within_limit"] is None
 
 
 def test_every_quarter_of_the_picture_counts():
@@ -322,7 +346,7 @@ def test_the_command_measures_and_keeps_the_file(sim, room_file, monkeypatch, tm
     before = room_file.read_bytes()
     assert _run("dot-check", "--calib", str(room_file), "--display", "1", "--out", str(out)) == 0
     said, res = capsys.readouterr().out, json.loads(out.read_text())
-    assert res["reason"] is None and res["mean_camera_err_px"] < 1 and "DIAGNOSTIC" in said and "Traceback" not in said
+    assert res["reason"] is None and res["mean_camera_err_px"] < 1 and "FOR AC-6.1" in said and "Traceback" not in said
     truth = sim.cam_from_proj(np.array([d["projector_px"] for d in res["each"]]))
     assert np.abs(truth - [d["seen_px"] for d in res["each"]]).max() < 0.5        # the simulator knows where they are
     assert room.released == 1 and ("close", hardware.PROJECTOR) in room.events and room_file.read_bytes() == before

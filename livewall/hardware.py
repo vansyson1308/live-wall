@@ -677,7 +677,7 @@ def calibrate_main(a) -> int:
                 "marks": "clicked" if a.marks_px is None else "given", "camera": app.camera_line(seen)})
         pw, ph = projected_size(room)
         print(f"fit: the projected lines agree within {report.rms_proj_px:.2f} projector px (RMS). They made the "
-              "calibration, so this is not AC-6.1: `dot-check` measures with dots it did not use (a diagnostic)\n"
+              "calibration, so this is not AC-6.1: `dot-check` gives the number for it, with dots it did not use\n"
               f"the marks were taken as the corners of a {w:g} x {h:g} m rectangle (other size: --marks-m W,H); "
               "x,y = 0,0 is the bottom left one\n"
               f"measure this with the tape: expected size of the projected picture {pw:.2f} x {ph:.2f} m")

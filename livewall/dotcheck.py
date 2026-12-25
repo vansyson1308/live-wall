@@ -8,10 +8,12 @@ camera says where it is, room.json says where it should be, and the distance is 
 camera pixels, in projector pixels, and in cm on the wall. `calibrate` itself prints something else: how well the lines
 that it was fitted to agree with the fit.
 
-It is a DIAGNOSTIC, not the result of AC-6.1. That gate asks for a mean of 3 px and does not say which pixels, which
-points, or what a point is worth that was not seen (docs/QUESTIONS.md, Q-26). The numbers here are those that an answer
-would need. The 4 tape marks are never scored: they fix the metres exactly, so they cannot check them. Nor can the dots:
-wrong marks give wrong metres and dots in place. For that there is the ball or a tape at other measured points.
+One of the numbers is the one for AC-6.1 as proposed in docs/QUESTIONS.md, Q-26: the mean distance of these dots in camera
+pixels of a picture GATE_WIDTH px wide, so that --width does not decide (for the same field of view: a mode that cuts off
+the sides gives another number). The owner agreed to camera pixels and to these dots; the width is still to be confirmed.
+It is for one calibration. The 4 tape marks are never scored: they fix the metres exactly, so they cannot check them. Nor
+can the dots: wrong marks give wrong metres and dots in place. For that there is the ball or a tape at other measured
+points.
 
 A second use: the camera or the projector that was moved after the calibration moves all dots together.
 
@@ -50,6 +52,7 @@ STEP, BEFORE = 11, 3                           # every 11th dot is next: 460 px 
 MIN_SEEN, MIN_PART = 20, 4                     # of all 24 dots, and of the 6 in each quarter of the picture
 SIZE_RANGE = 0.7, 4.0                          # area of the spot at half its brightness, in areas of the dot
 SECOND = 0.5                                   # another spot with this share of the light: which one is the dot?
+GATE_PX, GATE_WIDTH = 3.0, 1280                # AC-6.1: the mean, camera px of a picture this wide (Q-26)
 OWN_PX = 0.5                                   # camera px. Less than this is not worth a word: about our own error
 TOGETHER = 0.8                                 # share of the dots that are off by the same: something moved
 UNITS = "camera_err_px", "projector_err_px", "wall_err_cm"
@@ -172,7 +175,7 @@ def summary(dots: list[dict], size, slower: str = "a larger --settle-ms") -> dic
     if reason and (not seen or any("came late" in (d["reason"] or "") for d in dots)):
         reason += f". Perhaps the pictures came late: try {slower}"
     out = {"format": FORMAT, "version": VERSION,
-           "status": "diagnostic, not the result of AC-6.1 (docs/QUESTIONS.md Q-26)", "not_checked": METRES,
+           "status": "one calibration; for ac_6_1 see docs/QUESTIONS.md, Q-26", "not_checked": METRES,
            "image_size": list(size), "dots": len(dots), "seen": len(seen), "seen_in_quarters": part, "reason": reason}
     for key in UNITS:
         e = np.array([d[key] for d in seen])
@@ -180,6 +183,9 @@ def summary(dots: list[dict], size, slower: str = "a larger --settle-ms") -> dic
         out[f"of_seen_{key}"] = None if not len(e) else {
             "mean": float(e.mean()), "median": float(np.median(e)), "p95": float(np.percentile(e, 95)),
             "max": float(e.max())}
+    mean = None if reason else out["mean_camera_err_px"] * GATE_WIDTH / size[0]
+    out["ac_6_1"] = {"mean_px": mean, "of_a_picture_px_wide": GATE_WIDTH, "limit_px": GATE_PX,
+                     "within_limit": None if reason else mean <= GATE_PX}
     out |= {"common_shift_px": None, "with_this_shift": 0, "far_off": []}
     if seen:                                                       # dot by dot: one wrong dot says nothing about all
         off = np.array([np.subtract(d["seen_px"], d["expected_px"]) for d in seen])
@@ -217,8 +223,10 @@ def lines(res: dict) -> list[str]:
                  if d["projector_px"] in res["far_off"]]
     if res["reason"]:
         return text + [f"NO RESULT: {res['reason']}"]
-    text.append("DIAGNOSTIC: AC-6.1 asks for a mean of at most 3 px and does not say which pixels. The owner or QC "
-                "decides that, and so how much is too much (docs/QUESTIONS.md, Q-26)")
+    mean = res["ac_6_1"]["mean_px"]
+    text.append(f"FOR AC-6.1: mean of {of} {mean:.{4 if abs(mean - GATE_PX) < 0.01 else 2}f} camera px in a picture "
+                f"{GATE_WIDTH} px wide, the limit is {GATE_PX:.0f}: "
+                f"{'within the limit' if res['ac_6_1']['within_limit'] else 'OVER THE LIMIT'}. For this calibration only")
     half, (dx, dy) = res["of_seen_camera_err_px"]["median"], res["common_shift_px"]
     if math.hypot(dx, dy) > OWN_PX and res["with_this_shift"] >= TOGETHER * res["seen"]:
         text.append(f"MOVED: {res['with_this_shift']} of the {res['seen']} dots are off by about the same, "
