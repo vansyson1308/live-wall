@@ -309,8 +309,9 @@ class Shoal(Scene):
         same `swim` as always tells what happens in LAST seconds. For this the school is moved and turned as a whole to open
         water, so that the edge turns nobody, and one that is torn apart is drawn together (`_place`). A school also wanders
         by itself: the same LAST seconds are played without the hand, and a moment is looked for in which few turn then.
-        In this model not every turn goes through all: when it does not, a moment a little later is tried, and if none of
-        TRIES is good, the best is shown and the answer is another."""
+        In this model not every turn has gone through all by then: a moment a little later is tried, and if none of TRIES is
+        good, the best is shown and the answer is another. Nearly always the others follow later, while the class still
+        looks: so question and sentence name the seconds."""
         s, rng = self.school, np.random.default_rng([self.seed, 5, 2, self.school.tick])
         w, tries = {"rank": -9.0}, 0
         for wait in range(8):
@@ -332,13 +333,13 @@ class Shoal(Scene):
         s, middle = w["school"], w["school"].x.mean(0)
         w["one"] = self._typical(s, w["saw"])
         together = w["common"]
-        right = w["right"] = 0 if w["turned"] > 0.8 * FISH and together > 0.75 else 2 if together < 0.6 else 1
-        return Question("Nếu mỗi con chỉ nhìn những con gần nó, cả đàn có thể cùng đổi hướng không?",
+        right = w["right"] = 2 if together < 0.6 else 0 if w["turned"] > 0.8 * FISH else 1
+        return Question(f"Mỗi con chỉ nhìn những con gần nó. Trong {LAST:.0f} giây, cả đàn có cùng đổi hướng không?",
                         (Option("Có, cả đàn cùng đổi", tuple(middle), "circle"),
                          Option("Chỉ một phần đổi", w["cue"], "triangle"),
-                         Option("Đàn tan ra", tuple(middle + (0, 0.2)), "square")), right, None,
+                         Option("Đàn chia ra", tuple(middle + (0, 0.2)), "square")), right, None,
                         "Mỗi con theo các bạn ở gần, nên lượt đổi hướng truyền từ con này sang con khác."
-                        + ("" if right == 0 else " Lần này nó không truyền hết đàn."),
+                        + ("", f" Lần này, sau {LAST:.0f} giây nó chưa truyền hết đàn.", " Lần này đàn chia ra.")[right],
                         {"places": tuple(map(tuple, s.x)), "headings": tuple(s.a), "cue": w["cue"], "saw": int(w["saw"].sum()),
                          "turned": w["turned"], "alone": w["alone"], "common": together})
 
@@ -377,8 +378,8 @@ class Shoal(Scene):
         if page == 1:
             return "Chỉ đổi một điều: tắt một trong ba luật. Đàn cá sẽ ra sao?"
         saw = int(w["saw"].sum())
-        end = ("Không con nào dẫn đầu.", "Lần này không truyền hết đàn.", "Mỗi con một ngả, đàn tan ra.")[w["right"]]
-        return f"Lần lượt {saw} con thấy bàn tay, {w['turned']} con đổi hướng. {end}"
+        end = ("Không con nào dẫn đầu.", "Chưa hết đàn.", "Đàn chia ra, không còn cùng hướng.")[w["right"]]
+        return f"Trong {LAST:.0f} giây: {saw} con thấy bàn tay, {w['turned']} con đổi hướng. {end}"
 
     def explain_step(self, c: Controls) -> None:
         w = self.lesson
@@ -615,11 +616,11 @@ class Shoal(Scene):
             if math.hypot(*v) > 0.012:
                 f.arrow(s.x[one], s.x[one] + v, 0.0040, rgb)
                 at = s.x[one] + v * (1 + 0.024 / math.hypot(*v)) + (0, 0.010)
-                inside = np.clip(at, (0.025, 0.045), (ASPECT - 0.025, 0.980))
+                low, high = (0.025, 0.215), (ASPECT - 0.025, 0.980)            # below the sentence
+                inside = np.clip(at, low, high)
                 if np.abs(inside - at).max() > 1e-6:          # the arrow leaves the picture: its number stands beside it
                     side = np.array((-v[1], v[0])) * 0.030 / math.hypot(*v)
-                    inside = np.clip(at + side * (1 if (side * (np.array((ASPECT / 2, 0.5)) - at)).sum() > 0 else -1),
-                                     (0.025, 0.045), (ASPECT - 0.025, 0.980))
+                    inside = np.clip(at + side * (1 if (side * (np.array((ASPECT / 2, 0.5)) - at)).sum() > 0 else -1), low, high)
                 f.text(str(k + 1), tuple(inside), 0.026, rgb)
         low = s.x[one][1] < 0.62 or s.x[one][0] > 0.9
         x, y = 0.05, 0.725 if low else 0.23

@@ -618,7 +618,7 @@ class Symmetry(Scene):
             f.ring(p, 0.040 + 0.004 * math.sin(4 * w["t"]) * (not self.calm), 0.0030, TURQUOISE, over=True)
             _label(f, "nằm trên trục", (p[0], p[1] - 0.060), IVORY)
         elif second > 0.98 and page != 2 and shut == 0 and _inside(q, WALL):
-            _label(f, "ảnh", (q[0], q[1] + 0.060), MIST)
+            _label(f, "ảnh", (q[0], max(q[1] + 0.060, 0.225)), MIST)           # not into the sentence
         if page == 2:
             for move, colour in ((lambda a: a, IVORY), (lambda a: reflect(a, axis), MIST),
                                  (lambda a: turn(a, axis, w["turn"]), TURQUOISE)):

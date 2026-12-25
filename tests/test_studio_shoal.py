@@ -304,7 +304,7 @@ def test_the_answer_is_what_the_model_does_from_the_snapshot(seed):
             assert np.allclose(s.wish, slow_wishes(np.array(known["places"]), np.array(known["headings"])).sum(0), atol=1e-9)
     assert known["saw"] == saw.sum() and known["turned"] == changed.sum()                 # the edge has turned nobody here
     assert known["common"] == pytest.approx(common(s.a))
-    all_ = changed.mean() > 0.8 and known["common"] > 0.75
+    all_ = changed.mean() > 0.8 and known["common"] >= 0.6
     assert q.options[q.right].text == ("Có, cả đàn cùng đổi" if all_ else q.options[q.right].text) and all_ == (q.right == 0)
     said = scene.explain(0)
     assert f"{saw.sum()} con thấy" in said and f"{known['turned']} con đổi hướng" in said
@@ -312,6 +312,36 @@ def test_the_answer_is_what_the_model_does_from_the_snapshot(seed):
         scene.explain_step(NOTHING)
     assert np.array_equal(w["now"].x, s.x)
     assert np.array_equal(w["count"].saw, saw) and np.array_equal(w["count"].new, changed)
+
+
+def test_words_name_the_seconds_that_were_counted_because_the_picture_goes_on():
+    """Here the turn has not gone through all after LAST seconds, and does so while the class still looks."""
+    scene = shoal.Shoal(3, amount=0.17)
+    for _ in range(180):
+        scene.step(NOTHING)
+    q, w = scene.ask(), scene.lesson
+    said, start = scene.explain(0), w["start"]
+    assert q.right == 1 and w["turned"] < 0.8 * FISH
+    changed = np.zeros(FISH, bool)
+    for _ in range(round(6 / DT)):
+        scene.explain_step(NOTHING)
+        changed |= np.cos(w["now"].a - start) < math.sqrt(0.5)
+    assert changed.sum() > 0.9 * FISH
+    for words in (q.text, said, q.because):
+        assert f"{LAST:.0f} giây" in words, words
+    assert "Chưa hết đàn" in said and "không" not in said.lower()
+
+
+@pytest.mark.parametrize("turned_, together, right", [(160, 0.70, 0), (160, 0.95, 0), (100, 0.95, 1), (160, 0.40, 2), (20, 0.40, 2)])
+def test_the_answer_does_not_contradict_the_numbers_beside_it(monkeypatch, turned_, together, right):
+    scene = lesson(1)
+    real = scene._outcome
+    monkeypatch.setattr(scene, "_outcome", lambda w: real(w) | {"turned": turned_, "common": together})
+    q = scene.ask()
+    said = scene.explain(0)
+    assert q.right == right and f"{turned_} con đổi hướng" in said
+    assert said.endswith(("Không con nào dẫn đầu.", "Chưa hết đàn.", "Đàn chia ra, không còn cùng hướng.")[right])
+    assert not text.missing(q.text + said + q.because + "".join(o.text for o in q.options))
 
 
 def test_the_turn_comes_from_the_hand_and_not_from_the_wandering_of_the_school():

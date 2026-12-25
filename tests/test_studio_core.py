@@ -739,3 +739,10 @@ def test_the_quality_goes_down_soon_even_with_two_pictures_a_second_and_never_in
     for i in range(40):
         g.picture(9.0 if i % 10 == 0 else 1 / 60)
     assert g.tier == 0, "somebody drags the window"
+
+
+def test_a_number_is_not_parted_from_its_word():
+    said = "Trong 2 giây: 21 con thấy bàn tay, 160 con đổi hướng. Không con nào dẫn đầu."
+    for room in np.arange(0.5, 1.6, 0.05):
+        rows = lesson.wrap(said, 0.034, room)
+        assert " ".join(rows) == said and not any(row[-1].isdigit() for row in rows), rows
