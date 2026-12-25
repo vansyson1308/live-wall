@@ -38,6 +38,15 @@ def test_the_windows_of_opencv_come_without_its_menu(monkeypatch):
     assert made[0] == ("one", window_cv.cv2.WINDOW_NORMAL | window_cv.cv2.WINDOW_GUI_NORMAL)
 
 
+def test_no_key_is_lost_when_two_come_between_two_pictures(monkeypatch):
+    w = object.__new__(window_cv.Windows)
+    w.seen, w.wall, w.buttons, w.mouse, w.gone = {}, None, [], None, False
+    waiting = [ord("b"), 0x250000, 27]                        # the second one: an arrow, which has no letter
+    monkeypatch.setattr(window_cv.cv2, "waitKeyEx", lambda ms: waiting.pop(0) if waiting else -1)
+    monkeypatch.setattr(window_cv.hardware, "closed", lambda seen, names: False)
+    assert w.poll()[0] == ["b", "\x1b"] and w.poll()[0] == []
+
+
 @pytest.mark.parametrize("size", [(620, 350), (960, 540), (1600, 900)])
 def test_the_whole_help_is_on_its_sheet(size, monkeypatch):
     rows = []
