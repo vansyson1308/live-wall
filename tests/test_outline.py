@@ -338,9 +338,9 @@ def test_reset_forgets_the_ball_found_by_its_outline():
 
 
 # ---------- the size after a first view of only a part of the ball ----------
-def _peep(img, at, hole):
+def _peep(img, at, hole, size=24):
     """`img` behind a hand with a gap of radius `hole` between its fingers, at `at`."""
-    hand = cv2.circle(img.copy(), at, 24, ARM, -1)
+    hand = cv2.circle(img.copy(), at, size, ARM, -1)
     yy, xx = np.mgrid[0:img.shape[0], 0:img.shape[1]]
     gap = np.hypot(xx - at[0] - 1, yy - at[1] - 1) <= hole
     hand[gap] = img[gap]
@@ -387,6 +387,18 @@ def test_a_larger_round_thing_that_passes_is_not_the_whole_ball(what):
         det = tr.update(_ball((held if i < 45 else ball).copy(), (9 * i, 140), r=1.5 * R), i / 60)
         assert det is not None and np.linalg.norm(det.px - (150, 120)) < 2
         assert tr.part == (i < 45 or what != "part")
+
+
+def test_a_round_thing_that_the_ball_is_carried_in_front_of_is_not_the_whole_ball():
+    """A large orange dot on the wall, in view before the hand with the ball comes to it. It covers the ball's place as the
+    whole ball would, but it was somewhere else when the ball was last seen."""
+    tr = OutlineTracker(R)
+    for i in range(80):
+        c = (30 + 3 * i, 120)
+        img = _ball(_wall(), (150, 126), r=4 * R) if i >= 4 else _wall()     # in the first frame it would be the ball
+        det = tr.update(_peep(_ball(img, c), c, 4, size=12), i / 60)
+        assert det is not None and np.linalg.norm(det.px - c) < 3
+        assert tr.r < 1.1 * R
 
 
 def test_a_ball_let_go_from_a_hand_is_followed_beside_the_place_of_its_part():

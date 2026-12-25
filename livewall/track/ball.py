@@ -768,9 +768,10 @@ class BallTracker:
             return True
 
         # the whole ball covers the place where a part of it was seen, and comes before what is as small as that part.
-        # A round thing beside it may be passing by: it has to compete like any other, and the part is still there
+        # A round thing beside it may be passing by: it has to compete like any other, and the part is still there.
+        # What was there before the ball came to it is another thing
         for c in cands:
-            if self._tells_size(c) and np.linalg.norm(c.centre - p) <= c.width / 2:
+            if self._tells_size(c) and np.linalg.norm(c.centre - p) <= c.width / 2 and not self._stood_beside(c):
                 return c
         near = []
         for c in cands:
