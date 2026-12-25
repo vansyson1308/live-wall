@@ -66,6 +66,7 @@ def test_a_clean_swing_is_found_between_its_turning_points_and_is_fastest_in_the
         assert {left, right} == {s.first, s.stop - 1} and trial.xy[left, 0] < trial.xy[middle, 0] < trial.xy[right, 0]
         assert speed[[left, right]].max() < 0.15 and speed[middle] > 0.95 * speed[s.first:s.stop].max()
         assert abs(np.hypot(*trial.v[middle]) - speed[middle]) < 0.25
+        assert abs(s.fast - speed[middle]) < 0.06                      # what it is checked with
         first, said = pendulum.result(trial, s)
         assert first == "Đo được: nhanh nhất ở giữa"
         assert said.startswith("Trái gần 0, Giữa ") and said.endswith(" m/s, Phải gần 0")
