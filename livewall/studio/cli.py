@@ -107,7 +107,7 @@ def _windows(a, box) -> int:
 
     first = ORDER[0] if a.scene == "all" else a.scene
     if a.input == "pose" and make(first).needs != "pose":
-        print("cảnh này dùng bàn tay: camera sẽ chạy phần nhận dạng bàn tay")
+        print("Cảnh này dùng bàn tay: camera chạy phần nhận dạng bàn tay. Cả thân người chỉ dùng ở cảnh Gương đối xứng (phím 6)")
     look = Look(1.0, a.calm, min(max(a.brightness, 0.15), 1.6))
 
     def camera(what: str):

@@ -385,3 +385,12 @@ def test_the_rehearsal_is_a_person_whose_hands_are_its_wrists():
         o = src.poll(float(t))
         assert math.dist(o.hands[0].xy, o.body.joints["left_wrist"]) < 0.003
         assert math.dist(o.hands[1].xy, o.body.joints["right_wrist"]) < 0.003
+
+
+def test_the_laptop_names_the_joints_of_the_arms_that_are_hidden():
+    from livewall.studio.app import _joints
+    from livewall.studio.contract import JOINTS, Body
+    some = {k: (0.5, 0.5) for k in JOINTS if k not in ("left_wrist", "left_knee", "right_knee")}
+    assert _joints(Body(some, tuple(k for k in JOINTS if k not in some))) == "thấy 10/13 khớp, khuất cổ tay trái"
+    assert _joints(Body({"nose": (0.5, 0.5)}, tuple(k for k in JOINTS if k != "nose"))) == "thấy 1/13 khớp, khuất cổ tay trái, cổ tay phải…"
+    assert _joints(None) == "chưa thấy ai"

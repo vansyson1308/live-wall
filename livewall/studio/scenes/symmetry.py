@@ -216,7 +216,7 @@ class Symmetry(Scene):
         for id, h in now.items():
             pen = self.pens.get(id)
             if pen is None:
-                pen = self.pens[id] = {"r": 0.007, "at": -1.0}
+                pen = self.pens[id] = {"r": 0.007, "at": -1.0, "since": self.time}
                 self.strokes.append(Stroke(id))
                 self.splashes = [*self.splashes[-5:], (h.xy, self.time, id % 7)]
             want = max(0.0165 - 0.0125 * math.hypot(*h.v), 0.0030) * (1.9 if h.pinch else 1.0)
@@ -510,8 +510,10 @@ class Symmetry(Scene):
         c, u = np.array(axis[:2]), along(axis[2])
         reach = [(v - c[i]) / u[i] for i in (0, 1) for v in ((-0.02, (ASPECT, 1.0)[i] + 0.02)) if abs(u[i]) > 1e-6]
         a, b = max(k for k in reach if k <= 0), min(k for k in reach if k > 0)
-        k = np.linspace(a, b, 40)[:, None]
+        k = np.linspace(a, b, 80)[:, None]
         fade = 0.55 + 0.45 * np.exp(-(k[:, 0] / 0.35) ** 2)
+        if not self.lesson and self.alone > 0:                # the invitation is written across it
+            fade = fade * (1 - 0.85 * np.clip((0.075 - np.abs((c + k * u)[:, 1] - 0.88)) / 0.02, 0, 1))
         f.line(c + k * u, 0.0065, 0.35 * COOL + 0.05, 0.20 * alpha * fade, add=True)
         f.line(c + k * u, 0.0012, (1.0, 0.95, 0.90), 0.85 * alpha * fade, add=True)
 
@@ -535,6 +537,10 @@ class Symmetry(Scene):
             f.dots([at], 2.2 * r, [0.30 * EMBER])
             f.dots([at], 0.9 * r, [1.9 * INK])
             f.ring(image(np.array(at)), 1.2 * r + 0.003, 0.0018, 1.3 * cool, 0.9, add=True)
+            if not self.calm:                                 # ink that sinks in: a hand that rests is still at work, on both sides
+                k = (self.time - pen["since"]) / 1.8 % 1.0
+                for p, colour in ((at, EMBER), (image(np.array(at)), cool)):
+                    f.ring(p, 0.012 + 0.060 * k, 0.0014, colour, 0.75 * (1 - k) ** 1.5, add=True)
         if self.there > 0:
             self._open(f, body[1], self.there)
 
@@ -604,7 +610,7 @@ class Symmetry(Scene):
         if page == 3 and same:
             f.ring(p, 0.040 + 0.004 * math.sin(4 * w["t"]) * (not self.calm), 0.0030, TURQUOISE, over=True)
             _label(f, "nằm trên trục", (p[0], p[1] - 0.060), IVORY)
-        elif second > 0.98 and page != 2 and shut == 0:
+        elif second > 0.98 and page != 2 and shut == 0 and _inside(q, WALL):
             _label(f, "ảnh", (q[0], q[1] + 0.060), MIST)
         if page == 2:
             for move, colour in ((lambda a: a, IVORY), (lambda a: reflect(a, axis), MIST),
@@ -918,7 +924,7 @@ def _marble(w: int, h: int) -> np.ndarray:
 def _label(f: Frame, words: str, at, colour, cap: float = 0.027) -> None:
     """Words at a point, dark behind them: they lie on lines and light."""
     half = 0.36 * cap * len(words) + 0.012
-    x, y = min(max(at[0], half + 0.04), ASPECT - half - 0.04), at[1]
+    x, y = min(max(at[0], half + 0.04), ASPECT - half - 0.04), min(max(at[1], 0.07), 0.955)
     f.plate((x - half, y - 1.35 * cap, 2 * half, 1.85 * cap), NIGHT, 0.62, corner=0.012)
     f.text(words, (x, y), cap, colour)
 

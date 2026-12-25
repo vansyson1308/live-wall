@@ -6,7 +6,7 @@ from livewall.studio.scenes import ORDER
 
 WAYS = (("mouse", "Chơi thử bằng chuột trên máy này (không cần gì thêm)"),
         ("script", "Xem chuyển động mẫu của mọi cảnh"),
-        ("hands", "Bàn tay thật, qua webcam nhìn về phía người chơi"))
+        ("hands", "Bàn tay thật, qua webcam nhìn về phía người chơi (cảnh Gương đối xứng: cả thân người)"))
 
 
 def pick(question: str, choices, ask, say, default: int = 1) -> int:

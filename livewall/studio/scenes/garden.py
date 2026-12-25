@@ -501,8 +501,8 @@ class Garden(Scene):
     def _falling(self, f: Frame) -> None:
         falls = [(x, y, 0.0) for x, y in self.rain.values()] + [(x, y, at) for x, y, at in self.showers]
         for x, top, since in falls if not self.lesson else []:
-            m = self.motes[:34]
-            fall = m[:, 0] + (self.time - since) * 1.5 * (0.8 + 0.4 * m[:, 1])
+            m = self.motes[:12 if self.calm else 34]          # few and slow: the same water
+            fall = m[:, 0] + (self.time - since) * (0.6 if self.calm else 1.5) * (0.8 + 0.4 * m[:, 1])
             on = (fall % 1.0) * (SOIL - top)
             shown = fall < (1e9 if since == 0 else 2.1)
             px = x + 0.13 * (m[:, 2] - 0.5)

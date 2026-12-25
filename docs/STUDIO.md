@@ -102,6 +102,12 @@ Mỗi cảnh có một thẻ một trang cho giáo viên:
 | 1 | Vũ điệu lực hút | [docs/studio/field.md](studio/field.md) | một hoặc hai bàn tay | V: đổi nguồn mạnh gấp đôi |
 | 2 | Mặt hồ biết hát | [docs/studio/waves.md](studio/waves.md) | đầu ngón trỏ, một hoặc hai tay | N: đặt tường, mở khe, bỏ. D: dời tường. V: nguồn 2 lệch nửa nhịp |
 | 3 | Xưởng pha ánh sáng | [docs/studio/light.md](studio/light.md) | một hoặc hai bàn tay | A, D, F: độ sáng đèn đỏ, xanh lá, xanh dương. N: hiện tên màu |
+| 4 | Vườn quỹ đạo | [docs/studio/orbits.md](studio/orbits.md) | chụm, kéo rồi thả | ORBITSKEYS |
+| 5 | Đàn cá dưới trăng | [docs/studio/shoal.md](studio/shoal.md) | bàn tay lướt qua, hoặc giữ yên | SHOALKEYS |
+| 6 | Gương đối xứng | [docs/studio/symmetry.md](studio/symmetry.md) | **cả thân người**: vai, khuỷu, cổ tay. Ngồi cũng được | A: xoay trục. N: dời trục. F: gấp hai nửa. V: soi gương hoặc quay nửa vòng |
+| 7 | Khu rừng từ nét vẽ | [docs/studio/garden.md](studio/garden.md) | xòe tay làm nắng, chụm ngón vẽ thân cây | G: gieo hạt. N: tưới nước |
+
+Cảnh 6 cần thấy ít nhất vai và tay: đứng cách webcam chừng 1,5 đến 2 m. Đổi sang cảnh này hoặc rời nó, camera đổi phần nhận dạng, mất vài giây. Khớp nào không thấy thì hình hở ở đó và laptop nói tên khớp.
 
 **Phím dùng cho mọi cảnh** (mỗi phím đều có nút trên laptop, dùng khi bộ gõ tiếng Việt chặn phím):
 
