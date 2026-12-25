@@ -635,8 +635,17 @@ def test_the_loops_own_time_and_the_gaps_are_kept_with_the_log(room_file, tmp_pa
     assert loop["ms"]["track"] == {"median": 3.0, "p95": 3.0, "max": 40.0} and not loop["slower_than_the_camera"]
     assert loop["not_used_too_soon_after_the_last"] == 0
     out = capsys.readouterr().out
+    assert ("NOT the latency (g2g --video measures that) | camera " in out) == (how == "q")
     assert ("track 3.0/3.0/40.0, predict 0.1/0.1/0.1, draw 1.0/1.0/1.0 | 2 gaps longer than 1.5 pictures (25 ms): pic"
             in out) == (how == "q")
+
+
+def test_no_gap_is_not_explained():
+    times = hardware.LoopTimes()
+    times.pictures = 3
+    for what, ms in (("all", 5), ("track", 3), (hardware.BETWEEN, 16.7), (hardware.BETWEEN, 16.6)):
+        times.add(what, ms)
+    assert times.line() == "of that, ms p50/p95/max: track 3.0/3.0/3.0 | no gaps longer than 1.5 pictures (25 ms)"
 
 
 def _with_stages(render):

@@ -53,6 +53,9 @@ SECOND = 0.5                                   # another spot with this share of
 OWN_PX = 0.5                                   # camera px. Less than this is not worth a word: about our own error
 TOGETHER = 0.8                                 # share of the dots that are off by the same: something moved
 UNITS = "camera_err_px", "projector_err_px", "wall_err_cm"
+METRES = ("with a wrong tape mark, or a table with the camera and the projector on it that was pushed along the wall, the "
+          "dots are in place all the same. For the lengths there is `scale-check`; for the place, hold the ball at a point "
+          "that you measured, and read x and y in `app --projector`")
 
 
 def places() -> np.ndarray:
@@ -165,7 +168,7 @@ def summary(dots: list[dict], size, slower: str = "a larger --settle-ms") -> dic
     if reason and (not seen or any("came late" in (d["reason"] or "") for d in dots)):
         reason += f". Perhaps the pictures came late: try {slower}"
     out = {"format": FORMAT, "version": VERSION,
-           "status": "diagnostic, not the result of AC-6.1 (docs/QUESTIONS.md Q-26)",
+           "status": "diagnostic, not the result of AC-6.1 (docs/QUESTIONS.md Q-26)", "not_checked": METRES,
            "image_size": list(size), "dots": len(dots), "seen": len(seen), "seen_in_quarters": part, "reason": reason}
     for key in UNITS:
         e = np.array([d[key] for d in seen])
@@ -199,11 +202,16 @@ def lines(res: dict) -> list[str]:
         for key, unit in zip(UNITS, (f"camera px ({w}x{h})", "projector px", "cm on the wall")):
             text.append("  mean of {} {mean:.2f}, median {median:.2f}, 95 % below {p95:.2f}, largest {max:.2f} ".format(
                 of, **res[f"of_seen_{key}"]) + unit)
+        text.append(f"THE METRES ARE NOT CHECKED: {METRES}")
+        ask = ". Another light, a reflection, somebody in the picture, the edge of a bright sheet under it?"
+        if len(res["far_off"]) >= MIN_PART:
+            ask = ""
+            text.append(f"{len(res['far_off'])} dots are far off, unlike the others. Was the camera, the projector or the "
+                        "table bumped during the check? Then run it again. Or was somebody in the picture?")
         for d in res["each"]:
             if d["projector_px"] in res["far_off"]:
-                text.append("- far off, unlike the others: projector px {:.0f},{:.0f} by {:.1f} camera px. Another "
-                            "light, a reflection, somebody in the picture, the edge of a bright sheet under it?"
-                            .format(*d["projector_px"], d["camera_err_px"]))
+                text.append("- far off, unlike the others: projector px {:.0f},{:.0f} by {:.1f} camera px"
+                            .format(*d["projector_px"], d["camera_err_px"]) + ask)
     if res["reason"]:
         return text + [f"NO RESULT: {res['reason']}"]
     text.append("DIAGNOSTIC: AC-6.1 asks for a mean of at most 3 px and does not say which pixels. The owner or QC "
