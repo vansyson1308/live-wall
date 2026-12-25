@@ -186,7 +186,7 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 | Penumbra 0.12.0 thật (tùy chọn) | đã chạy trên Linux, vẽ bằng CPU | `integrations/penumbra/studio/README.md`: chương trình gửi bị tắt ngang thì tường đen sau 0,4 giây |
 | Webcam thật, Windows, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
 
-**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt**: khoảng 30 hình/giây khi chơi bằng chuột, 9 hình/giây và 297 ms khi chạy cả nhận dạng bàn tay. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
+**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây, ở mức cao nhất chỉ 12 đến 26; từ camera tới hình là 120 đến 130 ms với bàn tay (95 % số hình), 80 ms với thân người. Máy bận việc khác thì chậm gấp đôi. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
 
 Đo lại trên máy của anh (khoảng 5 phút, tắt các chương trình khác trước):
 ```
