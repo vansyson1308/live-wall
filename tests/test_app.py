@@ -301,6 +301,7 @@ def test_open_window_failure_tells_how_to_fix(monkeypatch):
         app.open_window()
     msg = str(e.value)
     assert msg.index("pip uninstall -y opencv-python-headless") < msg.index("pip install opencv-python")
+    assert "pip uninstall -y opencv-python-headless opencv-python\n" in msg      # one alone leaves cv2 broken
     monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
 
     def boom(*a, **k):
