@@ -67,11 +67,12 @@ def response(key: str, renderer, seed: int = 1) -> dict:
 
 
 def script_place(key: str, seed: int):
-    """Where the first hand comes in; None if the trace moves a body."""
+    """Where the first hand comes in; None if the trace moves a whole body: it is answered along
+    all of it, and in `symmetry` on the other side of the axis too."""
     s = Session(key, seed)
     script = s.scene.rehearsal()
     first = min(script.moves, key=lambda m: m.start, default=None)
-    return first.at(first.start) if first else None
+    return first.at(first.start) if first and not script.body else None
 
 
 def lesson(key: str, renderer, out: Path | None, seed: int = 1) -> dict:

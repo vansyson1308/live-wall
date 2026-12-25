@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from livewall.studio import paint, text
+from livewall.studio import paint, selftest, text
 from livewall.studio.contract import ASPECT, Controls, Hand
 from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
 from livewall.studio.lesson import CAP, SAFE, lines
@@ -167,6 +167,11 @@ def test_nobody_is_stared_at_by_a_flash(key):
     assert max(abs(b - a) for a, b in zip(light, light[1:])) < 12, "of 255"
     assert max(light) < 110, "a wall in a dark room"
     assert all(math.isfinite(v) for v in light)
+
+
+def test_the_self_test_looks_for_the_answer_where_the_first_hand_is():
+    """A scene for the whole body answers along all of it."""
+    assert [k for k in ORDER if selftest.script_place(k, 1) is None] == ["symmetry"]
 
 
 @pytest.mark.parametrize("key", ORDER)
