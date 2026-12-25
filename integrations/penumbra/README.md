@@ -54,6 +54,12 @@ the list of `display`, choose the projector by its name, then turn on `active`. 
 is the one that Penumbra's `output.list` shows. It is not the number of LiveWall's `--display 1`. Turn off `active` before
 the next recording and before you quit: only one program may use the projector.
 
+**What LiveWall refuses, and what it cannot see.** While the replay sends, the projector counts as taken, also if Penumbra
+shows the picture only in a window. The commands that use the projector (`calibrate`, `app --projector`, `scale-check`,
+`lesson`, `replay --display`) are refused then, and this replay while one of them runs. `app --headless` shows nothing and
+is not refused. All this ends with the replay, but Penumbra goes on: as long as `active` is on, "Chờ dữ liệu" covers the
+wall, also a picture of LiveWall there, and no command notices. Only `active` off frees the wall.
+
 **A start that takes the projector without a question.** Penumbra does that with a copy that was used before: `display` and
 `active` are saved in it. A double click on `penumbra.exe` opens the project of last time, and so does its list of recent
 projects. So use step 3 and nothing else, above all before a recording. If the preview window was closed, that is saved too:
