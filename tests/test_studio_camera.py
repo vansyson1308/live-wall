@@ -358,6 +358,10 @@ def test_the_setup_of_the_reach_takes_the_place_of_a_question_that_waits_for_it(
     assert s.setup is None and s.session.state == PREDICT and s.session.lying is None and s.session.asked == time_
     turns(s, lambda: False, 0.1)
     assert asked[:12] in words()
+    s.do("reach")
+    s.session.lying = {}
+    s.do("mouse")
+    assert s.setup is None and s.session.lying is None, "a pointer that lies on a choice has not chosen either"
 
 
 def test_a_wall_that_does_not_open_is_still_named_after_the_setup(cam):

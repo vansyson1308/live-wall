@@ -77,8 +77,9 @@ class Windows:
         self.wall = False
 
     def poll(self):
-        code = cv2.waitKeyEx(1)
-        key = "\x1b" if code >= 0 and code & 0xFF == 27 else hardware.letter(code)
+        struck = []                                           # every key that waits: on a slow computer two of them do
+        while len(struck) < 8 and (code := cv2.waitKeyEx(1)) >= 0:
+            struck.append("\x1b" if code & 0xFF == 27 else hardware.letter(code))
         if hardware.closed(self.seen, (LAPTOP, WALL) if self.wall else (LAPTOP,)):
             self.gone = True
         if self.wall:
@@ -87,7 +88,7 @@ class Windows:
                 self.close_wall()
                 self.lost_wall = True
         buttons, self.buttons = self.buttons, []
-        return [key] if key else [], self.mouse, buttons
+        return [k for k in struck if k], self.mouse, buttons
 
     def present(self, frame, panel, art_box, sheet=None) -> None:
         self.renderer.draw(frame)
