@@ -36,7 +36,7 @@ import cv2
 from livewall import app, evidence, hardware, projector_lock
 from livewall.hardware import PROJECTOR, Refused
 from livewall.replay import board, draw, lesson, timeline
-from livewall.replay.main import EXAMPLE, STRIP_PX, ask, full_screen, letter, say, with_strip
+from livewall.replay.main import EXAMPLE, LINE_PX, STRIP_PX, ask, full_screen, letter, say, with_strip
 from livewall.replay.timeline import NotEnough
 
 OPERATOR = "LiveWall lesson"
@@ -224,7 +224,7 @@ def windows(s: lesson.State, make, at, size) -> lesson.State:
     with full_screen(at) if at else nullcontext():
         app.open_window(OPERATOR)
         try:
-            cv2.resizeWindow(OPERATOR, size[0], size[1] + STRIP_PX)
+            cv2.resizeWindow(OPERATOR, size[0], size[1] + STRIP_PX + LINE_PX)
             cv2.setMouseCallback(OPERATOR, mouse)
             while s.phase != "quit":
                 if s.phase == "frozen":

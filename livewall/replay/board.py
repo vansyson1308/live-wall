@@ -9,7 +9,9 @@ name, no key, no person. lesson.py decides what is said (`lines`) and what is sh
 
 Shapes tell the things apart, also without colour. The guess: a dashed circle with a cross. Measured: a solid line, with
 a dot at every 0.1 s of the throw, and a ring at the ball. The highest measured point: a filled triangle that points at
-it. One horizontal line joins the ball and its height on the right.
+it. One horizontal line joins the ball and its height on the right. Calculated (gravity.py): long dashes that begin at
+an open square and end at the border of the diagram, with an open diamond at the calculated ball. The guess and the
+highest point are not in the picture then, and the measured path and its dots lie on top.
 """
 from __future__ import annotations
 
@@ -21,15 +23,18 @@ import numpy as np
 from livewall.replay import draw, glyphs
 from livewall.replay.draw import GREY, GUESS, PATH, SIZE, WHITE, Layout, _px, _sub
 from livewall.replay.flight import Flight, time_dots
+from livewall.replay.gravity import Model
 from livewall.replay.timeline import Trial
 
 LEFT = 126, 180, 726, 540    # px of a picture of 1280 x 720: the rectangle of the marks fits in here
 PANEL = 0, 104, 852, 612     # ... and this is the whole diagram: a guess can be put here
 RIGHT = 890, 1246            # the time axis
-TOP, DIM = (120, 255, 120), (110, 110, 110)
+TOP, DIM, MODEL = (120, 255, 120), (110, 110, 110), (255, 130, 255)
+DASH, SPACE = 30, 16                              # px
 ARROW_PX, ARROW_MAX = 60, 200                     # px for 1 m/s
 GUESSED, LATER = "Điểm đoán", "Đoán sau khi ném"
 MEASURED, HIGHEST, HEIGHT = "Đường bóng đo được", "Điểm cao nhất đo được của đoạn này", "Chiều cao"
+CALCULATED, BEGINS = "Mô phỏng", "Mô phỏng bắt đầu từ đây"
 
 
 def place(rect, size=SIZE) -> Layout:
@@ -65,11 +70,12 @@ def pieces(trial: Trial, first: int, stop: int) -> list[tuple[int, int]]:
 
 
 def board(rect, *, target=None, later=False, trial: Trial | None = None, part=None, t: float = 0.0, whole=False,
-          lines=(), top: Flight | None = None, arrows=(None, None), reach=False, origin="", size=SIZE):
+          lines=(), top: Flight | None = None, arrows=(None, None), reach=False, model: Model | None = None, origin="",
+          size=SIZE):
     """rect: Trial.rect. target: the guess, in wall metres; later: it was made after the throw. part: the rows (first,
     stop) of the flight, shown up to source time t. whole: for the operator who chooses it: all of the log, with the
     part in front. top: mark its highest measured point. arrows: velocity (x, y) there in m/s, None: no arrow. reach:
-    join the guess and the highest point. origin: draw.origin."""
+    join the guess and the highest point. model: up to t too, instead of target and top. origin: draw.origin."""
     img, s, at = draw.black(size), _scale(size), place(rect, size)
     ox, oy = (size[0] - SIZE[0] * s) / 2, (size[1] - SIZE[1] * s) / 2
 
@@ -117,6 +123,20 @@ def board(rect, *, target=None, later=False, trial: Trial | None = None, part=No
         shown = part[1] if whole else min(part[1], max(part[0], int(np.searchsorted(trial.t, t, "right"))))
         if whole:
             path(0, len(trial.t), DIM, 4)
+        if model:
+            end = t if now.row is None else float(trial.t[now.row])                 # not ahead of the ring
+            end = max(min(end, t1), model.t0)
+            ts = np.append(np.arange(model.t0, end, 0.002), end)
+            p = at.px(model.at(ts))
+            roof = min(xy(0, 150)[1], p[0][1])                                      # words are above it
+            out = [i for i, uv in enumerate(p) if uv[1] < roof or not _inside(uv, size)]
+            p = p[:out[0] if out else None]                                         # it ends there, for good
+            calculated = p, np.c_[left + (ts[:len(p)] - t0) * k, p[:, 1]]
+            for c in calculated if len(p) else ():
+                _dashes(img, c, s)
+                _square(img, c[0], 24 * s, s)                                       # round the ring
+                if not out:
+                    _square(img, c[-1], 19 * s, s, turned=True)
         path(part[0], shown, PATH, 8)
         step, rows = time_dots(trial, *part)
         for i in [i for i in rows if i < shown]:
@@ -165,6 +185,11 @@ def board(rect, *, target=None, later=False, trial: Trial | None = None, part=No
     if top:
         _triangle(img, xy(590, 724), s)
         text(HIGHEST, 612, 700, 22)
+    if model:
+        _dashes(img, np.array([xy(24, 646), xy(100, 646)]), s)
+        text(CALCULATED, 112, 656)
+        _square(img, xy(590, 690), 11 * s, s)
+        text(BEGINS, 612, 700)
     text(origin, 1256, 656, right=True)
     return img
 
@@ -180,6 +205,20 @@ def _guess(img, p, s) -> None:
     for dx in (-1, 1):
         ends = _sub(np.asarray(p) + [[-9 * s * dx, -9 * s], [9 * s * dx, 9 * s]])
         cv2.line(img, ends[0].tolist(), ends[1].tolist(), GUESS, _px(4 * s), cv2.LINE_AA, draw.SUB)
+
+
+def _dashes(img, p, s) -> None:
+    """Along the line, counted from its beginning: they do not run while it grows."""
+    far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
+    for a in np.arange(0, far[-1], (DASH + SPACE) * s):
+        d = np.r_[a, far[(far > a) & (far < a + DASH * s)], min(a + DASH * s, far[-1])]
+        cv2.polylines(img, [_sub(np.c_[np.interp(d, far, p[:, 0]), np.interp(d, far, p[:, 1])])], False, MODEL,
+                      _px(6 * s), cv2.LINE_AA, draw.SUB)
+
+
+def _square(img, p, r, s, turned=False) -> None:
+    way = ((0, -1), (1, 0), (0, 1), (-1, 0)) if turned else ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    cv2.polylines(img, [_sub(np.asarray(p) + np.multiply(way, r))], True, MODEL, _px(4 * s), cv2.LINE_AA, draw.SUB)
 
 
 def _triangle(img, p, s) -> None:

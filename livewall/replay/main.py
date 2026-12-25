@@ -48,7 +48,7 @@ from livewall.replay import check, draw, glyphs, playback, timeline
 OPERATOR = "LiveWall replay"
 EXAMPLE = tuple(Path(__file__).resolve().parent / "example" / f for f in ("synthetic_throw.csv", "synthetic_room.json"))
 SPEEDS = 0.05, 4.0
-STRIP_PX = 64
+STRIP_PX, LINE_PX = 64, 26    # for two lines of the operator's text; each one more
 KEYS = ("space play/pause   1 full speed   4 quarter speed   left/right 0.1 s   up/down 1 s   r restart   b black   "
         "q quit")
 ARROWS = {0xFF51: "left", 0xFF52: "up", 0xFF53: "right", 0xFF54: "down",                          # X11: GTK and Qt
@@ -300,9 +300,11 @@ def status(name: str, p, now: float, dark: bool, trial) -> str:
 
 
 def with_strip(img: np.ndarray, lines) -> np.ndarray:
-    """The picture with the operator's lines below it, not in it."""
-    strip = np.full((STRIP_PX, img.shape[1], 3), 40, np.uint8)
+    """The picture with the operator's lines below it, not in it. The first two are always there; a third one is there
+    for what he must not miss."""
+    strip = np.full((STRIP_PX + LINE_PX * (len(lines) - 2), img.shape[1], 3), 40, np.uint8)
     for i, line in enumerate(lines):
-        cap = min(11, 11 * (img.shape[1] - 24) / glyphs.width(line, 11))
-        glyphs.put(strip, line, (12, 24 + 26 * i), cap, (255, 255, 255))
+        if line:
+            cap = min(11, 11 * (img.shape[1] - 24) / glyphs.width(line, 11))
+            glyphs.put(strip, line, (12, 24 + LINE_PX * i), cap, draw.WHITE if i < 2 else draw.PATH)
     return np.vstack([img, strip])

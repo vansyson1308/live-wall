@@ -152,13 +152,17 @@ def test_the_bounce_of_a_refused_throw_is_not_taken_for_the_throw(fps):
         assert s.flight.stop <= stop + 1 and s.flight.top is None and "very light ball" in s.flight.why
         s = lesson.press(s, "n", 0)
         assert s.flight.first >= stop - 1 and s.flight.top is not None
-        assert re.search(r"THE BALL WAS MEASURED 0\.[4-9]\d m HIGHER, at 1\.[34]\d s", lesson.help_lines(s, 0)[0])
+        for seen, first in ((0, "THE BALL"), (5, "THE CLASS HAS SEEN THE RESULT of this throw   |   THE BALL")):
+            mind = lesson.help_lines(lesson.replace(s, seen=seen), 0)[2]
+            assert mind.startswith(first) and mind.endswith(": is this the right part?")
+            assert re.search(r"BALL WAS MEASURED 0\.[4-9]\d m HIGHER, at 1\.[34]\d s", mind)
+            assert 24 + glyphs.width(mind, 11) < 1280                  # not made smaller
         s = lesson.replace(lesson.press(s, "\r", 0), step="down")
         s = lesson.replace(s, play=s.play.seek(1e9, 0))
         assert lesson.words(s, 0)[0] == board.HIGHEST == "Điểm cao nhất đo được của đoạn này"
     trial, first, _, _ = _attempt(0.0, fps, 1.0, bounce=0.6)           # and a good throw with a bounce
     s = lesson.loaded(lesson.begin(trial.rect, True), trial)
-    assert abs(s.flight.first - first) <= 3 and s.flight.top is not None and "HIGHER" not in lesson.help_lines(s, 0)[0]
+    assert abs(s.flight.first - first) <= 3 and s.flight.top is not None and not lesson.help_lines(s, 0)[2]
 
 
 @pytest.mark.parametrize("held, thrown, ok", [(15, 60, True), (60, 30, True), (60, 25, True), (60, 15, False)])
@@ -266,6 +270,17 @@ def test_gaps_stay_open_in_both_panels():
     assert not img[v - 15:v + 15, x - 15:x + 15].any()
 
 
+def _fits_above_the_panels(one, two):
+    """Not off the edge, and nothing cut off what is written below: "Chiều" without its accent is another word."""
+    trial = _example()
+    alone, both = (board.board(trial.rect, trial=trial, part=(0, len(trial.t)), lines=x) for x in ((), (one, two)))
+    assert 24 + glyphs.width(two, 30) < 1276 and (both[60:110] != alone[60:110]).any(), two
+    for words, u, v, cap in ((draw.TITLE, 24, 147, 25), (board.HEIGHT, board.RIGHT[0] - 14, 147, 22)):
+        mine = np.zeros_like(alone)
+        glyphs.put(mine, words, (u, v), cap, (255, 255, 255))
+        assert (both[mine > 0] == alone[mine > 0]).all(), two
+
+
 def test_everything_the_class_reads_has_letters_and_fits():
     for f in ("board", "lesson", "flight", "lesson_main"):
         tree = ast.parse((ROOT / f"livewall/replay/{f}.py").read_text(encoding="utf-8"))
@@ -275,17 +290,8 @@ def test_everything_the_class_reads_has_letters_and_fits():
         assert 24 + glyphs.width(one, 40) < 1276, one
     seconds = (*flight.VI, lesson.OUTSIDE, lesson_main.CUT, lesson_main.FOREIGN, lesson_main.CHANGED,
                lesson_main.UNKNOWN, "cách điểm đoán 188 cm (±88 cm)", "Vận tốc thẳng đứng: 12,2 m/s")
-    trial = _example()
-    part = {"trial": trial, "part": (0, len(trial.t))}
-    alone = board.board(trial.rect, **part)
     for two in seconds:
-        assert 24 + glyphs.width(two, 30) < 1276, two
-        both = board.board(trial.rect, lines=("Chưa đủ dữ liệu", two), **part)
-        assert (both[60:110] != alone[60:110]).any()
-        for words, u, v, cap in ((draw.TITLE, 24, 147, 25), (board.HEIGHT, board.RIGHT[0] - 14, 147, 22)):
-            mine = np.zeros_like(alone)
-            glyphs.put(mine, words, (u, v), cap, (255, 255, 255))
-            assert (both[mine > 0] == alone[mine > 0]).all(), two      # "Chiều" without its accent is another word
+        _fits_above_the_panels("Chưa đủ dữ liệu", two)
     assert 612 + glyphs.width(board.HIGHEST, 22) < 1276 and 24 + glyphs.width(board.HIGHEST, 30) < 1276
     dark = ~board.board((0, 0, 3, 1.5), lines=(board.HIGHEST, "cách điểm đoán 50 cm")).any(axis=(1, 2))
     assert dark[:6].all() and dark[46:97].any() and dark[97:146].any()      # off the edge, and off each other
@@ -350,7 +356,7 @@ def test_speed_and_pause_do_not_change_what_is_shown():
 def test_the_operator_can_choose_again_and_reads_what_the_class_has_seen():
     trial = _example()
     s, now = _shown(trial), 0.0
-    assert "HAS SEEN" not in lesson.help_lines(lesson.loaded(lesson.begin(trial.rect, True), trial), 0)[0]
+    assert not lesson.help_lines(lesson.loaded(lesson.begin(trial.rect, True), trial), 0)[2]
     said = []
     assert "±" not in lesson.help_lines(s, 0)[0]
     for key, wait in ((" ", 20), (" ", 0), (" ", 20)):                 # to the question, the velocity, the end
@@ -358,11 +364,11 @@ def test_the_operator_can_choose_again_and_reads_what_the_class_has_seen():
         back = lesson.press(s, "p", now)
         assert (back.phase, back.flight, back.target) == ("choose", s.flight, s.target)
         assert not lesson.wall(back, now).any()                        # the class does not watch the choice
-        said.append(lesson.help_lines(back, now)[0].split("   |   ")[0])
+        said.append(lesson.help_lines(back, now)[2])
     assert said == [f"THE CLASS HAS SEEN {w} of this throw" for w in ("THE QUESTION", "THE VELOCITY", "THE RESULT")]
     s = lesson.press(lesson.press(back, "right", now), "\r", now)       # another part: from its beginning, and paused
     assert s.step == "up" and s.play.start_s == trial.t[back.flight.first + 1] and not s.play.running(now + 1)
-    assert "THE RESULT" in lesson.help_lines(lesson.press(s, "p", now), now)[0]            # that is not forgotten
+    assert "THE RESULT" in lesson.help_lines(lesson.press(s, "p", now), now)[2]            # that is not forgotten
     assert lesson.press(s, "c", now).seen == 0
 
 
@@ -397,7 +403,7 @@ def test_the_operator_chooses_the_flight():
     s = other
     for _ in range(60):                                                # with the hand in it, it is no flight any more
         s = lesson.press(s, "left", 0)
-    assert s.flight.top is None and "NO SCORE" in lesson.help_lines(s, 0)[0]
+    assert s.flight.top is None and "NO SCORE" in lesson.help_lines(s, 0)[2]
     assert lesson.press(other, "\r", 0).play.start_s == trial.t[a]
 
 
@@ -881,7 +887,7 @@ def test_a_mistyped_name_is_a_wrong_argument(tmp_path, monkeypatch, capsys):
 
 def test_the_lesson_starts_no_thread_and_opens_no_socket():
     """Nothing beside the measurement: the modules know no way to, and no other command loads them."""
-    for f in ("lesson", "lesson_main", "board", "flight"):
+    for f in ("lesson", "lesson_main", "board", "flight", "gravity"):
         code = ast.parse((ROOT / f"livewall/replay/{f}.py").read_text(encoding="utf-8"))
         names = {a.name for n in ast.walk(code) if isinstance(n, ast.Import) for a in n.names} \
             | {n.module for n in ast.walk(code) if isinstance(n, ast.ImportFrom)}
