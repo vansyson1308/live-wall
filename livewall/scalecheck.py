@@ -447,9 +447,9 @@ def main(a) -> int:
             picture = camera_picture(a, room)
         elif a.sheets_px is None:
             app.open_window(LAPTOP, instead="give the corners with --sheets-px")
-        visit.begin()
         h, w = picture.shape[:2]
-        wall = hardware.room_at(room, w, h)[1]
+        wall = hardware.room_at(room, w, h)[1]                 # a picture of another shape begins no visit
+        visit.begin()
         zoom = max(1, w / hardware.WINDOW_PX[0], (h + TEXT_PX) / hardware.WINDOW_PX[1])      # shown smaller
         if a.sheets_px is None:
             print(f"click the 4 corners of every A4 sheet in the window \"{LAPTOP}\", then press Enter")

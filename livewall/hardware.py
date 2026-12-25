@@ -77,6 +77,7 @@ import textwrap
 import time
 from collections import Counter, defaultdict, deque
 from contextlib import contextmanager, suppress
+from itertools import chain
 from pathlib import Path
 
 import cv2
@@ -460,8 +461,10 @@ def unfinished(log) -> Path:
 class Visit:
     """The names of the files of one command (--run: numbered in the folder of the visit) and their manifests. A command
     asks for the names, checks what it can, opens its windows and the camera, and calls `begin` before the work."""
+    of_this_command: Visit | None = None                      # for `_exit`
 
     def __init__(self, run: str | None):
+        Visit.of_this_command = self
         self.folder, self.trial, self.started = None, evidence.new_id(), evidence.utc()
         self._new, self._earlier = run == "new", []
         if self._new:
@@ -496,6 +499,15 @@ class Visit:
             self.folder.mkdir(parents=True)
             self._new = False
             print(f"the files of this visit are in {self.folder}: go on with --run last")
+
+    def not_begun(self) -> str | None:
+        """What `last` is after --run new that failed before `begin`: whoever goes on with it must know."""
+        if not self._new:
+            return None
+        try:
+            return f"no visit was begun: --run last is still the one before, {self._last()[0]}"
+        except ValueError:
+            return "no visit was begun, and there is none that --run last could be"
 
     @staticmethod
     def _id(folder: Path) -> str | None:
@@ -737,9 +749,13 @@ class ProjectorView:
             print(f"WARNING: the camera delivers {size[0]}x{size[1]}, the calibration was made at {made[0]}x{made[1]}. "
                   "That is right only if both sizes show the same part of the wall: hold the ball at a measured point")
 
-    def step(self, t, frame) -> np.ndarray:
+    def check(self, t, frame) -> None:
+        """ValueError if the calibration does not fit to such a picture."""
         if (frame.shape[1], frame.shape[0]) != self.size:
             self._fit((frame.shape[1], frame.shape[0]))
+
+    def step(self, t, frame) -> np.ndarray:
+        self.check(t, frame)
         out = self.r.render(t, frame)
         self.n, self.lit = self.n + 1, self.lit + (self.r.reason is None)
         if self.r.reason:
@@ -801,6 +817,10 @@ class G2GView:
         self._new, self._held = False, None                   # something to keep? how many presses the checkpoint has
         self._over = False                                    # n was pressed in the middle of this press
         self.problem = self.lost = None                       # with the last checkpoint, with the log
+
+    def check(self, t, frame) -> None:
+        """ValueError if the region is not inside such a picture."""
+        G2GResponder(self.r.led_roi).render(t, frame)
 
     def step(self, t, frame) -> np.ndarray:
         out = self.r.render(t, frame)
@@ -1018,7 +1038,8 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
     what = "software" if headless else "camera frame -> projector window"
     ms = times.data()["ms"]["all"]
     return (f"{n} frames | {what} ms p50 {ms['median']:.1f} p95 {ms['p95']:.1f} max {ms['max']:.1f}, NOT the latency "
-            "(g2g --video measures that) | " + app.camera_line(seen) + (" | this computer was slower than the camera" if slow else "")), early
+            "(g2g --video measures that) | " + app.camera_line(seen)
+            + (" | this computer was slower than the camera" if slow else "")), early
 
 
 def app_main(a, lesson=None) -> int:
@@ -1087,14 +1108,17 @@ def app_main(a, lesson=None) -> int:
                     raise Refused("no frame from the camera")
                 view = G2GView(draw_region(picture, "round the LED (on or off, no hand near it)",
                                            "and switch the LED off before you press Enter"), a.log)
-            visit.begin()
             if a.g2g:
                 print("no tracker runs in this mode. LED off and hands away until it says \"ready for a press\"; then "
                       "press at uneven intervals, 0.5 s apart or more")
                 if max(view.r.led_roi[2:]) > MAX_ROI_SIDE:
                     print(f"WARNING: the LED region is wider than {MAX_ROI_SIDE} px: draw it closer round the LED")
             try:
-                timing, early = session(app.watched(frames, seen), view, a.headless,
+                if (first := next(frames, None)) is None:
+                    raise Refused("no frame from the camera")
+                view.check(*first)
+                visit.begin()
+                timing, early = session(app.watched(chain([first], frames), seen), view, a.headless,
                                         a.max_frames or (300 if a.headless else None), live, cap.get(cv2.CAP_PROP_FPS),
                                         times)
                 ended = early
@@ -1443,6 +1467,7 @@ def keep_projector(command: str | None):
 
 def _exit(cmd: str, run, projector: str | None = None) -> int:
     """Run a command and give its exit code. projector: its name for others, if it shows something there."""
+    Visit.of_this_command = None
     if hasattr(sys.stdout, "reconfigure"):                    # a letter that the terminal does not know ends no session
         sys.stdout.reconfigure(errors="replace")
     try:
@@ -1455,10 +1480,13 @@ def _exit(cmd: str, run, projector: str | None = None) -> int:
         return 0
     except Refused as e:
         print(f"livewall {cmd}: refused: {e}", file=sys.stderr)
-        return 1
+        code = 1
     except (ValueError, OSError, app.GuiUnavailable, cv2.error) as e:
         print(f"livewall {cmd}: {str(e).strip()}", file=sys.stderr)
-        return 2
+        code = 2
     except KeyboardInterrupt as e:
         print(f"livewall {cmd}: interrupted" + (f": {e}" if str(e) else ""), file=sys.stderr)
-        return 130
+        code = 130
+    if (visit := Visit.of_this_command) and (text := visit.not_begun()):
+        print(text, file=sys.stderr)
+    return code
