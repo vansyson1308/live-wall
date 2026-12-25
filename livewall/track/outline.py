@@ -196,7 +196,7 @@ class OutlineTracker(BallTracker):
         if self._view is None:         # the frame was not looked at
             return found
         image, g, _, cmask, cands, big = self._view
-        if len(cands) + len(big) > _CROWD:
+        if self.refused or len(cands) + len(big) > _CROWD:
             self.half = None
             return found
         ball, r = None, None
