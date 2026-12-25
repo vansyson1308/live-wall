@@ -150,7 +150,17 @@ def test_an_old_answer_is_refused_and_a_silent_source_is_dropped_in_a_quarter_of
     assert hub.step(1.0 + STALE - 0.01, 1 / 120).hands
     c = hub.step(1.0 + STALE + 0.01, 1 / 120)
     assert not c.hands and c.lost == {1} and not c.released
-    assert STALE <= 0.25
+
+
+@pytest.mark.parametrize("fps", [30, 60, 144])
+def test_the_hand_of_a_silent_source_is_gone_after_a_quarter_of_a_second_in_the_picture_too(fps):
+    """Whenever its last answer came between two pictures."""
+    for late in np.linspace(0, 1 / fps, 7):
+        hub, now = Hub(), 1.0 + late
+        hub.take(told(1, [Hand(1, (0.5, 0.5))], 1.0))
+        while hub.step(now, 1 / fps).hands:
+            now += 1 / fps
+        assert now - 1.0 <= 0.25
 
 
 def test_looked_and_saw_nobody_is_not_the_same_as_could_not_look():
