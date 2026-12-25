@@ -73,6 +73,7 @@ class State:
     parts: tuple = ()                             # flight.propose, or that of the preset
     at: int = 0                                   # which of them
     flight: Flight | Swing | None = None          # the chosen part
+    top: int | None = None                        # its highest point, also if `unfit` leaves no score: for the curve
     play: playback.Playback | None = None
     step: str = "up"                              # "show": "up", "asked", "told", "down"; "model"
     model: gravity.Model | None = None            # "model": what is shown, None: not possible, `no` says why
@@ -141,9 +142,10 @@ def _part(s: State, part) -> State:
         return replace(s, flight=replace(f, places=(), why=s.unfit[0], vi=s.unfit[1]) if s.unfit else f)
     if f.top is not None and not board.shows(s.rect, s.trial.xy[f.top]):
         f = replace(f, top=None, why="the highest point is outside the diagram, where no guess can be", vi=OUTSIDE)
+    top = f.top
     if s.unfit:
         f = replace(f, top=None, why=s.unfit[0], vi=s.unfit[1])
-    return replace(s, flight=f)
+    return replace(s, flight=f, top=top)
 
 
 def _ends(s: State) -> tuple[float, float]:
@@ -161,8 +163,8 @@ def _show(s: State, key: str, now: float) -> State:
     s = tick(s, now)
     if key == "p":
         return replace(s, phase="choose", play=None, step="up", model=None, no=None)
-    if key in ("1", "4"):
-        return replace(s, speed=1 / int(key), play=s.play.at_speed(1 / int(key), now))
+    if speed := playback.SPEED_KEYS.get(key):
+        return replace(s, speed=speed, play=s.play.at_speed(speed, now))
     if key == "r" and s.step == "model":
         return replace(s, play=s.play.restart(now, playing=False))
     if key == "r" or key == " " and _over(s, now):
@@ -187,7 +189,7 @@ def _model(s: State, g: float, now: float) -> State:
     f, t = s.flight, s.trial.t
     try:
         m = gravity.fitted(s.trial, f.first, f.stop).model(
-            float(t[f.first if f.top is None or not s.from_top else f.top]), g)
+            float(t[f.first if s.top is None or not s.from_top else s.top]), g)
         if not board.shows(s.rect, m.xy_m):
             raise NotEnough("the model would begin outside the diagram", BEGIN_OUT)
     except NotEnough as e:
@@ -320,8 +322,8 @@ def help_lines(s: State, now: float) -> tuple[str, str, str]:
                 + "   |   a speed may be wrong by 0.2 m/s" * bool(s.preset and s.step == "told" and s.flight.top)
                 + (f"   |   CALCULATED: {s.model.g} m/s^2 from {s.model.t0 - begins:.2f} s on" if s.model else "")
                 + dark,
-                "space play/pause/next   1 full speed   4 quarter speed   r from the start   p another part" + (
-                    "   g next gravity   t other beginning" if s.model else
+                "space play/pause/next   1/f full speed   4/s quarter speed   r from the start   p another part" + (
+                    "   g next gravity" + "   t other beginning" * (s.top is not None) if s.model else
                     "   g weaker gravity" if s.step == "down" and p.ended(now) and not s.preset else "") + end, "")
     where = ("click left, middle or right" if s.preset else "click where the top will be") if s.target is None else \
         s.target if s.preset else f"{s.target[0]:.2f} m, {s.target[1]:.2f} m"

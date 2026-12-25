@@ -45,10 +45,12 @@ ARM_M, NUMBER_M = 0.05, 0.07      # from the middle of a cross to its ends, and 
 SAID = {True: "yes", False: "no", None: "no answer"}
 
 
-def on_wall(trial: Trial, log, calib, screen, points, question, visit: hardware.Visit | None = None, marker=False):
+def on_wall(trial: Trial, log, calib, screen, points, question, visit: hardware.Visit | None = None, marker=False,
+            look=None):
     """(the spatial.OnWall after two yes, or None; why the answers could not be kept, or None). screen: (width, height)
     of the projector's screen, None: not known. question(picture, text, yes) -> True, False or None shows the picture on
-    the projector and asks the operator; `yes` is the key for it, the number of the cross. marker: draw.Options."""
+    the projector and asks the operator; `yes` is the key for it, the number of the cross. marker: draw.Options.
+    look() -> the size of the screen now. If it has changed after the answers, nobody knows which crosses were seen."""
     room, points = hardware.read_room(calib), np.reshape(np.asarray(points, float), (2, 2))
     at, lost, answers = None, None, []
     notes = read_log(log).calibration
@@ -69,6 +71,10 @@ def on_wall(trial: Trial, log, calib, screen, points, question, visit: hardware.
                 if not said:
                     why = f"cross {i} is not on its tape mark" if said is False else f"no answer about cross {i}"
                     break
+            else:
+                if look and (now := look()) != screen:
+                    why = (f"the projector's screen had {screen[0]}x{screen[1]} pixels at the start, and now "
+                           + (f"it has {now[0]}x{now[1]}" if now else "its size is not known") + ": start again")
         finally:                                              # an answer is kept also if a window was closed then
             if answers:
                 off = why or ("" if len(answers) == 2 else "it was broken off")

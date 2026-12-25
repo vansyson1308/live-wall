@@ -376,7 +376,9 @@ def test_the_command_sends_what_its_own_window_shows(ear, monkeypatch, tmp_path,
     changes = [(p["playing"], p["dark"], p["epoch"], p["end"]) for p in got]
     assert [c for i, c in enumerate(changes) if c != changes[max(i - 1, 0)] or not i] == \
         [(0, 0, 0, 0), (1, 0, 0, 0), (1, 1, 0, 0), (1, 0, 0, 0), (1, 0, 1, 0), (0, 0, 1, 0), (0, 0, 1, 1)]
-    assert "no proof of a picture" in capsys.readouterr().out
+    sent, last = capsys.readouterr().out.splitlines()[-2:]
+    assert "no proof of a picture" in sent
+    assert "turn `active` of the node `projector` off" in last and "before the next recording" in last
 
 
 @pytest.mark.parametrize("pictures", [0, 50])

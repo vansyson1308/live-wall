@@ -350,6 +350,7 @@ def test_the_whole_order_of_the_lesson():
 def test_speed_and_pause_do_not_change_what_is_shown():
     s = _shown(_example())
     fast = lesson.press(lesson.press(s, "1", 0), " ", 0)
+    assert [lesson.press(s, k, 0).speed for k in "14fs"] == [1, 0.25, 1, 0.25]
     slow = lesson.press(s, " ", 0)
     np.testing.assert_array_equal(lesson.wall(fast, 0.1), lesson.wall(slow, 0.4))
     held = lesson.press(slow, " ", 0.4)
@@ -744,7 +745,7 @@ def test_the_recording_is_that_of_app_projector_unchanged(visit, film, monkeypat
 
 def test_the_lesson_keeps_the_projector_while_the_throw_is_recorded(visit, film, monkeypatch, capsys):
     """From the first question to the end, no other command gets it, and the recording is not refused for that. The
-    visit may be a new one."""
+    calibration may be one of another visit."""
     tried = []
 
     def picture(t, out):
@@ -760,8 +761,9 @@ def test_the_lesson_keeps_the_projector_while_the_throw_is_recorded(visit, film,
         yield "q"
     Stage(monkeypatch, picture, operator, ends=[60])
     monkeypatch.chdir(visit.parent)
-    assert _run("lesson", "--run", "new", "--calib", str(visit / "room1.json"), "--display", "1") == 0
-    new, = Path("runs").iterdir()
+    new = visit.parent / "runs" / evidence.new_id()                    # with the calibration of another visit
+    new.mkdir(parents=True)
+    assert _run("lesson", "--run", "last", "--calib", str(visit / "room1.json"), "--display", "1") == 0
     assert {p.name for p in new.iterdir()} == {"guess1.json", "positions1.csv", "positions1.csv.manifest.json",
                                                "lesson1.json"}
     assert len(tried) > 20 and "in use" not in capsys.readouterr().err
@@ -820,11 +822,13 @@ def test_a_camera_that_is_not_there_costs_no_guess(visit, film, monkeypatch, cap
     (["--run", "x"], "needs the projector"), (["--example", "--motion-to-photon-ms", "60"], "goes with --run"),
     (["--run", "nowhere", "--display", "1"], "there is no folder nowhere"),
     (["--run", "EMPTY", "--display", "1"], "no calibration yet"),
+    (["--run", "new", "--display", "1"], "`calibrate --run new` first, then `lesson --run last`"),
+    (["--run", "new", "--calib", "ROOM", "--display", "1"], "`calibrate --run new` first, then `lesson --run last`"),
     (["--run", "VISIT", "--display", "1", "--motion-to-photon-ms", "0.06"], "in milliseconds")])
 def test_wrong_arguments_are_named_before_anything_opens(args, why, visit, tmp_path, monkeypatch, capsys):
     stage = Stage(monkeypatch, None, lambda st: iter(()), ends=[])
     (tmp_path / "none").mkdir()
-    names = {"EMPTY": str(tmp_path / "none"), "VISIT": str(visit)}
+    names = {"EMPTY": str(tmp_path / "none"), "VISIT": str(visit), "ROOM": str(visit / "room1.json")}
     assert _run("lesson", *(names.get(a, a) for a in args)) == 2 and why in capsys.readouterr().err
     assert not stage.used() and not stage.questions
 
@@ -834,6 +838,9 @@ def test_without_a_yes_there_is_no_lesson(visit, monkeypatch, capsys):
     stage.reply = ""
     assert _run("lesson", "--run", str(visit), "--display", "1") == 1
     assert not stage.used() and len(list(visit.iterdir())) == 2 and "was not taken" in capsys.readouterr().err
+    assert _run("lesson", "--example", "--display", "1") == 1
+    assert "while a throw is recorded" in stage.questions[0]             # and nothing is recorded with --example
+    assert "a throw that is there already" in stage.questions[1] and "record" not in stage.questions[1]
 
 
 def test_a_recorded_log_gets_a_guess_from_after_the_throw(tmp_path, monkeypatch, capsys):

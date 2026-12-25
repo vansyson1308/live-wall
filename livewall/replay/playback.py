@@ -20,6 +20,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
+SPEED_KEYS = {"1": 1.0, "f": 1.0, "4": 0.25, "s": 0.25}           # "full" and "slow": not every keyboard types digits
+
 
 @dataclass(frozen=True)
 class Playback:
