@@ -46,10 +46,10 @@ def checks() -> list[tuple[str, str, str, str]]:
     else:
         add(GOOD if why is None else BAD, "OpenCV", there[0] + ("" if why is None else ", không mở được cửa sổ"),
             "" if why is None else "Ở đây chỉ chạy được --self-test --headless. Để có cửa sổ: chạy lại scripts/setup_studio.py")
-    gl = [n for n in ("moderngl", "glfw") if not version(n)]
+    gl = [n for n in ("moderngl", "glfw") if not (version(n) and whole(n))]
     add(GOOD if not gl else WARN, "Vẽ bằng card đồ họa", "có" if not gl else f"thiếu {', '.join(gl)}",
         "" if not gl else "Vẫn chạy bằng CPU, chậm và thô hơn. Chạy lại scripts/setup_studio.py để có đủ")
-    lack = [n for n in ("numpy", "scipy", "PyYAML") if not version(n)]
+    lack = [n for n in ("numpy", "scipy", "PyYAML") if not (version(n) and whole(n))]
     if lack:
         add(BAD, "Thư viện tính toán", f"thiếu {', '.join(lack)}", "Chạy scripts/setup_studio.py")
     mp = version("mediapipe")

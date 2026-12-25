@@ -136,4 +136,6 @@ if __name__ == "__main__":
         sys.exit(f"\nDừng: {e}")
     except (OSError, ValueError, subprocess.CalledProcessError) as e:
         why = " ".join(map(str, e.cmd)) + " bị lỗi" if isinstance(e, subprocess.CalledProcessError) else e
+        if any(a.startswith("--fr") for a in sys.argv):
+            sys.exit(f"\nDừng: {why}\nThư mục mang tới có thể thiếu hoặc hỏng tệp: chép lại cả thư mục từ máy đã chạy --pack")
         sys.exit(f"\nDừng: {why}\nCó mạng không? Nếu có, xóa thư mục {VENV} rồi chạy lại lệnh này")

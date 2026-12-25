@@ -9,9 +9,10 @@ import pytest
 
 from livewall.studio import app, models
 from livewall.studio.contract import ASPECT, CAMERA, JOINTS
-from livewall.studio.engine import Look, Session
+from livewall.studio.engine import PREDICT, Look, Session
 from livewall.studio.inputs import camera
 from livewall.studio.inputs.camera import Camera, Unavailable, hand_numbers
+from livewall.studio.paint import Text
 
 PICTURE = np.zeros((72, 128, 3), np.uint8)
 
@@ -336,6 +337,27 @@ def test_a_camera_that_was_let_go_late_is_told_to_be_there_too(cam, monkeypatch)
     assert turns(s, lambda: s.session.said == app.STUCK)
     shot.go.set()
     assert turns(s, lambda: s.session.said == "Camera đang chạy")
+
+
+def test_the_setup_of_the_reach_takes_the_place_of_a_question_that_waits_for_it(cam):
+    """It is needed just when a hand does not come to a choice. Then a hand that ends on one has not chosen it."""
+    s = app.Studio(Session("field", 1, Look(0.17)), cam(lambda p, t: [hand(0.5)]), Windows(), setup=False)
+    assert turns(s, lambda: s.session.scene.facts()["sources"])
+    s.do("next")
+    turns(s, lambda: False, 0.1)
+    asked, time_ = s.session.question.text, s.session.time
+
+    def words():
+        return " ".join(o.text for o in s.windows.frames[-1].over if isinstance(o, Text))
+    assert asked[:12] in words()
+    s.do("reach")
+    turns(s, lambda: False, 0.3)
+    assert "Vươn tay" in words() and asked[:12] not in words() and "đứng yên" not in words()
+    assert s.session.time == time_ and s.session.lying is not None
+    s.do("skip")
+    assert s.setup is None and s.session.state == PREDICT and s.session.lying is None and s.session.asked == time_
+    turns(s, lambda: False, 0.1)
+    assert asked[:12] in words()
 
 
 def test_a_wall_that_does_not_open_is_still_named_after_the_setup(cam):
