@@ -23,7 +23,7 @@ Steps 1 and 2 once, 3 and 4 every time, in the folder of LiveWall. Nothing in th
    the only one that was tested. "Extract all" to `C:\penumbra`. Everything in the zip is in one folder, so the program is
    `C:\penumbra\penumbra-0.12.0-windows-x64\penumbra.exe`. It is not signed: "More info", "Run anyway". It needs Windows 10
    or 11 and a graphics card with DirectX 12 or Vulkan.
-2. Test it with this project, on your graphics card. No window opens and no display is used. It takes about five minutes:
+2. Test it with this project, on your graphics card. No window opens and no display is used. It takes five to ten minutes, longer on a slow computer:
    ```
    $env:PENUMBRA = "C:\penumbra\penumbra-0.12.0-windows-x64\penumbra.exe"
    $env:PENUMBRA_ARGS = "--size 640x360"
@@ -82,7 +82,7 @@ a window. No other version was tried. `test_engine.py` does it again, with the r
 | Pictures (1920 x 1080) | nobody sends yet, no ball yet, a position, a moved one with its line, a gap, the line after the gap, pause, outside, reset, black, calculated data and data from a film (each called so), arrow with and without a valid speed, killed sender: the place of the ball to 1.5 pixels, the frame, the line, every word |
 | Lines | none to another run or epoch when the packets between got lost. None of the throw before when the picture was off while the throws changed |
 | Packets | late, doubled, out of order, the count that starts again at 0, an older session, a newer one, another version of the format, a goodbye, a reset of the receiver |
-| Time | a killed sender: empty 183 to 200 ms after the last packet in six runs at 60 pictures per second (small picture). A paused one stays. A goodbye: at once. A stopped clock: empty when looked at after five seconds (it takes 100 more packets, so two to four seconds) |
+| Time | a killed sender: empty 183 to 217 ms after the last packet in seven runs at about 60 pictures per second (small picture; the machine was busy). A paused one stays. A goodbye: at once. A stopped clock: empty when looked at after five seconds (it takes 100 more packets, so two to four seconds) |
 | Program | replies, `net.status`, `node.list` with problems, the log, a port that is in use, every node and parameter that the project uses (`-k this_version`) |
 
 Tried by hand in a virtual screen (Xvfb): the window of `preview`, the real command with its keys, `penumbra-cli`, that
