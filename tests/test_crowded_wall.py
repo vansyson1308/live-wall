@@ -25,14 +25,16 @@ def _ball(img, c):
 
 def _wood(saturation, seed=0):
     """Light wood: long grain that moves the saturation about its mean. The tracker's box begins at 120."""
-    grain = cv2.GaussianBlur(np.random.default_rng(seed).normal(0, 1, (H, W)).astype(np.float32), (0, 0), 14, sigmaY=1.6)
+    grain = cv2.GaussianBlur(np.random.default_rng(seed).normal(0, 1, (H, W)).astype(np.float32), (0, 0), 9, sigmaY=1)
     s = np.clip(saturation + 6 * grain / grain.std(), 0, 255)
     return cv2.cvtColor(np.uint8(np.dstack([np.full_like(s, 14), s, np.full_like(s, 205)])), cv2.COLOR_HSV2BGR)
 
 
 def _spots(n, colour=ORANGE, side=12):
     """n squares of 12 x 12 px (or side) in rows, none near the middle row where the ball goes. None looks like a ball."""
-    img, at = _wall(), [(x, y) for y in range(6, H - 12, 18) if abs(y - H // 2) > 40 for x in range(6, W - 12, 18)]
+    img, d = _wall(), side + 6
+    at = [(x, y) for y in range(6, H - side, d) if abs(y - H // 2) > 40 for x in range(6, W - side, d)]
+    assert len(at) >= n
     for x, y in at[:n]:
         img[y:y + side, x:x + side] = colour
     return img
@@ -63,7 +65,7 @@ def counted(monkeypatch):
     return n
 
 
-@pytest.mark.parametrize("saturation", [114, 120, 126, 145])
+@pytest.mark.parametrize("saturation", [118, 120, 126, 145])
 def test_a_wooden_wall_is_refused_before_anything_on_it_is_measured(counted, saturation):
     """Hundreds of flecks, one net of them, or one wall of the ball's colour."""
     tr, seen, _ = _track(_wood(saturation), n=4)
@@ -73,7 +75,7 @@ def test_a_wooden_wall_is_refused_before_anything_on_it_is_measured(counted, sat
 
 def test_the_work_of_a_frame_has_a_limit(counted):
     """As many flecks as are still looked at, each frame a little elsewhere: work for each of them, not for each pair."""
-    n = SIZE // (12 + AROUND) ** 2 - 3
+    n = 2 * SIZE // (12 + AROUND) ** 2 - 3
     tr = make_tracker("baseline", R)
     for i in range(8):
         counted.update(dict.fromkeys(counted, 0))
@@ -85,8 +87,8 @@ def test_the_work_of_a_frame_has_a_limit(counted):
 @pytest.mark.parametrize("side", [12, 4])
 def test_a_ball_among_many_spots_just_below_and_just_above_the_limit(side):
     """Below it every frame has the ball, whatever else there is. Above it nothing is shown, and why: never a spot.
-    The ball and one of the spots are the two largest things, which do not count."""
-    n = SIZE // (side + AROUND) ** 2 + 1
+    The ball is the largest thing, which does not count."""
+    n = 2 * SIZE // (side + AROUND) ** 2
     tr, seen, at = _track(_spots(n, side=side))
     assert tr.refused is None and all(np.linalg.norm(d.px - c) < 0.5 and not d.predicted for d, c in zip(seen, at))
     tr, seen, _ = _track(_spots(n + 1, side=side))
@@ -102,7 +104,7 @@ ROOMS = {                     # boxes (x0, y0, x1, y1) in a picture of 640 x 360
     "a frame at the edge and one inside it": [(0, 0, W - 1, H - 1, 18), (40, 40, 600, 320, 9)]}
 
 
-@pytest.mark.parametrize("room", [*ROOMS, "garlands", "pale spots"])
+@pytest.mark.parametrize("room", [*ROOMS, "garlands", "a panel of light wood", "pale spots"])
 def test_larger_things_of_its_colour_do_not_cost_the_ball(room):
     """The wall is plain. Whatever stands or hangs before it, and however far it reaches, the ball is found."""
     img = _spots(100, (108, 150, 215)) if room == "pale spots" else _wall()
@@ -111,18 +113,20 @@ def test_larger_things_of_its_colour_do_not_cost_the_ball(room):
     if room == "garlands":                                               # from corner to corner, above and below the ball
         for y0, y1 in ((2, 150), (212, 356)):
             cv2.line(img, (0, y0), (W, y1), (35, 115, 235), 5)
+    if room == "a panel of light wood":                                  # which would be refused as the whole wall
+        img[210:] = _wood(118)[210:]
     tr, seen, at = _track(img)
     assert tr.refused is None and all(np.linalg.norm(d.px - c) < 0.6 and not d.predicted for d, c in zip(seen, at))
 
 
 @pytest.mark.parametrize("width, height", [(640, 360), (640, 480), (960, 540), (1280, 720), (1920, 1080)])
 def test_the_same_room_gets_the_same_answer_from_every_camera(width, height):
-    """Things as shares of the picture: two that reach all its sides, a ball, and small ones up to 0.97 or 1.03 of it."""
+    """Things as shares of the picture: one that reaches all its sides, and small ones, together 1.97 or 2.03 of it."""
     size = width * height
-    for load, refused in ((0.97, False), (1.03, True)):
+    for load, refused in ((1.97, False), (2.03, True)):
         n, around = 100, size ** 0.5 / 24
         side = (load * size / n) ** 0.5 - around
-        w, h = np.array([[width, height], [width, height]] + n * [[side, side]]).T
+        w, h = np.array([[width, height]] + n * [[side, side]]).T
         assert BallTracker()._unsuitable(w, h, 0.05 * w * h, size) == refused
 
 
@@ -159,7 +163,7 @@ def test_a_still_thing_is_not_the_ball_after_a_refusal():
         assert [tr.update(cap, i / 60) for i in range(12 + frames, 30)] == [None] * (18 - frames)
 
 
-NEARLY = SIZE // (12 + AROUND) ** 2      # so many spots are one too few for a refusal
+NEARLY = 2 * SIZE // (12 + AROUND) ** 2      # so many spots are just too few for a refusal
 
 
 def test_a_wall_near_the_limit_does_not_change_its_mind_with_every_frame():

@@ -79,6 +79,7 @@ from livewall.track.unproject import ProjectionModel
 _K3 = np.ones((3, 3), np.uint8)
 _AROUND = 1 / 24              # what a ball-coloured thing costs beside its box: as if it were wider and higher by this
                               # share of the picture's size (30 px at 960 x 540)
+_MOST = 2                     # pictures: the boxes of all things but the largest are not to hold more
 _WALL_SHARE = 0.65            # so much of the picture in the ball's colour is the wall itself
 _HOLD = 15                    # frames in which a refusal ends only if the picture is clearly better
 WALL_REFUSED = "too much in the picture has the ball's colour (a wooden, yellow, orange or red wall, or many spots?)"
@@ -506,13 +507,13 @@ class BallTracker:
     def _unsuitable(self, w, h, area, size) -> bool:
         """Is the background of the ball's colour? From the widths, heights and areas (px) of the ball-coloured things
         in a picture of `size` px, before any of them is measured. It is if they are most of the picture, or if their
-        boxes are together larger than it: the grain of wood is hundreds, bricks are many. The two largest things do
-        not count, a room has some (a floor with a door, a frame, a garland): they cost time but do not hide the ball.
-        So at most 578 things are measured, and their boxes hold at most three pictures. After a refusal the picture
-        must be clearly better for some frames, else the answer would change with the noise; but no longer: one bad
-        frame (a flash) does not turn a room that is just good enough into one that is not."""
+        boxes are together more than twice as large: the grain of wood is hundreds of things, a brick wall too. The
+        largest one does not count: a floor with a door, a frame or a garland has a box as large as the picture and
+        the plain wall in it. So at most 1153 things are measured, and their boxes hold at most three pictures. After
+        a refusal the picture must be clearly better for some frames, else the answer would change with the noise; but
+        no longer: one bad frame (a flash) must not end the evening in a room that is only just good enough."""
         around = _AROUND * size ** 0.5
-        load = max(np.sort((w + around) * (h + around))[:-2].sum(), area.sum() / _WALL_SHARE) / size
+        load = max(np.sort((w + around) * (h + around))[:-1].sum() / _MOST, area.sum() / _WALL_SHARE) / size
         self.hold = _HOLD if load > 1 else max(self.hold - 1, 0)
         return load > (0.8 if self.hold else 1)
 
