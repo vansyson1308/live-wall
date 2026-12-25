@@ -181,10 +181,19 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 | Hai màn hình, tắt sáng, rút cáp | đã chạy trên Linux với hai màn hình **ảo** | rút màn hình thứ hai: cửa sổ tường đóng, không nhảy sang laptop, bấm W để mở lại |
 | Nhận dạng bàn tay và dáng người | model thật, trên **ảnh tĩnh** có giấy phép | hai tay ở 0,96 và 0,94; 6 trên 13 khớp của một ảnh chân dung nửa người, các khớp ngoài hình được báo là thiếu; `tools/check_landmarks.py` lặp lại phép thử với ảnh của anh |
 | Camera tới hình | model thật, camera **giả** 30 hình/giây, máy ảo không có card đồ họa | xem "Tốc độ" bên dưới |
+| Chạy lâu, mở và đóng mỗi cảnh 20 lần, mất nguồn | 30 phút liền, cửa sổ thật trên màn hình **ảo**, tay viết sẵn, không camera | [studio/REPORT.md](studio/REPORT.md): không lỗi, bộ nhớ không tăng mãi |
+| Hình từng cảnh, từng trang | đã xem tận mắt từng hình máy vẽ ra | `python tools/studio_pictures.py` vẽ lại đúng các hình đó vào thư mục `studio-pictures` |
 | Penumbra 0.12.0 thật (tùy chọn) | đã chạy trên Linux, vẽ bằng CPU | `integrations/penumbra/studio/README.md`: chương trình gửi bị tắt ngang thì tường đen sau 0,4 giây |
 | Webcam thật, Windows, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
 
 **Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt**: khoảng 30 hình/giây khi chơi bằng chuột, 9 hình/giây và 297 ms khi chạy cả nhận dạng bàn tay. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
+
+Đo lại trên máy của anh (khoảng 5 phút, tắt các chương trình khác trước):
+```
+python tools/studio_report.py pace --renderer gl
+python tools/studio_report.py camera --webcam 0
+```
+Lệnh thứ hai cần một người đưa tay trước webcam. Không hình nào được lưu, chỉ có số. Bảng của máy ảo: [studio/REPORT.md](studio/REPORT.md).
 
 **Đo độ trễ thật từ tay tới ánh sáng** (tùy chọn): không phần mềm nào tự biết được số này.
 1. Điện thoại quay 240 hình/giây, đặt sao cho **bàn tay thật và vòng sáng trên tường cùng ở trong hình**.
