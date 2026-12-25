@@ -40,7 +40,7 @@ class Studio:
         self.buttons, self.boxes = panel.Buttons(), None
         self._view = self._drawn = None
         self._over = None                                     # the button under the pointer
-        self._opening = ""                                    # what was said when a camera was wanted
+        self._opening = ()                                    # what was said since a camera was wanted
         if windows.lost_wall:
             session.said = getattr(windows, "why", "") or session.said
 
@@ -230,16 +230,16 @@ class Studio:
             self.source.reason, self.source.lost = said, False
             self.session.hub.new_source()
         self._wanted = what, self.clock(), said
-        self.session.said = self._opening = said
+        self.session.said, self._opening = said, (said,)
         self._arrive()
 
     def _opened(self, now: float) -> None:
         """What was said about a camera does not stay when it is no longer true."""
         s = self.session
-        if s.said and s.said == self._opening and self.source.kind == CAMERA and not self._wanted and self.source.reason is None:
-            s.said = "Camera đang chạy"
-        elif self._wanted and self.source.kind != CAMERA and now - self._wanted[1] > HELD:
-            s.said = self._opening = STUCK
+        if s.said in self._opening and self.source.kind == CAMERA and not self._wanted and self.source.reason is None:
+            s.said, self._opening = "Camera đang chạy", ()
+        elif self._wanted and self.source.kind != CAMERA and now - self._wanted[1] > HELD and STUCK not in self._opening:
+            s.said, self._opening = STUCK, (*self._opening, STUCK)              # once: other things are said after it
 
     def _arrive(self) -> None:
         """Open the camera that is wanted, once the old one has let go of it: it is never opened twice."""
@@ -282,6 +282,8 @@ class Studio:
             self.session.said = "Chưa thấy tay lúc chỉnh: dùng tầm tay mặc định. Bấm K để chỉnh lại"
         else:
             self.session.said = "Dùng tầm tay mặc định"
+        if self.windows.lost_wall and getattr(self.windows, "why", ""):         # said at the start, behind the words of the setup
+            self.session.said = self.windows.why
         self.setup = None
         self.session.hub.forget()
 

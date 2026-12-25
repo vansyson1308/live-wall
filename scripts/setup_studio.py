@@ -112,12 +112,12 @@ def main(argv=None) -> int:
     if code:
         print("\nChưa xong: các gói đã cài, nhưng máy này chưa chạy được Studio. Làm theo dòng HỎNG ở trên rồi chạy lại lệnh này")
         return code
+    hands = subprocess.run([PYTHON, "-B", "-c", "import sys; from livewall.studio import models as m; "
+                            "sys.exit(any(m.problem(x) for x in m.ALL.values()))"], cwd=ROOT).returncode == 0
     READY.write_text("setup_studio.py\n", encoding="utf-8")
     print(f"\nXong. Mở bằng cách bấm đúp Studio.cmd, hoặc trong PowerShell ở thư mục {ROOT}:\n"
           '    $py = ".\\.venv-studio\\Scripts\\python.exe"\n'
           "    & $py -m livewall studio --scene field --input mouse")
-    hands = subprocess.run([PYTHON, "-B", "-c", "import sys; from livewall.studio import models as m; "
-                            "sys.exit(any(m.problem(x) for x in m.ALL.values()))"], cwd=ROOT).returncode == 0
     print("Chơi bằng bàn tay thật:\n    & $py -m livewall studio --scene field --input hands --webcam 0" if hands else
           "Muốn chơi bằng bàn tay thật, chạy một lần khi có mạng (14 MB):\n"
           "    & $py -m livewall studio --prepare-models")
