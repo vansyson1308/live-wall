@@ -48,8 +48,9 @@ A velocity must agree with the motion it was measured in. The velocity that is s
 last pictures only. If the ball was measured 2 cm beside its place in a few of them (something in front of it, or the
 ring on it because the delay was set wrong), it is wrong by up to 1 m/s, and the part still looks like a flight. The
 parabola of the whole part hardly moves: `v_mps`, simulated never more than 0.05 m/s off. It is only the check, and is
-not shown. AGREE was chosen with simulated throws and swings: LiveKinematics is within it in 99 % of the clean ones, but
-for a ball that reaches its top less than 0.25 s after the hand at 30 pictures per second. That one is wrong, too.
+not shown. AGREE was chosen with simulated throws and swings without such a fault. It refuses none at 60 pictures per
+second and none of the swings up to 35 degrees. At 30 pictures per second it refuses a tenth of the throws: there the
+ball reaches its top less than 0.25 s after the hand, and what LiveKinematics has is wrong, too.
 """
 from __future__ import annotations
 
@@ -69,7 +70,7 @@ BAND = 2.0
 BEND, ON = 2.0, 4.0          # m/s^3; and a neighbour within this many times the noise goes on smoothly
 G = 9.81
 AGREE = 0.25                 # m/s
-CAUSES = "is a hand or the string in front of the ball, or --motion-to-photon-ms wrong?"
+CAUSES = "a string or hand in front of the ball, or --motion-to-photon-ms wrong?"
 
 SHORT = "Đoạn này quá ngắn"
 NOT_FREE = "Đường đo được không giống bóng bay tự do"
@@ -95,8 +96,7 @@ class Flight:
         x, y = trial.v[self.top].tolist()
         if math.dist((x, y), self.v_mps) <= AGREE:
             return None
-        return (f"{math.hypot(x, y):.1f} m/s was measured there, {math.hypot(*self.v_mps):.1f} fits the flight: did it "
-                f"just leave the hand, {CAUSES}")
+        return f"{math.hypot(x, y):.1f} m/s, {math.hypot(*self.v_mps):.1f} fits the flight: just left the hand, {CAUSES}"
 
 
 def _fit(t, xy):

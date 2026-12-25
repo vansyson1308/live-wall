@@ -155,8 +155,9 @@ def test_a_speed_that_does_not_fit_the_swing_is_not_said(place, pictures, says):
     first_line, said = pendulum.result(trial, s)
     assert first_line == "Chưa đủ dữ liệu" and says in said and said.count("chưa rõ") == 1
     told = lesson.help_lines(lesson.replace(lesson.loaded(_begin(trial), trial), flight=s), 0)[2]
-    assert f"NO ANSWER, take another part: {np.hypot(*trial.v[wrong]):.1f} m/s was measured at the {place}, " in told
-    assert "the string in front of the ball" in told and "--motion-to-photon-ms" in told
+    assert f"NO ANSWER, take another part: {np.hypot(*trial.v[wrong]):.1f} m/s at the {place}, " in told
+    assert "string or hand in front of the ball" in told and "--motion-to-photon-ms" in told
+    assert 24 + glyphs.width(told, 11) < 1280                                        # not made smaller
     assert None not in pendulum.speeds(clean, pendulum.examine(clean, first, stop))[0]
 
 
@@ -261,12 +262,31 @@ def test_the_order_of_the_question():
 def test_without_a_swing_there_is_no_question_and_no_speed():
     trial = _moved(_sin(0.3, 0.5), _sin(0.3, 0.5, math.pi / 2))
     s = lesson.loaded(lesson.press(lesson.click(_begin(trial), (0.1, 0.5)), "\r", 0), trial)
-    assert "NO SCORE" in lesson.help_lines(s, 0)[2]
+    assert "NO ANSWER: the measurements are" in lesson.help_lines(s, 0)[2]
     s, now = _play(lesson.press(lesson.press(s, "\r", 0), " ", 0), 0, 20)
     assert s.step == "down" and lesson.words(s, now) == ("Chưa đủ dữ liệu", pendulum.NO_SWING)
     assert lesson.wall(s, now).any() and lesson.press(s, "g", now) == s
     unfit = lesson.loaded(_begin(trial), _swing()[0], unfit=("cut", lesson_main.CUT))
     assert unfit.flight.top is None and unfit.flight.vi == lesson_main.CUT
+
+
+def test_the_operator_reads_of_a_swing_and_not_of_a_throw():
+    trial, _ = _swing()
+    for capture in (True, False):
+        guess = lesson.click(_begin(trial, capture), (0.1, 0.5))
+        s = lesson.loaded(lesson.press(guess, "\r", 0), trial)
+        for one in (guess, s, lesson.replace(s, seen=2), lesson.press(s, "\r", 0), lesson.loaded(guess, None, "why")):
+            assert "throw" not in " ".join(lesson.help_lines(one, 0)) and "SCORE" not in " ".join(lesson.help_lines(one, 0))
+    assert "THE CLASS HAS SEEN THE QUESTION of this swing" in lesson.help_lines(lesson.replace(s, seen=2), 0)[2]
+
+
+def test_the_guess_is_beside_the_dots_of_a_wide_swing_too():
+    trial, _ = _swing(degrees=65, length=0.9)
+    s = pendulum.examine(trial, *pendulum.propose(trial)[0])
+    assert s.vi == pendulum.WIDE
+    rect = pendulum.near(trial, s)
+    lowest = np.nanmin(trial.xy[s.first:s.stop, 1])
+    assert lowest - pendulum.position(rect, "middle", trial, s)[1] > 0.12 * rect[3]          # the mark and half a dot
 
 
 def test_everything_the_class_reads_has_letters_and_fits():
@@ -277,7 +297,7 @@ def test_everything_the_class_reads_has_letters_and_fits():
         assert 24 + glyphs.width(one, 40) < 1276, one
     unknown = "Trái chưa rõ, Giữa chưa rõ, Phải chưa rõ"
     for one, two in ((draw.NOT_ENOUGH, unknown), (pendulum.SAME, "Trái 1,0 m/s, Giữa 1,2 m/s, Phải 1,1 m/s"),
-                     ("Đo được: nhanh nhất ở bên phải", "Trái gần 0, Giữa 1,9 m/s, Phải 2,5 m/s"),
+                     ("Đo được: nhanh nhất ở giữa", "Trái 0,3 m/s, Giữa 1,9 m/s, Phải 0,2 m/s"),
                      *((draw.NOT_ENOUGH, w) for w in pendulum.VI)):
         assert 24 + glyphs.width(one, 30) < 1276, one
         _fits_above_the_panels(one, two)

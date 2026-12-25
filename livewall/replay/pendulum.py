@@ -4,7 +4,7 @@
     s = examine(trial, first, stop)   a Swing. s.why: why there is no answer from this part, None if there is one
     result(trial, s)                  the two lines for the class: where it was fastest, and the three speeds
 
-The speeds are those of LiveKinematics, each one only if it agrees with the swing it was measured in: flight.py says why.
+The speeds are those of LiveKinematics, each one only if it agrees with the swing it was measured in: see flight.py.
 """
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def position(rect, place: str, trial: Trial | None, s: Swing | None) -> tuple[fl
     """Where the guess is drawn: below that place of the swing, where it hides no dot; without a swing in that third."""
     i = tuple(PLACES).index(place)
     return float(trial.xy[s.places[i], 0]) if s and s.places else rect[0] + rect[2] * (i + 0.5) / 3, \
-        rect[1] + (0.15 if s is None or s.places else 0.1) * rect[3]            # a refused one may be wide and low
+        rect[1] + (0.15 if s is None or s.places else 0.1) * rect[3]            # a refused one may hang low
 
 
 def near(trial: Trial, s: Swing) -> tuple[float, float, float, float]:
@@ -173,16 +173,16 @@ def speeds(trial: Trial, s: Swing) -> tuple[list[float | None], str]:
     """(those of LiveKinematics at the three places; why there is none at some of them, for the operator). None also if
     it does not agree with the swing: `fast` in the middle, and at the ends the ball stands. So an end is never the
     fastest place: the class then gets no answer, as with every None."""
-    v, why = [], []
+    v, why, causes = [], [], ""
     for place, row, due in zip(PLACES, s.places, (0, s.fast, 0)):
         u = None if trial.v_why[row] else float(np.hypot(*trial.v[row]))
         if u is None:
             why.append(f"no speed is known at the {place}")
         elif abs(u - due) > (AGREE if due else max(AGREE, _still(trial, s))):
-            why.append(f"{u:.1f} m/s was measured at the {place}, {due:.1f} fits the swing: {CAUSES}")
-            u = None
+            why.append(f"{u:.1f} m/s at the {place}, {due:.1f} fits the swing")
+            u, causes = None, f": {CAUSES}"
         v.append(u)
-    return v, "; ".join(why)
+    return v, "; ".join(why) + causes
 
 
 def result(trial: Trial, s: Swing) -> tuple[str, str]:

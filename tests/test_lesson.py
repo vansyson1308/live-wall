@@ -470,8 +470,9 @@ def test_a_velocity_that_does_not_fit_the_flight_is_not_said(fps):
     assert lesson.velocity(s) is None
     assert lesson.words(lesson.replace(s, step="told"), 0) == ("Không đo được vận tốc ở đỉnh",)
     told = lesson.help_lines(lesson.replace(s, phase="choose"), 0)[2]
-    assert f"NO VELOCITY AT THE TOP: {np.hypot(*trial.v[top]):.1f} m/s was measured there, 1.8 fits the flight" in told
-    assert "a hand or the string in front of the ball" in told and "--motion-to-photon-ms" in told
+    assert f"NO VELOCITY AT THE TOP: {np.hypot(*trial.v[top]):.1f} m/s, 1.8 fits the flight: just left the hand" in told
+    assert "string or hand in front of the ball" in told and "--motion-to-photon-ms" in told
+    assert 24 + glyphs.width(told, 11) < 1280                          # not made smaller
 
 
 def test_at_the_top_just_after_the_hand_the_last_pictures_are_not_only_of_the_flight():

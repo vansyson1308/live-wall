@@ -307,11 +307,11 @@ def help_lines(s: State, now: float) -> tuple[str, str, str]:
         else:
             x, y = s.trial.xy[f.top]
             found += f"   |   free flight, highest measured point at {x:.2f} m, {y:.2f} m"
-            if none := f.no_speed(s.trial):
-                mind.append(f"NO VELOCITY AT THE TOP: {none}")
             row = int(np.nanargmax(s.trial.xy[:, 1]))
             if (more := s.trial.xy[row, 1] - y) > HIGHER_M:
                 mind.append(f"THE BALL WAS MEASURED {more:.2f} m HIGHER, at {t[row]:.2f} s: is this the right part?")
+            elif none := f.no_speed(s.trial):
+                mind.append(f"NO VELOCITY AT THE TOP: {none}")
         return (found + dark, "n next part   left/right start   down/up end   Enter show it to the class" + end,
                 "   |   ".join(mind))
     if s.phase == "show":
