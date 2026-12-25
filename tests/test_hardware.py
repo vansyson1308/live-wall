@@ -2108,7 +2108,8 @@ def test_a_visit_that_did_not_begin_is_said_and_what_last_is_then(visit, monkeyp
     assert visit.calibrate("new") == 0 and "no visit was begun" not in "".join(capsys.readouterr())
     first = f"runs/{visit.folder().name}"
     for args, code in ((["calibrate", "--marks-px", "100,2500,800,2500,800,100,100,100"], 1),
-                       (["app", "--g2g", "--led-roi", "1,1,9,9", "--display", "7"], 2), (["scale-check"], 2)):
+                       (["app", "--g2g", "--led-roi", "1,1,9,9", "--display", "7"], 2), (["scale-check"], 2),
+                       (["g2g", "--video", "none.mp4"], 2)):
         assert _run(*args, "--run", "new") == code
         assert f"no visit was begun: --run last is still the one before, {first}" in capsys.readouterr().err
     with projector_lock.hold("replay"):                                        # refused before the visit has a name

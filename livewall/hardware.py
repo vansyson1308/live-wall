@@ -232,6 +232,32 @@ def number_row(code: int) -> str:
     return NUMBER_ROW.get(code & (0xFF if code < 0 else 0xFFFF), "")          # Qt: a byte with a sign
 
 
+def letter(code: int) -> str:
+    """The small letter, digit or sign that was struck, or "" for nothing and for other keys. code: of cv2.waitKeyEx. In
+    the 8 bits of waitKey the key that changes the screen is a Y, and the arrow to the left a Q."""
+    return number_row(code) or (chr(code & 0xFF).lower() if code >= 0 and 0 < code & 0xFFFF < 128 else "")
+
+
+LOOK_MS = 1100               # a key that is held down begins to repeat itself after 0.25 to 1 s, set in the desktop
+GAP_MS = 200                 # ... and then does so every 30 to 40 ms
+
+
+def answers(ms: int = 20, look_ms: int = LOOK_MS):
+    """For a question that is on the screen now: for every turn of waitKeyEx(ms) what was struck, or "". A key from
+    before is no answer. It waits in the queue, and somebody who struck it while the window was still black has not seen
+    what he answers. If he still holds it down, it comes again and again: so nothing counts in the first look_ms, and
+    later nothing that comes within GAP_MS after another key."""
+    waited = quiet = 0                                                  # only turns without a key surely took their ms
+    while True:
+        code = cv2.waitKeyEx(ms)
+        key = letter(code)
+        yield key if waited >= look_ms and quiet >= GAP_MS else ""
+        if key:
+            quiet = 0
+        elif code == -1:
+            waited, quiet = waited + ms, quiet + ms
+
+
 def enlarge(width: int, height: int) -> None:
     """Fit the laptop's window to a picture of this shape. Windows opens it with 320 x 320 px and leaves it so: too
     small to click a mark or to read the status."""
@@ -1458,7 +1484,7 @@ def g2g_main(a) -> int:
         print(film_line(v, None if lost else a.out, lost))
         if res["reason"] or lost:
             raise Refused(res["reason"] or lost)
-    return _exit("g2g", run)
+    return _exit("g2g", run, new=a.run == "new")
 
 
 @contextmanager
