@@ -192,8 +192,18 @@ def projector_position(display: int | None, pos=None) -> tuple[int, int]:
     return found[display][:2]
 
 
-def open_windows(a) -> None:
-    """The laptop's window, and the projector's: black, full screen on the screen of --display or --display-pos."""
+def screen_size(position) -> tuple[int, int] | None:
+    """Width and height of the screen whose top left corner is there; None if no known screen starts there. In the
+    pixels that `displays` reports: the screen's own ones, except where Windows scales two screens differently."""
+    try:
+        return next((r[2:] for r in displays() if r[:2] == tuple(position)), None)
+    except ValueError:
+        return None
+
+
+def open_windows(a) -> tuple[int, int]:
+    """The laptop's window, and the projector's: black, full screen on the screen of --display or --display-pos. Returns
+    where that screen starts."""
     instead = app.NO_WINDOW if hasattr(a, "headless") else ""
     app.require_gui(instead)
     position = projector_position(a.display, a.display_pos)
@@ -204,6 +214,7 @@ def open_windows(a) -> None:
     cv2.imshow(PROJECTOR, np.zeros((PROJ_H, PROJ_W, 3), np.uint8))
     cv2.waitKey(50)
     app.set_fullscreen(PROJECTOR, True)
+    return position
 
 
 def enlarge(width: int, height: int) -> None:
@@ -574,7 +585,7 @@ def calibrate_main(a) -> int:
             raise ValueError("--marks-m needs a width and a height in metres")
         if a.marks_px is not None and (why := marks_problem(np.reshape(a.marks_px, (4, 2)))):
             raise ValueError(why)
-        open_windows(a)
+        position = open_windows(a)
         cap, _, frames = open_source(a)
         try:
             seen: dict = {}
@@ -604,6 +615,7 @@ def calibrate_main(a) -> int:
         px = click_marks(picture) if a.marks_px is None else np.reshape(a.marks_px, (4, 2))
         room = make_room(report, (picture.shape[1], picture.shape[0]), [[0, 0], [w, 0], [w, h], [0, h]], px,
                          a.webcam)
+        room["projector_screen"] = screen_size(position)      # its pixels as `displays` reports them, or None
         lost = save(out, room)
         if not lost:
             visit.record(out, "calibration", settings={
@@ -924,7 +936,8 @@ class LoopTimes:
         """The same for the user, without what the line before it says."""
         d = self.data()
         text = [f"{k} {v['median']:.1f}/{v['p95']:.1f}/{v['max']:.1f}" for k, v in d["ms"].items() if k != "all"]
-        text = [f"of that, ms p50/p95/max: {', '.join(text)}"] if text else []
+        text = ["software only, NOT the latency (g2g --video measures that)",
+                *([f"of it, ms p50/p95/max: {', '.join(text)}"] if text else [])]
         if (gaps := d["gaps_over_1.5_pictures"]) is not None:
             text.append(f"{gaps} gaps longer than 1.5 pictures ({1.5 * d['ms_between_pictures']['median']:.0f} ms): "
                         "pictures came late or were lost, which of the two is not known here")
@@ -996,10 +1009,11 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
             + app.camera_line(seen) + (" | this computer was slower than the camera" if slow else "")), early
 
 
-def app_main(a) -> int:
-    """`app --projector FILE` and `app --g2g`."""
+def app_main(a, lesson=None) -> int:
+    """`app --projector FILE` and `app --g2g`. lesson: the Visit of a lesson, whose trial this is. The lesson has the
+    projector already, before and after the throw too. Nothing else differs."""
     def run():
-        live, visit = a.video is None, Visit(a.run)
+        live, visit = a.video is None, lesson or Visit(a.run)
         settings = {"webcam": a.webcam, "video": a.video and Path(a.video).name, "display": a.display,
                     "display_pos": a.display_pos, "asked_size": [a.width, a.height]}
         room_file = (visit.made("room") or [None])[-1]
@@ -1086,7 +1100,7 @@ def app_main(a) -> int:
         print(f"{timing} | {view.summary()} | no video kept\n{times.line()}")
         if early or view.lost:
             raise Refused("; ".join(filter(None, (early, view.lost))))
-    return _exit("app", run, projector=None if a.headless else "app --g2g" if a.g2g else "app --projector")
+    return _exit("app", run, projector=None if a.headless or lesson else "app --g2g" if a.g2g else "app --projector")
 
 
 # ---------------------------------------------------------------- g2g --video

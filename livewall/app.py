@@ -90,9 +90,10 @@ ASPECT_TOL = 0.01           # calibration image_size vs frame size: same aspect 
 WALK_PLACEHOLDER = ('walk the graph: not in the app yet - needs the pose model '
                     '(pip install -e ".[pose]")')
 NO_GUI_HELP = ("The window needs the GUI build of OpenCV instead of opencv-python-headless:\n"
-               "    pip uninstall -y opencv-python-headless\n"
-               "    pip install opencv-python\n"
-               "(both provide the same cv2 module; pip may warn that livewall lists the headless build).")
+               "    python -m pip uninstall -y opencv-python-headless opencv-python\n"
+               "    python -m pip install opencv-python\n"
+               "(uninstall both, whichever is there: they share the files of cv2, and what is left after removing one is "
+               "broken. pip may warn that livewall lists the headless build).")
 NO_DISPLAY_HELP = "Run it from a desktop session with a display."
 NO_WINDOW = "run with --headless"     # what to do instead of opening a window; other commands have other ways
 

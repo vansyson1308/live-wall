@@ -26,8 +26,8 @@ does not pull it aside. A dot that was not seen has no distance, and a reason. W
 than MIN_PART in one of the 4 parts of the picture, there is no mean but the reason.
 
 What still gets a wrong place: a foreign light as small and as bright as a dot; a dot of which less than 30 % is covered
-(up to 1.5 camera px off in simulated pictures); an overexposed dot across the edge of a poster (up to 2.1). The text
-names the dots that are far off from what the others say.
+(up to 1.5 camera px off in simulated pictures); an overexposed dot across the edge of a poster or a sheet
+of paper (up to 2.9). The text names the dots that are far off from what the others say.
 
 The centre of a round dot is not quite the centre of its image, because the camera looks at an angle. For a dot of
 RADIUS px that is up to 0.06 camera px at 45 degrees and 1280 px, 0.09 at 1920 px.
@@ -144,7 +144,8 @@ def _dot(at, before, frame, dark, white, H, wall, slower: str) -> dict:
     back = apply_h(np.linalg.inv(H), [seen])[0]
     off = float(np.linalg.norm(back - at))
     if len(before) and np.linalg.norm(before - back, axis=1).min() < off:
-        return dot | {"reason": f"the light is nearer to a dot shown before it: the picture came late, try {slower}"}
+        return dot | {"reason": "the light is nearer to a dot shown before it: perhaps the picture came late, "
+                                f"try {slower}"}
     on_wall = wall.to_world(np.array([seen, want]))
     return dot | {"seen_px": list(seen), "camera_err_px": float(np.linalg.norm(seen - want)), "projector_err_px": off,
                   "wall_err_cm": 100 * float(np.linalg.norm(on_wall[0] - on_wall[1]))}
@@ -201,8 +202,8 @@ def lines(res: dict) -> list[str]:
         for d in res["each"]:
             if d["projector_px"] in res["far_off"]:
                 text.append("- far off, unlike the others: projector px {:.0f},{:.0f} by {:.1f} camera px. Another "
-                            "light, a reflection, somebody in the picture?".format(*d["projector_px"],
-                                                                                   d["camera_err_px"]))
+                            "light, a reflection, somebody in the picture, the edge of a bright sheet under it?"
+                            .format(*d["projector_px"], d["camera_err_px"]))
     if res["reason"]:
         return text + [f"NO RESULT: {res['reason']}"]
     text.append("DIAGNOSTIC: AC-6.1 asks for a mean of at most 3 px and does not say which pixels. The owner or QC "

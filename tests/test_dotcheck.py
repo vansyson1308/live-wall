@@ -209,7 +209,7 @@ def test_a_late_picture_is_no_large_error(n, dx, by):
     assert _wrong(res, true) == [] and res["seen"] == 24 - len(n) and res["reason"] is None
     assert res["mean_camera_err_px"] == pytest.approx(dx, abs=0.2)
     why = [res["each"][i - 2]["reason"] for i in n]
-    assert all("the picture came late, try --settle-ms 500" in w for w in why if n != (2,))
+    assert all("perhaps the picture came late, try --settle-ms 500" in w for w in why if n != (2,))
     assert n != (2,) or "no new light" in why[0]               # the first one shows the black picture
 
 
@@ -327,7 +327,7 @@ def test_a_projector_that_is_late_once_is_said_with_the_option(sim, room_file, m
     assert _run("dot-check", "--calib", str(room_file), "--display", "1", "--out", str(out)) == 0
     said, res = capsys.readouterr().out, json.loads(out.read_text())
     assert res["seen"] == 23 and res["mean_camera_err_px"] < 1 and "far off" not in said and "MOVED" not in said
-    assert "nearer to a dot shown before it: the picture came late, try --settle-ms 500" in said
+    assert "nearer to a dot shown before it: perhaps the picture came late, try --settle-ms 500" in said
 
 
 def test_a_new_visit_and_another_webcam_than_the_calibrations(sim, room_file, monkeypatch, tmp_path, capsys):  # noqa
