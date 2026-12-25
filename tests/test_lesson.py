@@ -857,7 +857,7 @@ def test_a_mistyped_name_is_a_wrong_argument(tmp_path, monkeypatch, capsys):
 
 def test_the_lesson_starts_no_thread_and_opens_no_socket():
     """Nothing beside the measurement: the modules know no way to, and no other command loads them."""
-    for f in ("lesson", "lesson_main", "board", "flight", "gravity"):
+    for f in ("lesson", "lesson_main", "board", "flight", "gravity", "pendulum"):
         code = ast.parse((ROOT / f"livewall/replay/{f}.py").read_text(encoding="utf-8"))
         names = {a.name for n in ast.walk(code) if isinstance(n, ast.Import) for a in n.names} \
             | {n.module for n in ast.walk(code) if isinstance(n, ast.ImportFrom)}

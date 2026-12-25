@@ -3,6 +3,7 @@
     python -m livewall lesson --run last --display 1 --motion-to-photon-ms 62     guess, throw, look at it
     python -m livewall lesson --log throw.csv --calib room.json                   a throw that was recorded before
     python -m livewall lesson --example                                           a synthetic throw, no hardware
+    python -m livewall lesson --run last --display 1 --preset pendulum            where is a pendulum fastest?
 
 With --run: the operator puts the guess of the class into the diagram on his own screen and freezes it. Then the native
 session of `app --projector` runs, exactly as that command does, until q. When it has given back the camera, its log and
@@ -14,8 +15,9 @@ this file is on it: while the throw is measured, the wall gets the ring of `app 
 no diagram. Afterwards a black window of the lesson takes its place, until the next recording or the end.
 
 Files, in the folder of the visit, none ever changed or written over:
-- guess<N>.json   the frozen guess: wall position, UTC time, trial, calibration (SHA-256). It is on the disk before the
-                  camera opens. No name of a person. "made" is "before" the throw or "afterwards".
+- guess<N>.json   the frozen guess: wall position, or "left", "middle" or "right" of a pendulum, UTC time, trial,
+                  calibration (SHA-256). It is on the disk before the camera opens. No name of a person. "made" is
+                  "before" the throw or "afterwards".
 - positions<N>.csv and its manifest, from the session, with the same trial.
 - lesson<N>.json  which guess, log and calibration belong together (SHA-256).
 What is shown as the guess is read back from its file, and only if that is still the file that was frozen and names this
@@ -40,10 +42,10 @@ from livewall.replay.main import EXAMPLE, LINE_PX, STRIP_PX, ask, full_screen, l
 from livewall.replay.timeline import NotEnough
 
 OPERATOR = "LiveWall lesson"
-FAILED = "Không ghi được lần ném này"
+FAILED = "Không ghi được lần này"
 QUIT, HELD_S = ("q", "\x1b"), 1.0             # q ends the recording too: one that is still held must not end the lesson
-CUT, FOREIGN = "Bản ghi bị ngắt giữa chừng", "Điểm đoán không thuộc về lần ném này"
-CHANGED, UNKNOWN = "Tệp điểm đoán đã bị thay đổi hoặc hỏng", "Bản ghi thiếu tệp mô tả đi kèm"
+CUT, FOREIGN = "Bản ghi bị ngắt giữa chừng", "Dự đoán không thuộc về bản ghi này"
+CHANGED, UNKNOWN = "Tệp dự đoán đã bị thay đổi hoặc hỏng", "Bản ghi thiếu tệp mô tả đi kèm"
 
 clock = time.perf_counter
 
@@ -58,12 +60,14 @@ def main(a) -> int:
             raise ValueError("a throw needs the projector: give --display N")
         if a.motion_to_photon_ms is not None and not a.run:
             raise ValueError("--motion-to-photon-ms goes with --run")
+        if a.preset and a.example:
+            raise ValueError("--example is a throw: give --run or --log with --preset")
         make = Throws(a) if a.run else Recorded(*(EXAMPLE if a.example else (Path(a.log), Path(a.calib))), a.example)
         with projector_lock.hold("lesson") if shown else nullcontext():
             at, size = ask(a, "for the lesson: with the ring on the ball while a throw is recorded, with the diagram "
                               "afterwards") if shown else (None, draw.SIZE)
             try:
-                _teach(make, at, size)
+                _teach(make, at, size, a.preset or "")
             finally:
                 if shown:
                     print("the projector is free again")
@@ -72,9 +76,9 @@ def main(a) -> int:
     return hardware._exit("lesson", run)
 
 
-def _teach(make, at, size) -> None:
+def _teach(make, at, size, preset: str) -> None:
     """The windows of the lesson, and between two of them the recording, which has the projector for itself."""
-    s = make.begin()
+    s = replace(make.begin(), preset=preset)
     on_wall = None if s.capture else at                       # nothing of ours on it before a throw was recorded
     while (s := windows(s, make, on_wall, size)).phase == "frozen":
         s, on_wall = make.look(s), at
@@ -153,7 +157,8 @@ class Throws:
             args += [] if v is None else [flag, str(v)]
         args += [f"--display-pos={self.a.display_pos[0]},{self.a.display_pos[1]}"] if self.a.display_pos else []
         self.visit.started = evidence.utc()
-        print("\nthe camera starts. Throw when the ring is on the ball; q ends the recording")
+        print(f"\nthe camera starts. {'Let it swing' if s.preset else 'Throw'} when the ring is on the ball; "
+              "q ends the recording")
         if hardware.app_main(build_parser().parse_args(args), self.visit) == 130:
             raise KeyboardInterrupt
         if not log.is_file():                                 # no camera, for example: the guess is still a guess
@@ -172,7 +177,8 @@ def guess_file(target, who: dict, calib, **more) -> dict:
     """The content of guess<N>.json. more: the log, if there was one already."""
     return {"format": "livewall.guess", "version": 1, "made": "afterwards" if more else "before",
             "session": who["session"], "trial": who["trial"], "utc": evidence.utc(),
-            "apex_m": [round(v, 4) for v in target], "calibration": evidence.describe(calib), **more}
+            **({"preset": "pendulum", "fastest": target} if isinstance(target, str) else
+               {"apex_m": [round(v, 4) for v in target]}), "calibration": evidence.describe(calib), **more}
 
 
 def load(s: lesson.State, log: Path, calib) -> lesson.State:
@@ -198,7 +204,7 @@ def guess_of(path, seal: dict, manifest: dict | None, calib):
         if evidence.describe(path) != seal:
             return None, (f"{name} is not as it was frozen before the throw: changed or exchanged", CHANGED)
         g = json.loads(Path(path).read_text(encoding="utf-8"))
-        x, y = (float(v) for v in g["apex_m"])
+        target = g["fastest"] if g.get("preset") else (float(g["apex_m"][0]), float(g["apex_m"][1]))
         if g["format"] != "livewall.guess" or g["made"] != "before":
             return None, (f"{name} is no guess from before a throw", FOREIGN)
         if manifest is None:
@@ -207,7 +213,7 @@ def guess_of(path, seal: dict, manifest: dict | None, calib):
             return None, (f"{name} is the guess of another throw", FOREIGN)
         if g["calibration"]["sha256"] != evidence.sha256_of(calib):
             return None, (f"{name} was made with another calibration", FOREIGN)
-        return (x, y), None
+        return target, None
     except (OSError, ValueError, KeyError, TypeError) as e:
         return None, (f"cannot use {name}: {type(e).__name__}: {e}", CHANGED)
 

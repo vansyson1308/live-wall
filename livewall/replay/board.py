@@ -69,13 +69,14 @@ def pieces(trial: Trial, first: int, stop: int) -> list[tuple[int, int]]:
     return [(max(a, first), min(b, stop)) for a, b in trial.runs if a < stop and b > first]
 
 
-def board(rect, *, target=None, later=False, trial: Trial | None = None, part=None, t: float = 0.0, whole=False,
-          lines=(), top: Flight | None = None, arrows=(None, None), reach=False, model: Model | None = None, origin="",
-          size=SIZE):
-    """rect: Trial.rect. target: the guess, in wall metres; later: it was made after the throw. part: the rows (first,
-    stop) of the flight, shown up to source time t. whole: for the operator who chooses it: all of the log, with the
-    part in front. top: mark its highest measured point. arrows: velocity (x, y) there in m/s, None: no arrow. reach:
-    join the guess and the highest point. model: up to t too, instead of target and top. origin: draw.origin."""
+def board(rect, *, target=None, guessed=GUESSED, places=(), trial: Trial | None = None, part=None, t: float = 0.0,
+          whole=False, lines=(), top: Flight | None = None, arrows=(None, None), reach=False,
+          model: Model | None = None, origin="", size=SIZE):
+    """rect: Trial.rect, or a piece of the wall to be seen larger. target: the guess, in wall metres; guessed: what it
+    is called. places: the names of equal parts of the wall, side by side, one of which is the guess. part: the rows
+    (first, stop) of the flight, shown up to source time t. whole: for the operator who chooses it: all of the log, with
+    the part in front. top: mark its highest measured point. arrows: velocity (x, y) there in m/s, None: no arrow.
+    reach: join the guess and the highest point. model: up to t too, instead of target and top. origin: draw.origin."""
     img, s, at = draw.black(size), _scale(size), place(rect, size)
     ox, oy = (size[0] - SIZE[0] * s) / 2, (size[1] - SIZE[1] * s) / 2
 
@@ -96,6 +97,10 @@ def board(rect, *, target=None, later=False, trial: Trial | None = None, part=No
     glyphs.put(img, wide, ((x0 + x1 - glyphs.width(wide, 24 * s)) / 2, y1 + 38 * s), 24 * s, GREY)
     glyphs.put(img, tall, (x0 - glyphs.width(tall, 24 * s) - 2 * s, (y0 + y1) / 2 + 12 * s), 24 * s, GREY)
     text(draw.TITLE, 24, 147, 25)
+    for i, name in enumerate(places):
+        middle, edge = x0 + (x1 - x0) * (i + 0.5) / len(places), x0 + (x1 - x0) * i / len(places)
+        glyphs.put(img, name, (middle - glyphs.width(name, 30 * s) / 2, y0 + 50 * s), 30 * s, WHITE)
+        line((edge, y0), (edge, y1), GREY, 3)
     if trial:
         left, right, floor = xy(RIGHT[0], 0)[0], xy(RIGHT[1], 0)[0], xy(0, 570)[1]
         for v in (y0, y1):
@@ -178,7 +183,7 @@ def board(rect, *, target=None, later=False, trial: Trial | None = None, part=No
         text(lines[1], 24, 97, 30)
     if target is not None:
         _guess(img, xy(60, 646), 0.8 * s)
-        text(LATER if later else GUESSED, 96, 656)
+        text(guessed, 96, 656)
     if trial:
         line(xy(34, 690), xy(86, 690), PATH, 8)
         text(MEASURED, 96, 700)

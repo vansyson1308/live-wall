@@ -761,7 +761,7 @@ def _imports(f):
 def test_the_native_replay_imports_no_referee_and_no_network():
     package = ROOT / "livewall/replay"
     native = [package / f"{m}.py" for m in ("__init__", "timeline", "playback", "draw", "glyphs", "spatial", "main",
-                                            "flight", "gravity", "board", "lesson", "lesson_main")]
+                                            "flight", "gravity", "pendulum", "board", "lesson", "lesson_main")]
 
     def bad(files, names):
         return [(f.name, m) for f in files for m in _imports(f) if any(m == b or m.startswith(b + ".") for b in names)]
@@ -769,5 +769,5 @@ def test_the_native_replay_imports_no_referee_and_no_network():
     assert not bad([*package.rglob("*.py")], (*referee, "PIL"))
     native.append(ROOT / "livewall/projector_lock.py")
     assert not bad(native, ("socket", "asyncio", "http", "urllib", "subprocess"))
-    pure = ("timeline", "playback", "draw", "spatial", "flight", "gravity", "board", "lesson")
+    pure = ("timeline", "playback", "draw", "spatial", "flight", "gravity", "pendulum", "board", "lesson")
     assert not bad([f for f in native if f.stem in pure], ("time",))

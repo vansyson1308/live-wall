@@ -25,6 +25,9 @@ the highest measured point, or from its beginning, and beside it what the same b
 "Mô phỏng" as long as it is in the picture, and says what it leaves out. There is no distance and no score for it, and
 nothing of it is written to a file.
 
+State.preset "pendulum" is another question with the same phases: pendulum.py. The guess is one of three places. The
+whole swing is played, then the dots are asked about (step "asked"), then the speeds are said (step "told").
+
 The operator can go back and choose another part of the same throw (p). The projector is black then, and his own text
 says what the class has already seen: a part that is chosen after the distance was read is not the same as one before.
 
@@ -37,9 +40,10 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from livewall.replay import board, draw, flight, gravity, playback
+from livewall.replay import board, draw, flight, gravity, pendulum, playback
 from livewall.replay.board import board as picture
 from livewall.replay.flight import G, Flight
+from livewall.replay.pendulum import Swing
 from livewall.replay.timeline import NotEnough, Trial
 
 TITLE, QUESTION = "Đoán đỉnh quỹ đạo", "Ở đỉnh, bóng có dừng lại không?"
@@ -60,19 +64,20 @@ class State:
     capture: bool                                 # throws are recorded here; else the log was there before the guess
     origin: str                                   # draw.origin: what the class must know about the data
     phase: str = "guess"                          # -> "frozen" -> "choose" -> "show", or "failed"; "quit"
-    target: tuple[float, float] | None = None     # the guess, wall metres
+    target: tuple[float, float] | str | None = None  # the guess: wall metres, or one of pendulum.PLACES
     kept: str | None = None                       # name of the file with the frozen guess
     seal: dict | None = None                      # evidence.describe of it when it was written
     trial: Trial | None = None
     no: NotEnough | None = None                   # "failed": why
     unfit: tuple[str, str] | None = None          # why this log gets no score at all: (for the operator, for the class)
-    parts: tuple = ()                             # flight.propose
+    parts: tuple = ()                             # flight.propose, or that of the preset
     at: int = 0                                   # which of them
-    flight: Flight | None = None                  # the chosen part
+    flight: Flight | Swing | None = None          # the chosen part
     play: playback.Playback | None = None
     step: str = "up"                              # "show": "up", "asked", "told", "down"; "model"
     model: gravity.Model | None = None            # "model": what is shown, None: not possible, `no` says why
     from_top: bool = True                         # where it begins; else with the throw
+    preset: str = ""                              # "pendulum": the other question
     speed: float = 0.25
     dark: bool = False
     seen: int = 0                                 # SEEN: what of this throw the class has seen at most
@@ -86,14 +91,16 @@ def loaded(s: State, trial: Trial | None, no: NotEnough | None = None, unfit=Non
     """The log of the throw, or why there is none."""
     if trial is None:
         return replace(s, phase="failed", trial=None, no=no)
-    parts = flight.propose(trial) or (max(trial.runs, key=lambda r: r[1] - r[0]),)
+    parts = (pendulum if s.preset else flight).propose(trial) or (max(trial.runs, key=lambda r: r[1] - r[0]),)
     s = replace(s, phase="choose", trial=trial, no=None, unfit=unfit, parts=parts, at=0)
     return _part(s, parts[0])
 
 
 def click(s: State, xy_m) -> State:
     """xy_m: board.clicked."""
-    return replace(s, target=tuple(xy_m)) if s.phase == "guess" and xy_m else s
+    if s.phase != "guess" or not xy_m:
+        return s
+    return replace(s, target=pendulum.place_of(s.rect, xy_m) if s.preset else tuple(xy_m))
 
 
 def press(s: State, key: str, now: float) -> State:
@@ -103,7 +110,7 @@ def press(s: State, key: str, now: float) -> State:
     if key == "b":
         return replace(s, dark=not s.dark)
     if key == "c" and s.capture and s.phase in ("choose", "show", "failed"):
-        return replace(begin(s.rect, True, s.origin, s.speed), dark=s.dark)
+        return replace(begin(s.rect, True, s.origin, s.speed), dark=s.dark, preset=s.preset)
     if s.phase == "guess" and key in ENTER and s.target:
         return replace(s, phase="frozen")
     if s.phase == "failed" and key == "a" and s.capture:
@@ -129,7 +136,9 @@ def _choose(s: State, key: str, now: float) -> State:
 
 
 def _part(s: State, part) -> State:
-    f = flight.examine(s.trial, *part)
+    f = (pendulum if s.preset else flight).examine(s.trial, *part)
+    if s.preset:
+        return replace(s, flight=replace(f, places=(), why=s.unfit[0], vi=s.unfit[1]) if s.unfit else f)
     if f.top is not None and not board.shows(s.rect, s.trial.xy[f.top]):
         f = replace(f, top=None, why="the highest point is outside the diagram, where no guess can be", vi=OUTSIDE)
     if s.unfit:
@@ -138,9 +147,14 @@ def _part(s: State, part) -> State:
 
 
 def _ends(s: State) -> tuple[float, float]:
-    """The first piece to play: up to the top, or all of it."""
+    """The first piece to play: up to the top of a throw, or all of the part."""
     f = s.flight
-    return float(s.trial.t[f.first]), float(s.trial.t[f.stop - 1 if f.top is None else f.top])
+    return float(s.trial.t[f.first]), float(s.trial.t[f.stop - 1 if f.top is None or s.preset else f.top])
+
+
+def _over(s: State, now: float) -> bool:
+    """Everything was shown: the next key plays it again."""
+    return s.step == ("told" if s.preset and s.flight.top is not None else "down") and s.play.ended(now)
 
 
 def _show(s: State, key: str, now: float) -> State:
@@ -151,9 +165,9 @@ def _show(s: State, key: str, now: float) -> State:
         return replace(s, speed=1 / int(key), play=s.play.at_speed(1 / int(key), now))
     if key == "r" and s.step == "model":
         return replace(s, play=s.play.restart(now, playing=False))
-    if key == "r" or key == " " and s.step == "down" and s.play.ended(now):
+    if key == "r" or key == " " and _over(s, now):
         return replace(s, step="up", play=s.play.until(_ends(s)[1], now).restart(now, playing=key == " "))
-    if key == "g" and (s.step == "model" or s.step == "down" and s.play.ended(now)):
+    if key == "g" and not s.preset and (s.step == "model" or s.step == "down" and s.play.ended(now)):
         gs = [g for _, g in gravity.WEAKER]
         i = gs.index(s.model.g) + 1 if s.model else 0 if s.step == "down" else len(gs)
         if i < len(gs):
@@ -210,8 +224,10 @@ def words(s: State, now: float) -> tuple[str, ...]:
         what = f"{next(name for name, g in gravity.WEAKER if g == s.model.g)}, {s.model.g} m/s²".replace(".", ",")
         waits = s.play.at(now) <= s.model.t0                  # no curve yet
         return (WEAKER, f"Trọng lực {what}") if waits else (f"Mô phỏng: trọng lực {what}", ASSUMED)
+    if s.preset and s.step == "told":
+        return pendulum.result(s.trial, s.flight)
     if s.step == "asked":
-        return (QUESTION,)
+        return (pendulum.QUESTION if s.preset else QUESTION,)
     if s.step == "told":
         v = velocity(s)
         return (NO_SPEED,) if v is None else (f"Vận tốc ngang: {_speed(v[0])}", f"Vận tốc thẳng đứng: {_speed(v[1])}")
@@ -220,7 +236,8 @@ def words(s: State, now: float) -> tuple[str, ...]:
             return draw.NOT_ENOUGH, s.flight.vi
         off = np.linalg.norm(np.subtract(s.target, s.trial.xy[s.flight.top]))
         return board.HIGHEST, f"cách điểm đoán {100 * off:.0f} cm (±{math.ceil(100 * s.flight.spread_m)} cm)"
-    return (draw.LOST if s.play.running(now) and s.trial.at(s.play.at(now)).row is None else TITLE,)
+    lost = s.play.running(now) and s.trial.at(s.play.at(now)).row is None
+    return (draw.LOST if lost else pendulum.TITLE if s.preset else TITLE,)
 
 
 def _speed(v: float) -> str:
@@ -236,23 +253,31 @@ def wall(s: State, now: float, size=draw.SIZE) -> np.ndarray:
 
 def desk(s: State, now: float, size=draw.SIZE) -> np.ndarray:
     """What the operator sees above his text."""
-    common = {"target": s.target, "later": not s.capture, "origin": s.origin, "size": size}
+    common = {"target": s.target, "guessed": board.GUESSED if s.capture else board.LATER, "origin": s.origin,
+              "size": size}
+    rect, t = s.rect, s.play.at(now) if s.play else 0.0
+    if s.preset and s.phase == "show":                        # large, and at the question no ring on the dots
+        rect, t = pendulum.near(s.trial, s.flight), t if s.step == "up" else s.trial.end_s + 1
+    if s.preset and s.target:
+        common |= {"target": pendulum.position(rect, s.target, s.trial, s.flight),
+                   "guessed": pendulum.guessed(s.target, s.capture)}
     if s.dark:
         return draw.black(size)
     if s.phase == "failed":
         return draw.refusal(s.no.vi, size)
     if s.phase == "choose":
         return picture(s.rect, trial=s.trial, part=(s.flight.first, s.flight.stop), whole=True,
-                       top=None if s.flight.top is None else s.flight, **common)
+                       top=None if s.flight.top is None or s.preset else s.flight, **common)
     if s.phase != "show":
-        return picture(s.rect, lines=(ASK,), **common)
+        return picture(s.rect, lines=(pendulum.TITLE,) if s.preset else (ASK,),
+                       places=pendulum.PLACES.values() if s.preset else (), **common)
     if s.model:
         return picture(s.rect, trial=s.trial, part=(s.flight.first, s.flight.stop), t=s.play.at(now),
                        lines=words(s, now), model=s.model, origin=s.origin, size=size)
-    told = velocity(s) if s.step == "told" else None
-    return picture(s.rect, trial=s.trial, part=(s.flight.first, s.flight.stop), t=s.play.at(now), lines=words(s, now),
-                   top=s.flight if s.step != "up" and s.flight.top is not None else None, arrows=told or (0.0, 0.0),
-                   reach=s.step == "down" and s.play.ended(now), **common)
+    told = velocity(s) if s.step == "told" and not s.preset else None
+    return picture(rect, trial=s.trial, part=(s.flight.first, s.flight.stop), t=t, lines=words(s, now),
+                   top=s.flight if s.step != "up" and s.flight.top is not None and not s.preset else None,
+                   arrows=told or (0.0, 0.0), reach=s.step == "down" and s.play.ended(now), **common)
 
 
 def help_lines(s: State, now: float) -> tuple[str, str, str]:
@@ -271,6 +296,8 @@ def help_lines(s: State, now: float) -> tuple[str, str, str]:
         mind = [f"THE CLASS HAS SEEN {SEEN[s.seen].upper()} of this throw"] if s.seen else []
         if f.top is None:
             mind.append(f"NO SCORE: {f.why}")
+        elif s.preset:
+            found += "   |   one clean swing"
         else:
             x, y = s.trial.xy[f.top]
             found += f"   |   free flight, highest measured point at {x:.2f} m, {y:.2f} m"
@@ -283,16 +310,19 @@ def help_lines(s: State, now: float) -> tuple[str, str, str]:
         p, begins = s.play, float(s.trial.t[s.flight.first])
         if s.step == "model" and not s.model:
             return f"no model: {s.no}" + dark, "g back to the throw" + end, ""
-        going = {"asked": "the question: space for the velocity", "told": "space lets it fall"}.get(
-            s.step, "playing" if p.running(now) else "at the end: space plays it again" if p.ended(now) else "paused")
+        going = "playing" if p.running(now) else "at the end: space plays it again" if p.ended(now) else "paused"
+        if s.step == "asked" or s.step == "told" and not s.preset:
+            going = "the question: space for the velocity" if s.step == "asked" else "space lets it fall"
         return (f"{p.at(now) - begins:.2f} s   |   speed {p.speed:g}   |   {going}   |   calibration {s.trial.link}"
                 + "   |   ± is only the noise and the time between two pictures" * (words(s, now)[0] == board.HIGHEST)
+                + "   |   a speed may be wrong by 0.2 m/s" * bool(s.preset and s.step == "told" and s.flight.top)
                 + (f"   |   CALCULATED: {s.model.g} m/s^2 from {s.model.t0 - begins:.2f} s on" if s.model else "")
                 + dark,
                 "space play/pause/next   1 full speed   4 quarter speed   r from the start   p another part" + (
                     "   g next gravity   t other beginning" if s.model else
-                    "   g weaker gravity" if s.step == "down" and p.ended(now) else "") + end, "")
-    where = "click where the top will be" if s.target is None else f"{s.target[0]:.2f} m, {s.target[1]:.2f} m"
+                    "   g weaker gravity" if s.step == "down" and p.ended(now) and not s.preset else "") + end, "")
+    where = ("click left, middle or right" if s.preset else "click where the top will be") if s.target is None else \
+        s.target if s.preset else f"{s.target[0]:.2f} m, {s.target[1]:.2f} m"
     return (("The guess" if s.capture else "A guess after the throw") + f": {where}" + dark,
             "click again to move it   Enter keeps it" + (", then the camera starts" if s.capture else "") + end, "")
 
