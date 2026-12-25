@@ -225,6 +225,9 @@ def test_time_dots_are_measured_samples_and_gaps_have_none():
         assert step == (0.1 if fps in (30, 40) or fps >= 50 else 0.2), fps
         dots = trial.t[list(rows)]
         assert abs(dots - step * np.arange(len(dots))).max() <= 0.101 * step and len(dots) >= 0.8 / step
+        for stop in range(12, len(trial.t)):                           # also in a part, up to its last dot
+            dots = trial.t[list(flight.time_dots(trial, 0, stop)[1])]
+            assert abs(dots - step * np.arange(len(dots))).max() <= 0.101 * step, (fps, stop)
     late = np.random.default_rng(1).uniform(0, 0.012, 26)              # the times of a busy computer
     trial = _trial(np.arange(26) / 30 + late, _throw(30)[1])
     assert len(flight.time_dots(trial, 0, 26)[1]) == 9

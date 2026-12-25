@@ -198,7 +198,7 @@ def time_dots(trial: Trial, first: int, stop: int) -> tuple[float, tuple[int, ..
     frame_s = _step(trial, rows, np.mean)                             # the median of uneven steps is not the rate
     n = 0.1 / frame_s
     step = 0.1 if abs(n - round(n)) < 0.05 or n >= 4.95 else 0.2
-    due = np.arange(trial.t[first], trial.t[stop - 1] + step / 2, step)
+    due = np.arange(trial.t[first], trial.t[stop - 1] + frame_s / 2, step)
     near = rows[abs(trial.t[rows][None] - due[:, None]).argmin(axis=1)]
     unbroken = np.any([(trial.t[a] <= due) & (due <= trial.t[b - 1]) for a, b in trial.runs], axis=0)
     return step, tuple(near[unbroken | (abs(trial.t[near] - due) <= frame_s / 2)].tolist())

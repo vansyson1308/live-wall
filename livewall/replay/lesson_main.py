@@ -157,8 +157,8 @@ class Throws:
             args += [] if v is None else [flag, str(v)]
         args += [f"--display-pos={self.a.display_pos[0]},{self.a.display_pos[1]}"] if self.a.display_pos else []
         self.visit.started = evidence.utc()
-        print(f"\nthe camera starts. {'Let it swing' if s.preset else 'Throw'} when the ring is on the ball; "
-              "q ends the recording")
+        print(f"\nthe camera starts. {'Let it swing three times or more' if s.preset else 'Throw'} when "
+              "the ring is on the ball; q ends the recording")
         if hardware.app_main(build_parser().parse_args(args), self.visit) == 130:
             raise KeyboardInterrupt
         if not log.is_file():                                 # no camera, for example: the guess is still a guess

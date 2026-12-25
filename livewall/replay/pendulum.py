@@ -19,18 +19,22 @@ from livewall.replay.timeline import Trial, too_slow
 TITLE, QUESTION = "Con lắc nhanh nhất ở đâu?", "Chấm thưa nhất ở đâu?"
 PLACES = {"left": "Trái", "middle": "Giữa", "right": "Phải"}
 IN = "bên trái", "giữa", "bên phải"
-NO_SWING, SMALL = "Không giống một lượt vung trọn của con lắc", "Con lắc vung quá nhẹ"
+NO_SWING = "Không giống một lượt vung trọn của con lắc"
+SMALL, WIDE = "Con lắc vung quá nhẹ", "Con lắc vung quá rộng"
 SAME = "Chênh lệch nhỏ hơn sai số đo"
-VI = NO_SWING, SMALL, SAME
+VI = NO_SWING, SMALL, WIDE, SAME
 # The limits come from simulated swings: 0.5 to 1.6 m, 10 to 40 degrees, 30 and 60 pictures/s, noise 2 to 4 mm.
 TURN_M = 0.05                # x must come back this far: then it was a turning point, and no noise
 MIN_ROWS, MIN_DOTS = 12, 5   # four dots have only three distances to compare
+NEAR_S = 0.2                 # the turning point is looked for in the measurements this near to it
 EDGE_S = 0.1                 # from an end of the part to the turning point: one time dot
 OFF_M = 0.010                # 95 % of the swings are less than 7.5 mm off; half circles and hands mostly more than 10
 RISE_M = 0.015               # below it the noise is a tenth of the height of the ends, and says nothing about a hand
 RISE = 0.87, 1.15            # height of the ends / that of a pendulum: 0.86 to 1.08 for 98 % of swings along the wall;
 #                              1.3 with a plane turned by 30 degrees, 1.9 by 45. 20 degrees make a speed 6 % too small
-STILL = 0.2                  # m/s; the error of the speed at the ends is below 0.18 for 99 %
+WIDE_DEG = 40, 75            # so wide a swing is no cosine any more; 45 to 80 degrees look like this. Half a circle: 90
+STILL, STILL_S = 0.2, 0.05   # m/s, s: 99 % of the speeds measured at a turning point are below STILL up to 25 degrees,
+#                              and below STILL_S times the acceleration there in wider swings
 CLOSE = 0.3                  # m/s; the error in the middle is below 0.21 for 95 %, below 0.28 for 99 %
 
 
@@ -48,21 +52,38 @@ class Swing:
         return self.places[1] if self.places else None
 
 
+def _turn(trial: Trial, row: int) -> int | None:
+    """The measurement at the turning point near this row: at the vertex of a parabola through x there. None if there is
+    none among the measurements of this run. (The ends of the best cosine lie up to 0.07 s inside a wide swing.)"""
+    a, b = next(r for r in trial.runs if r[0] <= row < r[1])
+    been = set()
+    while row not in been:                                            # again round the better place, until it stays
+        been.add(row)
+        t = trial.t[a:b] - trial.t[row]
+        near = np.flatnonzero(abs(t) <= NEAR_S)
+        if len(near) < MIN_DOTS:
+            return None
+        bend, slope, _ = np.polyfit(t[near], trial.xy[a + near, 0], 2)
+        off = -slope / (2 * bend) if bend else math.inf
+        i = near[abs(t[near] - off).argmin()]
+        row, beside = a + int(i), abs(t[i] - off)
+    return row if beside <= trial.frame_s else None
+
+
 def _fit(t, xy):
-    """The half period that fits best, with x a cosine in time and y one of twice the frequency: (its turning points,
-    how far its ends are above its middle, how far they are in a pendulum of this width and time, RMS). In metres."""
+    """The half period that fits best, with x a cosine in time and y one of twice the frequency: (how far its ends are
+    above its middle, how far they are in a pendulum of this width and time, RMS, half its width). In metres."""
     mid, fits = (t[0] + t[-1]) / 2, []
     for w in np.pi / (t[-1] - t[0]) * np.linspace(0.8, 1.25, 46):
         A = np.c_[np.ones_like(t), np.cos(w * (t - mid)), np.sin(w * (t - mid))]
         c = np.linalg.lstsq(A, xy[:, 0], rcond=None)[0]
         fits.append((((xy[:, 0] - A @ c) ** 2).sum(), w, c))
     rss, w, (_, p, q) = min(fits, key=lambda f: f[0])
-    turns = mid + (math.atan2(q, p) + np.pi * np.arange(-2, 3)) / w
-    begins = float(turns[abs(turns - t[0]).argmin()])
-    A = np.c_[np.ones_like(t), np.cos(w * (t - begins)), np.cos(2 * w * (t - begins))]
+    phase = w * (t - mid) - math.atan2(q, p)
+    A = np.c_[np.ones_like(t), np.cos(phase), np.cos(2 * phase)]
     d = np.linalg.lstsq(A, xy[:, 1], rcond=None)[0]
     off = math.sqrt((rss + ((xy[:, 1] - A @ d) ** 2).sum()) / (2 * len(t) - 7))
-    return (begins, begins + math.pi / w), 2 * d[2], w * w * (p * p + q * q) / (2 * G), off
+    return 2 * d[2], w * w * (p * p + q * q) / (2 * G), off, math.hypot(p, q)
 
 
 def place_of(rect, xy_m) -> str:
@@ -89,24 +110,23 @@ def guessed(place: str, before: bool) -> str:
 
 
 def propose(trial: Trial) -> tuple[tuple[int, int], ...]:
-    """Unbroken parts from one turning point to the next: the clean swings first, and the widest of them. The others stay
-    in the list, and `examine` says why they are none."""
-    found = []
-    for a, b in trial.runs:
-        x, ends, way = trial.xy[a:b, 0], [0], 0.0
-        for i in range(1, b - a):
-            if (x[i] - x[ends[-1]]) * way > 0:
-                ends[-1] = i
-            elif abs(x[i] - x[ends[-1]]) > TURN_M:
-                way = math.copysign(1, x[i] - x[ends[-1]])
-                ends.append(i)
-        for i, j in zip(ends[1:-1], ends[2:-1]):              # the first and the last of them may be no turning point
-            if j - i + 1 >= MIN_ROWS:
-                turns = _fit(trial.t[a + i:a + j + 1], trial.xy[a + i:a + j + 1])[0]
-                i, j = (int(abs(trial.t[a:b] - u).argmin()) for u in turns)
-                found.append((a + i, a + j + 1))
-    return tuple(sorted(found, key=lambda p: (examine(trial, *p).why is not None,
-                                              -abs(np.subtract(*trial.xy[[p[0], p[1] - 1], 0])))))
+    """Parts from one turning point to the next: the clean swings first, of them those with all three speeds, and then
+    the widest. The others stay in the list, also those with a hole, and `examine` says why they are none."""
+    seen = np.flatnonzero(~np.isnan(trial.xy[:, 0]))
+    x, ends, way = trial.xy[:, 0], [seen[0]], 0.0
+    for i in seen[1:]:
+        if (x[i] - x[ends[-1]]) * way > 0:
+            ends[-1] = i
+        elif abs(x[i] - x[ends[-1]]) > TURN_M:
+            way = math.copysign(1, x[i] - x[ends[-1]])
+            ends.append(i)
+    turns = [int(e if (at := _turn(trial, e)) is None else at) for e in ends[1:-1]]     # the outer two may be none
+    found = [(i, j + 1) for i, j in zip(turns, turns[1:]) if i < j]
+
+    def order(part):
+        s = examine(trial, *part)
+        return s.why is not None, len(silent(trial, s)), -abs(x[part[0]] - x[part[1] - 1])
+    return tuple(sorted(found, key=order))
 
 
 def examine(trial: Trial, first: int, stop: int) -> Swing:
@@ -120,9 +140,13 @@ def examine(trial: Trial, first: int, stop: int) -> Swing:
         return no(str(slow), slow.vi)
     if len(t) < MIN_ROWS or len(time_dots(trial, first, stop)[1]) < MIN_DOTS:
         return no(f"too few: {len(t)} measurements, at least {MIN_ROWS} and {MIN_DOTS} time dots are needed", SHORT)
-    turns, rise, due, off = _fit(t, xy)
-    if max(abs(turns[0] - t[0]), abs(turns[1] - t[-1])) > EDGE_S:
+    turns = [_turn(trial, row) for row in (first, stop - 1)]
+    if None in turns or max(abs(trial.t[turns] - t[[0, -1]])) > EDGE_S:
         return no("it is not from one turning point to the next", NO_SWING)
+    rise, due, off, half = _fit(t, xy)
+    degrees = 2 * math.degrees(math.atan2(rise, half))
+    if off > OFF_M and RISE[0] <= rise / due <= RISE[1] and WIDE_DEG[0] < degrees < WIDE_DEG[1]:
+        return no("it swings too wide: let it go lower, below 45 degrees", WIDE)
     if off > OFF_M:
         return no(f"the measurements are {1000 * off:.0f} mm off a swing, more than {1000 * OFF_M:.0f}", NO_SWING)
     if due < RISE_M:
@@ -130,14 +154,22 @@ def examine(trial: Trial, first: int, stop: int) -> Swing:
     if not RISE[0] <= rise / due <= RISE[1]:
         return no(f"the ends are {1000 * rise:.0f} mm above the middle, {1000 * due:.0f} in a pendulum along the wall: "
                   "moved by a hand, or towards the camera?", NO_SWING)
-    middle = first + int(abs(xy[:, 0] - (xy[0, 0] + xy[-1, 0]) / 2).argmin())
-    return Swing(first, stop, None, None, tuple(sorted((first, middle, stop - 1), key=lambda r: trial.xy[r, 0])))
+    middle = first + int(abs(xy[:, 0] - trial.xy[turns, 0].mean()).argmin())
+    return Swing(first, stop, None, None, tuple(sorted((*turns, middle), key=lambda r: trial.xy[r, 0])))
+
+
+def silent(trial: Trial, s: Swing) -> tuple[str, ...]:
+    """The places of a clean swing at which no speed is known: with one of them the class gets no answer."""
+    return tuple(place for place, row in zip(PLACES, s.places) if trial.v_why[row])
 
 
 def result(trial: Trial, s: Swing) -> tuple[str, str]:
     """For the class, from the speeds that LiveKinematics has for the three places."""
     v = [None if trial.v_why[r] else float(np.hypot(*trial.v[r])) for r in s.places]
-    said = ", ".join(f"{name} " + ("chưa rõ" if u is None else "gần 0" if u < STILL else
+    left, _, right = s.places
+    pull = (trial.xy[right, 0] - trial.xy[left, 0]) / 2 * (math.pi / (trial.t[right] - trial.t[left])) ** 2      # m/s^2
+    still = max(STILL, STILL_S * abs(pull))
+    said = ", ".join(f"{name} " + ("chưa rõ" if u is None else "gần 0" if u < still else
                                    f"{u:.1f} m/s".replace(".", ",")) for name, u in zip(PLACES.values(), v))
     if None in v:
         return draw.NOT_ENOUGH, said

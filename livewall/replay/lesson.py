@@ -297,7 +297,9 @@ def help_lines(s: State, now: float) -> tuple[str, str, str]:
         if f.top is None:
             mind.append(f"NO SCORE: {f.why}")
         elif s.preset:
-            found += "   |   one clean swing"
+            found += "   |   one clean swing. Was it really a ball on a string? A hand can pass for one"
+            if none := pendulum.silent(s.trial, f):
+                mind.append(f"NO ANSWER: no speed is known at the {' and the '.join(none)}. Take another part")
         else:
             x, y = s.trial.xy[f.top]
             found += f"   |   free flight, highest measured point at {x:.2f} m, {y:.2f} m"
@@ -324,7 +326,8 @@ def help_lines(s: State, now: float) -> tuple[str, str, str]:
     where = ("click left, middle or right" if s.preset else "click where the top will be") if s.target is None else \
         s.target if s.preset else f"{s.target[0]:.2f} m, {s.target[1]:.2f} m"
     return (("The guess" if s.capture else "A guess after the throw") + f": {where}" + dark,
-            "click again to move it   Enter keeps it" + (", then the camera starts" if s.capture else "") + end, "")
+            "click again to move it   Enter keeps it" + (", then the camera starts" if s.capture else "") + end,
+            "the ball must swing at least three times" if s.preset and s.capture else "")
 
 
 def view(s: State, now: float):

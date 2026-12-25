@@ -53,19 +53,19 @@ def _whys(trial):
     return found
 
 
-@pytest.mark.parametrize("fps", [30, 60])
-@pytest.mark.parametrize("length, degrees", [(0.6, 20), (1.0, 12), (1.0, 40), (1.5, 25)])
-def test_a_clean_swing_is_found_between_its_turning_points_and_is_fastest_in_the_middle(fps, length, degrees):
-    trial, speed = _swing(fps, length, degrees)
+@pytest.mark.parametrize("fps, seed", [(30, 0), (60, 1), (60, 2)])
+@pytest.mark.parametrize("length, degrees", [(0.6, 20), (1.0, 12), (1.5, 25), (1.0, 25), (1.0, 35), (1.0, 40), (1.0, 45)])
+def test_a_clean_swing_is_found_between_its_turning_points_and_is_fastest_in_the_middle(fps, seed, length, degrees):
+    trial, speed = _swing(fps, length, degrees, seed=seed)
     for s in _whys(trial):
         assert s.why is None
         left, middle, right = s.places
         assert {left, right} == {s.first, s.stop - 1} and trial.xy[left, 0] < trial.xy[middle, 0] < trial.xy[right, 0]
-        assert speed[[left, right]].max() < 0.2 * speed[middle] and speed[middle] > 0.95 * speed[s.first:s.stop].max()
+        assert speed[[left, right]].max() < 0.15 and speed[middle] > 0.95 * speed[s.first:s.stop].max()
         assert abs(np.hypot(*trial.v[middle]) - speed[middle]) < 0.25
         first, said = pendulum.result(trial, s)
         assert first == "Đo được: nhanh nhất ở giữa"
-        assert said.startswith("Trái ") and ", Giữa " in said and ", Phải " in said
+        assert said.startswith("Trái gần 0, Giữa ") and said.endswith(" m/s, Phải gần 0")
         # and that is also what the dots say: they are farthest apart round the middle
         apart = np.linalg.norm(np.diff(trial.xy[list(time_dots(trial, s.first, s.stop)[1])], axis=0), axis=1)
         assert 0 < apart.argmax() < len(apart) - 1 and apart.max() > 1.5 * max(apart[0], apart[-1])
@@ -83,7 +83,8 @@ def _sin(size, hz, late=0.0):
     (_swing(turned=45)[0], "towards the camera", pendulum.NO_SWING),
     (_swing(turned=-60)[0], "towards the camera", pendulum.NO_SWING),
     (_swing(degrees=6)[0], "so small", pendulum.SMALL),
-    (_swing(fps=30, length=0.1, degrees=50)[0], "too few", "Đoạn này quá ngắn")])
+    (_swing(fps=30, length=0.1, degrees=50)[0], "too few", "Đoạn này quá ngắn"),
+    (_swing(length=0.12, degrees=40)[0], "too few", "Đoạn này quá ngắn")])                                  # 4 dots
 def test_what_is_no_clean_swing_along_the_wall_gets_no_answer(trial, why, vi):
     """A circle, a wave, an arc drawn too slowly for a pendulum, a triangle, two swings towards the camera, ..."""
     for s in _whys(trial):
@@ -97,11 +98,24 @@ def test_the_clean_swings_come_first_and_the_others_say_why():
     assert {s.vi for s in slow} == {"Máy chỉ kịp 20 hình mỗi giây, cần ít nhất 25"}
 
 
-def test_a_swing_with_a_hole_is_not_joined_and_half_a_swing_is_none():
+def test_the_widest_of_the_clean_swings_comes_first():
+    trial, _ = _swing(degrees=15, damping=-0.2)                                      # each one wider than the one before
+    parts = pendulum.propose(trial)
+    assert len(parts) == 2 and list(parts) == sorted(parts, reverse=True) and _whys(trial)[0].why is None
+    first, *others = _whys(_swing(length=1.5, degrees=50, seed=1)[0])                # but not one that is too wide
+    assert first.why is None and first.first > others[0].first and others[0].vi == pendulum.WIDE
+
+
+def test_a_swing_with_a_hole_is_offered_with_that_reason_and_half_a_swing_is_none():
     t = np.arange(240) / 60
     trial, _ = _swing(seen=(t < 1.4) | (t > 1.5))                                    # turning points near 1, 2 and 3 s
-    assert all(b <= 84 or a >= 91 for a, b in pendulum.propose(trial))
-    assert pendulum.examine(trial, 61, 120).vi == "Có đoạn không đo được bóng"
+    good, hole = _whys(trial)
+    assert good.why is None and good.first > 91 and hole.first < 84 < 91 < hole.stop
+    assert (hole.why, hole.vi) == ("the ball was not measured in every picture of this part", "Có đoạn không đo được bóng")
+    for s in _whys(_swing(seen=np.arange(240) % 40 != 20)[0]):                       # single pictures: not "no swing"
+        assert s.vi == "Có đoạn không đo được bóng"
+    turned, _ = _swing(seen=(t < 1.93) | (t > 2.2))                                  # it was not seen turning round there
+    assert all(s.why for s in _whys(turned))
     whole, _ = _swing()
     first, stop = pendulum.propose(whole)[0]
     assert pendulum.examine(whole, first, stop).why is None
@@ -109,9 +123,23 @@ def test_a_swing_with_a_hole_is_not_joined_and_half_a_swing_is_none():
     assert "turning point" in pendulum.examine(whole, first - 20, stop).why
 
 
+@pytest.mark.parametrize("degrees", [60, 70])
+def test_a_swing_that_is_too_wide_is_called_that(degrees):
+    first = _whys(_swing(degrees=degrees)[0])[0]
+    assert first.vi == "Con lắc vung quá rộng" and "let it go lower" in first.why
+
+
+def test_the_dots_of_a_part_are_at_equal_times_up_to_its_end():
+    trial, _ = _swing(30, 0.6, 20)                                                   # 0.78 s: no dot at 0.8 s
+    first, stop = pendulum.propose(trial)[0]
+    dots = trial.t[list(time_dots(trial, first, stop)[1])]
+    assert len(dots) == 8 and dots - dots[0] == pytest.approx(0.1 * np.arange(8)) and trial.t[stop - 1] - dots[-1] > 0.05
+
+
 def test_a_speed_is_only_said_where_there_is_one_and_a_small_difference_is_no_answer():
-    def said(*v, why=(None,) * 3):
-        trial = SimpleNamespace(v=np.c_[v, (0, 0, 0)], v_why=why)
+    def said(*v, why=(None,) * 3, wide=0.3):
+        """wide: metres from the middle to an end, in one second from end to end"""
+        trial = SimpleNamespace(v=np.c_[v, (0, 0, 0)], v_why=why, t=np.array([0, 0.5, 1]), xy=np.c_[(-wide, 0, wide), (0, 0, 0)])
         return pendulum.result(trial, pendulum.Swing(0, 3, None, None, (0, 1, 2)))
     assert said(0.05, -1.94, 0.1) == ("Đo được: nhanh nhất ở giữa", "Trái gần 0, Giữa 1,9 m/s, Phải gần 0")
     assert said(1.3, 0.6, 0.1)[0] == "Đo được: nhanh nhất ở bên trái"                # measured, not assumed
@@ -120,6 +148,7 @@ def test_a_speed_is_only_said_where_there_is_one_and_a_small_difference_is_no_an
     for v in (np.nan, 9.0):
         assert said(v, 1.94, 0.1, why=("short", None, None)) == \
             ("Chưa đủ dữ liệu", "Trái chưa rõ, Giữa 1,9 m/s, Phải gần 0")
+    assert "Trái 0,2 m/s" in said(0.21, 1.94, 0.1)[1] and "Trái gần 0" in said(0.21, 2.9, 0.1, wide=0.6)[1]
 
 
 # ---------------------------------------------------------------- the lesson
@@ -134,20 +163,59 @@ def test_the_guess_is_one_of_three_places():
     for x, place in ((0.1, "left"), (0.99, "left"), (1.01, "middle"), (2.9, "right"), (-0.2, "left"), (3.2, "right")):
         s = lesson.click(s, (x, 0.5))
         assert s.target == place and not lesson.wall(s, 0).any()
+    assert "at least three times" in lesson.help_lines(s, 0)[2] and not lesson.help_lines(_begin(trial, False), 0)[2]
     assert lesson.click(lesson.press(s, "\r", 0), (0.1, 0.5)).target == "right"      # frozen
+
+
+def _written(s, now):
+    """All words of the operator's picture."""
+    words, put = [], glyphs.put
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(glyphs, "put", lambda img, text, *a: words.append(text) or put(img, text, *a))
+        lesson.desk(s, now)
+    return words
+
+
+@pytest.mark.parametrize("capture, words, other", [(True, "Dự đoán: trái", "Đoán sau khi đo: trái"),
+                                                   (False, "Đoán sau khi đo: trái", "Dự đoán: trái")])
+def test_a_guess_that_was_made_after_the_recording_is_called_that_in_every_picture(capture, words, other):
+    trial, _ = _swing()
+    s = lesson.click(_begin(trial, capture), (0.1, 0.5))
+    assert {"Trái", "Giữa", "Phải", words} <= set(_written(s, 0))
+    s = lesson.loaded(lesson.press(s, "\r", 0), trial)
+    s, now, seen = lesson.press(lesson.press(s, "\r", 0), " ", 0), 0.0, [_written(s, 0)]
+    for step in ("up", "asked", "told"):
+        assert s.step == step
+        seen.append(_written(s, now))
+        s, now = _play(s, now, 20) if step == "up" else (lesson.press(s, " ", now), now)
+    assert all(words in w and other not in w for w in seen)
+
+
+def test_a_clean_swing_without_a_speed_at_one_place_comes_later_and_the_operator_is_told():
+    trial, _ = _swing()
+    best = pendulum.examine(trial, *pendulum.propose(trial)[0])
+    why = tuple("short" if row == best.places[0] else w for row, w in enumerate(trial.v_why))
+    trial = lesson.replace(trial, v_why=why)
+    s = lesson.loaded(_begin(trial), trial)
+    assert (s.flight.first, s.flight.stop) != (best.first, best.stop) and not lesson.help_lines(s, 0)[2]
+    s = lesson.replace(s, flight=best)
+    assert "NO ANSWER: no speed is known at the left" in lesson.help_lines(s, 0)[2]
+    assert pendulum.result(trial, best)[0] == "Chưa đủ dữ liệu"
 
 
 def test_the_order_of_the_question():
     trial, _ = _swing()
     s = lesson.loaded(lesson.press(lesson.click(_begin(trial), (0.1, 0.5)), "\r", 0), trial)
     assert s.phase == "choose" and not lesson.wall(s, 0).any()
-    assert "one clean swing" in lesson.help_lines(s, 0)[0]
+    assert "one clean swing. Was it really a ball on a string?" in lesson.help_lines(s, 0)[0]
     s = lesson.press(s, "\r", 0)
     assert lesson.words(s, 0) == (pendulum.TITLE,)
     s, now = _play(lesson.press(s, " ", 0), 0, 20)
     dots, asked = time_dots(trial, s.flight.first, s.flight.stop)[1], lesson.wall(s, now)
     assert s.step == "asked" and lesson.words(s, now) == ("Chấm thưa nhất ở đâu?",)
+    assert s.play.at(now) == pytest.approx(trial.t[s.flight.stop - 1])               # all of it, not only to the middle
     at = np.rint(board.place(pendulum.near(trial, s.flight)).px(trial.xy[list(dots)])).astype(int)
+    assert asked[at[:, 1], at[:, 0]].any(axis=1).all()
     (u0, v0), (u1, v1) = at.min(axis=0) - 10, at.max(axis=0) + 11
     assert not _has(asked[v0:v1, u0:u1], draw.GUESS).any() and _has(asked, draw.GUESS)[:612, :852].any()
     assert not asked[v0:v1, u0 - 20:u0].any() and not asked[v0:v1, u1:u1 + 20].any()  # and no ring round the last one
@@ -193,7 +261,7 @@ def test_everything_the_class_reads_has_letters_and_fits():
 
 
 # ---------------------------------------------------------------- the command
-def test_the_whole_preset_from_the_guess_to_the_speeds(visit, sim, monkeypatch):                             # noqa: F811
+def test_the_whole_preset_from_the_guess_to_the_speeds(visit, sim, monkeypatch, capsys):                             # noqa: F811
     """A rendered pendulum in front of the simulated camera: guess, record, choose, look."""
     wall = [f.image for f in render_clip(_Nobody(), sim.cam, 60.0, CLEAN, 11)][:20]
     scene = Pendulum("swing", 2.6, px=2.0, py=2.0, length=1.0, theta0_deg=25.0)
@@ -230,7 +298,7 @@ def test_the_whole_preset_from_the_guess_to_the_speeds(visit, sim, monkeypatch):
     assert s.step == "told" and said == "Đo được: nhanh nhất ở giữa" and s.target == "left"
     v = float(np.hypot(*s.trial.v[s.flight.places[1]]))
     assert v == pytest.approx(math.sqrt(2 * 9.81 * (1 - math.cos(math.radians(25)))), rel=0.12)
-    assert f"Giữa {v:.1f} m/s".replace(".", ",") in speeds
+    assert f"Giữa {v:.1f} m/s".replace(".", ",") in speeds and "swing three times or more" in capsys.readouterr().out
 
 
 def test_the_guess_file_has_its_own_kind_and_is_checked_as_the_other_one(tmp_path):
