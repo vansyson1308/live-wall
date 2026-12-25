@@ -341,6 +341,20 @@ def test_half_a_beat_changes_only_that_and_turns_the_answer_round():
     assert [s._heights(p) for p in s.lesson["probes"]] == before                           # and the question is still there
 
 
+def test_the_beat_can_be_turned_round_on_the_page_where_the_class_searches():
+    s = explore(two_hands(), 3.0)
+    s.do("next")
+    s.do("skip")
+    s.do("act:v")
+    assert not s.scene.lesson["turned"] and "Khám phá" in s.said, "not on the first page"
+    for _ in range(3):
+        s.do("next")
+    for turned in (True, False):
+        s.do("act:v")
+        s.advance(Script([]), 0.1, 0.0)
+        assert s.scene.lesson["turned"] is turned and s.scene.lesson["page"] == 3
+
+
 def test_the_search_finds_a_still_place_and_goes_on_without_a_jump():
     s = w.Waves(1)
     s.last = {0: (A, 0.0), 1: (B, 0.0)}

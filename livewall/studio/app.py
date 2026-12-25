@@ -19,6 +19,7 @@ from livewall.studio.reach import Reach, Setup
 
 SETUP = "Vươn tay thoải mái ra bốn phía. Đưa tay sang phải mà vòng tròn đi sang trái thì bấm M"
 PANEL_S = 0.20                                                # how often the panel is drawn anew without a reason
+STUCK = "Camera cũ chưa nhả ra. Rút dây camera ra rồi cắm lại"
 QUIET, OPENING, HELD = 2.0, 8.0, 3.0                          # seconds: a camera without an answer, one that opens, one that has to let go
 
 
@@ -39,6 +40,9 @@ class Studio:
         self.buttons, self.boxes = panel.Buttons(), None
         self._view = self._drawn = None
         self._over = None                                     # the button under the pointer
+        self._opening = ""                                    # what was said when a camera was wanted
+        if windows.lost_wall:
+            session.said = getattr(windows, "why", "") or session.said
 
     def _watch(self) -> None:
         if self.source.kind == CAMERA:
@@ -64,6 +68,7 @@ class Studio:
         if self.tour:
             self.source = self.tour.source(self.source)
         self._arrive()
+        self._opened(now)
         if self.setup and not self.session.paused and self.source.reason is None:                 # not while it still opens
             self.setup.shape = self.source.shape
             self.setup.step(elapsed)
@@ -222,8 +227,16 @@ class Studio:
             self.source.reason, self.source.lost = said, False
             self.session.hub.new_source()
         self._wanted = what, self.clock(), said
-        self.session.said = said
+        self.session.said = self._opening = said
         self._arrive()
+
+    def _opened(self, now: float) -> None:
+        """What was said about a camera does not stay when it is no longer true."""
+        s = self.session
+        if s.said and s.said == self._opening and self.source.kind == CAMERA and not self._wanted and self.source.reason is None:
+            s.said = "Camera đang chạy"
+        elif self._wanted and self.source.kind != CAMERA and now - self._wanted[1] > HELD:
+            s.said = self._opening = STUCK
 
     def _arrive(self) -> None:
         """Open the camera that is wanted, once the old one has let go of it: it is never opened twice."""
@@ -280,7 +293,7 @@ class Studio:
             good, slow, silent = fresh, src.slow(), src.silent(now)
             if self._wanted:
                 if now - self._wanted[1] > HELD:
-                    trouble = "Camera cũ chưa nhả ra. Rút dây camera ra rồi cắm lại, hoặc dùng chuột"
+                    trouble = f"{STUCK}, hoặc dùng chuột"
             elif src.lost:
                 trouble = src.reason
             elif silent > (OPENING if src.reason else QUIET):

@@ -85,6 +85,26 @@ def test_what_is_written_can_be_read_from_the_last_row(key):
 
 
 @pytest.mark.parametrize("key", ORDER)
+def test_a_key_of_the_scene_begins_only_its_own_pages_again(key):
+    """Else what the key has changed is undone at once, or the words and the place of the class jump back."""
+    s = stage(key, HANDS["two"])
+    s.do("next")
+    s.do("skip")
+    for page in range(s.scene.pages):
+        assert s.state == EXPLAIN and s.page == page
+        run(s, 0.3)
+        for a in s.scene.actions:
+            text, since, begun = s.text, s.since, []
+            explain, s.scene.explain = s.scene.explain, lambda n, e=s.scene.explain: begun.append(n) or e(n)
+            s.do("act:" + a.key)
+            s.scene.explain = explain
+            assert begun == ([page] if page in a.pages else []), (page, a.key)
+            assert page in a.pages or (s.text, s.since) == (text, since), (page, a.key)
+            assert s.said and s.said != text, "every key answers"
+        s.do("next")
+
+
+@pytest.mark.parametrize("key", ORDER)
 def test_one_thing_is_changed_and_the_class_can_go_through_it_again(key):
     s = stage(key, HANDS["two"])
     for again in range(2):

@@ -11,8 +11,8 @@ says nothing about now, and is not used at all.
 A hand that is lost has not let go: its id goes to `lost`, not to `released`. One that comes back has a new id and starts
 anew, also if its source still calls it by the old one: what it does then is never joined to what it did before.
 
-The hand that put down a pinned source is not counted beside it before it has moved AWAY: two sources in one place would be
-one of twice the strength, and the other hand would have no room.
+A hand that put down a pinned source, or that comes in on top of one, is not counted beside it before it has moved AWAY: two
+sources in one place would be one of twice the strength, and the other hand would have no room.
 
 Between two answers of a camera (30 a second) a hand glides to its newest place, 20 ms behind it, so that it does not move
 in jerks on a screen with 60 pictures a second. Nothing is predicted.
@@ -40,7 +40,7 @@ class Hub:
         self.body = None
         self.refused = {"old": 0, "not valid": 0, "too late": 0}
         self._next_pin = PIN
-        self._from: dict[int, tuple[float, float]] = {}       # hands that pinned something, and where
+        self._from: dict[int, tuple[float, float]] = {}       # hands that lie on a pinned source, and where that is
         self._names: dict[int, int] = {}                      # what the source calls a hand -> its id here
         self._highest = 0
         self._pressed: set[int] = set()                       # pinches that were already told
@@ -99,6 +99,9 @@ class Hub:
             id = self._names.get(h.id)
             if id is None:                                    # new, or back after it was lost
                 self._highest = id = max(h.id, self._highest + 1)
+                on = next((p.xy for p in self.pins.values() if math.dist(p.xy, h.xy) <= AWAY), None)
+                if on:                                        # as a rule the hand that pinned it, seen again
+                    self._from[id] = on
             there[h.id] = id
         self._names = there
         named = [replace(h, id=there[h.id]) if there[h.id] != h.id else h for h in seen]

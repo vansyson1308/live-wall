@@ -92,7 +92,7 @@ Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
 | Bước | Trên tường | Giáo viên |
 |---|---|---|
 | Khám phá | Hình đáp lại bàn tay, một câu mời ngắn | Để học sinh chơi 1 phút |
-| Dự đoán | Hình đứng yên, một câu hỏi, các lựa chọn có hình tam giác, tròn, vuông | Bấm **E**. Học sinh giơ tay vào lựa chọn, hoặc giáo viên chọn hộ trên laptop |
+| Dự đoán | Hình đứng yên, một câu hỏi, các lựa chọn có hình tam giác, tròn, vuông. Nếu Studio phải đặt thêm hoặc dời một nguồn, ánh sáng đi theo trước, chừng 1,5 giây, rồi mới đứng yên | Bấm **E**. Học sinh giơ tay vào lựa chọn, hoặc giáo viên chọn hộ trên laptop. Tay đã nằm sẵn ở đó từ trước chưa tính là chọn: đưa ra ngoài rồi đưa lại |
 | Giải thích | Quy luật vẽ ngay trên khoảnh khắc vừa đóng băng, rồi đổi **đúng một** điều | Bấm **E** để sang từng bước, hỏi "vì sao?" trước khi bấm |
 
 Mỗi cảnh có một thẻ một trang cho giáo viên:

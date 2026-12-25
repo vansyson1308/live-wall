@@ -202,6 +202,21 @@ def test_the_other_hand_has_room_beside_a_pin_and_the_pinning_one_does_not_count
     assert (1.3, 0.5) not in {h.xy for h in hub.step(0.04, 0.01).hands}, "who came first goes on"
 
 
+def test_a_hand_that_comes_back_on_top_of_its_own_pin_is_not_a_second_source():
+    """The detector lost it for a moment, or the pointer left the window: it has another id then."""
+    hub = Hub()
+    hub.take(told(1, (Hand(1, (0.4, 0.5)),), 0.0))
+    hub.step(0.0, 0.01)
+    pin = hub.pin()
+    hub.take(told(2, (), 0.02))
+    hub.step(0.02, 0.01)
+    for seq, name in ((3, 1), (4, 7)):                         # the source calls it the same, or something else
+        hub.take(told(seq, (Hand(name, (0.41, 0.5)),), seq / 50))
+        assert [h.id for h in hub.step(seq / 50, 0.01).hands] == [pin], "one source in one place"
+    hub.take(told(5, (Hand(7, (0.6, 0.5)),), 0.1))
+    assert {h.xy for h in hub.step(0.1, 0.01).hands} == {(0.4, 0.5), (0.6, 0.5)}
+
+
 def test_a_camera_hand_glides_and_a_mouse_hand_is_where_the_mouse_is():
     for source, there in ((CAMERA, False), (MOUSE, True)):
         hub = Hub()
@@ -379,8 +394,10 @@ def test_the_scene_stands_still_while_the_class_thinks():
     s = session()
     run(s, Script([Move(0, 60, ((0.5, 0.5),))]), 1.0)
     s.do("next")
+    other = Script([Move(0, 60, ((1.0, 0.3),))])
+    run(s, other, 1.6)                                         # there was one hand: the lights go over to two sources first
     x = s.scene.x.copy()
-    run(s, Script([Move(0, 60, ((1.0, 0.3),))]), 1.0)
+    run(s, other, 1.0)
     assert np.array_equal(x, s.scene.x)
 
 
@@ -389,6 +406,7 @@ def test_a_choice_needs_a_rest_or_a_click_and_a_hand_that_passes_chooses_nothing
     s.do("next")
     x, y, w, h = lesson.plates(s.question)[2]
     middle = x + w / 2, y + h / 2
+    run(s, Script([]), 0.1)
     s.hub.new_source()
     run(s, Script([Move(0, 0.5, (middle,))], begin=s.time), 0.7)
     assert s.answer is None
@@ -400,6 +418,28 @@ def test_a_choice_needs_a_rest_or_a_click_and_a_hand_that_passes_chooses_nothing
     s.hub.new_source()
     run(s, Script([Move(0, 3, (middle,), ((0.2, 0.4),))], begin=s.time), 0.4)
     assert s.answer.choice == 2                                # a pinch is a click
+
+
+def test_a_hand_that_lay_there_when_the_question_came_has_not_chosen():
+    s = session()
+    s.do("next")
+    x, y, w, h = lesson.plates(s.question)[2]
+    s.do("reset")
+    middle = x + w / 2, y + h / 2
+    hand = Script([Move(0, 4, (middle,)), Move(4, 5, (middle, (0.2, 0.4))), Move(5, 9, ((0.2, 0.4), middle, middle))], begin=s.time)
+    run(s, hand, 0.5)
+    s.do("next")
+    run(s, hand, 3.0)
+    assert s.answer is None and s.over is None and s.rest == 0
+    run(s, hand, 5.4)
+    assert s.answer.choice == 2, "it went away and came back"
+    s.do("reset")
+    s.hub.new_source()
+    click = Script([Move(0, 9, (middle,), ((1.0, 2.0),))], begin=s.time)
+    run(s, click, 0.5)
+    s.do("next")
+    run(s, click, 1.0)
+    assert s.answer.choice == 2, "or it clicked"
 
 
 def test_a_place_can_be_the_answer():
@@ -565,12 +605,14 @@ def test_a_choice_made_by_the_teacher_is_not_changed_back_by_a_hand_that_lies_th
     s = Session("field", 1, Look(0.17))
     s.do("next")
     plates = [(x + w / 2, y + h / 2) for x, y, w, h in lesson.plates(s.question)]
-    s.hub.step = lambda now, dt: Controls((Hand(1, plates[at], tip=plates[at]),))
-    at = 0
+    s.hub.step = lambda now, dt: Controls((Hand(1, plates[at], tip=plates[at]),) if at is not None else ())
+    at = None
 
     def rest(seconds):
         for _ in range(round(seconds / DT)):
             s._step(0.0)
+    rest(0.1)
+    at = 0
     rest(1.2)
     assert s.answer.choice == 0
     s.do("choose:2")

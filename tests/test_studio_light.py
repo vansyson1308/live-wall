@@ -327,6 +327,18 @@ def test_every_page_changes_one_lamp_and_says_what_comes_out(pair, names):
         assert q.snapshot["sum"] == pytest.approx([1, 1, 0])
 
 
+def test_the_lamps_can_be_dimmed_where_the_class_makes_white_and_nowhere_else():
+    s = Session("light", 1, Look(0.17))
+    s.do("next")
+    s.do("skip")
+    for page in range(5):
+        want = s.scene.lesson["stage"].want.copy()
+        s.do("act:a")
+        now = s.scene.lesson["stage"].want
+        assert (now[0] == 0.5 and "50" in s.said) if page == 4 else np.array_equal(now, want), page
+        s.do("next")
+
+
 def test_paint_gets_darker_where_light_gets_brighter():
     s = li.Light(1)
     s.ask()
