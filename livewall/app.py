@@ -59,13 +59,16 @@ then stops with how to switch to the GUI build (see NO_GUI_HELP); `--headless` s
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import math
 import os
 import sys
 import time
 from collections import deque
+from contextlib import suppress
 from dataclasses import dataclass
+from functools import cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -130,9 +133,25 @@ def require_gui(instead: str = NO_WINDOW, why: str | None = None) -> None:
                              + (f" Or {instead}." if instead else ""))
 
 
+@cache
+def _qt_gets_all_events() -> None:
+    """For Linux with pip's OpenCV, once and before the first window: else a window can stay black for good.
+
+    That OpenCV brings its own copy of libX11-xcb, but uses the libX11 of the system. Through the copy Qt says "I read
+    the events". That writes into a private structure of libX11, which may be another one there (seen: libX11 1.8.7, 8
+    bytes beside the place). Then libX11 goes on taking events, and Qt never sees them. If it takes the one that says
+    that a window is on the screen, Qt never paints that window. With the system's own library loaded first, Qt uses it.
+    """
+    if sys.platform.startswith("linux"):
+        with suppress(OSError):                                       # not there: as it was
+            ctypes.CDLL("libX11-xcb.so.1", ctypes.RTLD_GLOBAL)
+
+
 def open_window(name: str = WINDOW, fullscreen: bool = False, instead: str = NO_WINDOW) -> None:
-    """Create the output window or raise GuiUnavailable with what to do about it."""
+    """Create the output window or raise GuiUnavailable with what to do about it. Every window of LiveWall comes from
+    here."""
     require_gui(instead)
+    _qt_gets_all_events()
     try:
         cv2.namedWindow(name, cv2.WINDOW_NORMAL)
     except cv2.error as e:
