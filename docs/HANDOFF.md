@@ -8,12 +8,23 @@
 
 | Việc | Quyết định | Vì sao | Còn thiếu |
 |---|---|---|---|
-| Buổi thử với máy chiếu | **Làm được** | Một phiên làm việc tự động (không phải người) chưa từng thấy hướng dẫn đã làm theo từng dòng từ bước 0 đến 7, với thiết bị giả lập. Không lệnh nào ghi đè dữ liệu cũ. Lệnh bị tắt giữa chừng vẫn để lại phần đã ghi (nhật ký vị trí khi đó mang tên bình thường, trông không khác nhật ký trọn vẹn) | Windows, webcam và máy chiếu thật |
+| Buổi thử với máy chiếu | **Làm được** | Một phiên làm việc tự động (không phải người) chưa từng thấy hướng dẫn đã làm theo từng dòng từ bước 0 đến 7, với thiết bị giả lập (phần dán dấu và chỉnh máy chiếu không mô phỏng được). Sau đó hướng dẫn được viết lại theo 14 điều tìm thấy, và hai lệnh được sửa (#61, #62). Một phiên khác làm lại theo bản mới: `doctor`, hiệu chuẩn và ba phép kiểm tra, hai lần ghi, một lần so phim, `lesson --example` và `replay`; không làm lại phần cài đặt, đo độ trễ và bài học với cú ném. Không lệnh nào ghi đè dữ liệu cũ. Lệnh bị tắt giữa chừng vẫn để lại phần đã ghi (nhật ký vị trí khi đó mang tên bình thường, trông không khác nhật ký trọn vẹn) | Windows, webcam và máy chiếu thật |
 | Phân tích AC-6.4 (`compare`) | **Làm được, thử một phim ngắn trước** | Sai lệch đặt sẵn 3 cm được giữ nguyên. Chỗ mất bóng tính là xa vô hạn. Không tìm được giờ chung thì từ chối. Trong tổng duyệt: 1 trên 3 phim ra số (đúng), 2 phim bị từ chối, chủ yếu vì máy giả lập quá tải | Phim điện thoại thật |
 | Phát lại bằng Penumbra | **Chưa phát hành, chỉ để thử** | Chạy thật với Penumbra 0.12.0 trên Linux, vẽ bằng phần mềm | Windows, card đồ họa, máy chiếu. Có lỗi thì dùng `--renderer native` |
 | Dùng trong lớp | **Chưa. Người lớn tập trọn một lượt trước** | Hai bài học chạy từ đầu đến cuối bằng camera giả lập | Cú ném thật, chữ trên tường thật. Trẻ em chưa tham gia ở M6 |
 
 Bản đã kiểm: main `3b22e2c`. Bench: 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP(PASS), 8 chờ phần cứng ở seed 0, 2000 và 1000 (bảng ở mục 8). Ba chỉ tiêu SKIP vẫn phải đo trên đúng laptop chuẩn. Không mốc nào được tự nâng lên M6.
+
+**Mức bằng chứng.** Bốn mức khác nhau: dữ liệu mẫu, đọc được tệp, gói tin đi trong cùng một máy, chạy thật trước máy chiếu. Chưa phần nào ở mức cuối.
+
+| Phần | Đã thử tới đâu | Còn chờ |
+|---|---|---|
+| Hiệu chuẩn, `dot-check`, `scale-check`, `app`, `g2g` | chạy trọn lệnh, cửa sổ thật trên Linux, camera và máy chiếu giả lập | Windows, webcam, máy chiếu, đèn LED, phim 240 khung/giây |
+| Cài đặt (`setup_desktop.py`) | cài thật trên Linux | Windows |
+| `compare` | phim vẽ bằng máy, độ lệch biết trước | phim điện thoại, ống kính thật |
+| `replay`, `lesson` | dữ liệu mẫu và camera giả lập, cửa sổ thật trên Linux | cú ném thật, chữ trên tường thật, người dạy |
+| `replay --renderer penumbra` | Penumbra 0.12.0 thật nhận gói tin trong cùng máy, vẽ bằng phần mềm | Windows, card đồ họa, máy chiếu |
+| AC-6.1 đến 6.8 | chưa có số nào | thiết bị thật; AC-6.6 cần ba phòng |
 
 ## 2. Chạy được gì khi không cài Penumbra
 Tất cả, trừ đúng tùy chọn `replay --renderer penumbra`. Ngoài tùy chọn đó và bước cài đặt, không lệnh nào mở kết nối mạng.
@@ -111,7 +122,7 @@ Tệp này có thể thay trọn bằng `docs/BUOI_DO.md`. Nếu giữ, các ch�
 - Nhật ký của một lần khác có chuyển động gần giống thì không phân biệt được. Kết quả cũ đã xóa thì không để lại dấu vết.
 
 **Bài học**
-- Ném về phía camera 0,5 m/s vẫn lọt qua trong 7, 22 và 48 % trường hợp khi camera cách tường 3, 4 và 5 m. Khi đó đỉnh lệch 6 đến 8 cm.
+- Ném về phía camera 0,5 m/s vẫn lọt qua trong 5, 23 và 44 % trường hợp khi camera cách tường 3, 4 và 5 m. Khi đó đỉnh lệch 4 đến 7 cm (trung vị), có khi 20 đến 27 cm.
 - Bóng bay cách tường 5 đến 30 cm: đỉnh lệch khoảng 5 cm, có khi 14 cm. Dấu ± không tính phần này.
 - "Nếu trọng lực yếu hơn?": bóng bị chạm nhẹ (0,3 m/s) vẫn có đường mô phỏng trong khoảng 30 % trường hợp.
 - Con lắc: tay đưa bóng theo hình cung bị nhận là con lắc trong 14 đến 44 % lần thử, tùy cách đưa tay. Người điều khiển phải nhìn.
@@ -137,6 +148,8 @@ Tệp này có thể thay trọn bằng `docs/BUOI_DO.md`. Nếu giữ, các ch�
 | #53, #52 | Theo dõi bóng: lần đầu chỉ thấy một phần bóng; tường cùng màu với bóng |
 | #57 | Không gộp: thử cho bóng ló ra từ sau tay nhanh hơn, nhưng sinh ra bóng ma |
 
+**Tệp đã đổi** (so với `eef5a9b`): các lệnh trong `livewall/` (`doctor.py`, `dotcheck.py`, `scalecheck.py`, `hardware.py`, `evidence.py`, `poslog.py`, `projector_lock.py`, `app.py`), `livewall/compare/`, `livewall/replay/`, bộ theo dõi `livewall/track/ball.py` và `outline.py`, `integrations/penumbra/`, `scripts/setup_desktop.py`, `tools/`, `tests/`, tài liệu. Danh sách đủ: `git diff --stat eef5a9b HEAD`. Không tệp được bảo vệ nào đổi.
+
 Mỗi PR có một người duyệt và một người kiểm định độc lập, và CI xanh ở đúng bản được gộp. Họ là các phiên làm việc tự động khác, không phải người. Phần kiểm định của anh (D-022) vẫn là của anh.
 
 ### Bảng chỉ tiêu
@@ -148,7 +161,7 @@ Mỗi PR có một người duyệt và một người kiểm định độc l�
 | 2000, 2001 | 67 PASS, 0 FAIL, 0 MISSING, 2 SKIP_MACHINE(PASS), 1 SKIP_MACHINE(FAIL), 8 PENDING_HW | 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP_MACHINE(PASS), 8 PENDING_HW |
 | 1000, 1001 | 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP_MACHINE(PASS), 8 PENDING_HW | như cũ |
 
-74 trên 78 chỉ tiêu có đúng giá trị cũ ở cả ba lần chạy. Bốn chỉ tiêu đo thời gian đổi theo tải của máy, không phải tiến bộ:
+66 trên 70 chỉ tiêu có số đo cho đúng giá trị cũ ở cả ba lần chạy; 8 chỉ tiêu phần cứng chưa có số. Bốn chỉ tiêu đo thời gian đổi theo tải của máy, không phải tiến bộ:
 
 | Chỉ tiêu | Ngưỡng | Seed 0 | Seed 2000 | Seed 1000 |
 |---|---|---|---|---|
@@ -176,7 +189,7 @@ Chi tiết và số liệu trong `docs/QUESTIONS.md`. Chưa trả lời thì m�
 | Q-28 | `pip install -e .` luôn kéo theo OpenCV không có cửa sổ. Có sửa `pyproject.toml` không? | Chưa cần: `setup_desktop.py` tránh được |
 | Q-29 | Penumbra có chạy mượt trên laptop của anh không? | Chạy bộ thử trong `integrations/penumbra/README.md` một lần, khi buổi đo đã xong |
 
-Các nhánh đã xong (`ws*/…`, `qc/…`) vẫn còn trên GitHub vì từ đây không xóa được. Xóa được hết, trừ khi anh muốn giữ hai nhánh chưa gộp: `wsA/half-free` (#57) và `wsE/marker-own-light` (vòng 2).
+Các nhánh đã xong (`ws*/…`, `qc/…`) vẫn còn trên GitHub vì từ đây không xóa được. Xóa được hết, trừ khi anh muốn giữ ba nhánh chưa gộp: `wsA/half-free` (#57), `wsA/first-view-size` (#19) và `wsE/marker-own-light` (vòng 2). Nhánh cuối không có PR: xóa là mất hẳn.
 
 ## 10. Quay về bản chỉ có phần đo
 Bản `1db01e71` có đủ hiệu chuẩn, `scale-check`, đo độ trễ, nhật ký vị trí, `doctor` và phần chống ghi đè. Nó chưa có bài học, `compare`, `dot-check` và Penumbra.
@@ -184,3 +197,5 @@ Bản `1db01e71` có đủ hiệu chuẩn, `scale-check`, đo độ trễ, nhậ
 git worktree add ..\live-wall-do 1db01e71
 ```
 Vào thư mục `..\live-wall-do` và cài lại như mục 3. Làm ở nhà trước, vì cài đặt cần mạng. Số "AC-6.1" mà `calibrate` của bản này in ra không phải là AC-6.1. Kết quả cũ trong `runs\` không bị động tới. Nhật ký ghi bằng bản này vẫn dùng được với `compare` của bản mới.
+
+Ở bản này `scale-check` **không hỏi** về chữ thập và vẫn in OK khi webcam hoặc bàn đã xê dịch: tự nhìn bốn chữ thập vàng, và luôn làm bước c. Không lệnh nào của bản này báo máy chiếu bị dịch, và hai lệnh đo có thể chạy cùng lúc. Kết quả mới nằm trong `..\live-wall-do\runs`: chép ra trước khi bỏ thư mục đó.

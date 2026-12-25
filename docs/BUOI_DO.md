@@ -1,6 +1,6 @@
 # Buổi đo đầu tiên: làm theo thứ tự này
 
-Bản ngắn, dùng tại chỗ. Chi tiết và lý do: `docs/HARDWARE_RUNBOOK.md`. Cách quay phim đo độ trễ: `docs/LATENCY_MEASUREMENT.md`.
+**Mới thử bằng thiết bị giả lập trên Linux, chưa có phòng thật nào.** Bản ngắn, dùng tại chỗ. Chi tiết và lý do: `docs/HARDWARE_RUNBOOK.md`. Cách quay phim đo độ trễ: `docs/LATENCY_MEASUREMENT.md`.
 
 Gõ mọi lệnh trong **PowerShell**, tại thư mục của kho. `--webcam 1` và `--display 1` chỉ là ví dụ: dùng số tìm được ở bước 0. Không bước đo nào cần Penumbra. Đừng mở nó trước bước 7.
 
@@ -33,7 +33,7 @@ python -m livewall doctor --webcam 1 --display 1 --frames 300 --show
 
 1. Tường trắng, xám hoặc xanh nhạt. Không vật nào khác màu cam, đỏ, vàng hay gỗ trong hình. Trong khung bốn dấu không có tranh ảnh, áp phích.
 2. Tắt chỉnh méo (keystone), bật chế độ Game.
-3. Dán 4 dấu ở góc hình chữ nhật 3 × 1,5 m. Đo **bốn cạnh và cả hai đường chéo**: đường chéo đều phải 3,354 m. Chỉ đo đường chéo thì không thấy lỗi dán 2,70 m.
+3. Dán 4 dấu ở góc hình chữ nhật 3 × 1,5 m. Đo **bốn cạnh và cả hai đường chéo**: đường chéo đều phải 3,354 m. Chỉ so hai đường chéo với nhau thì không thấy lỗi dán 2,70 m.
 4. Dán thêm 2 dấu ở **giữa cạnh trái và giữa cạnh phải**, cao 0,75 m so với dấu dưới. Hai dấu này dùng để kiểm tra, không bấm khi hiệu chuẩn.
 5. Từ đây không ai chạm vào webcam, máy chiếu và bàn. Đừng đổi tên thư mục của buổi đo trong `runs\`: lệnh tìm nó bằng tên.
 
@@ -50,7 +50,7 @@ Bấm 4 dấu: dưới trái, dưới phải, trên phải, trên trái. `--run 
 ```powershell
 python -m livewall dot-check --run last --display 1
 ```
-Tốt là khi **không** có dòng `MOVED` hoặc `NOT IN PLACE`.
+Tốt là khi lệnh ra kết quả (**không** có `NO RESULT`) và **không** có dòng `MOVED` hoặc `NOT IN PLACE`.
 
 **b. Mét có đúng không** (4 tờ A4 dán phẳng gần 4 dấu, hai tờ nằm, hai tờ đứng):
 ```powershell
@@ -62,16 +62,18 @@ Tờ giấy đặt gần dấu, không che dấu. **Trước hết lệnh phóng
 ```powershell
 python -m livewall app --projector --run last --display 1
 ```
-Giữ bóng yên trước mỗi dấu phụ hơn 1 giây, sát tường, đọc tọa độ trên laptop và ghi lại. Phải gần `0, 0.75` và `3, 0.75`. Lệch ra phía ngoài 1 đến 2 cm là bình thường, vì tâm bóng nằm trước tường. Quá 3 cm thì tìm nguyên nhân rồi hiệu chuẩn lại (3 cm là mức tôi đề nghị, chưa phải tiêu chí). Nhấn `q`. Dòng cuối `for compare: …` sẽ bảo ghi lại: ở bước này bỏ qua, vì lần này không có phim.
+Giữ bóng yên trước mỗi dấu phụ hơn 1 giây, sát tường, đọc tọa độ trên laptop và ghi lại. Phải gần `0, 0.75` và `3, 0.75`. Lệch ra phía ngoài 1 đến 2 cm là bình thường, vì tâm bóng nằm trước tường. Quá 3 cm thì tìm nguyên nhân rồi hiệu chuẩn lại (3 cm là mức tôi đề nghị, chưa phải tiêu chí). Nhấn `q`. Dòng cuối `for compare: …` có thể bảo ghi lại: ở bước này bỏ qua, vì lần này không có phim.
 
-Cần cả ba, vì mỗi cách bỏ sót một thứ (thử bằng mô phỏng):
+Cần cả ba, vì mỗi cách bỏ sót một thứ (phần lớn đã thử bằng mô phỏng, phần còn lại suy ra từ hình học):
 
 | Lỗi | a. `dot-check` | b. `scale-check` | c. giữ bóng ở dấu |
 |---|---|---|---|
 | webcam bị xoay 1 độ | thấy | thấy, **nếu anh trả lời đúng** câu hỏi về chữ thập | thấy |
 | máy chiếu bị dịch | thấy | **không thấy** | **không thấy** |
-| dấu cách nhau 2,70 m mà ghi 3 m | **không thấy**, in 0,02 cm | thấy | thấy |
+| dấu cách nhau 2,70 m mà ghi 3 m | **không thấy**, in 0,02 cm | thấy | **không thấy**: hai dấu phụ nằm trên chính hai cạnh đó, nên vẫn đọc ra 0 và 3 |
 | cả bàn bị đẩy ngang 20 cm | **không thấy**, in 0,02 cm | thấy, **nếu anh trả lời đúng** câu hỏi về chữ thập | thấy |
+
+Lỗi khoảng cách giữa các dấu chỉ `scale-check` và thước dây thấy được.
 
 Nghi bàn bị xê dịch bất cứ lúc nào: làm lại bước c. Lệch thì hiệu chuẩn lại.
 
@@ -94,8 +96,8 @@ Lệnh hỏi hai khung: một khung **sát mép LED**, một khung nằm trong �
 |---|---|---|
 | `COMPLETE` | đủ dữ liệu, dù đạt hay trượt | giữ tệp kết quả; chỉ xóa phim khi đã có người xem lại |
 | `NOT A GATE RESULT YET` | còn điều chưa rõ, lệnh nói rõ điều gì | giữ phim, làm theo câu đó |
-| `FILM AGAIN` | bỏ quá 10 % số lần bấm, hoặc không đủ 50 lần | quay lại, giữ cả phim cũ |
-| `REFUSED` | phim không dùng được | giữ phim, đọc lý do |
+| `FILM AGAIN` | bỏ quá 10 % số lần bấm, không đủ 50 lần, hoặc bấm quá đều tay | quay lại, giữ cả phim cũ |
+| `REFUSED` | chưa đo được từ phim này | giữ phim, đọc lý do: có khi chỉ cần gõ lại với `--capture-fps 240` hoặc vẽ lại khung |
 
 Trễ hơn 60 ms là một **kết quả**, không phải buổi đo hỏng.
 
@@ -125,7 +127,7 @@ Thiếu `--motion-to-photon-ms` thì lệnh dùng 60 ms **giả định** và n�
      |---|---|
      | `usable as far as its times go` | dùng được, xét riêng về thời gian |
      | `better once more` hoặc `record again now`, **có** "between … s before the app ended" | anh có quay phim đúng lúc đó không? Có: quay lại cả phim lẫn nhật ký. Không: thời gian trong nhật ký vẫn tốt |
-     | `record again now`, không nói lúc nào | ghi lại ngay, làm theo lý do ghi ở đó |
+     | `record again now`, không nói lúc nào | ghi lại ngay, làm theo lý do ghi ở đó. Lý do là "the smallest wait …": lần làm bận chưa đủ nặng, mở hai, ba chương trình nặng cùng lúc rồi ghi lại. Chỉ hiệu chuẩn lại với hình nhỏ hơn nếu lần thứ hai vẫn vậy |
 
      Nếu dòng tóm tắt phía trên có "this computer was slower than the camera" thì máy quá bận suốt buổi, dù dòng cuối ghi gì: tắt chương trình khác, hoặc hiệu chuẩn lại với hình nhỏ hơn, rồi ghi lại.
 
@@ -164,13 +166,13 @@ python -m livewall lesson --example
 ```powershell
 python -m livewall replay --log runs\<buổi>\positions5.csv --calib runs\<buổi>\room1.json --display 1 --on-wall 0,0.75,3,0.75 --run last
 ```
-Thay 5 bằng số nhật ký của một cú ném. Lệnh chiếu hai chữ thập lên hai dấu phụ. Bấm `1` (hoặc `a`) nếu chữ thập 1 đúng dấu, `2` (hoặc `k`) nếu chữ thập 2 đúng, `n` nếu không. Thiếu một câu "đúng" thì chỉ có sơ đồ trong khung. Chữ thập lệch: hiệu chuẩn lại. **Đừng xê máy chiếu cho khớp**, vì khi đó chữ thập đúng mà đường bay vẫn lệch.
+Thay 5 bằng số nhật ký của một cú ném. Lệnh hỏi trong PowerShell có được che màn hình máy chiếu không: gõ `y` rồi Enter (`lesson` cũng hỏi như vậy). Sau đó nó chiếu hai chữ thập lên hai dấu phụ. Bấm `1` (hoặc `a`) nếu chữ thập 1 đúng dấu, `2` (hoặc `k`) nếu chữ thập 2 đúng, `n` nếu không. Thiếu một câu "đúng" thì chỉ có sơ đồ trong khung. Chữ thập lệch: hiệu chuẩn lại. **Đừng xê máy chiếu cho khớp**, vì khi đó chữ thập đúng mà đường bay vẫn lệch. Đoạn xem lại bắt đầu ở trạng thái dừng: phím cách để chạy, `q` để thoát.
 
 ## Khi có trục trặc
 
 | Thấy gì | Vì sao | Làm gì |
 |---|---|---|
-| "No module named 'cv2'" (hoặc `numpy`), hoặc "The window needs the GUI build of OpenCV" | cửa sổ PowerShell mới, chưa gõ dòng `$env:Path` | gõ dòng đó ở bước 0, rồi gõ lại lệnh; vẫn lỗi thì chạy lại `scripts\setup_desktop.py` |
+| "No module named 'cv2'" (hoặc `numpy`), hoặc "The window needs the GUI build of OpenCV" | cửa sổ PowerShell mới, chưa gõ dòng `$env:Path` (Windows cũng có thể báo "Python was not found") | gõ dòng đó ở bước 0, rồi gõ lại lệnh; vẫn lỗi thì chạy lại `scripts\setup_desktop.py` |
 | Webcam mở rất lâu hoặc báo lỗi | trình điều khiển camera của Windows | `$env:OPENCV_VIDEOIO_PRIORITY_MSMF=0` rồi thử lại trong cùng cửa sổ |
 | Hình hiện trên laptop thay vì máy chiếu | sai số màn hình | `doctor --display 1 --show`; sau đó `--display 2` hoặc `--display-pos=X,Y` |
 | Laptop có hình mà tường đen | `b` đang bật, hoặc cửa sổ máy chiếu không vẽ | nhấn `b`; vẫn đen thì `q` rồi gõ lại lệnh |
@@ -179,15 +181,16 @@ Thay 5 bằng số nhật ký của một cú ném. Lệnh chiếu hai chữ th�
 | Lệnh nói máy chiếu đang được dùng | một lệnh LiveWall khác còn chạy | kết thúc lệnh mà câu đó nêu tên |
 | calibrate không thấy ánh sáng máy chiếu | phòng quá sáng, ống kính bị che, sai màn hình | giảm sáng, kiểm tra màn hình, gõ lại lệnh |
 | dot-check: `MOVED` hoặc `NOT IN PLACE` | webcam hoặc máy chiếu đã dịch, xoay, hoặc đổi chế độ | hiệu chuẩn lại |
-| scale-check: `NOT OK`, `CHECK THE MARKS` hoặc `CANNOT TELL` | chữ thập không nằm trên dấu (webcam hoặc bàn đã xê dịch), dấu dán lệch, bấm góc giấy lệch, giấy không phẳng | chữ thập lệch: hiệu chuẩn lại. Còn lại: đo bốn cạnh và hai đường chéo; sửa dấu, hoặc hiệu chuẩn lại với `--marks-m` rộng,cao vừa đo |
-| dòng `for compare` bảo ghi lại | máy quá bận, camera bỏ mất ảnh, hoặc chưa làm máy bận một giây | xem bảng ở bước 4.5 |
+| dot-check: `NO RESULT` | thấy chưa đủ 20 trên 24 chấm: phòng sáng, có người đứng che, ảnh tới chậm | giảm sáng, tránh ra, làm theo câu lệnh in ra, rồi chạy lại |
+| scale-check: `NOT OK`, `CHECK THE MARKS` hoặc `CANNOT TELL` | chữ thập không nằm trên dấu (webcam hoặc bàn đã xê dịch), dấu dán lệch, bấm góc giấy lệch, giấy không phẳng | chữ thập lệch: hiệu chuẩn lại. Còn lại: đo bốn cạnh và hai đường chéo; sửa dấu, hoặc hiệu chuẩn lại với số vừa đo, ví dụ `--marks-m 2.7,1.5` (dấu chấm cho số lẻ, dấu phẩy giữa hai số) |
+| dòng `for compare` bảo ghi lại | máy quá bận, camera bỏ mất ảnh, chưa làm máy bận một giây, hoặc tường màu gỗ, vàng, cam (dòng dưới về "ball's colour") | xem bảng ở bước 4.5 |
 | scale-check: "Overexposed" | giấy quá sáng trong hình | che ống kính máy chiếu, bật đèn phòng |
-| "too much in the picture has the ball's colour" | cả hình là gỗ, gạch, vàng, cam hoặc đỏ | xoay camera để có một mảng tường trơn từ một phần ba hình, hoặc treo ga trải giường màu trắng |
+| "too much in the picture has the ball's colour" hoặc "too much of the ball's colour here" | cả hình là gỗ, gạch, vàng, cam hoặc đỏ | xoay camera để có một mảng tường trơn từ một phần ba hình, hoặc treo ga trải giường màu trắng |
 | Vòng xanh không hiện | tường vàng, cam, gỗ; lòng bàn tay ở sau bóng; bóng ở xa tường; số `--motion-to-photon-ms` quá lớn | đổi tường, cầm bóng bằng đầu ngón tay, xem lại số trễ |
 | Vòng xanh bám vào vật khác | có vật thứ hai màu cam | cất vật đó đi |
 | "… is there already and is not overwritten" | tên tệp đã dùng | đó là bảo vệ dữ liệu: dùng `--run last` hoặc tên mới, đừng xóa tệp cũ |
 | Lệnh tắt giữa chừng khi đo độ trễ | mất điện, rút cáp | các lần bấm đã ghi nằm trong tệp `*.unfinished.json`; giữ lại |
-| compare: "this is not the log of this film" | nhầm nhật ký của lần khác | xem bảng phim và nhật ký đã ghi ở bước 4 |
+| compare: "… is it the log of this film" hoặc "this is not the log of this film" | nhầm nhật ký của lần khác | xem bảng phim và nhật ký đã ghi ở bước 4, gõ lại lệnh với đúng nhật ký: 200 lần bấm vẫn dùng được |
 | g2g hoặc compare: "cannot read …" | phim chưa chép xong | chép lại tệp gốc |
 | compare không tìm được độ lệch giờ | chỉ có lăn một chiều hoặc con lắc đều | quay lại, có vẫy tay trước hoặc đổi chiều |
 | "Chưa đủ dữ liệu" trên tường | đỉnh rơi vào đoạn mất bóng, hoặc không phải bóng bay tự do | đọc dòng thứ hai, ném lại; đừng đoán hộ |
@@ -199,3 +202,5 @@ Nếu bản mới làm hỏng việc gì, dùng bản `1db01e71`: có hiệu chu
 git worktree add ..\live-wall-do 1db01e71
 ```
 Vào thư mục `..\live-wall-do` rồi làm lại bước 0. Thư mục cũ và mọi kết quả trong `runs\` giữ nguyên. Số "AC-6.1" mà `calibrate` của bản này in ra **không** phải là AC-6.1.
+
+Ở bản này `scale-check` **không hỏi** về chữ thập và vẫn in OK khi webcam hoặc bàn đã xê dịch: tự nhìn bốn chữ thập vàng, và luôn làm bước c. Không lệnh nào của bản này báo máy chiếu bị dịch, và hai lệnh đo có thể chạy cùng lúc. Kết quả mới nằm trong `..\live-wall-do\runs`: chép ra trước khi bỏ thư mục đó.

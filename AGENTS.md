@@ -87,7 +87,7 @@ on a webcam and on a projector, known limits) and stop.
 Round 4 (E1 film comparison, A1 first size, A3 wood wall, and the commands for a visit) is done, A2 was tried and not
 merged: table and numbers in `docs/PROGRESS.md`. Hardware results come first: if there is a `reports/HW_<date>.md`, its
 problems are the first items of the next round. Then the answers to Q-26…Q-29 in `docs/QUESTIONS.md`.
-No more tracking work on drawn scenes until there are filmed ones.
+Proposal of the lead: no more tracking work on drawn scenes until there are filmed ones.
 
 Not now: walk mode, photo input, second ball-like objects.
 

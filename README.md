@@ -5,8 +5,9 @@ trajectory, velocity and live graphs next to the student's prediction. Built fir
 instrument for a study of how much latency and tracking error children tolerate in embodied,
 projected physics (docs/STUDY_PROTOCOL.md), then as a classroom product.
 
-**Status:** every software gate of M1–M5 passes and is signed off (`docs/DECISIONS.md`, D-023). M6, the wall itself, has
-begun: the commands for the first visit are ready and tested with simulated equipment, no real room has been measured yet.
+**Status:** every software gate of M1–M5 passes and is signed off (`docs/DECISIONS.md`, D-023); AC-3.1,
+3.2 and 5.7 still have to be measured on the reference laptop. M6, the wall itself, has begun: the commands for the first
+visit are ready and tested with simulated equipment, no real room has been measured yet.
 Latest numbers: [`reports/BENCH.md`](reports/BENCH.md). What to do next: [`docs/HANDOFF.md`](docs/HANDOFF.md) (Vietnamese).
 
 For development and measurements without windows, on any system:
@@ -36,7 +37,7 @@ python -m livewall doctor                                # is this computer read
 | `python -m livewall replay --example` | a recorded throw again, slowly; `--on-wall` at its real place |
 | `python -m livewall lesson --example` | guess the top of a throw, throw, look; `--preset pendulum`: where is a pendulum fastest? |
 
-`replay --example` and `lesson --example` need no equipment. Nothing needs the network. Optional: `replay --renderer
+`replay --example` and `lesson --example` need no equipment. None of these commands needs the network; the install does. Optional: `replay --renderer
 penumbra` sends a replay to a [Penumbra](https://github.com/alexanderalber/penumbra) 0.12.0 project on the same computer
 (`integrations/penumbra/`); so far tried on Linux only.
 
