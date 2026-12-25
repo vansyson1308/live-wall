@@ -148,7 +148,8 @@ class Finger:
     def __init__(self, id: int, field: int, xy):
         self.id, self.field, self.xy = id, field, np.array(xy, float)
         self.speed = self.still = self.power = self.steady = self.age = self.gone = 0.0
-        self.stood = self.xy                                  # where it has been swinging for `steady` seconds
+        self.stood = self.xy                                  # where it has been swinging for `steady` seconds, without a wall
+                                                              # and in step: so long the water had time to become what the lesson says
         self.drift = np.zeros(2)                              # its speed without the trembling of a hand in the air
         self.held, self.drags = True, False
 
@@ -195,7 +196,7 @@ class Waves(Scene):
         for h in c.hands:
             f = self.fingers.get(h.id)
             if f is None or h.id in c.began or not f.held:
-                taken = {o.field for o in self.fingers.values() if o.held and o.id != h.id}
+                taken = {o.field for o in self.fingers.values() if o.held and o.id != h.id and c.hand(o.id)}
                 f = self.fingers[h.id] = Finger(h.id, 1 if 0 in taken else 0, h.point)
                 self.pond.drop(f.field, h.point, 3.0)
             step = (np.array(h.point) - f.xy) * (1 - math.exp(-DT / 0.02))
@@ -208,7 +209,7 @@ class Waves(Scene):
             f.drags = f.drags and h.pinch
             on = (h.pinned or h.pinch or f.still > HOLD) and not f.drags
             f.power += (on - f.power) * (1 - math.exp(-DT / 0.12))
-            if f.power < 0.97 or math.dist(f.stood, f.xy) > 0.03:
+            if f.power < 0.97 or math.dist(f.stood, f.xy) > 0.03 or self.wall or self.beat != 1:
                 f.steady, f.stood = 0.0, f.xy
             f.steady += DT
             self.last[f.field] = tuple(f.xy), 0.0
@@ -285,7 +286,8 @@ class Waves(Scene):
                          Option("Luôn phẳng", two, "square")), right, None,
                         "Hai gợn cộng lại, tính cả dấu: đỉnh cộng đỉnh thì cao, đỉnh cộng đáy thì phẳng.",
                         {"a": a, "b": b, "probes": at, "heights": w["before"], "real": real, "steps": pond.steps,
-                         "higher": higher, "flat": flat})
+                         "higher": higher, "flat": flat},
+                        "" if real else "Đã cho hai nguồn đứng yên từ mặt nước phẳng để hỏi")
 
     def explain(self, page: int) -> str:
         """Page 1 and 2 go on from the frozen moment for REACH steps, a whole number of swings: they end at the same beat."""
@@ -301,8 +303,16 @@ class Waves(Scene):
         if page == 3:
             w["probe"], w["past"] = np.array(w["probes"][0]), deque(maxlen=PERIOD)
             w["side"] = 1 if w["probe"][0] < ASPECT / 2 else -1
-            return "Hai nguồn lại cùng nhịp. Đưa tay dời điểm thử: chỗ nào nước luôn phẳng?"
+            return self.saying()
         return f"Không. Ở A, đỉnh gặp đỉnh: {_word(w['before'][0])}. Ở B, đỉnh gặp đáy: {_word(w['before'][1])}."
+
+    def saying(self) -> str | None:
+        """On the last page V puts source 2 half a beat late, and back."""
+        w = self.lesson
+        if w["page"] == 3:
+            return (("Nguồn 2 đang chậm nửa nhịp." if w["turned"] else "Hai nguồn lại cùng nhịp.")
+                    + " Đưa tay dời điểm thử: chỗ nào nước luôn phẳng?")
+        return None
 
     def explain_step(self, c: Controls) -> None:
         w = self.lesson
@@ -446,8 +456,10 @@ class Waves(Scene):
         if len(past) == PERIOD and both < 0.18 * (one + two) and one + two > 0.05 * size:
             farther = abs(math.dist(at, w["a"]) - math.dist(at, w["b"])) / WAVE
             f.ring(at, 0.026, 0.0030, TURQUOISE, over=True)
-            f.text("phẳng lặng", (at[0], at[1] + 0.072), 0.030, TURQUOISE)
-            f.text(f"đường đi chênh {farther:.1f} bước sóng".replace(".", ","), (at[0], at[1] + 0.120), 0.026, TURQUOISE)
+            covers = any(abs(p[0] - at[0]) < 0.27 and 0.0 < p[1] - at[1] < 0.16 for p in (w["a"], w["b"]))
+            y = at[1] - 0.158 if covers and at[1] > 0.36 else at[1]           # over the ring if a source is under it
+            f.text("phẳng lặng", (at[0], y + 0.072), 0.030, TURQUOISE)
+            f.text(f"đường đi chênh {farther:.1f} bước sóng".replace(".", ","), (at[0], y + 0.120), 0.026, TURQUOISE)
 
     @staticmethod
     def rehearsal() -> Script:

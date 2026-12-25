@@ -108,7 +108,7 @@ def place(f: Frame, at, part: float, chosen: bool) -> None:
 
 
 def cursor(f: Frame, hand: Hand) -> None:
-    f.ring(hand.point, 0.013, 0.0022, IVORY, 0.9, over=True)
+    f.ring(hand.point, 0.020, 0.0022, IVORY, 0.9, over=True)      # around the number of a source it lies on
 
 
 def guess(option: str) -> str:
