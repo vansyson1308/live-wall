@@ -129,7 +129,8 @@ def board(rect, *, target=None, guessed=GUESSED, places=(), trial: Trial | None 
         if whole:
             path(0, len(trial.t), DIM, 4)
         if model:
-            end = max(min(t, t1), model.t0)
+            end = t if now.row is None else float(trial.t[now.row])                 # not ahead of the ring
+            end = max(min(end, t1), model.t0)
             ts = np.append(np.arange(model.t0, end, 0.002), end)
             p = at.px(model.at(ts))
             roof = min(xy(0, 150)[1], p[0][1])                                      # words are above it
@@ -138,6 +139,7 @@ def board(rect, *, target=None, guessed=GUESSED, places=(), trial: Trial | None 
             calculated = p, np.c_[left + (ts[:len(p)] - t0) * k, p[:, 1]]
             for c in calculated if len(p) else ():
                 _dashes(img, c, s)
+                _square(img, c[0], 24 * s, s)                                       # round the ring
                 if not out:
                     _square(img, c[-1], 19 * s, s, turned=True)
         path(part[0], shown, PATH, 8)
@@ -146,10 +148,6 @@ def board(rect, *, target=None, guessed=GUESSED, places=(), trial: Trial | None 
             for p in (at.px(trial.xy[i])[0], curve([i])[0]):
                 _disc(img, p, 9 * s, (0, 0, 0))
                 _disc(img, p, 7 * s, WHITE)
-
-        if model and len(p):
-            for c in calculated:
-                _square(img, c[0], 24 * s, s)                                       # round the ring
 
     # what belongs to the guess, to the highest point, and to the ball now
     if target is not None:
