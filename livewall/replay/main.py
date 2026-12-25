@@ -24,6 +24,7 @@ from __future__ import annotations
 import sys
 import time
 from contextlib import contextmanager, nullcontext
+from itertools import chain, count
 from pathlib import Path
 
 import cv2
@@ -97,8 +98,9 @@ def say(trial, log: Path, calib: Path) -> None:
 
 def pictures(trial, no, options, folder: Path, at) -> None:
     """--png: one file for each time, or the one that says why there is nothing. Makes the folder if it is not there."""
-    if no:
-        made = {"replay_refused.png": draw.refusal(no.vi)}
+    if no:                                                    # beside those of other logs: the reason still counts
+        names = (f"replay_refused{n}.png" for n in chain([""], count(2)))
+        made = {next(n for n in names if not (folder / n).exists()): draw.refusal(no.vi)}
     else:
         times = at or (trial.end_s,)
         if bad := [t for t in times if not trial.t[0] <= t <= trial.t[-1] + trial.frame_s]:
@@ -113,35 +115,50 @@ def pictures(trial, no, options, folder: Path, at) -> None:
 
 
 # ---------------------------------------------------------------- windows
+def ask(a, what: str) -> tuple[tuple[int, int], tuple[int, int]]:
+    """(position of the projector's screen, size of the pictures for it), after a yes to `what`. The pictures have the
+    shape of that screen, so that nothing is stretched."""
+    at = hardware.projector_position(a.display, a.display_pos)
+    try:
+        w, h = next(d[2:] for d in hardware.displays() if d[:2] == at)
+        screen = f"screen of {w}x{h}"
+    except (ValueError, StopIteration):                           # no known screen starts there
+        (w, h), screen = draw.SIZE, "screen"
+    if sys.stdin is None or not sys.stdin.isatty():
+        raise Refused("the projector is taken only after a yes at the keyboard")
+    try:
+        reply = input(f"Cover the whole {screen} at {at[0]},{at[1]} {what}? Is it the projector, and does no other "
+                      "program need it now? (y/N) ")
+    except EOFError:
+        reply = ""
+    if reply.strip().lower() not in ("y", "yes"):
+        raise Refused("the projector was not taken")
+    return at, (max(round(draw.SIZE[1] * w / h), 1), draw.SIZE[1])
+
+
+@contextmanager
+def full_screen(at):
+    """The projector's window: black, over the whole screen that starts at `at`."""
+    try:
+        app.open_window(PROJECTOR)
+        cv2.moveWindow(PROJECTOR, at[0] + 40, at[1] + 40)             # full screen fills the screen it is on
+        cv2.imshow(PROJECTOR, draw.black())
+        cv2.waitKey(50)
+        app.set_fullscreen(PROJECTOR, True)
+        yield
+    finally:
+        app._close_window(PROJECTOR)
+
+
 @contextmanager
 def projector(a):
-    """The projector's window, black and in full screen, after a yes. Gives the size of the pictures: the shape of that
-    screen, so that nothing is stretched."""
+    """The projector for the replay. Gives the size of the pictures."""
     with projector_lock.hold("replay"):
-        at = hardware.projector_position(a.display, a.display_pos)
+        at, size = ask(a, "with the replay")
         try:
-            w, h = next(d[2:] for d in hardware.displays() if d[:2] == at)
-            screen = f"screen of {w}x{h}"
-        except (ValueError, StopIteration):                           # no known screen starts there
-            (w, h), screen = draw.SIZE, "screen"
-        if sys.stdin is None or not sys.stdin.isatty():
-            raise Refused("the projector is taken only after a yes at the keyboard")
-        try:
-            reply = input(f"Cover the whole {screen} at {at[0]},{at[1]} with the replay? Is it the projector, and does no "
-                          "other program need it now? (y/N) ")
-        except EOFError:
-            reply = ""
-        if reply.strip().lower() not in ("y", "yes"):
-            raise Refused("the projector was not taken")
-        try:
-            app.open_window(PROJECTOR)
-            cv2.moveWindow(PROJECTOR, at[0] + 40, at[1] + 40)         # full screen fills the screen it is on
-            cv2.imshow(PROJECTOR, draw.black())
-            cv2.waitKey(50)
-            app.set_fullscreen(PROJECTOR, True)
-            yield max(round(draw.SIZE[1] * w / h), 1), draw.SIZE[1]
+            with full_screen(at):
+                yield size
         finally:
-            app._close_window(PROJECTOR)
             print("the projector is free again")
 
 

@@ -170,6 +170,19 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--png", default=None, metavar="FOLDER", help="write pictures there instead of opening a window")
     r.add_argument("--at", type=_numbers(1, each="picture"), default=None, metavar="S,S,...",
                    help="--png: times in the log, seconds (default: the end)")
+    le = sub.add_parser("lesson", help="the lesson \"Doan dinh quy dao\": guess the top of a throw, throw, look at it")
+    le.add_argument("--run", default=None, metavar="FOLDER",
+                    help="a throw now, with the last calibration of this visit; its files go there. last: the newest visit")
+    le.add_argument("--display", type=int, default=None, metavar="N",
+                    help="the projector: screen N, 0 is the main screen, 1 the next one. With --run it is needed")
+    le.add_argument("--display-pos", type=_numbers(2, int), default=None, metavar="X,Y",
+                    help="instead of --display: top-left corner of the projector's screen on the desktop")
+    le.add_argument("--motion-to-photon-ms", type=float, default=None, metavar="MS",
+                    help="--run: as for `app --projector`")
+    le.add_argument("--log", default=None, metavar="CSV", help="instead of a throw now: a log that is there")
+    le.add_argument("--calib", default=None, metavar="ROOM.JSON",
+                    help="the calibration of --log; with --run: instead of the last one of the visit")
+    le.add_argument("--example", action="store_true", help="instead of a throw now: a synthetic one, no hardware")
     sub.add_parser("feasibility", help="reference implementations vs gate values -> reports/FEASIBILITY.md")
     sub.add_parser("protect", help="OWNER/QC ONLY: rewrite PROTECTED.sha256")
     return ap
@@ -211,6 +224,9 @@ def main(argv=None):
     elif a.cmd == "replay":
         from livewall.replay.main import main as replay_main
         raise SystemExit(replay_main(a))
+    elif a.cmd == "lesson":
+        from livewall.replay.lesson_main import main as lesson_main
+        raise SystemExit(lesson_main(a))
     elif a.cmd in ("calibrate", "g2g"):
         from livewall import hardware
         raise SystemExit(hardware.calibrate_main(a) if a.cmd == "calibrate" else hardware.g2g_main(a))
