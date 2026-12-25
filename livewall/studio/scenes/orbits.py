@@ -386,7 +386,7 @@ class Orbits(Scene):
 
     def explain(self, page: int) -> str:
         w = self.lesson
-        w.update(page=page, t=0.0, rest=0.0)
+        w.update(page=page, t=0.0, rest=0.0, first=None)
         k = w["other"] if page == 1 else w["k"]
         if page == 2 and w["fate"] != ELLIPSE:
             k = w["small"]
@@ -437,8 +437,12 @@ class Orbits(Scene):
             return
         for p in w["planets"]:
             p.step()
-        if w["page"] == 2 and w["planets"][0].steps % w["planets"][0].beat == 0 and len(w["planets"][0].marks) < 14:
-            w["rest"] = 0.22                                  # a stop after each of the equal times, for the eye
+        if w["page"] == 2:
+            p = w["planets"][0]
+            if p.steps % p.beat == 0 and len(p.marks) < 14:
+                w["rest"] = 0.22                              # a stop after each of the equal times, for the eye
+            if w["first"] is None and p.steps >= 14 * p.beat and abs(p.turned) >= 2 * math.pi:
+                w["first"] = p.taken()                        # a planet forgets its way after some turns, and a class talks longer
 
     def _try(self, c: Controls) -> None:
         """The hand is the tip of the arrow. When it rests, a planet goes with that speed."""
@@ -672,9 +676,8 @@ class Orbits(Scene):
         """Equal times as areas: every second one filled, and the longest and the shortest way named."""
         w = self.lesson
         p = w["planets"][0]
-        way = p.taken()
-        if abs(p.turned) >= 2 * math.pi:                      # only the first turn is compared
-            way = way[way[:, 2] <= 14 * p.beat * DT + 1e-6]
+        way = p.taken() if w["first"] is None else w["first"]                  # only the first turn is compared
+        way = way[way[:, 2] <= 14 * p.beat * DT + 1e-6]
         beat = p.beat * DT
         which = np.floor(way[:, 2] / beat + 1e-4)
         hops = w["hops"]                                      # the first one of those that are as good as equal

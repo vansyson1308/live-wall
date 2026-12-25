@@ -106,6 +106,23 @@ def test_a_key_of_the_scene_begins_only_its_own_pages_again(key):
 
 
 @pytest.mark.parametrize("key", ORDER)
+def test_a_page_can_be_left_on_while_the_class_talks(key):
+    """After a minute (the two with the most to count: a quarter) the picture is still whole and says the same."""
+    s = stage(key, HANDS["two"])
+    s.do("next")
+    s.do("skip")
+    for page in range(s.scene.pages):
+        said, words_now = s.text, []
+        for seconds in (8, 15 if key in ("waves", "shoal") else 60):
+            for _ in range(round(seconds / DT)):
+                s.scene.explain_step(Controls())
+            assert selftest._finite(s.scene.facts()), page
+            words_now.append(len(words(s.frame())))
+        assert s.text == said and words_now[0] == words_now[1], page
+        s.do("next")
+
+
+@pytest.mark.parametrize("key", ORDER)
 def test_one_thing_is_changed_and_the_class_can_go_through_it_again(key):
     s = stage(key, HANDS["two"])
     for again in range(2):
