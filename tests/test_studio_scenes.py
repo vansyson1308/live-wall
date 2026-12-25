@@ -9,6 +9,7 @@ import pytest
 from livewall.studio import paint, selftest, text
 from livewall.studio.contract import ASPECT, Controls, Hand
 from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
+from livewall.studio.inputs.script import Move, Script
 from livewall.studio.lesson import CAP, SAFE, lines
 from livewall.studio.render_cpu import CPU
 from livewall.studio.scenes import ORDER, make
@@ -167,6 +168,21 @@ def test_nobody_is_stared_at_by_a_flash(key):
     assert max(abs(b - a) for a, b in zip(light, light[1:])) < 12, "of 255"
     assert max(light) < 110, "a wall in a dark room"
     assert all(math.isfinite(v) for v in light)
+
+
+@pytest.mark.parametrize("key", ORDER)
+def test_a_hand_that_comes_in_with_its_fingers_together_is_answered_too(key):
+    """It has not clicked; but the camera may have lost it in the middle of a pinch, or a student does not know better yet."""
+    pictures = {}
+    for who in ("nobody", "closed"):
+        s, r = Session(key, 3, Look(0.17)), CPU((480, 270))
+        source = Script([Move(1.0, 3.0, ((0.50, 0.42), (0.62, 0.38)), ((0.5, 9.0),))] if who == "closed" else [])
+        while s.time < 1.5:
+            s.advance(source, 1 / 30, 0.0)
+            r.draw(s.frame())
+        pictures[who] = r.read().astype(int)
+    y, x = np.nonzero(np.abs(pictures["closed"] - pictures["nobody"]).max(2) > 24)
+    assert (np.hypot(x / 270 - 0.55, y / 270 - 0.40) < 0.20).sum() > 30
 
 
 def test_the_self_test_looks_for_the_answer_where_the_first_hand_is():

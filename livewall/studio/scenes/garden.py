@@ -244,7 +244,7 @@ class Garden(Scene):
         if pin is not None and self.holder is not None and self.holder != pin:            # put down: the hand is free again
             self.holder = self.known = pin
         if self.holder is None:
-            free = [h for h in c.hands if h.seen and not h.pinch and h.id not in self.lines]
+            free = [h for h in c.hands if h.seen and not self._draws(h, c)]
             new = min(free, key=lambda h: (not h.pinned, h.id), default=None)
             if new:
                 if new.id != self.known:                      # another hand, or one that came back: a new sun, at its place
@@ -254,13 +254,18 @@ class Garden(Scene):
                 self.holder = self.known = new.id
         h = hands.get(self.holder)
         if h and (h.seen or h.id in self.lines):
-            busy = h.id in self.lines or (h.pinch and not h.pinned)      # the hand that held it draws: it rises over the line
+            busy = self._draws(h, c)                          # the hand that held it draws: it rises over the line
             (x, y), k = (self.sun[0], 0.17) if busy else _sky(h.xy), 1 - math.exp(-DT / (0.35 if busy else 0.045))
             self.sun = [self.sun[0] + (x - self.sun[0]) * k, self.sun[1] + (y - self.sun[1]) * k]
         if self.holder is not None:
             self.light = min(self.light + DT / 0.35, 1.0)
         else:
             self.light = max(self.light - DT / 16.0, 0.0)     # it stays where the hand left it, and slowly goes out
+
+    def _draws(self, h, c: Controls) -> bool:
+        """A hand that came in with its fingers together has not begun a line. It is a hand like an open one, or nobody
+        would see an answer to it: the camera lost it in the middle of a line, or a student does not know yet."""
+        return h.id in self.lines or (h.id in c.pressed and not h.pinned)
 
     def _draw_lines(self, c: Controls) -> None:
         hands = {h.id: h for h in c.hands}
@@ -279,7 +284,7 @@ class Garden(Scene):
 
     def _water(self, c: Controls) -> None:
         self.rain = {h.id: tuple(h.xy) for h in c.hands
-                     if h.seen and h.id != self.holder and not h.pinch and h.id not in self.lines and self.holder is not None}
+                     if h.seen and h.id != self.holder and not self._draws(h, c) and self.holder is not None}
         self.showers = [s for s in self.showers if self.time - s[2] < 1.2]
         falls = [(x, 0.9) for x, _ in self.rain.values()] + [(x, 1.7) for x, _, at in self.showers if self.time - at > 0.35]
         for x, rate in falls:
