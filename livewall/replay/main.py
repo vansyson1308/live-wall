@@ -15,9 +15,10 @@ that does not take that lock is not noticed: so the operator is asked whether an
 the picture only. Its window is closed and the projector is free again when the command ends, however it ends.
 
 --on-wall draws the path at its real place on the wall instead, without the frame. First it projects two crosses, at the
-two points given in wall metres, and asks the operator whether they are on the tape marks there (check.py). Without two
-yes it is the diagram, and the terminal says why. With --run the answers are kept in the visit. No camera is open. It
-must not run while something is measured: light on the wall misleads the camera.
+two points given in wall metres, and asks the operator whether they are on the tape marks there (check.py): key 1 is the
+yes for cross 1, key 2 for cross 2. Without two yes it is the diagram, and the terminal says why. With --run the answers
+are kept in the visit. No camera is open. It must not run while something is measured: light on the wall misleads the
+camera.
 
 --png writes pictures at chosen times of the log into a folder, a new one if need be, and opens no window. No camera, no
 network, in any mode.
@@ -85,10 +86,13 @@ def main(a) -> int:
             app.require_gui("write pictures with --png")
             wanted = a.display is not None or a.display_pos is not None
             visit = hardware.Visit(a.run) if a.run else None
+            if visit and a.log and visit.folder.resolve() != log.resolve().parent:
+                print(f"WARNING: the answers go into the visit {visit.folder}, but the log is in {log.parent}. To keep "
+                      f"them together, answer n and give --run {log.parent}")
             with projector(a) if wanted else nullcontext(draw.SIZE) as size:
                 if a.on_wall and trial:
                     screen = hardware.screen_size(a.display_pos or hardware.displays()[a.display][:2])
-                    at, lost = check.on_wall(trial, log, calib, screen, a.on_wall, question, visit)
+                    at, lost = check.on_wall(trial, log, calib, screen, a.on_wall, question, visit, a.show_marker)
                 windows(trial, no, options, a.speed, log.name, at.size if at else size, on_wall=wanted, at=at)
         if lost:
             raise Refused(lost)
@@ -178,11 +182,12 @@ def projector(a):
             print("the projector is free again")
 
 
-def question(img, text: str) -> bool | None:
-    """Show a picture on the projector, and below it the question, only to the operator. True or False for y or n in one
-    of the two windows, None for q, Esc or a closed window of the operator. Not at the terminal: the windows would not
-    be served meanwhile, and Windows greys out one that does not answer, also on the projector."""
-    keys, seen = "y yes   n no   q no answer: show the diagram", set()
+def question(img, text: str, yes: str) -> bool | None:
+    """Show a picture on the projector, and below it the question, only to the operator. True or False for the key `yes`
+    or n in one of the two windows, None for q, Esc or a closed window of the operator. Other keys do nothing, so with
+    another `yes` for each question a key that is held down or struck twice answers only one. Not at the terminal: the
+    windows would not be served meanwhile, and Windows greys out one that does not answer, also on the projector."""
+    keys, seen = f"{yes} yes   n no   q no answer: show the diagram", set()
     app.open_window(OPERATOR)
     cv2.resizeWindow(OPERATOR, draw.SIZE[0], draw.SIZE[1] + STRIP_PX)
     cv2.imshow(PROJECTOR, img)
@@ -195,8 +200,8 @@ def question(img, text: str) -> bool | None:
                 app._close_window(OPERATOR)
                 raise Refused(f"the window \"{gone}\" was closed")
             return None
-        if key in ("y", "n", "q", "\x1b"):
-            return {"y": True, "n": False}.get(key)
+        if key in (yes, "n", "q", "\x1b"):
+            return {yes: True, "n": False}.get(key)
 
 
 def windows(trial, no, options, speed: float, name: str, size, on_wall: bool, each=None, at=None) -> None:

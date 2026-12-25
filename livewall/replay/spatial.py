@@ -19,10 +19,11 @@ import numpy as np
 from livewall.geometry import apply_h
 from livewall.hardware import room_at
 from livewall.projector import PROJ_H, PROJ_W, proj_from_world
-from livewall.replay.draw import LETTERS, SIZE
+from livewall.replay.draw import SIZE, letters_room
 from livewall.replay.timeline import Trial
 
-MARGIN = 24, 60              # px at 1280 x 720: from the letters to the edge, and as far from the path as is enough
+# px at 1280 x 720, from the letters to the edge, and to the path: at least (the ring is 27 px), and as far as is enough
+EDGE, CLEAR, ENOUGH = 24, 40, 60
 
 
 class WallMap:
@@ -73,7 +74,7 @@ class OnWall:
     the picture, but no single scale holds, so there are no pixels per metre."""
     map: WallMap
     size: tuple[int, int]                         # of the picture for the projector
-    letters: tuple[float, float]                  # top left corner of the room for the letters, px
+    letters: tuple[float, float] | None           # top left corner of the room for the letters, px. None: no room
     frame = None                                  # nothing round it: this is not the diagram
 
     def px(self, xy) -> np.ndarray:
@@ -91,21 +92,22 @@ def picture_size(screen) -> tuple[int, int]:
     return round(PROJ_W * k), round(PROJ_H * k)
 
 
-def on_wall(trial: Trial, room: dict, size) -> OnWall:
-    at = OnWall(WallMap(room), tuple(size), (0, 0))
-    path = at.px(trial.xy)
-    return OnWall(at.map, at.size, _free_corner(path[np.isfinite(path).all(1)], at.size))
+def on_wall(trial: Trial, room: dict, size, marker=False) -> OnWall:
+    """marker: as draw.Options, for one more line of letters."""
+    at = OnWall(WallMap(room), tuple(size), None)
+    between = [np.linspace(trial.xy[a:b - 1], trial.xy[a + 1:b], 9).reshape(-1, 2) for a, b in trial.runs]
+    line = at.px(np.concatenate([trial.xy, *between]))
+    return OnWall(at.map, at.size, _free_corner(line[np.isfinite(line).all(1)], at.size, letters_room(trial, marker)))
 
 
-def _free_corner(path: np.ndarray, size) -> tuple[float, float]:
+def _free_corner(line: np.ndarray, size, letters) -> tuple[float, float] | None:
     """Where the letters go: the corner furthest from the whole path, so that they stay where they are during the
-    replay. If two are far enough, an upper one, and the left one."""
+    replay. If two are far enough, an upper one, and the left one. None if the path is too near to all four."""
     s = min(size[0] / SIZE[0], size[1] / SIZE[1])
-    (w, h), edge, enough = np.multiply(LETTERS, s), MARGIN[0] * s, MARGIN[1] * s
+    (w, h), edge = np.multiply(letters, s), EDGE * s
 
-    def room(corner):
-        if not len(path):
-            return enough
-        beside = np.maximum(np.maximum(np.subtract(corner, path), path - np.add(corner, (w, h))), 0)
-        return min(float(np.hypot(*beside.T).min()), enough)
-    return max(((x, y) for y in (edge, size[1] - edge - h) for x in (edge, size[0] - edge - w)), key=room)
+    def free(corner):
+        beside = np.maximum(np.maximum(np.subtract(corner, line), line - np.add(corner, (w, h))), 0)
+        return min(np.hypot(*beside.T).min(initial=np.inf), ENOUGH * s)
+    best = max(((x, y) for y in (edge, size[1] - edge - h) for x in (edge, size[0] - edge - w)), key=free)
+    return best if free(best) >= CLEAR * s else None

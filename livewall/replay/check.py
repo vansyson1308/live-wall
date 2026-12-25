@@ -5,9 +5,9 @@
 
 The path of a throw may be drawn at its real place on the wall only after the operator has seen two crosses there. Each
 is projected at a point that was measured with the tape and not used for the calibration, with a ring of RING_M round
-it: is the middle of the tape mark inside the ring? Two yes, and the path is drawn at its place. Anything else, and it
-is the diagram. The answers hold for this one run of the command: the next one asks again. They are evidence, what the
-operator said and not a measurement, and with a visit they are kept in it.
+it: is the middle of the tape mark inside the ring? Two yes, each with a key of its own, and the path is drawn at its
+place. Anything else, and it is the diagram. The answers hold for this one run of the command: the next one asks again.
+They are evidence, what the operator said and not a measurement, and with a visit they are kept in it.
 
 Where the two points may be (all numbers here are simulated: a picture of 4 x 2.25 m, the marks 3 x 1.5 m apart)
 - Not near one of the 4 marks, by MARK_SHARE of the rectangle's shorter side. If one mark was measured wrong, or clicked
@@ -45,16 +45,16 @@ ARM_M, NUMBER_M = 0.05, 0.07      # from the middle of a cross to its ends, and 
 SAID = {True: "yes", False: "no", None: "no answer"}
 
 
-def on_wall(trial: Trial, log, calib, screen, points, question, visit: hardware.Visit | None = None):
+def on_wall(trial: Trial, log, calib, screen, points, question, visit: hardware.Visit | None = None, marker=False):
     """(the spatial.OnWall after two yes, or None; why the answers could not be kept, or None). screen: (width, height)
-    of the projector's screen, None: not known. question(picture, text) -> True, False or None shows the picture on the
-    projector and asks the operator."""
+    of the projector's screen, None: not known. question(picture, text, yes) -> True, False or None shows the picture on
+    the projector and asks the operator; `yes` is the key for it, the number of the cross. marker: draw.Options."""
     room, points = hardware.read_room(calib), np.reshape(np.asarray(points, float), (2, 2))
     at, lost, answers = None, None, []
     notes = read_log(log).calibration
     why = unfit_files(trial, room, notes, screen)
     if not why:
-        at = spatial.on_wall(trial, room, spatial.picture_size(screen))
+        at = spatial.on_wall(trial, room, spatial.picture_size(screen), marker)
         why = unfit_points(trial, at, points)
     if not why:
         if any("; webcam " in n for n in notes):                  # app wrote it
@@ -63,7 +63,8 @@ def on_wall(trial: Trial, log, calib, screen, points, question, visit: hardware.
         try:
             for i, p in enumerate(points, 1):
                 said = question(crosses(at, points),
-                                f"Cross {i} of 2, at {_where(p)}: is the middle of the tape mark inside the ring?")
+                                f"Cross {i} of 2, at {_where(p)}: is the middle of the tape mark inside the ring?",
+                                str(i))
                 answers.append({"cross": i, "xy_m": p.tolist(), "operator_said": SAID[said], "utc": evidence.utc()})
                 if not said:
                     why = f"cross {i} is not on its tape mark" if said is False else f"no answer about cross {i}"
@@ -77,10 +78,12 @@ def on_wall(trial: Trial, log, calib, screen, points, question, visit: hardware.
         return None, lost
     print("at its place on the wall, checked by the operator at two points. If the picture was only shifted, turned or "
           f"resized since the calibration, the path is at most {100 * off_by(points, _measured(trial)):.1f} cm off. "
-          "The crosses do not show a projector that was moved and aimed back at them, or a webcam that was moved before "
-          "the throw. This holds for this run only, and until somebody touches the projector")
+          "The crosses do not show a projector that was moved and aimed back at them, or a webcam that was moved "
+          "before the throw. This holds for this run only, and until somebody touches the projector")
     if n := int(np.isnan(at.px(_measured(trial))[:, 0]).sum()):
         print(f"{n} of the {len(_measured(trial))} measured positions are outside the projected picture and not drawn")
+    if at.letters is None:
+        print("no corner of the picture is free of the path, so the class sees no time and no words")
     return at, lost
 
 
@@ -89,17 +92,19 @@ def unfit_files(trial: Trial, room: dict, notes, screen) -> str | None:
     made = room.get("projector_screen")
     if trial.synthetic:
         return "this throw was calculated, it belongs to no wall"
+    if trial.video:                                           # by another camera, or from another place
+        return "the log was made from a film, not with the webcam at the wall"
     if trial.link != "verified":
         return f"it is not known that the throw was measured with this calibration: {trial.link_why}"
     if any("; pictures of " in n for n in notes):             # ProjectorView._fit had to scale the calibration
         return "the camera's pictures did not have the size of the calibration, so the positions may be off"
     if not isinstance(made, list):
-        return "the calibration does not say how large the projector's screen was: calibrate again"
+        return "the calibration does not say how large the projector's screen was: calibrate again, with --display N"
     if screen is None:
         return "the size of the projector's screen is not known: use --display N"
     if made != list(screen):
         return (f"the projector's screen has {screen[0]}x{screen[1]} pixels now, at the calibration it was "
-                f"{'x'.join(map(str, made))}: set it back, or calibrate again")
+                f"{'x'.join(map(str, made))}: set it back, or calibrate again with --display N")
     return None
 
 
@@ -113,6 +118,8 @@ def unfit_points(trial: Trial, at: spatial.OnWall, points) -> str | None:
         if (d := np.hypot(*(marks - p).T).min()) < far:
             return (f"cross {i}, at {_where(p)}, is {d:.2f} m from a mark of the calibration, at least {far:.2f} m are "
                     "needed: so near, it would be right even if the marks were measured wrong")
+    if np.hypot(*(points[1] - points[0])) < 2 * RING_M:
+        return "the two crosses are at the same place. Take points to the left and to the right of the path"
     if (off := off_by(points, _measured(trial))) > WORST_M:
         return (f"the two crosses are too close together for this path: both could be right with the path "
                 f"{100 * off:.0f} cm off. Take points to the left and to the right of it")

@@ -13,12 +13,13 @@ middle of the picture, not where the marks are on the wall. There is room around
 the marks. A position further out is not drawn and not moved to the edge; the picture says that the ball is outside.
 
 At its real place on the wall the path has no frame, no lengths and no "Sơ đồ" round it. The letters stand in the corner
-that is furthest from the path, and the path is drawn over them. The line ends where the projector's picture ends.
+that is furthest from the path. If the path goes through all four, there are none. The line ends where the projector's
+picture ends.
 
 What is measured is a thick unbroken yellow line, with nothing where nothing was measured, and a white ring with a dot
 at the measurement that stands now. Predictions of the live marker (Options.marker, for the operator who looks for a
 fault) are hollow diamonds without a line. So shape tells them apart, not only colour. Data that was calculated, or that
-comes from a film, is called that in every picture.
+comes from a film, is called that in every picture. It never gets to a real place on the wall (check.py).
 
 Letters are at least 28 px high in a picture of 720: 8 cm in a projected picture of 3.7 x 2.1 m, 1/70 of a distance of
 6 m.
@@ -37,7 +38,6 @@ from livewall.replay.timeline import State, Trial
 SIZE = PROJ_W, PROJ_H
 AREA = 0.75, 0.667           # of the picture for the rectangle of the marks: the rest is room for a higher throw
 WHITE, GREY, PATH, GUESS = (255, 255, 255), (200, 200, 200), (0, 225, 255), (255, 190, 90)      # BGR
-LETTERS = 500, 270           # room for the letters on the wall, in a picture of 1280 x 720
 SUB = 4                      # cv2 takes positions in 1/16 px
 TITLE, SYNTHETIC, VIDEO = "Sơ đồ", "Dữ liệu mô phỏng", "Dữ liệu từ video"
 MEASURED, GUESSED = "Đường bóng đo được", "Dự đoán, không phải số đo"
@@ -61,10 +61,9 @@ def diagram(trial: Trial, state: State, options: Options = Options(), size=SIZE,
     s = min(W / SIZE[0], H / SIZE[1])
     time = f"{max(state.t - trial.start_s, 0):.2f} s".replace(".", ",")
     if at is not None:
-        what = [(MEASURED, 28, PATH), (GUESSED if options.marker else "", 23, GUESS), (origin(trial), 28, WHITE)]
-        (x, y), note = at.letters, _note(trial, state, at.px, size)
-        for text, cap, colour in ((time, 46, WHITE), *what, (note, 28, WHITE)):
-            if text:
+        if at.letters:
+            x, y = at.letters
+            for text, cap, colour in _lines(trial, options.marker, time, _note(trial, state, at.px, size)):
                 glyphs.put(img, text, (x, y + cap * s), cap * s, colour)
                 y += (cap + 26) * s
         _path(img, trial, state, options, at.px, s)
@@ -91,6 +90,18 @@ def diagram(trial: Trial, state: State, options: Options = Options(), size=SIZE,
     what = origin(trial)
     glyphs.put(img, what, (W - 24 * s - glyphs.width(what, small), H - 72 * s), small, WHITE)
     return img
+
+
+def _lines(trial: Trial, marker: bool, time: str, note: str) -> list[tuple[str, int, tuple]]:
+    """The words on the wall from top to bottom: (text, height of the letters, colour)."""
+    lines = ((time, 46, WHITE), (MEASURED, 28, PATH), (GUESSED if marker else "", 23, GUESS),
+             (origin(trial), 28, WHITE), (note, 28, WHITE))
+    return [line for line in lines if line[0]]
+
+
+def letters_room(trial: Trial, marker: bool) -> tuple[int, int]:
+    """Width and height that _lines need at most, in a picture of 1280 x 720."""
+    return 500 if marker else 480, sum(cap + 26 for _, cap, _ in _lines(trial, marker, "0", LOST)) - 10
 
 
 def _path(img, trial: Trial, state: State, options: Options, px, s: float) -> None:

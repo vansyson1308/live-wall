@@ -1,5 +1,6 @@
 """Unit tests of the path at its real place on the wall (livewall/replay: check.py, spatial.py). The room, the throw and
 the operator are simulated here: nothing in this file is a measurement."""
+import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -20,14 +21,14 @@ from make_replay_example import IMG_FROM_WALL, MARKS_M, WALL_FROM_PROJ  # noqa: 
 SIDES = (0.0, 0.75, 3.0, 0.75)                 # the middles of the left and the right side of the marks
 ON_WALL = "--on-wall=" + ",".join(map(str, SIDES))
 SCREEN = [1920, 1080]
-YES = {1: "y", 2: "y", 4: "q"}
+YES = {1: "1", 2: "2", 4: "q"}
 
 
 def _path(s):
     return 0.4 + 2.2 * s, 0.4 + 4.1 * s - 4.905 * s * s
 
 
-def _files(tmp_path, throw=_path, screen=SCREEN, note="", linked=True, n=52, **room):
+def _files(tmp_path, throw=_path, screen=SCREEN, note="", linked=True, n=52, film=False, **room):
     """A log and a calibration as a visit has them, by the real writers."""
     H = IMG_FROM_WALL @ WALL_FROM_PROJ
     calib = tmp_path / "room1.json"
@@ -36,7 +37,7 @@ def _files(tmp_path, throw=_path, screen=SCREEN, note="", linked=True, n=52, **r
         "height_m": 1.5, "H_img_from_world": IMG_FROM_WALL.tolist(), "H_cam_from_proj": (H / H[2, 2]).tolist(),
         **({} if screen is None else {"projector_screen": screen}), **room}))
     log = _log(tmp_path / "positions1.csv", [(k, throw(k / 60)) for k in range(n)],
-               "room1.json made 2026-12-24 20:00" + note)
+               "room1.json made 2026-12-24 20:00" + note, **({"waited": None} if film else {}))
     if linked:
         evidence.write_manifest(log, "position_log", session="s", calibration=calib)
     return log, calib
@@ -151,17 +152,60 @@ def test_the_picture_is_no_diagram_and_keeps_its_labels(tmp_path, monkeypatch):
     (lambda s: (-0.3 + 4 * min(s, 0.8), 1.6), "bottom left")])
 def test_the_letters_stand_away_from_the_path(tmp_path, throw, corner):
     trial, at = _at(_files(tmp_path, throw=throw))
-    (x, y), (w, h) = at.letters, np.multiply(draw.LETTERS, at.size[1] / 720)
+    (x, y), (w, h) = at.letters, np.multiply(draw.letters_room(trial, False), at.size[1] / 720)
     where = f"{'top' if y < 200 else 'bottom'} {'left' if x < 400 else 'right'}"
     assert where == corner and 0 < x and x + w < at.size[0] and 0 < y and y + h < at.size[1]
-    px = at.px(trial.xy)
-    assert not ((px > (x, y)) & (px < (x + w, y + h))).all(1).any()
-    full = draw.Options(marker=True)
-    for text, cap in ((draw.GUESSED, 23), *((t, 28) for t in (draw.MEASURED, draw.LOST, draw.OUTSIDE, draw.SYNTHETIC))):
-        assert glyphs.width(text, cap) < draw.LETTERS[0]
-    letters = draw.diagram(trial, trial.at(trial.start_s - 9), full, at.size, at)                # all five lines
-    ink = np.argwhere(letters.any(-1))[:, ::-1]
-    assert len(ink) and (ink.min(0) > (x - 15, y - 25)).all() and (ink.max(0) < (x + w, y + h)).all()
+    px, ring = at.px(trial.xy), 27 * at.size[1] / 720
+    assert not ((px > (x - ring, y - ring)) & (px < (x + w + ring, y + h + ring))).all(1).any()
+
+
+@pytest.mark.parametrize("more, marker, lines", [({}, False, 3), ({}, True, 4), ({"synthetic": "calculated"}, True, 5)])
+def test_all_letters_fit_into_their_room(tmp_path, monkeypatch, more, marker, lines):
+    trial = timeline.load(*(files := _files(tmp_path, throw=lambda s: (1.5, 0.7), **more)))
+    at = spatial.on_wall(trial, hardware.read_room(files[1]), SCREEN, marker)
+    (x, y), (w, h) = at.letters, np.multiply(draw.letters_room(trial, marker), at.size[1] / 720)
+    for note in draw.LOST, draw.OUTSIDE, draw.NOT_YET:
+        monkeypatch.setattr(draw, "_note", lambda *a: note)
+        letters = draw.diagram(trial, trial.at(trial.start_s - 9), draw.Options(marker), at.size, at)
+        rows = letters.any((1, 2))
+        ink = np.argwhere(letters.any(-1))[:, ::-1]
+        assert (rows[1:] & ~rows[:-1]).sum() >= lines                            # accents are rows of their own
+        assert (ink.min(0) > (x - 18, y - 18)).all() and (ink.max(0) < (x + w, y + h)).all()
+
+
+def test_no_letters_if_the_path_goes_through_all_corners(monkeypatch, tmp_path, capsys):
+    """Rather no label than one across the path."""
+    def round_the_edge(s):
+        corners = np.array([(-0.35, -0.2), (-0.35, 1.75), (3.35, 1.75), (3.35, -0.2)])
+        return tuple(float(np.interp(s / 0.85 * 3, range(4), c)) for c in corners.T)
+    files = _files(tmp_path, throw=round_the_edge)
+    trial, at = _at(files)
+    assert at.letters is None
+    img = draw.diagram(trial, trial.at(trial.end_s), size=at.size, at=at)
+    assert set(map(tuple, img[img.max(-1) == 255])) == {draw.PATH}               # the line, and no white letter
+    _desk(monkeypatch, tmp_path, dict(YES))
+    assert _replay(files, "--on-wall=0,0.75,3,0.75") == 0
+    assert "the class sees no time and no words" in capsys.readouterr().out
+
+
+def test_the_letters_keep_away_from_the_line_between_two_measurements_too(tmp_path):
+    """Half of them below the top left corner, half to the right of it: only the line goes through."""
+    files = _files(tmp_path)
+    trial, at = _at(files, draw.SIZE)
+    below, right = (at.map.wall_m(uv) for uv in ((100, 300), (620, 60)))
+    trial = dataclasses.replace(trial, xy=np.array([below] * 26 + [right] * 26))
+    assert spatial.on_wall(trial, hardware.read_room(files[1]), draw.SIZE).letters[0] > 640
+
+
+def test_the_words_about_the_marker_get_room(monkeypatch, tmp_path):
+    files = _files(tmp_path, throw=lambda s: (0.2 + s, 1.7 - s))
+    d = _desk(monkeypatch, tmp_path, dict(YES))
+    assert _replay(files, ON_WALL, "--show-marker") == 0
+    trial, without = _at(files)
+    at = spatial.on_wall(trial, hardware.read_room(files[1]), SCREEN, marker=True)
+    assert at.letters and at.letters != without.letters
+    np.testing.assert_array_equal(d.shown[hardware.PROJECTOR][-1][1],
+                                  draw.diagram(trial, trial.at(trial.start_s), draw.Options(marker=True), at.size, at))
 
 
 # ---------------------------------------------------------------- what the two crosses let through (simulated)
@@ -232,9 +276,10 @@ def test_near_a_mark_a_wrong_mark_is_not_seen():
 # ---------------------------------------------------------------- when nobody is asked
 @pytest.mark.parametrize("change, screen, points, why", [
     ({"synthetic": "calculated"}, SCREEN, SIDES, "belongs to no wall"),
+    ({"film": True}, SCREEN, SIDES, "made from a film, not with the webcam at the wall"),
     ({"linked": False}, SCREEN, SIDES, "not known that the throw was measured with this calibration"),
     ({"note": "; pictures of 640x360 not 1280x720"}, SCREEN, SIDES, "did not have the size of the calibration"),
-    ({"screen": None}, SCREEN, SIDES, "does not say how large the projector's screen was"),
+    ({"screen": None}, SCREEN, SIDES, "how large the projector's screen was: calibrate again, with --display N"),
     ({"projector_screen": None}, SCREEN, SIDES, "does not say how large the projector's screen was"),
     ({}, None, SIDES, "use --display N"),
     ({}, (1280, 720), SIDES, "1280x720 pixels now, at the calibration it was 1920x1080"),
@@ -242,7 +287,8 @@ def test_near_a_mark_a_wrong_mark_is_not_seen():
     ({}, SCREEN, (0, 0.75, 3.54, 0.75), "cross 2, at x 3.54 m, y 0.75 m, is not inside"),       # its ring is cut
     ({}, SCREEN, (0.1, 1.4, 3, 0.75), "is 0.14 m from a mark of the calibration, at least 0.50 m"),
     ({}, SCREEN, (1.3, 0.75, 1.9, 0.75), "too close together for this path"),
-    ({}, SCREEN, (1.5, 0.75, 1.5, 0.75), "too close together")])
+    ({}, SCREEN, (1.5, 0.75, 1.5, 0.75), "the two crosses are at the same place"),
+    ({}, SCREEN, (1.5, 0.75, 1.53, 0.75), "the two crosses are at the same place")])
 def test_it_is_the_diagram_without_a_question(tmp_path, capsys, change, screen, points, why):
     files = _files(tmp_path, **change)
 
@@ -251,6 +297,7 @@ def test_it_is_the_diagram_without_a_question(tmp_path, capsys, change, screen, 
     assert check.on_wall(timeline.load(*files), *files, screen, points, never) == (None, None)
     out = capsys.readouterr().out
     assert "shown as a diagram, not at its place on the wall: " in out and why in out and "operator said" not in out
+    assert "inf" not in out
 
 
 # ---------------------------------------------------------------- the command
@@ -292,8 +339,10 @@ def test_two_yes_put_the_path_at_its_place(monkeypatch, tmp_path, capsys):
 
 @pytest.mark.parametrize("keys, gone, said, why", [
     ({1: "n", 3: "q"}, {}, ["no"], "cross 1 is not on its tape mark"),
-    ({1: "y", 2: "n", 4: "q"}, {}, ["yes", "no"], "cross 2 is not on its tape mark"),
-    ({1: "y", 2: "q", 4: "q"}, {}, ["yes", "no answer"], "no answer about cross 2"),
+    ({1: "1", 2: "n", 4: "q"}, {}, ["yes", "no"], "cross 2 is not on its tape mark"),
+    ({1: "1", 2: "q", 4: "q"}, {}, ["yes", "no answer"], "no answer about cross 2"),
+    ({**{1 + k / 25: "1" for k in range(30)}, 3: "q", 4: "q"}, {}, ["yes", "no answer"], "no answer about cross 2"),
+    ({**{1 + k / 25: "y" for k in range(30)}, 3: "2", 4: "q", 5: "q"}, {}, ["no answer"], "no answer about cross 1"),
     ({1: "\x1b", 3: "q"}, {}, ["no answer"], "no answer about cross 1"),
     ({3: "q"}, {1: command.OPERATOR}, ["no answer"], "no answer about cross 1")])
 def test_anything_else_is_the_diagram_as_before(monkeypatch, tmp_path, capsys, keys, gone, said, why):
@@ -308,6 +357,31 @@ def test_anything_else_is_the_diagram_as_before(monkeypatch, tmp_path, capsys, k
     assert f"shown as a diagram, not at its place on the wall: {why}" in capsys.readouterr().out
 
 
+def test_a_key_held_down_or_struck_early_is_not_the_other_yes(monkeypatch, tmp_path):
+    """Cross 2 waits for its own key, however long the first one is held, and does not take one from before."""
+    files = _files(tmp_path)
+    d = _desk(monkeypatch, tmp_path, {0.5: "2", **{1 + k / 25: "1" for k in range(30)}, 3: "2", 5: "q"})
+    assert _replay(files, ON_WALL) == 0
+    asked = [t for t, _ in d.shown[hardware.PROJECTOR]][1:4]                     # cross 1, cross 2, the path
+    assert asked == pytest.approx([0, 1, 3], abs=0.1) and d.shown[hardware.PROJECTOR][-1][1].shape == (1080, 1920, 3)
+
+
+def test_answers_for_another_visit_than_the_throw_are_warned_of(monkeypatch, tmp_path, capsys):
+    """Before the projector is taken. `--run last` is the newest visit, which need not be the one of the log."""
+    visits = [tmp_path / "runs" / name for name in ("20261224T200000-aaaaaa", "20261225T200000-bbbbbb")]
+    for v in visits:
+        v.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    for v, warned in zip(visits, (True, False)):
+        d = _desk(monkeypatch, tmp_path, dict(YES))
+        before = []
+        monkeypatch.setattr("builtins.input", lambda text: before.append(capsys.readouterr().out) or "y")
+        assert _replay(_files(v), ON_WALL, "--run", "last") == 0 and not d.open
+        assert (f"WARNING: the answers go into the visit {visits[1].relative_to(tmp_path)}, but the log is in {v}. "
+                in before[0]) == ("WARNING" in before[0]) == warned
+    assert not list(visits[0].glob("wallcheck*")) and (visits[1] / "wallcheck2.json").exists()
+
+
 def test_another_webcam_number_is_said_before_the_question(tmp_path, capsys):
     """The crosses are right also if the positions come from another camera."""
     for note, warned in ("; webcam 2 not 1", True), ("", False):
@@ -315,7 +389,7 @@ def test_another_webcam_number_is_said_before_the_question(tmp_path, capsys):
         folder.mkdir()
         files, before = _files(folder, note=note), []
 
-        def ask(img, text):
+        def ask(img, text, yes):
             before.append(capsys.readouterr().out)
             return False
         check.on_wall(timeline.load(*files), *files, SCREEN, SIDES, ask)
@@ -324,7 +398,7 @@ def test_another_webcam_number_is_said_before_the_question(tmp_path, capsys):
 
 def test_a_closed_projector_ends_it_and_the_answer_is_kept(monkeypatch, tmp_path, capsys):
     files = _files(tmp_path)
-    d = _desk(monkeypatch, tmp_path, {1: "y"}, gone={2: hardware.PROJECTOR})
+    d = _desk(monkeypatch, tmp_path, {1: "1"}, gone={2: hardware.PROJECTOR})
     assert _replay(files, ON_WALL, "--run", tmp_path) == 1
     said = capsys.readouterr()
     assert "was closed" in said.err and "checked by the operator" not in said.out and not d.open
@@ -364,7 +438,7 @@ def test_the_answers_are_for_one_run_and_printed_without_a_visit(monkeypatch, tm
 def test_the_projector_is_held_while_the_crosses_are_shown(monkeypatch, tmp_path):
     files, held = _files(tmp_path), []
 
-    def ask(img, text):
+    def ask(img, text, yes):
         held.append(projector_lock.path().read_text())
         return False
     _desk(monkeypatch, tmp_path, {2: "q"})
