@@ -11,7 +11,7 @@ import pytest
 from test_lesson import (ROOT, Stage, _fits_above_the_panels, _has, _own_lock, _play, _shown,  # noqa: F401 (a fixture)
                          _throw, _trial)
 
-from livewall.replay import board, draw, flight, glyphs, gravity, lesson, timeline
+from livewall.replay import board, draw, flight, glyphs, gravity, lesson, lesson_main, timeline
 from livewall.replay.main import EXAMPLE
 
 HALF, MARS, MOON = (g for _, g in gravity.WEAKER)
@@ -113,6 +113,21 @@ def test_without_a_measured_top_the_model_can_still_begin_with_the_throw():
     s, now = _play(lesson.press(_shown(trial), " ", 0), 0, 4)
     s = lesson.press(s, "g", now)
     assert s.model.t0 == trial.t[0] and lesson.press(s, "t", now).model == s.model
+    assert "t other beginning" not in lesson.help_lines(s, now)[1]
+
+
+@pytest.mark.parametrize("why", [("the log ends early", lesson_main.CUT), ("another guess", lesson_main.FOREIGN)])
+def test_a_throw_without_a_score_has_its_curve_from_the_top_all_the_same(why):
+    """What is wrong with the guess or with the end of the log says nothing against the highest point."""
+    trial = timeline.load(*EXAMPLE)
+    s, now = _play(lesson.press(_shown(trial, unfit=why), " ", 0), 0, 9)
+    assert s.step == "down" and s.flight.top is None and lesson.words(s, now) == (draw.NOT_ENOUGH, why[1])
+    s = lesson.press(s, "g", now)
+    first, stop = s.flight.first, s.flight.stop
+    assert s.model.t0 == trial.t[flight.examine(trial, first, stop).top] > trial.t[first]
+    assert "t other beginning" in lesson.help_lines(s, now)[1]
+    begins = lesson.press(s, "t", now)
+    assert begins.model.t0 == trial.t[first] and lesson.press(begins, "t", now).model == s.model
 
 
 # ---------------------------------------------------------------- in the lesson

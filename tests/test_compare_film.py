@@ -198,6 +198,7 @@ class Operator:
     def __init__(self, monkeypatch, taken, stop_after=None, wrong=None, unusable=()):
         self.px, self.stop, self.wrong, self.unusable = apply_h(H, ball(taken)), stop_after, dict(wrong or {}), set(unusable)
         self.work, self.keys, self.clicked, self.shown = None, [], 0, None
+        self.reasons = ["1"]                                                   # the keys for it, one after another
         made = window.Work
 
         def work(*a):
@@ -208,7 +209,7 @@ class Operator:
         for name, f in {"namedWindow": lambda *a: None, "resizeWindow": lambda *a: None, "destroyWindow": lambda *a: None,
                         "imshow": lambda n, img: setattr(self, "shown", img), "getWindowProperty": lambda *a: 1.0,
                         "setWindowProperty": lambda *a: None, "setMouseCallback": lambda n, f: setattr(self, "mouse", f),
-                        "waitKey": self._key}.items():
+                        "waitKeyEx": self._key}.items():
             monkeypatch.setattr(cv2, name, f)
 
     def press(self, px, button=cv2.EVENT_LBUTTONDOWN):
@@ -216,7 +217,8 @@ class Operator:
 
     def _key(self, ms):
         self.keys = self.keys or self.next()
-        return ord(self.keys.pop(0))
+        k = self.keys.pop(0)
+        return ord(k) if isinstance(k, str) else k
 
     def next(self):
         w = self.work
@@ -234,7 +236,8 @@ class Operator:
                 return ["q"]
             self.clicked += 1
             if w.i in self.unusable:
-                return ["x", "1"]
+                self.reasons.append(self.reasons.pop(0))
+                return ["x", self.reasons[-1]]
             self.press(self.px[w.i])
         return ["\r"]
 
@@ -513,12 +516,26 @@ def test_an_unfinished_file_of_another_rule_or_a_damaged_one_is_refused(scene, o
 def test_frames_that_cannot_be_used_are_replaced_and_listed(scene, original, monkeypatch, capsys):
     make_log(scene / "roll.csv")
     first, reserve = selection.choose([[0, len(original[1]) - 1]])
-    Operator(monkeypatch, original[1], unusable=[first[7], first[100], reserve[0]])
+    op = Operator(monkeypatch, original[1], unusable=[first[7], first[100], reserve[0]])
+    op.reasons = ["1", 0x1E3, "K"]                      # also of a Vietnamese keyboard, and a letter for every keyboard
     r = compare(scene)
-    assert [u["frame"] for u in r["unusable_frames"]] == [first[7], first[100], reserve[0]]
-    assert {u["why"] for u in r["unusable_frames"]} == {selection.WHY[0]}
+    assert [(u["frame"], selection.WHY.index(u["why"])) for u in r["unusable_frames"]] == [
+        (first[7], 0), (first[100], 1), (reserve[0], 0)]                       # asked for in the order of the film
     assert [c["frame"] for c in r["clicks_audit"]] == sorted({*first, reserve[1], reserve[2]} - {first[7], first[100]})
     assert "3 frames replaced" in capsys.readouterr().out
+
+
+def test_only_a_key_that_is_a_reason_throws_a_frame_out(scene, original, monkeypatch):
+    """After x, whoever sees that the ball can be clicked presses any other key, perhaps one that worked a moment ago:
+    an arrow (X11 names; also Insert, Print), a frame back or on, also with Caps Lock."""
+    make_log(scene / "roll.csv")
+    first, _ = selection.choose([[0, len(original[1]) - 1]])
+    op = Operator(monkeypatch, original[1], unusable=[first[7]])
+    others = [0xFF51, 0xFF52, 0xFF53, 0xFF54, 0xFF63, 0xFF61, *"QRSTasdwbnuvyBN", " ", "\r", 0xFFE5]
+    op.reasons = [*others, "m"]
+    r = compare(scene)
+    assert [(u["frame"], selection.WHY.index(u["why"])) for u in r["unusable_frames"]] == [(first[7], 3)]
+    assert op.reasons == [*others, "m"]                                        # each was pressed, and "m" ended it
 
 
 def test_marks_that_are_wrong_are_not_taken(scene, original, monkeypatch):
@@ -545,6 +562,18 @@ def test_a_ball_that_was_lost_makes_the_median_infinite_and_the_json_still_works
     less = compare(clicked, log="less.csv")["score"]
     assert 0.2 < less["missed_share"] < 0.5 and less["why_missed"] == {"no measured position": less["missed"]}
     assert less["median"]["cm"] > less["diagnostic_median_of_the_measured_ones_cm"]
+
+
+def test_exactly_half_of_the_clicks_without_a_position_make_the_median_infinite(clicked):
+    """Of 200, the two in the middle are then the last measured one and an infinite one. One click more is a number."""
+    make_log(clicked / "roll.csv", (0.005, 0))
+    rows = sorted(c["log_rows"][1] for c in compare(clicked)["clicks_audit"])          # the row after each click
+    for first, missed in (100, 100), (101, 99):
+        make_log(clicked / "half.csv", (0.005, 0), lost=[(rows[first] / 60 - 0.001, 99)])
+        s = compare(clicked, log="half.csv")["score"]
+        assert s["missed"] == missed and s["median"]["infinite"] == (missed == 100)
+        assert s["within_limit"] == (missed == 99) and s["diagnostic_median_of_the_measured_ones_cm"] < 0.6
+        (clicked / "film.half.compare.json").unlink()
 
 
 def test_a_ball_that_is_lost_in_two_rows_of_five_gives_an_infinite_median_and_no_excuse(clicked, capsys):
@@ -721,6 +750,12 @@ def test_the_ring_is_a_separate_number(scene, original, monkeypatch, capsys):
 def test_the_operator_can_go_back_correct_and_undo(original, tmp_path):
     f, room = film.scan(original[0]), make_room(tmp_path / "room.json")
     saved, blank = [], np.zeros((SIZE[1], SIZE[0], 3), np.uint8)
+    assert f.size == SIZE
+
+    def said(what):
+        """It is in the text, and no line of that is wider than the window."""
+        assert what in " ".join(w.text())
+        assert max(cv2.getTextSize(s, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)[0][0] for s in w.text()) < window.SIZE[0] - 24
     w = window.Work(f, clicks.head_of(f, json.loads(room.read_text()), room), [], lambda e: saved.append(len(e)), lambda i: blank)
 
     def click(*places):
@@ -730,6 +765,7 @@ def test_the_operator_can_go_back_correct_and_undo(original, tmp_path):
     def keys(text):
         for k in text:
             w.key(k)
+    said("zoom in (+ or wheel)")
     click(*MARKS[:3], [10, 10])
     keys("u")                                                                      # the last mark was wrong
     click(MARKS[3])
@@ -758,6 +794,7 @@ def test_the_operator_can_go_back_correct_and_undo(original, tmp_path):
     keys("\ry")
     assert w.stage == "ball" and w.frames() == selection.choose([[0, len(f.t) - 1]])[0]
     a, b, c, d = w.frames()[:4]
+    said("Zoom in (+ or wheel)")
     for px in ([100, 100], [110, 100], [120, 100]):
         click(px)
         keys(" ")
@@ -770,9 +807,11 @@ def test_the_operator_can_go_back_correct_and_undo(original, tmp_path):
     keys("u")
     assert w.state.clicks[b] == pytest.approx([110, 100], abs=1)
     w.i = d
-    keys("x2")
+    keys("x")
+    said("2/k " + selection.WHY[1])
+    keys("2")
     assert w.state.unusable == {d: selection.WHY[1]} and d not in w.frames() and len(w.frames()) == 200
-    keys("xk")                                                                     # no reason, no change
+    keys("xb")                                                                     # no reason, no change
     assert len(w.state.unusable) == 1
     keys("u" * 30)
     assert w.state.frozen and not w.state.clicks and not w.state.unusable

@@ -6,7 +6,9 @@
     python -m livewall doctor --webcam 1 --calib room.json          does the calibration still fit?
 
 Without an option it opens no camera and no window. It never writes a file, installs anything or uses the network, and
-it keeps no picture. The result goes to stdout, as text or with --json, what is said on the way to stderr.
+it keeps no picture. Only with --show does it have the projector, like every command that shows something there: not
+while another one measures, and the file that says so is the one it touches (livewall/projector_lock.py). The result
+goes to stdout, as text or with --json, what is said on the way to stderr.
 
 CHECKS is the table of what is looked at. Every line of the result has one status, what was found and what to do:
 - ok
@@ -423,13 +425,33 @@ def calibration(a, seen):
                  + (f"made {made}" if isinstance(made, str) else "it does not say when it was made"),
                  made=made if isinstance(made, str) else None, webcam=which, size=room["image_size"])
     yield same_camera(a, seen, room, view)
-    now = seen.get("screen", (None, None))[1]
-    yield result("calibration and projector", UNAVAILABLE,
-                 "not known: the file does not say which resolution and settings the projector had. Its picture was "
-                 f"{width:.2f} x {height:.2f} m on the wall" + (f"; its screen is now {_size(now[2:])}" if now else ""),
-                 "measure the picture on the wall with the tape: if it has another size, or the projector was moved, "
-                 f"or its resolution, zoom, keystone or game mode changed, {REDO}",
-                 projected_m=[width, height], screen_now=list(now[2:]) if now else None, screen_then=None)
+    yield same_projector(seen, room, width, height)
+
+
+def same_projector(seen, room: dict, width: float, height: float) -> dict:
+    """The resolution is all of the projector that the file has, and old files do not have it. The same one is no "ok":
+    nothing here knows whether the projector was moved."""
+    now, then = seen.get("screen", (None, None))[1], room.get("projector_screen")
+    now, then = list(now[2:]) if now else None, then if isinstance(then, list) else None
+    status, action = UNAVAILABLE, (
+        "measure the picture on the wall with the tape: if it has another size, or the projector was moved, or its "
+        f"resolution, zoom, keystone or game mode changed, {REDO}")
+    if then is None:
+        text = "not known: the file does not say which resolution and settings the projector had"
+        text += f"; its screen is now {_size(now)}" if now else ""
+    elif now is None:
+        text = f"not compared: the projector's screen was {_size(then)} at the calibration"
+        action = "add --display N to compare it with the screen there is now, and " + action
+    elif now == then:
+        text = (f"the projector's screen is still {_size(now)}. That does not prove that the projector was not moved "
+                "or its zoom or keystone not changed")
+    else:
+        status = WARNING
+        text = f"the projector's screen is now {_size(now)}, at the calibration it was {_size(then)}"
+        action = f"set it back to {_size(then)} in the display settings, or {REDO}"
+    text += f". Its picture was {width:.2f} x {height:.2f} m on the wall"
+    return result("calibration and projector", status, text, action, projected_m=[width, height], screen_now=now,
+                  screen_then=then)
 
 
 def same_camera(a, seen, room: dict, view) -> dict:
@@ -511,9 +533,22 @@ def operator(a, seen):
         yield result("operator", FAILED, "no test picture: there is no such screen", EXTEND, source="operator",
                      answer=None)
         return
+    from livewall import app, hardware, projector_lock
+    try:
+        with hardware.keep_projector("doctor"):
+            yield from answers(a, seen)
+    except projector_lock.Busy as e:
+        yield result("operator", FAILED, f"no test picture: {e}", "run it again when that command has ended",
+                     source="operator", answer=None)
+    except (ValueError, app.GuiUnavailable) as e:
+        yield result("operator", FAILED, f"the test picture cannot be shown: {e}", "see the lines above",
+                     source="operator", answer=None)
+
+
+def answers(a, seen):
     import numpy as np
     from livewall import app, hardware
-    n, screen = seen.get("screen", (None, None))
+    n, screen = seen.get("screen", (a.display, None))         # that check may have broken off
     title = "AT {},{}".format(*a.display_pos) if n is None else f"SCREEN {n}"
     wall = screen_picture(title, _size(screen[2:]) if screen else "size not known")
     laptop = np.zeros((*hardware.WINDOW_PX[::-1], 3), np.uint8)
@@ -537,10 +572,7 @@ def operator(a, seen):
                              None if yes else what, **values)
             if yes is False and name in ("right screen", "not a copy"):       # the next would be about another thing
                 stop = f'after the "no" to "{name}"'
-    except (ValueError, app.GuiUnavailable) as e:
-        yield result("operator", FAILED, f"the test picture cannot be shown: {e}", "see the lines above",
-                     source="operator", answer=None)
-    finally:
+    finally:                                                  # first dark, then free for the next command
         for name in hardware.PROJECTOR, hardware.LAPTOP:
             app._close_window(name)
 

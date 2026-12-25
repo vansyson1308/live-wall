@@ -202,8 +202,8 @@ def find(t, xy, path: Path, low: float | None = None, high: float | None = None)
     if spread > LIMIT_M:
         return Fit("the two paths do not fit together at any time offset: at the best one they still differ by "
                    f"{100 * spread:.1f} cm (a constant distance not counted), and the limit is {100 * LIMIT_M:.0f} cm. Is it "
-                   "the log of this film? Are the marks the same and the film's clock right? If all that is so, the system "
-                   f"is worse than the limit{few}", **fit)
+                   "the log of this film, or were many clicks beside the ball? Are the marks the same and the film's "
+                   f"clock right? If all that is so, the system is worse than the limit{few}", **fit)
 
     covered = float(np.mean((t + best >= path.t[0]) & (t + best <= path.t[-1])))
     if covered < 0.5:
@@ -216,7 +216,9 @@ def find(t, xy, path: Path, low: float | None = None, high: float | None = None)
         if np.std(p) >= CAP_M:
             where = f"the {fits.sum()} of {len(t)} clicks that have a measured position and fit (the others: {_counts(others)})"
             lost = ". If it moved in the film, the system lost it then, and that is no mistake of the clicks"
-        return Fit(f"the time offset cannot be told: the ball hardly moves in {where}, so every offset fits. A ball at rest is "
+        return Fit(f"the time offset cannot be told: the ball hardly moves in {where}: it stays "
+                   f"{100 * np.std(p[fits]):.1f} cm from its mean place (RMS), and below {100 * CAP_M:.0f} cm every "
+                   "offset fits. Film a larger motion, e.g. a swing of 10 cm or more to each side. A ball at rest is "
                    f"compared with the tape instead{lost}", **fit)
     v = (speed(t + best + SLOPE_S) - speed(t + best - SLOPE_S)) / (2 * SLOPE_S)
     k = fits & np.isfinite(v.real)

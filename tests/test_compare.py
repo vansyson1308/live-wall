@@ -2,6 +2,7 @@
 offset, the median. The paths in here are formulas; the log made from them is late by a known time and off by a known
 vector, so the right answer is never taken from the code that is tested. All numbers are synthetic."""
 import json
+import re
 
 import numpy as np
 import pytest
@@ -278,6 +279,19 @@ def test_a_ball_at_rest_is_refused():
     assert "hardly moves in this film" in fit.problem and "tape" in fit.problem
 
 
+@pytest.mark.parametrize("half, measured", [(0.06, False), (0.10, True)])
+def test_a_motion_that_is_too_small_is_refused_and_how_large_it_should_be_is_true(half, measured):
+    def let_go(t):
+        s = np.maximum(t - 1.2, 0)
+        return half * np.cos(2 * np.pi * s / 1.4) * np.exp(-0.05 * s)
+    t, rng = np.linspace(0.5, 6, 200), np.random.default_rng(0)
+    fit = align.find(t, plane(let_go, t) + rng.normal(0, 0.003, (200, 2)), path(let_go, t=np.arange(0, 9, 1 / 60)))
+    assert (fit.problem is None) == measured
+    if not measured:
+        assert re.search(r"it stays 4\.\d cm from its mean place \(RMS\), and below 5 cm every offset", fit.problem)
+        assert "10 cm or more to each side" in fit.problem
+
+
 def still(rng, seconds, lost):
     """(times, clicks, log) of a ball that does not move, with this share of the log's rows lost here and there."""
     t = np.linspace(0.5, 0.5 + seconds, 200)
@@ -316,7 +330,8 @@ def test_a_held_ball_whose_throw_is_lost_is_refused_and_nobody_is_blamed_for_the
 def test_the_log_of_another_trial_is_refused():
     t = np.linspace(0.5, 6, 200)
     other = path(lambda s: 0.6 * np.sin(3 * s + 1) + 0.12 * s, t=np.arange(0, 9, 1 / 60))
-    assert "do not fit together" in align.find(t, plane(lambda s: 0.6 * np.sin(4 * s) + 0.09 * s ** 2, t), other).problem
+    problem = align.find(t, plane(lambda s: 0.6 * np.sin(4 * s) + 0.09 * s ** 2, t), other).problem
+    assert "do not fit together" in problem and "were many clicks beside the ball?" in problem
 
 
 def test_clocks_that_drift_apart_are_refused():

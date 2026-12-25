@@ -60,8 +60,9 @@ def main(a) -> int:
             raise ValueError("--motion-to-photon-ms goes with --run")
         make = Throws(a) if a.run else Recorded(*(EXAMPLE if a.example else (Path(a.log), Path(a.calib))), a.example)
         with projector_lock.hold("lesson") if shown else nullcontext():
-            at, size = ask(a, "for the lesson: with the ring on the ball while a throw is recorded, with the diagram "
-                              "afterwards") if shown else (None, draw.SIZE)
+            what = "with the ring on the ball while a throw is recorded, with the diagram afterwards" if a.run else \
+                "with the diagram of a throw that is there already"
+            at, size, _ = ask(a, f"for the lesson: {what}") if shown else (None, draw.SIZE, None)
             try:
                 _teach(make, at, size)
             finally:
@@ -121,6 +122,9 @@ class Throws:
     no = None                                                 # a failed recording ends no lesson: one more can follow
 
     def __init__(self, a):
+        if a.run == "new":                                    # without a calibration of its own it would be `last` then
+            raise ValueError("--run new: a visit begins with its calibration: `calibrate --run new` first, then "
+                             "`lesson --run last`")
         self.a, self.visit = a, hardware.Visit(a.run)
         self.calib = a.calib or (self.visit.made("room") or [None])[-1]
         if self.calib is None:
@@ -138,7 +142,6 @@ class Throws:
         if s.kept is not None:                                # the recording failed: once more with the same guess
             return s
         self.visit.trial = evidence.new_id()
-        self.visit.begin()                                    # --run new: the guess is its first file, before the camera
         name = self.visit.name(None, "guess")
         who = {"session": self.visit.session, "trial": self.visit.trial}
         if problem := hardware.save(name, guess_file(s.target, who, self.calib)):

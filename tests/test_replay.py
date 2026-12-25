@@ -689,8 +689,17 @@ def test_keys_of_windows_and_x11():
         for code in codes:
             assert command.press(p, command.letter(code), 1.0).at(1.0) == pytest.approx(t), hex(code)
     assert command.press(p, command.letter(ord(" ")), 1.0).playing
-    assert [command.press(p, k, 1.0).speed for k in "14"] == [1.0, 0.25]
+    assert [command.press(p, k, 1.0).speed for k in "14fs"] == [1.0, 0.25, 1.0, 0.25]
     assert command.letter(ord("Q")) == "q" and command.letter(0x100000 + 27) == "\x1b"
+
+
+def test_the_number_row_of_a_vietnamese_keyboard():
+    """As the Qt windows of OpenCV 5.1 gave it for real key presses; as X11 names the letters; as in code page 1258. Alt
+    and Ctrl alone end in the same 8 bits, and are no digits."""
+    for codes in ((0x1E3, -0x3E, -0x36, -0x2C, 0x1F0), (0x1E3, 0xE2, 0xEA, 0xF4, 0x1F0), (0xE3, 0xE2, 0xEA, 0xF4, 0xF0),
+                  (0x1C3, 0xC2, 0xCA, 0xD4, 0x1D0), (0x1001E3, 0x1000E2, 0x1000EA, 0x1000F4, 0x1001F0)):
+        assert [command.letter(c) for c in codes] == list("12340")
+    assert [command.letter(c) for c in (0xFFE3, 0xFFE2, 0xFFEA, 0xE9, -1, 0x61)] == ["", "", "", "", "", "a"]
 
 
 def test_png_files_are_chosen_pictures_and_never_overwrite(throw, tmp_path, capsys):

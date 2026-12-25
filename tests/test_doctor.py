@@ -15,7 +15,7 @@ import cv2
 import numpy as np
 import pytest
 
-from livewall import app, doctor, hardware
+from livewall import app, doctor, hardware, projector_lock
 from livewall.__main__ import build_parser, main
 from livewall.projector import PROJ_H, PROJ_W
 
@@ -155,6 +155,7 @@ except SystemExit as e:
 """
     p = _python(watch, tmp_path)
     assert p.stderr.strip().endswith("bad []"), p.stderr
+    # not the file either that says who has the projector: `doctor` can run beside a command that measures
     found = {r["check"]: r["status"] for r in json.loads(p.stdout)["checks"]}
     assert {found[k] for k in ("camera", "projector screen", "calibration", "operator")} == {"unavailable"}
     assert found["python"] == found["packages"] == "ok" and not list(tmp_path.iterdir())
@@ -582,6 +583,26 @@ def test_a_calibration_that_fits_still_proves_no_view(ready, run, tmp_path):
     assert "with the tape" in r["action"] and "scale-check" in r["action"] and r["values"]["screen_then"] is None
 
 
+@pytest.mark.parametrize("then, status, text, do", [
+    ([1920, 1080], "warning", "is now 1280x720, at the calibration it was 1920x1080. Its picture", "set it back"),
+    ([1280, 720], "unavailable", "the projector's screen is still 1280x720. That does not prove", "with the tape"),
+    (None, "unavailable", "the file does not say which resolution", "with the tape"),
+    ("wide", "unavailable", "the file does not say which resolution", "with the tape")])
+def test_the_screen_of_the_calibration_is_compared_with_the_one_found_now(ready, run, tmp_path, then, status, text, do):
+    r = run("--calib", _room(tmp_path, projector_screen=then), "--display", 1)["calibration and projector"]
+    assert r["status"] == status and text in r["found"] and do in r["action"] and "3.84 x 2.16 m" in r["found"]
+    assert r["values"]["screen_then"] == (then if isinstance(then, list) else None)
+    assert r["values"]["screen_now"] == [1280, 720]
+
+
+def test_without_a_screen_to_compare_with_the_report_says_what_it_was(ready, run, tmp_path):
+    f = _room(tmp_path, projector_screen=[1920, 1080])
+    for more in (), ("--display", 7):
+        r = run("--calib", f, *more)["calibration and projector"]
+        assert r["status"] == "unavailable" and "1920x1080 at the calibration" in r["found"]
+        assert "--display N" in r["action"] and r["values"]["screen_now"] is None
+
+
 def test_the_camera_is_asked_for_the_size_of_the_calibration(ready, run, tmp_path):
     f = _room(tmp_path, image_size=[960, 540])
     cam = _camera(ready, [1 / 60] * 500, size=(960, 540))
@@ -770,6 +791,47 @@ def test_the_test_picture_where_the_screens_are_not_listed(ready, run):
     op = Operator(ready, "yyyy")
     found = run("--display-pos=-1280,0", "--show")
     assert found["right screen"]["status"] == "ok" and ("move", hardware.PROJECTOR, -1240, 40) in op.events
+
+
+def test_the_test_picture_after_a_check_of_the_screens_that_broke_off(ready, run):
+    """What that check found is not known then, but the operator gave the number."""
+    def screens(a, seen):
+        yield 1 / 0
+    ready.setattr(doctor, "CHECKS", tuple((screens, *c[1:]) if c[0] is doctor.screens else c for c in doctor.CHECKS))
+    op = Operator(ready, "yyyy")
+    found = run("--display", 1, "--show")
+    assert found["screens"]["status"] == "failed" and found["right screen"]["status"] == "ok"
+    want = doctor.screen_picture("SCREEN 1", "size not known")
+    assert (op.shown[hardware.PROJECTOR][1][100:-100] == want[100:-100]).all()
+
+
+def test_the_questions_keep_the_projector_for_themselves(ready, run):
+    """Another command would show its picture over the test picture, or this one its picture over a measurement."""
+    op, held = Operator(ready, "yyyy"), []
+    show, close = cv2.imshow, cv2.destroyWindow
+
+    def free() -> bool:
+        try:
+            with projector_lock.hold("replay"):
+                return True
+        except projector_lock.Busy as e:
+            assert "`livewall doctor`" in str(e)
+            return False
+    ready.setattr(cv2, "imshow", lambda *a: (held.append(not free()), show(*a)))
+    ready.setattr(cv2, "destroyWindow", lambda n: (held.append(not free()), close(n)))     # first dark, then free
+    assert run("--display", 1, "--show")["circle"]["status"] == "ok"
+    assert len(held) >= 11 and all(held) and free()
+    assert ("close", hardware.PROJECTOR) in op.events
+
+
+def test_no_test_picture_over_the_picture_of_another_command(ready, run):
+    op = Operator(ready, "")
+    with projector_lock.hold("app"):
+        r = run("--display", 1, "--show")["operator"]
+        assert r["status"] == "failed" and "`livewall app`" in r["found"] and "run it again" in r["action"]
+        assert not op.events and not op.shown
+        found = run("--display", 1)                                    # without --show it does not matter
+        assert found["operator"]["status"] == "unavailable" and "failed" not in _states(found).values()
 
 
 def test_no_test_picture_without_a_window_or_on_a_missing_screen(ready, run):

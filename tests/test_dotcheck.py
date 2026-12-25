@@ -114,14 +114,17 @@ def test_one_wrong_dot_says_nothing_about_the_others():
     assert np.hypot(*res["common_shift_px"]) < 0.1
 
 
-def test_a_bump_in_the_middle_of_the_check_is_asked_about():
-    """11 of the 24 dots off is no light beside a dot: one question for all, not the same one eleven times."""
+@pytest.mark.parametrize("pictures, others", [(15, 11), (10, 8)])
+def test_a_bump_in_the_middle_of_the_check_is_asked_about(pictures, others):
+    """11 of the 24 dots off is no light beside a dot: one question for all, not the same one eleven times. After an
+    early bump the few are the 8 before it, which are in place: they are not called off, by 0.0 px."""
     before, after = _camera(), _camera(_shift(15, 12) @ KEYSTONE)
     n = iter(range(100))
-    res = dc.check(lambda pattern: (before if next(n) < 15 else after)(pattern), _room())
+    res = dc.check(lambda pattern: (before if next(n) < pictures else after)(pattern), _room())
     text = "\n".join(dc.lines(res))
-    assert len(res["far_off"]) == 11 and text.count("- far off, unlike the others: projector px") == 11
-    assert "11 dots are far off" in text and "bumped during the check? Then run it again" in text
+    assert len(res["far_off"]) == others and text.count("\n- unlike the others: projector px") == others
+    assert f"{others} dots are unlike the others." in text and "bumped during the check? Then run it again" in text
+    assert "far off" not in text and "by 0.0" not in text
     assert "Another light" not in text and "MOVED" not in text
 
 

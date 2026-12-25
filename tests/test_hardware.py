@@ -2093,7 +2093,37 @@ def test_a_mistake_in_the_command_leaves_no_empty_visit(visit, room_file, capsys
             assert _run(*args, "--run", "new") == 2 and "no windows here" in capsys.readouterr().err, args
     with projector_lock.hold("replay"):
         assert visit.calibrate("new") == visit.g2g("--run", "new") == 2
+    assert _run("app", "--g2g", "--led-roi", "900,500,900,90", "--run", "new") == 2                # not in the picture
+    assert "is not inside the 960x540 camera frame" in capsys.readouterr().err
+    cv2.imwrite(str(visit.root / "wall.png"), np.zeros((400, 400, 3), np.uint8))                   # of another shape
+    assert _run("scale-check", "--calib", room, "--image", str(visit.root / "wall.png"), "--sheets-px",
+                "1,1,2,1,2,2,1,2", "--run", "new") == 2
     assert list((visit.root / "runs").iterdir()) == [first] and visit.projector("--run", "last") == 0
+
+
+def test_a_visit_that_did_not_begin_is_said_and_what_last_is_then(visit, monkeypatch, capsys):
+    """Whoever goes on with --run last after an error would write into the visit before."""
+    assert _run("calibrate", "--marks-m", "3,0", "--run", "new") == 2
+    assert "no visit was begun, and there is none that --run last could be" in capsys.readouterr().err
+    assert visit.calibrate("new") == 0 and "no visit was begun" not in "".join(capsys.readouterr())
+    first = f"runs/{visit.folder().name}"
+    for args, code in ((["calibrate", "--marks-px", "100,2500,800,2500,800,100,100,100"], 1),
+                       (["app", "--g2g", "--led-roi", "1,1,9,9", "--display", "7"], 2), (["scale-check"], 2)):
+        assert _run(*args, "--run", "new") == code
+        assert f"no visit was begun: --run last is still the one before, {first}" in capsys.readouterr().err
+    with projector_lock.hold("replay"):                                        # refused before the visit has a name
+        for args in ["calibrate"], ["app", "--g2g"], ["app", "--projector"], ["scale-check"], ["dot-check"]:
+            assert _run(*args, "--run", "new") == 2
+            err = capsys.readouterr().err
+            assert "in use by `livewall replay`" in err, args
+            assert f"no visit was begun: --run last is still the one before, {first}" in err, args
+            assert _run(*args, "--run", "last") == 2 and "no visit was begun" not in capsys.readouterr().err
+    assert _run("calibrate", "--marks-m", "3,0", "--run", "last") == _run("calibrate", "--marks-m", "3,0", "--out",
+                                                                          "x.json") == 2
+    assert "no visit was begun" not in capsys.readouterr().err
+    Room(monkeypatch, lambda t, out: _still())
+    assert _run("calibrate", "--run", "new", "--marks-px", "100,500,800,500,800,100,100,100") == 1
+    assert "no visit was begun" not in capsys.readouterr().err                 # refused, but begun: it is `last` now
 
 
 def test_an_empty_visit_names_the_one_before_that_has_a_calibration(visit, capsys):

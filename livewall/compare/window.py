@@ -8,7 +8,9 @@ from the events of clicks.py: the marks (beginning, end), the visible parts, the
 event is on the disk before the next picture is drawn. q, a closed window or a crash lose nothing: the same command goes on.
 
 A click is a place in the window. View turns it into a place in the film, also when zoomed: zooming changes how
-exactly one can click and nothing else.
+exactly one can click and nothing else. It is worth it: where the window has not its full size, OpenCV rounds the place
+of the mouse down to a whole pixel, so a click is on average half a pixel too far to the left and up (measured with
+OpenCV 5.1 and Qt: 0.5 at 92 % of the size, 0.6 at 78 %, 0 at 100 %). At zoom 4 that is a quarter of it in the film.
 """
 from __future__ import annotations
 
@@ -25,7 +27,7 @@ from livewall.compare import selection
 from livewall.compare.film import Reader, scan
 from livewall.depth import BALL_RADIUS_M
 from livewall.geometry import apply_h
-from livewall.hardware import MARKS, Refused, closed
+from livewall.hardware import MARKS, Refused, closed, number_row
 
 WINDOW = "LiveWall film"
 SIZE = 1280, 720
@@ -35,6 +37,7 @@ MAX_ZOOM = 16
 ZOOM_KEYS = "+/- or wheel zoom  0 all of the picture"
 MOVE_KEYS = "a/d one frame back/on  s/w a quarter second back/on  space plays  " + ZOOM_KEYS
 CODES = {10: "\r", 81: "a", 82: "w", 83: "d", 84: "s"}         # Enter; the arrow keys of some desktops, else Q R S T
+REASON_KEYS = "1234", "jklm"  # for selection.WHY. Not every keyboard types digits; no key of the stages is a reason
 
 
 class View:
@@ -147,9 +150,10 @@ class Work:
                 self.view.zoom_at(self.mouse_at, 0.8 if k == "-" else 1.25)
             elif self.asking:
                 self.asking = False
-                if k in "1234":
-                    self.do(do="unusable", frame=self.i, why=selection.WHY[int(k) - 1])
-                    self.go_on()
+                for why, keys in zip(selection.WHY, zip(*REASON_KEYS)):
+                    if k in keys:
+                        self.do(do="unusable", frame=self.i, why=why)
+                        self.go_on()
             elif k == "u" and not (self.stage == "marks" and self.points):
                 self.take_back()
             else:
@@ -249,11 +253,11 @@ class Work:
         n, s = len(self.film.t), self.state
         where = f"frame {self.i} of {n}, {self.film.t[self.i]:.3f} s. "
         if self.asking:
-            reasons = "  ".join(f"{i + 1} {w}" for i, w in enumerate(selection.WHY))
-            return ["why can the ball's centre not be clicked here?  " + reasons, "any other key: it can"]
+            reasons = "  ".join(f"{n}/{k} {w}" for n, k, w in zip(*REASON_KEYS, selection.WHY))
+            return ["why can the ball's centre not be clicked here?  (any other key: it can)", reasons]
         if self.stage == "marks":
             k = len(self.points)
-            what = f"click the centre of the {MARKS[k]} mark" if k < 4 else "Enter: accept"
+            what = f"zoom in (+ or wheel) and click the centre of the {MARKS[k]} mark" if k < 4 else "Enter: accept"
             return [f"the marks at the {'beginning' if self.end == 'first' else 'end'} of the film: {what}", where + MOVE_KEYS,
                     "u take the last click back  q stop (all is saved)"]
         if self.stage == "visible":
@@ -266,7 +270,8 @@ class Work:
         if self.complete and not (self.points or self.ring):
             return [f"all {done} frames are clicked. Enter: seal them, then the log is read",
                     where + "b/n look at them again, a new click replaces the old one"]
-        return [f"{done} of {len(frames)} done. Click the ball's centre: the circle must fit round the ball. Then Enter or space",
+        return [f"{done} of {len(frames)} done. Zoom in (+ or wheel) and click the ball's centre: the circle must fit "
+                "round the ball. Then Enter or space",
                 where + "x it cannot be clicked  b/n the frame before/after  u undo  " + ZOOM_KEYS + "  q stop",
                 "right button: the centre of the green ring, if there is one (optional)"]
 
@@ -324,11 +329,12 @@ def annotate(film_path, room: dict, room_path, sealed_path, capture_fps: float |
         cv2.setMouseCallback(WINDOW, work.mouse)
         while not work.sealing:
             cv2.imshow(WINDOW, work.draw())
-            k = cv2.waitKey(20) & 0xFF
+            code = cv2.waitKeyEx(20)
+            digit, k = number_row(code), code & 0xFF
             if closed(seen, (WINDOW,)) or k in (ord("q"), 27):
                 raise Refused(f"stopped before all frames were clicked. All is kept in {unfinished}: the same command goes on"
                               if work.events else "stopped before anything was clicked")
-            work.key("" if k == 255 else CODES.get(k, chr(k).lower()))
+            work.key(digit or ("" if k == 255 else CODES.get(k, chr(k).lower())))
         ck.seal(sealed_path, head, work.events, film)
     finally:
         reader.close()

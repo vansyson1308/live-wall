@@ -359,6 +359,24 @@ def test_anything_else_is_the_diagram_as_before(monkeypatch, tmp_path, capsys, k
     assert f"shown as a diagram, not at its place on the wall: {why}" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("now", [[(0, 0, 1280, 720), (1280, 0, 1280, 720)], [(0, 0, 1280, 720)]])
+@pytest.mark.parametrize("since", [0.0, 1.5])
+def test_a_screen_that_changes_after_the_question_gives_the_diagram(monkeypatch, tmp_path, capsys, since, now):
+    """The operator's yes was then about crosses in other pixels than those of the path. Its size counts as it was when
+    the projector was taken, and is not read anew for the crosses."""
+    files = _files(tmp_path)
+    d = _desk(monkeypatch, tmp_path, YES)
+    before = hardware.displays()
+    monkeypatch.setattr(hardware, "displays", lambda: now if d.asked and d.now >= 100 + since else before)
+    assert _replay(files, ON_WALL, "--run", tmp_path) == 0
+    wall, kept = d.shown[hardware.PROJECTOR], json.loads((tmp_path / "wallcheck1.json").read_text())
+    np.testing.assert_array_equal(wall[1][1], check.crosses(_at(files)[1], np.reshape(SIDES, (2, 2))))
+    assert wall[-1][1].shape == (720, 1280, 3) and [a["operator_said"] for a in kept["answers"]] == ["yes", "yes"]
+    why = kept["why_diagram"]
+    assert "the projector's screen had 1920x1080 pixels at the start" in why and kept["shown"] == "diagram"
+    assert why in capsys.readouterr().out
+
+
 def test_a_key_held_down_or_struck_early_is_not_the_other_yes(monkeypatch, tmp_path):
     """Cross 2 waits for its own key, however long the first one is held, and does not take one from before."""
     files = _files(tmp_path)
@@ -396,6 +414,17 @@ def test_another_webcam_number_is_said_before_the_question(tmp_path, capsys):
             return False
         check.on_wall(timeline.load(*files), *files, SCREEN, SIDES, ask)
         assert ("WARNING: the log was made with another webcam number" in before[0]) == warned
+
+
+@pytest.mark.parametrize("one, two", [(0x1E3, -0x3E), (0xE3, 0xE2), ("a", "k"), ("A", "K")])
+def test_the_crosses_can_be_answered_on_a_vietnamese_keyboard(monkeypatch, tmp_path, capsys, one, two):
+    """Its number row types a with a breve and a with a hat where 1 and 2 are printed. One that is held down still
+    answers one cross only."""
+    d = _desk(monkeypatch, tmp_path, {**{1 + k / 25: one for k in range(30)}, 3: two, 4: "q"})
+    assert _replay(_files(tmp_path), ON_WALL) == 0
+    out = capsys.readouterr().out
+    assert "checked by the operator at two points" in out and "1 or a yes" in out and "2 or k yes" in out
+    assert d.shown[hardware.PROJECTOR][-1][1].shape == (1080, 1920, 3) and d.now >= 104
 
 
 def test_a_closed_projector_ends_it_and_the_answer_is_kept(monkeypatch, tmp_path, capsys):
