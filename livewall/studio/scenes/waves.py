@@ -336,7 +336,7 @@ class Waves(Scene):
     def draw(self, f: Frame, part: float = 1.0) -> None:
         w = self.lesson
         pond = w["pond"] if w else self.pond
-        h = pond.seen(part, (1,) if w and w["wall"] else (0, 1))
+        h = pond.seen(part, (1,) if w and w["wall"] else (0, 1)) * F(0.5 if self.calm else 1.0)      # what is seen, not the water
         lamps, glint = LAMPS * np.float32([1, 1, 1, 0.35 if w else 1.0]), 0.6 if self.calm else 1.0
         f.art.append(Shade("waves", SHADE, {"cell": CELL, "k": K, "lamps": lamps, "glint": glint},
                            {"height": h, "ground": _ground()}, lambda wide, high: _shade(h, lamps, glint, wide, high)))
@@ -688,4 +688,6 @@ def _ground() -> np.ndarray:
         body = np.clip((1.05 - d) / 0.30, 0, 1)
         body = body * body * (3 - 2 * body)
         out[where] = out[where] * (1 - body) + body * tone * (0.55 - 0.45 * np.clip((u * 0.5 + v * 0.8) / r, -1, 1))
-    return (out * np.clip(shallow(x, y) * 1.4 + 0.15, 0, 1)).astype(F)
+    out = (out * np.clip(shallow(x, y) * 1.4 + 0.15, 0, 1)).astype(F)
+    out.setflags(write=False)
+    return out

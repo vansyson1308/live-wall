@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from importlib import import_module
 
-ORDER = ("field",)
+ORDER = ("field", "waves", "light")
 
 
 def make(key: str, **how):

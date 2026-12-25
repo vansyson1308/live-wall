@@ -461,15 +461,23 @@ class Light(Scene):
         if self.names and not w:
             self._draw_names(f, s, percents=True)
 
-    def _draw_names(self, f: Frame, s: Stage, percents: bool = False) -> None:
-        """In every disc, on the side away from the others: most of all from the nearest one."""
-        lamps, burns = s.lamps(), [k for k in range(3) if s.level[k] > 0.1]
+    def _draw_names(self, f: Frame, s: Stage, percents: bool = False, room=(0.0, 0.0, ASPECT, 1.0)) -> None:
+        """In every disc, on the side away from the others: most of all from the nearest one. room: where nothing else is."""
+        lamps, burns, told = s.lamps(), [k for k in range(3) if s.level[k] > 0.1], []
         for k in burns:
             away = 1e-3 * AROUND[k]                           # three discs at one place: each name still has its own side
             for m in burns:
                 d = s.at[k] - s.at[m]
                 away = away + d / (float(d @ d) + 1e-3)
-            x, y = s.at[k] + away / max(math.hypot(*away), 1e-9) * (0.11 if len(burns) > 1 else 0.0)
+            u = away / max(math.hypot(*away), 1e-9)           # a long name beside the middle stays on its disc
+            x, y = s.at[k] + u * (min(0.11, FULL + 0.01 - 0.0115 * len(NAMES[k]) * abs(u[0])) if len(burns) > 1 else 0.0)
+            half = 0.013 * len(NAMES[k])
+            x = min(max(x, room[0] + half + 0.03), room[2] - half - 0.03)
+            y = min(max(y, room[1] + 0.05), room[3] - (0.10 if percents else 0.06))
+            for (x0, y0, half0) in told:                      # one lamp on another: the names one below the other
+                if abs(x - x0) < half + half0 and abs(y - y0) < 0.05 + 0.05 * percents:
+                    y = y0 + (0.05 + 0.05 * percents) * (1 if y0 < 0.5 else -1)
+            told.append((x, y, half))
             _write(f, NAMES[k], (x, y + 0.014), 0.030, lights((x, y), lamps))
             if percents:
                 _write(f, percent(s.want[k]), (x, y + 0.060), 0.026, lights((x, y + 0.046), lamps))
@@ -485,7 +493,7 @@ class Light(Scene):
             f.text("ánh sáng: cộng thêm", (LEFT[0], 0.845), 0.032, IVORY, show)
             f.text("màu vẽ: giữ bớt lại", (CARD[0] + CARD[2] / 2, 0.845), 0.032, IVORY, show)
             return
-        self._draw_names(f, s)
+        self._draw_names(f, s, room=(0.0, 0.19, 1.12, 1.0))
         self._draw_sum(f, here, (*w["pair"], w["third"]))
         white = min(here) > SAME * max(here) > 0.1
         if page == 4:
@@ -632,7 +640,9 @@ def _grain() -> np.ndarray:
     bend = [0.05 * (_noise(rng, h, w, 5) - 0.5) for _ in range(2)]                         # strokes of the trowel
     strokes = _at(_noise(rng, h, w, 34)[..., None], (0.3 * u + 0.2 * v + bend[0]) % 1, (v + 0.25 * u + bend[1]) % 1)[..., 0]
     a = 0.62 * strokes + 0.24 * _noise(rng, h, w, 9) + 0.14 * _noise(rng, h, w, 170)
-    return (0.70 + 0.30 * np.clip((a - 0.22) / 0.5, 0, 1)).astype(F)
+    out = (0.70 + 0.30 * np.clip((a - 0.22) / 0.5, 0, 1)).astype(F)
+    out.setflags(write=False)
+    return out
 
 
 @lru_cache(maxsize=3)
@@ -652,4 +662,6 @@ def _card(one: int, two: int) -> np.ndarray:
         thick *= 1 - _step(-0.016, 0.016, r - edge)
         seen = seen * np.float32(PAINT[k]) ** thick[..., None]
     q = np.hypot(np.maximum(np.abs(x) - 0.90, 0), np.maximum(np.abs(y) - 0.90, 0))
-    return np.concatenate([seen, (1 - _step(0.06, 0.08, q))[..., None]], -1).astype(F)
+    out = np.concatenate([seen, (1 - _step(0.06, 0.08, q))[..., None]], -1).astype(F)
+    out.setflags(write=False)
+    return out

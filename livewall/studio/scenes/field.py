@@ -330,12 +330,14 @@ class Field(Scene):
         # so that a smaller number of lights makes a sky of the same brightness
         fill = min((STARS / n) ** 0.5, 2.2)
         light = alive * (0.13 + 1.1 * self.mass[:n] ** 9 + 0.10 * heat[:, 0] + 1.3 * self.kick[:n]) * twinkle * fill
+        if self.calm:                                         # one sees where the light goes, not each point that races by
+            light *= 1 - np.clip(quick / 0.35, 0, 0.8)
         jump = np.abs(now - self.drawn[:n]).max(1) > 0.15
         a = np.where(jump[:, None], now, self.drawn[:n])
         glow = (0.25 + 0.75 * heat[:, 0]) * alive * np.clip((quick - 0.02) / 0.15, 0, 1) * fill * 0.055
         some = 0 if self.lesson else n                        # frozen: the light that is there stays, none is added
         f.art.append(Trails("field", a[:some], now[:some], rgb[:some] * glow[:some, None], 0.0011,
-                            0.25 if self.calm else 0.55, max(elapsed, 0.0), self.fresh, 0.45 if self.lesson else 1.0))
+                            1.0 if self.calm else 0.55, max(elapsed, 0.0), self.fresh, 0.45 if self.lesson else 1.0))
         if not self.lesson:
             self.drawn[:n], self.stood, self.fresh = now, self.time, False
         self._draw_threads(f, dim)
