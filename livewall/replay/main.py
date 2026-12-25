@@ -4,6 +4,7 @@
     python -m livewall replay --log throw.csv --calib room.json --speed 0.25     a window on this screen
     python -m livewall replay --log throw.csv --calib room.json --display 1      ... and the projector, after a yes
     python -m livewall replay --log throw.csv --calib room.json --png out --at 0.9,1.4
+    python -m livewall replay --log throw.csv --calib room.json --renderer penumbra      ... and to Penumbra, port 7000
 
 The log is the one of `app --projector --log-positions`, the calibration the one it was made with. It starts paused.
 
@@ -13,8 +14,11 @@ with --display or --display-pos, after a yes at the keyboard, and if no other co
 that does not take that lock is not noticed: so the operator is asked whether another one needs the projector. It gets
 the picture only. Its window is closed and the projector is free again when the command ends, however it ends.
 
---png writes pictures at chosen times of the log into a folder, a new one if need be, and opens no window. No camera, no
-network, in any mode.
+--png writes pictures at chosen times of the log into a folder, a new one if need be, and opens no window. No camera, in
+any mode, and no network.
+
+--renderer penumbra also sends every state to a Penumbra project on this computer (integrations/penumbra, udp.py). The
+window here keeps the keys and shows the same throw. Penumbra has its own choice of the screen, so --display is refused.
 
 If the log cannot be shown, the terminal says why, the picture says "Chưa đủ dữ liệu" with the reason in Vietnamese, and
 the exit code is 1. It is 2 if the log or its manifest was changed or is damaged.
@@ -59,6 +63,11 @@ def main(a) -> int:
             raise ValueError("--at goes with --png")
         if a.png and (a.display is not None or a.display_pos is not None):
             raise ValueError("--png opens no window: leave out --display")
+        if a.renderer == "penumbra" and (a.png or a.display is not None or a.display_pos is not None):
+            raise ValueError("--renderer penumbra: leave out --png and --display. The projector is chosen in Penumbra, by "
+                             "its name on the node `projector`")
+        if a.port is not None and a.renderer != "penumbra":
+            raise ValueError("--port goes with --renderer penumbra")
         log, calib = EXAMPLE if a.example else (Path(a.log), Path(a.calib))
         trial = no = None
         try:
@@ -73,8 +82,10 @@ def main(a) -> int:
         else:
             app.require_gui("write pictures with --png")
             wanted = a.display is not None or a.display_pos is not None
-            with projector(a) if wanted else nullcontext(draw.SIZE) as size:
-                windows(trial, no, options, a.speed, log.name, size, on_wall=wanted)
+            sending = a.renderer == "penumbra" and trial
+            with projector(a) if wanted else nullcontext(draw.SIZE) as size, \
+                    penumbra(a.port, trial) if sending else nullcontext() as each:
+                windows(trial, no, options, a.speed, log.name, size, on_wall=wanted, each=each)
         if no:
             raise no if isinstance(no, timeline.Damaged) else Refused(str(no))
     return hardware._exit("replay", run)
@@ -160,6 +171,24 @@ def projector(a):
                 yield size
         finally:
             print("the projector is free again")
+
+
+@contextmanager
+def penumbra(port: int | None, trial):
+    """Gives the hook for `windows` that sends every state to Penumbra."""
+    from livewall.replay import udp
+    say, sender, told = udp.teller(trial), udp.Sender(udp.PORT if port is None else port, clock), []
+
+    def each(*now):
+        sender.show(**say(*now))
+        if sender.seq >= 50 and not told:                             # after a second: does anybody listen at all?
+            told.append(print(sender.report()))
+    print("the picture for the class is Penumbra's. It must run already, with a new copy of integrations/penumbra/project")
+    try:
+        with sender:
+            yield each
+    finally:
+        print(sender.report())
 
 
 def windows(trial, no, options, speed: float, name: str, size, on_wall: bool, each=None) -> None:
