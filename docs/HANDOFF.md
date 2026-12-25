@@ -89,7 +89,7 @@ Phim đi với đúng nhật ký của lần quay đó. `positions1.csv` thườ
 Tệp này có thể thay trọn bằng `docs/BUOI_DO.md`. Nếu giữ, các chỗ cần sửa:
 - **Mục 0, cài đặt:** thay các dòng `pip` bằng `py -3.11 scripts\setup_desktop.py` và dòng `$env:Path` ở mục 3 trên đây.
 - **Mục 1:** đặt 2 dấu phụ ở (0; 0,75) và (3; 0,75). Chúng dùng được cho cả kiểm tra vị trí lẫn `replay --on-wall`.
-- **Mục 2, bước 1.** Hiện ghi "AC-6.1: reprojection error ≤ 3 px". Số mà `calibrate` in ra là độ khớp của chính các đường nó vừa dùng, nên không phải AC-6.1. Câu thay thế: "`calibrate` refuses a bad fit by itself. Then `python -m livewall dot-check --calib room.json --display 1` says how far light lands from where the calibration expects it. AC-6.1 is its line `FOR AC-6.1`: mean over the dots, camera px of a picture 1280 px wide, at most 3."
+- **Mục 2, bước 1.** Hiện ghi "AC-6.1: reprojection error ≤ 3 px". Số mà `calibrate` in ra là độ khớp của chính các đường nó vừa dùng, nên không phải AC-6.1. Câu thay thế: "`calibrate` refuses a bad fit by itself. Then `python -m livewall dot-check --calib room.json --display 1` says how far light lands from where the calibration expects it. The number for AC-6.1 is in its line `FOR AC-6.1` (mean over the dots that were seen, camera px of a picture 1280 px wide, at most 3), for this calibration only. MOVED or NOT IN PLACE: calibrate again, also when that line says within the limit. It does not check the metres; step 2 does."
 - **Mục 2, bước 2** (`scale-check`): thêm trước "click the corners": "It first shows the four marks, enlarged. Look, then press y only if every yellow cross is on the middle of its mark; n: calibrate again. The sheets must leave the marks free."
 - **Mục 2 đến 4:** dùng `--run new` rồi `--run last` để mọi tệp của một buổi vào cùng thư mục. Không dùng thì thêm `--out latency1.json` cho `g2g`.
 - **Mục 3:** thêm "Only one LiveWall command at a time can use the projector" và "Write the logs to the laptop's own disk, not to a stick or a network folder".
@@ -189,7 +189,11 @@ Anh đồng ý cả bốn đề nghị. Chi tiết và số liệu trong `docs/Q
 | Q-28 | `pip install -e .` luôn kéo theo OpenCV không có cửa sổ. Có sửa `pyproject.toml` không? | Chưa cần: `setup_desktop.py` tránh được |
 | Q-29 | Penumbra có chạy mượt trên laptop của anh không? | Chạy bộ thử trong `integrations/penumbra/README.md` một lần, khi buổi đo đã xong |
 
-**Đề nghị ghi vào `docs/DECISIONS.md`** (tệp của anh, tôi không sửa): "Q-26: AC-6.1 is the mean distance, in camera px of a picture 1280 px wide, over the 24 dots of `dot-check` that the calibration did not use. Q-27: weaker gravity begins at the highest measured point. Q-28: `pyproject.toml` stays. Q-29: Penumbra is tried once on the laptop after the measurements." Còn hai điểm nhỏ của Q-26 chưa hỏi rõ anh: đo một lần hay mỗi phòng một lần, và chấm không thấy có tính là trượt không. Hiện nay chấm không thấy được ghi kèm lý do và không tính vào trung bình; thấy ít hơn 20 trên 24 chấm thì không có kết quả.
+**Đề nghị ghi vào `docs/DECISIONS.md`** (tệp của anh, tôi không sửa): "Q-26: AC-6.1 is the mean distance, in camera px of a picture 1280 px wide, over the 24 dots of `dot-check` that the calibration did not use. Q-27: weaker gravity begins at the highest measured point. Q-28: `pyproject.toml` is not changed for now. Q-29: the test of `integrations/penumbra/README.md`, step 2, is run once on the laptop after the measurements."
+
+**Cỡ 1280 cần anh xem lại trước khi ghi.** Nó có trong bảng trên và trong Q-26, nhưng không có trong tin nhắn mà anh trả lời. Nó có thể đổi kết luận: ở ảnh rộng 960, sai số từ 2,25 đến 3 pixel là đạt nếu không quy đổi, là vượt nếu quy đổi. Lý do tôi đề nghị quy đổi: cùng một lỗi trong phòng thì ra cùng một số, dù anh chọn cỡ ảnh nào.
+
+Còn hai điểm nhỏ của Q-26 chưa hỏi rõ anh: đo một lần hay mỗi phòng một lần, và chấm không thấy có tính là trượt không. Hiện nay chấm không thấy được ghi kèm lý do và không tính vào trung bình; thấy ít hơn 20 trên 24 chấm thì không có kết quả.
 
 Các nhánh đã xong (`ws*/…`, `qc/…`) vẫn còn trên GitHub vì từ đây không xóa được. Xóa được hết, trừ khi anh muốn giữ ba nhánh chưa gộp: `wsA/half-free` (#57), `wsA/first-view-size` (#19) và `wsE/marker-own-light` (vòng 2). Nhánh cuối không có PR: xóa là mất hẳn.
 

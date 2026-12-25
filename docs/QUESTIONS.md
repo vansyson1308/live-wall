@@ -330,8 +330,8 @@ you think the gate or the referee is wrong. Never change a protected file instea
   count as a failure instead of being listed?
 - Until you answer, `dot-check` calls itself a diagnostic and no command claims AC-6.1. `docs/HARDWARE_RUNBOOK.md` (your file), section 2, step 1, still gives the number of `calibrate` as its check: the words I
   propose instead are in `docs/HANDOFF.md`.
-- **Answer (owner, 2026-12-25): "Đồng ý cả bốn" (agreed to all four proposals, Q-26 to Q-29).** Put to the owner here: camera px, the mean over the 24 dots of `dot-check`; the scaling to a picture 1280 px wide
-  stood in the proposal above and in `docs/HANDOFF.md`.
+- **Answer (owner, 2026-12-25): "Đồng ý cả bốn" (agreed to all four proposals, Q-26 to Q-29).** The message that the owner answered said: camera px, the mean over the 24 dots of `dot-check`.
+  It did **not** name the scaling to a picture 1280 px wide; that stood in the proposal above and in `docs/HANDOFF.md`. It can turn the verdict (at 960 px an error of 2.25 to 3 px), so the owner is asked to confirm it.
 - Done with it: `dot-check` prints this number with the limit of 3 ("FOR AC-6.1: …") and writes it as `ac_6_1`. Gate, threshold and status in `acceptance.yaml` are unchanged.
 - Note by the lead, not part of the question that was answered: (3) one calibration or one per classroom, (4) what a dot that was not seen is worth. Until the owner says otherwise the command stays as it was: such a dot is
   listed with its reason and is not in the mean, and with fewer than 20 of 24, or fewer than 4 in a quarter of the picture, there is no number.
@@ -353,4 +353,4 @@ you think the gate or the referee is wrong. Never change a protected file instea
 ## Q-29 (2026-12-25) Penumbra on the laptop
 - `replay --renderer penumbra` (#47, #58) was tried with Penumbra 0.12.0 on Linux, headless, with software rendering. Windows, a graphics card and a projector were not.
 - Ask: when the measurements are done, run the test of `integrations/penumbra/README.md`, step 2, once on the laptop (five to ten minutes, no window). Until it passes there, do not use it for a class.
-- **Answer (owner, 2026-12-25, see Q-26): yes, once, after the measurements.** Until then Penumbra stays an experiment.
+- **Answer (owner, 2026-12-25, see Q-26): yes, once, after the measurements.** Until it passes there Penumbra stays an experiment.

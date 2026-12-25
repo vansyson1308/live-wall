@@ -9,8 +9,8 @@ camera pixels, in projector pixels, and in cm on the wall. `calibrate` itself pr
 that it was fitted to agree with the fit.
 
 One of the numbers is the one for AC-6.1, as the owner chose it (docs/QUESTIONS.md, Q-26): the mean distance of these
-dots in camera pixels of a picture GATE_WIDTH px wide, so that --width does not decide. It is for one calibration. The 4
-tape marks are never scored: they fix the metres exactly, so they cannot check them. Nor can the dots: wrong marks give
+dots in camera pixels of a picture GATE_WIDTH px wide, so that --width does not decide (for the same field of view: a
+mode that cuts off the sides gives another number). It is for one calibration. The 4 tape marks are never scored: they fix the metres exactly, so they cannot check them. Nor can the dots: wrong marks give
 wrong metres and dots in place. For that there is the ball or a tape at other measured points.
 
 A second use: the camera or the projector that was moved after the calibration moves all dots together.
@@ -221,9 +221,10 @@ def lines(res: dict) -> list[str]:
                  if d["projector_px"] in res["far_off"]]
     if res["reason"]:
         return text + [f"NO RESULT: {res['reason']}"]
-    gate = res["ac_6_1"]
-    text.append(f"FOR AC-6.1: mean of {of} {gate['mean_px']:.2f} camera px in a picture {GATE_WIDTH} px wide, the limit is "
-                f"{GATE_PX:.0f}: {'within the limit' if gate['within_limit'] else 'OVER THE LIMIT'}. For this calibration only")
+    mean = res["ac_6_1"]["mean_px"]
+    text.append(f"FOR AC-6.1: mean of {of} {mean:.{4 if abs(mean - GATE_PX) < 0.01 else 2}f} camera px in a picture "
+                f"{GATE_WIDTH} px wide, the limit is {GATE_PX:.0f}: "
+                f"{'within the limit' if res['ac_6_1']['within_limit'] else 'OVER THE LIMIT'}. For this calibration only")
     half, (dx, dy) = res["of_seen_camera_err_px"]["median"], res["common_shift_px"]
     if math.hypot(dx, dy) > OWN_PX and res["with_this_shift"] >= TOGETHER * res["seen"]:
         text.append(f"MOVED: {res['with_this_shift']} of the {res['seen']} dots are off by about the same, "

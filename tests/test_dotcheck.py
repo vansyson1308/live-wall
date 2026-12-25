@@ -97,14 +97,25 @@ def test_an_error_below_ours_is_not_worth_a_word_and_the_gate_does_not_decide_th
 
 @pytest.mark.parametrize("width, off, within", [(960, 2.2, True), (960, 2.3, False), (1280, 2.95, True),
                                                 (1280, 3.05, False), (1920, 4.4, True), (1920, 4.6, False)])
-def test_the_number_for_ac_6_1_does_not_depend_on_the_size_of_the_picture(width, off, within):
-    """Q-26: the mean of the dots, in camera px of a picture 1280 px wide."""
+def test_the_limit_of_ac_6_1_is_one_of_a_picture_1280_px_wide(width, off, within):
+    """Q-26: the mean of the dots, camera px scaled to that width."""
     dots = [{"projector_px": at.tolist(), "expected_px": [100.0, 100.0], "seen_px": [100.0, 100.0 + off], "reason": None,
              "camera_err_px": off, "projector_err_px": off, "wall_err_cm": 1.0} for at in dc.places()]
     res = dc.summary(dots, (width, width * 9 // 16))
     assert res["ac_6_1"] == {"mean_px": pytest.approx(off * 1280 / width), "of_a_picture_px_wide": 1280, "limit_px": 3.0,
                              "within_limit": within}
     assert f"FOR AC-6.1: mean of 24 of 24 dots {off * 1280 / width:.2f} camera px" in "\n".join(dc.lines(res))
+    res["ac_6_1"] |= {"mean_px": 3.0012, "within_limit": False}
+    assert "24 dots 3.0012 camera px" in "\n".join(dc.lines(res))                       # not "3.00 ... OVER THE LIMIT"
+
+
+def test_the_same_error_in_the_room_gives_the_same_number_for_ac_6_1_at_every_size():
+    def number(width):
+        size, scale = (width, width * 9 // 16), np.diag([width / W, width / W, 1.0])
+        room = _room(scale @ KEYSTONE) | {"image_size": list(size)}
+        room["H_img_from_world"] = (scale @ np.array(room["H_img_from_world"])).tolist()
+        return dc.check(_camera(scale @ _shift(2.0, 0) @ KEYSTONE, size=size), room)["ac_6_1"]["mean_px"]
+    assert [number(w) for w in (960, 1280, 1920)] == pytest.approx([2.0 * 1280 / W] * 3, abs=0.03)
 
 
 def test_one_wrong_dot_says_nothing_about_the_others():
