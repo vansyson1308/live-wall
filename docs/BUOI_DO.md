@@ -50,10 +50,9 @@ Bấm 4 dấu: dưới trái, dưới phải, trên phải, trên trái. `--run 
 ```powershell
 python -m livewall dot-check --run last --display 1
 ```
-Tốt là khi lệnh ra kết quả (**không** có `NO RESULT`), **không** có dòng `MOVED` hoặc `NOT IN PLACE`, **không** có câu "… dots are unlike the others", và dòng `FOR AC-6.1` ghi `within the limit`.
-- Có câu "… dots are unlike the others": có thể webcam, máy chiếu hoặc bàn bị chạm giữa lúc đo, hoặc có người trong hình. Chạy lại lệnh này, kể cả khi ghi `within the limit`; đừng chép số đó.
+Tốt là khi lệnh ra kết quả (**không** có `NO RESULT`), **không** có dòng `MOVED` hoặc `NOT IN PLACE`, **không** có chữ `unlike the others`, và dòng `FOR AC-6.1` ghi `within the limit`.
+- Có chữ `unlike the others`, dù chỉ ở một chấm: có thể webcam, máy chiếu hoặc bàn bị chạm giữa lúc đo, có người trong hình, hoặc có đèn, vật phản sáng cạnh chấm đó. Dọn chỗ đó rồi chạy lại lệnh này, kể cả khi ghi `within the limit`; đừng chép số lần này. Chạy lại mà vẫn đúng những chấm đó thì đó là kết quả: chép số, kèm ghi chú.
 - Có `MOVED` hoặc `NOT IN PLACE`: hiệu chuẩn lại, kể cả khi ghi `within the limit`. Vẫn `NOT IN PLACE` dù không ai chạm vào gì: có thể ống kính webcam làm cong đường thẳng, hiệu chuẩn lại không sửa được. Ghi số đó và ghi chú như vậy.
-- Chỉ có `OVER THE LIMIT`: vài chấm bị lệch riêng. Đọc các dòng `far off`, tránh khỏi hình, che vật phản sáng, chạy lại lệnh này. Vẫn vậy thì đó là kết quả.
 - Chép vào báo cáo số `FOR AC-6.1` của hiệu chuẩn mà anh dùng tiếp, kể cả khi vượt. Các lần khác ghi vào phần đã làm lại. Dòng này không nói gì về mét: vẫn làm bước b và c.
 
 **b. Mét có đúng không** (4 tờ A4 dán phẳng gần 4 dấu, hai tờ nằm, hai tờ đứng):
@@ -185,8 +184,7 @@ Thay 5 bằng số nhật ký của một cú ném. Lệnh hỏi trong PowerShel
 | Lệnh nói máy chiếu đang được dùng | một lệnh LiveWall khác còn chạy | kết thúc lệnh mà câu đó nêu tên |
 | calibrate không thấy ánh sáng máy chiếu | phòng quá sáng, ống kính bị che, sai màn hình | giảm sáng, kiểm tra màn hình, gõ lại lệnh |
 | dot-check: `MOVED` hoặc `NOT IN PLACE` | webcam hoặc máy chiếu đã dịch, xoay, hoặc đổi chế độ | hiệu chuẩn lại; vẫn `NOT IN PLACE` thì xem bước 2a |
-| dot-check: "… dots are unlike the others" | có thứ bị chạm giữa lúc đo, hoặc có người trong hình | chạy lại dot-check |
-| dot-check: chỉ có `OVER THE LIMIT` | vài chấm lệch riêng: vật phản sáng, đèn, có người trong hình | xem các dòng `far off`, dọn chỗ đó, chạy lại; vẫn vậy thì đó là kết quả |
+| dot-check: `unlike the others`, có hoặc không có `OVER THE LIMIT` | có thứ bị chạm giữa lúc đo, có người trong hình, đèn hoặc vật phản sáng | dọn chỗ đó, chạy lại dot-check; vẫn đúng những chấm đó thì đó là kết quả |
 | dot-check: `NO RESULT` | thấy chưa đủ 20 trên 24 chấm, hoặc một góc hình thiếu chấm: phòng sáng, có người đứng che, ảnh tới chậm | giảm sáng, tránh ra, làm theo câu lệnh in ra, rồi chạy lại |
 | scale-check: `NOT OK`, `CHECK THE MARKS` hoặc `CANNOT TELL` | chữ thập không nằm trên dấu (webcam hoặc bàn đã xê dịch), dấu dán lệch, bấm góc giấy lệch, giấy không phẳng | chữ thập lệch: hiệu chuẩn lại. Còn lại: đo bốn cạnh và hai đường chéo; sửa dấu, hoặc hiệu chuẩn lại với số vừa đo, ví dụ `--marks-m 2.7,1.5` (dấu chấm cho số lẻ, dấu phẩy giữa hai số). Khi đó dấu phụ bên phải phải đọc ra 2.7, và ở bước 7 dùng `--on-wall 0,0.75,2.7,0.75` |
 | dòng `for compare` bảo ghi lại | máy quá bận, camera bỏ mất ảnh, chưa làm máy bận một giây, hoặc tường màu gỗ, vàng, cam (dòng dưới về "ball's colour") | xem bảng ở bước 4.5 |
