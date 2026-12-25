@@ -1,14 +1,14 @@
 """`python -m livewall scale-check --calib room.json`: are the metres of a calibration right? Agent-owned.
 It gives one of the three rooms of AC-6.6, which counts the worse of the two directions (D-023).
 
-A4 sheets hang flat on the wall, some lying, some upright, one near each tape mark. The user clicks their corners in
-one camera picture (or gives them with --sheets-px, and a still with --image). Exit codes as in hardware.py; 0 means
-measured, whatever the result. --out FILE, or --run with a visit, keeps the numbers (no picture); the last line of the
-output is for reports/HW_<date>.md.
+A4 sheets hang flat on the wall, some lying, some upright, one near each tape mark and none over it. The user clicks
+their corners in one camera picture (or gives them with --sheets-px, and a still with --image). Exit codes as in
+hardware.py; 0 means measured, whatever the result. --out FILE, or --run with a visit, keeps the numbers (no picture);
+the last line of the output is for reports/HW_<date>.md.
 
 First the operator is asked: are the four crosses, drawn where the marks were clicked, on the marks? After a webcam was
-turned by a degree, or a table was pushed 20 cm along the wall, every sheet still has its right size, and every position
-is wrong by 8 or 20 cm (simulated). Only somebody who looks can tell: the place of a tape mark in the picture is known
+turned by a degree, or a table was pushed 20 cm along the wall, every sheet still has its right size, and the positions
+are wrong by 8 or 20 cm (simulated). Only somebody who looks can tell: the place of a tape mark in the picture is known
 to nobody else. n ends the check, NOT OK. y is what the operator said and no measurement. Without clicks there is no
 window and no question: then it is not known, and that is said and kept, never a yes.
 
@@ -40,6 +40,7 @@ overexposed paper grows into the wall on all four sides. The last one is seen in
 """
 from __future__ import annotations
 
+import math
 import textwrap
 import time
 from collections import deque
@@ -345,7 +346,7 @@ def report(sheets, c: Check, wall, made: str = "?", crosses: dict | None = None)
             "CHECK THE MARKS": wrong, "NOT OK": wrong}[c.verdict]
     unknown = [] if not crosses or crosses["on_the_marks"] else textwrap.wrap(
         f"NOT CHECKED: are the crosses of the calibration on the marks? {crosses['reason']}. If the webcam or its "
-        "table was moved since the calibration, nothing here shows it, and all positions are wrong", 110)
+        "table was moved since the calibration, nothing here shows it, and positions can be wrong", 110)
     return out + ["", *textwrap.wrap(f"RESULT: {c.verdict}. {todo}", 110), *unknown, "", for_report(
         made, f"sheets: {len(sheets)}, corners +-{c.sd_px:.1f} px: "
         + "; ".join(f"{k} {percent(s)}" for k, s in c.scales.items()) + f"; {c.verdict}", crosses)
@@ -354,8 +355,8 @@ def report(sheets, c: Check, wall, made: str = "?", crosses: dict | None = None)
 
 def moved(made: str, crosses: dict) -> list[str]:
     """What the user reads if the crosses are not on the marks."""
-    text = (f"RESULT: NOT OK. T{CROSSES_OFF[1:]}. Every position on the wall is wrong by as much as the crosses are "
-            "off, whatever the sheets say. What to do: calibrate again, then run this again.")
+    text = (f"RESULT: NOT OK. T{CROSSES_OFF[1:]}. Positions can be wrong by as much as the crosses are off, "
+            "whatever the sheets say. What to do: calibrate again, then run this again.")
     return ["", *textwrap.wrap(text, 110), "", for_report(made, "NOT OK", crosses)]
 
 
@@ -388,32 +389,33 @@ def ask_crosses(picture, marks_px, clicks: bool) -> dict:
 
 
 def crosses_fit(picture, marks_px) -> bool:
-    """Are the crosses on the marks? y or n in the window. Every other key does nothing, Enter too: it can still be held
-    down from the command, and it must not say yes."""
+    """Are the crosses on the marks? y or n in the window, struck after the picture was there. Every other key does
+    nothing, Enter too."""
     print(f"in the window \"{LAPTOP}\": is every yellow cross on its mark? y or n")
     (h, w), seen = picture.shape[:2], set()
     img, (x, y) = np.zeros((h + TEXT_PX, w, 3), np.uint8), (w // 2, h // 2)
+    wide = 2 * math.ceil(1.5 * len(img) / hardware.WINDOW_PX[1]) - 1     # drawn 2 px wider: 3 px in the smaller window
     for i, (px, name) in enumerate(zip(marks_px, MARKS)):     # each from near, where it is on the wall
         near = cv2.getRectSubPix(picture, (x // CLOSE, y // CLOSE), tuple(float(v) for v in px))
         near = cv2.resize(near, (x, y), interpolation=cv2.INTER_CUBIC)
-        for colour, width in ((0, 0, 0), 5), ((0, 255, 255), 1):                       # seen on every wall and tape
+        for colour, width in ((0, 0, 0), wide + 4), ((0, 255, 255), wide):             # seen on every wall and tape
             cv2.drawMarker(near, (x // 2, y // 2), colour, cv2.MARKER_CROSS, y // 3, width)
         cv2.rectangle(near, (0, 0), (x - 1, y - 1), (0, 0, 0), 1)
         app.draw_hud(near, [f"mark {i + 1}, {name}"])
         img[y * ("bottom" in name):, x * ("right" in name):][:y, :x] = near
     app.draw_hud(img, [s for text in (
         f"These are the four marks, {CLOSE} times as large. Is the middle of every yellow cross on that of its mark?",
-        "y yes   n no, or there is no mark: something has moved, calibrate again   q give up")
+        "y yes   n no, or there is no mark: something has moved, calibrate again   q give up, to free a mark that a "
+        "sheet covers")
         for s in textwrap.wrap(text, w // 9)])
     hardware.enlarge(w, h + TEXT_PX)
-    while True:
-        cv2.imshow(LAPTOP, img)
-        key = chr(cv2.waitKey(20) & 0xFF).lower()
+    cv2.imshow(LAPTOP, img)
+    for key in hardware.answers():
         if hardware.closed(seen, (LAPTOP,)):
             raise Refused(f"the window \"{LAPTOP}\" was closed")
-        if key in "yn":
+        if key in ("y", "n"):
             return key == "y"
-        if key in "q\x1b":
+        if key in ("q", "\x1b"):
             raise Refused("given up at the question about the crosses")
 
 

@@ -230,8 +230,7 @@ def question(img, text: str, yes: str) -> bool | None:
     cv2.imshow(PROJECTOR, img)
     cv2.imshow(OPERATOR, with_strip(cv2.resize(img, draw.SIZE, interpolation=cv2.INTER_AREA), [text, keys]))
     print(f"{text}   (with one of the windows in front: {keys})")
-    while True:
-        key = letter(cv2.waitKeyEx(30))
+    for key in hardware.answers(30, 900):        # not the full time: a key held down meets another `yes` next time
         if gone := hardware.closed(seen, (PROJECTOR, OPERATOR)):
             if gone == PROJECTOR:
                 app._close_window(OPERATOR)
@@ -279,12 +278,8 @@ def windows(trial, no, options, speed: float, name: str, size, on_wall: bool, ea
 
 def letter(code: int) -> str:
     """What was pressed: a small letter, "left", "right", "up", "down", or "" for nothing. code: of cv2.waitKeyEx."""
-    if digit := hardware.number_row(code):
-        return digit
-    if code < 0:
-        return ""
-    name = ARROWS.get(code) or ARROWS.get(code & 0xFFFF)                 # X11 adds bits for Num Lock and Shift
-    return name or (chr(code & 0xFF).lower() if code & 0xFFFF < 128 and code & 0xFFFF else "")
+    name = code >= 0 and (ARROWS.get(code) or ARROWS.get(code & 0xFFFF))  # X11 adds bits for Num Lock and Shift
+    return name or hardware.letter(code)
 
 
 def press(p: playback.Playback, key: str, now: float) -> playback.Playback:

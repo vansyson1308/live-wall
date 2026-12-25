@@ -514,11 +514,10 @@ def ask(question: str, wall, laptop, windows: set) -> bool | None:
         app.draw_hud(picture, [question, how])
         cv2.imshow(name, picture)
     with contextlib.suppress(KeyboardInterrupt):              # what was found before is still told
-        while True:
-            key = chr(cv2.waitKey(20) & 0xFF).lower()
-            if key in "yn":
+        for key in hardware.answers():
+            if key in ("y", "n"):
                 return key == "y"
-            if key in "q\x1b" or hardware.closed(windows):
+            if key in ("q", "\x1b") or hardware.closed(windows):
                 break
     return None
 
