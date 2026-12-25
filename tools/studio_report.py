@@ -146,7 +146,7 @@ class Held:
     def poll(self, now):
         if self.on and (self.last is None or now - self.last.result >= 1 / 30):
             self.seq += 1
-            self.last = Observation(self.seq, now - 0.05, now, (Hand(1, (0.7, 0.5), pinch=True),))
+            self.last = Observation(self.seq, now - 0.05, now, CAMERA, (Hand(1, (0.7, 0.5), pinch=True),))
         return self.last
 
     def close(self):
