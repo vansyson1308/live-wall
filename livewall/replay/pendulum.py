@@ -3,6 +3,8 @@
     parts = propose(trial)            rows (first, stop) from one turning point to the next, clean swings first
     s = examine(trial, first, stop)   a Swing. s.why: why there is no answer from this part, None if there is one
     result(trial, s)                  the two lines for the class: where it was fastest, and the three speeds
+
+The speeds are those of LiveKinematics, each one only if it agrees with the swing it was measured in: flight.py says why.
 """
 from __future__ import annotations
 
@@ -12,13 +14,12 @@ from dataclasses import dataclass
 import numpy as np
 
 from livewall.replay import draw
-from livewall.replay.flight import SHORT, G, time_dots
+from livewall.replay.flight import AGREE, CAUSES, SHORT, G, time_dots
 from livewall.replay.gravity import HOLE
 from livewall.replay.timeline import Trial, too_slow
 
 TITLE, QUESTION = "Con lắc nhanh nhất ở đâu?", "Chấm thưa nhất ở đâu?"
 PLACES = {"left": "Trái", "middle": "Giữa", "right": "Phải"}
-IN = "bên trái", "giữa", "bên phải"
 NO_SWING = "Không giống một lượt vung trọn của con lắc"
 SMALL, WIDE = "Con lắc vung quá nhẹ", "Con lắc vung quá rộng"
 SAME = "Chênh lệch nhỏ hơn sai số đo"
@@ -45,6 +46,7 @@ class Swing:
     why: str | None                               # why there is no answer, for the operator
     vi: str | None                                # ... and for the class
     places: tuple[int, ...] = ()                  # rows: at the left end, halfway between the ends, at the right end
+    fast: float = 0.0                             # m/s in the middle of the best cosine: only to check the measured one
 
     @property
     def top(self) -> int | None:
@@ -72,7 +74,8 @@ def _turn(trial: Trial, row: int) -> int | None:
 
 def _fit(t, xy):
     """The half period that fits best, with x a cosine in time and y one of twice the frequency: (how far its ends are
-    above its middle, how far they are in a pendulum of this width and time, RMS, half its width). In metres."""
+    above its middle, how far they are in a pendulum of this width and time, RMS, half its width, all in metres; its
+    speed in the middle, with the third harmonic that a wide swing has: simulated never more than 0.1 m/s off)."""
     mid, fits = (t[0] + t[-1]) / 2, []
     for w in np.pi / (t[-1] - t[0]) * np.linspace(0.8, 1.25, 46):
         A = np.c_[np.ones_like(t), np.cos(w * (t - mid)), np.sin(w * (t - mid))]
@@ -83,7 +86,8 @@ def _fit(t, xy):
     A = np.c_[np.ones_like(t), np.cos(phase), np.cos(2 * phase)]
     d = np.linalg.lstsq(A, xy[:, 1], rcond=None)[0]
     off = math.sqrt((rss + ((xy[:, 1] - A @ d) ** 2).sum()) / (2 * len(t) - 7))
-    return 2 * d[2], w * w * (p * p + q * q) / (2 * G), off, math.hypot(p, q)
+    _, a, b = np.linalg.lstsq(np.c_[np.ones_like(t), np.cos(phase), np.cos(3 * phase)], xy[:, 0], rcond=None)[0]
+    return 2 * d[2], w * w * (p * p + q * q) / (2 * G), off, math.hypot(p, q), float(w * abs(a - 3 * b))
 
 
 def place_of(rect, xy_m) -> str:
@@ -95,7 +99,7 @@ def position(rect, place: str, trial: Trial | None, s: Swing | None) -> tuple[fl
     """Where the guess is drawn: below that place of the swing, where it hides no dot; without a swing in that third."""
     i = tuple(PLACES).index(place)
     return float(trial.xy[s.places[i], 0]) if s and s.places else rect[0] + rect[2] * (i + 0.5) / 3, \
-        rect[1] + 0.15 * rect[3]
+        rect[1] + (0.15 if s is None or s.places else 0.1) * rect[3]            # a refused one may be wide and low
 
 
 def near(trial: Trial, s: Swing) -> tuple[float, float, float, float]:
@@ -125,7 +129,7 @@ def propose(trial: Trial) -> tuple[tuple[int, int], ...]:
 
     def order(part):
         s = examine(trial, *part)
-        return s.why is not None, len(silent(trial, s)), -abs(x[part[0]] - x[part[1] - 1])
+        return s.why is not None, speeds(trial, s)[0].count(None), -abs(x[part[0]] - x[part[1] - 1])
     return tuple(sorted(found, key=order))
 
 
@@ -143,7 +147,7 @@ def examine(trial: Trial, first: int, stop: int) -> Swing:
     turns = [_turn(trial, row) for row in (first, stop - 1)]
     if None in turns or max(abs(trial.t[turns] - t[[0, -1]])) > EDGE_S:
         return no("it is not from one turning point to the next", NO_SWING)
-    rise, due, off, half = _fit(t, xy)
+    rise, due, off, half, fast = _fit(t, xy)
     degrees = 2 * math.degrees(math.atan2(rise, half))
     if off > OFF_M and RISE[0] <= rise / due <= RISE[1] and WIDE_DEG[0] < degrees < WIDE_DEG[1]:
         return no("it swings too wide: let it go lower, below 45 degrees", WIDE)
@@ -155,23 +159,37 @@ def examine(trial: Trial, first: int, stop: int) -> Swing:
         return no(f"the ends are {1000 * rise:.0f} mm above the middle, {1000 * due:.0f} in a pendulum along the wall: "
                   "moved by a hand, or towards the camera?", NO_SWING)
     middle = first + int(abs(xy[:, 0] - trial.xy[turns, 0].mean()).argmin())
-    return Swing(first, stop, None, None, tuple(sorted((*turns, middle), key=lambda r: trial.xy[r, 0])))
+    return Swing(first, stop, None, None, tuple(sorted((*turns, middle), key=lambda r: trial.xy[r, 0])), fast)
 
 
-def silent(trial: Trial, s: Swing) -> tuple[str, ...]:
-    """The places of a clean swing at which no speed is known: with one of them the class gets no answer."""
-    return tuple(place for place, row in zip(PLACES, s.places) if trial.v_why[row])
+def _still(trial: Trial, s: Swing) -> float:
+    """A speed below this is what LiveKinematics has for a ball that turns round in this swing."""
+    left, _, right = s.places
+    pull = (trial.xy[right, 0] - trial.xy[left, 0]) / 2 * (math.pi / (trial.t[right] - trial.t[left])) ** 2      # m/s^2
+    return max(STILL, STILL_S * abs(pull))
+
+
+def speeds(trial: Trial, s: Swing) -> tuple[list[float | None], str]:
+    """(those of LiveKinematics at the three places; why there is none at some of them, for the operator). None also if
+    it does not agree with the swing: `fast` in the middle, and at the ends the ball stands. So an end is never the
+    fastest place: the class then gets no answer, as with every None."""
+    v, why = [], []
+    for place, row, due in zip(PLACES, s.places, (0, s.fast, 0)):
+        u = None if trial.v_why[row] else float(np.hypot(*trial.v[row]))
+        if u is None:
+            why.append(f"no speed is known at the {place}")
+        elif abs(u - due) > (AGREE if due else max(AGREE, _still(trial, s))):
+            why.append(f"{u:.1f} m/s was measured at the {place}, {due:.1f} fits the swing: {CAUSES}")
+            u = None
+        v.append(u)
+    return v, "; ".join(why)
 
 
 def result(trial: Trial, s: Swing) -> tuple[str, str]:
-    """For the class, from the speeds that LiveKinematics has for the three places."""
-    v = [None if trial.v_why[r] else float(np.hypot(*trial.v[r])) for r in s.places]
-    left, _, right = s.places
-    pull = (trial.xy[right, 0] - trial.xy[left, 0]) / 2 * (math.pi / (trial.t[right] - trial.t[left])) ** 2      # m/s^2
-    still = max(STILL, STILL_S * abs(pull))
+    """For the class, from the speeds that are known."""
+    v, still = speeds(trial, s)[0], _still(trial, s)
     said = ", ".join(f"{name} " + ("chưa rõ" if u is None else "gần 0" if u < still else
                                    f"{u:.1f} m/s".replace(".", ",")) for name, u in zip(PLACES.values(), v))
     if None in v:
         return draw.NOT_ENOUGH, said
-    second, most = sorted(v)[1:]
-    return SAME if most - second < CLOSE else f"Đo được: nhanh nhất ở {IN[v.index(most)]}", said
+    return SAME if v[1] - max(v[0], v[2]) < CLOSE else "Đo được: nhanh nhất ở giữa", said

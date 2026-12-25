@@ -210,10 +210,11 @@ def tick(s: State, now: float) -> State:
 
 # ---------------------------------------------------------------- what is seen
 def velocity(s: State) -> tuple[float, float] | None:
-    """At the highest measured point, None if it is not known. The vertical part is 0.0 if it is as small as it can be
-    by chance: the ball is slower than G times the time in which it could have been at the top."""
+    """At the highest measured point, None if it is not known or does not agree with the flight. The vertical part is
+    0.0 if it is as small as it can be by chance: the ball is slower than G times the time in which it could have been
+    at the top."""
     x, y = s.trial.v[s.flight.top].tolist()
-    if s.trial.v_why[s.flight.top]:
+    if s.flight.no_speed(s.trial):
         return None
     return 0.0 if abs(x) < STILL_X else x, 0.0 if abs(y) <= G * s.flight.spread_s else y
 
@@ -285,7 +286,8 @@ def desk(s: State, now: float, size=draw.SIZE) -> np.ndarray:
 def help_lines(s: State, now: float) -> tuple[str, str, str]:
     """For the operator: where we are, which keys there are, and what he must not miss. That has a line of its own: a long
     line is written small."""
-    end = ("   c new throw" if s.capture and s.phase != "guess" else "") + "   b black   q quit"
+    what = "swing" if s.preset else "throw"
+    end = (f"   c new {what}" if s.capture and s.phase != "guess" else "") + "   b black   q quit"
     dark = "   |   BLACK: b shows the picture again" * s.dark
     if s.phase == "failed":
         return f"no lesson: {s.no}" + dark, ("a record again with the same guess" if s.capture else "") + end, ""
@@ -295,16 +297,18 @@ def help_lines(s: State, now: float) -> tuple[str, str, str]:
         runs = [r for r in s.trial.runs if r[0] < f.stop and r[1] > f.first]
         found = (f"part {s.at + 1} of {len(s.parts)}: {begins:.2f} s to {ends:.2f} s, {ends - begins:.2f} s of the "
                   f"{t[runs[-1][1] - 1] - t[runs[0][0]]:.2f} s measured there")
-        mind = [f"THE CLASS HAS SEEN {SEEN[s.seen].upper()} of this throw"] if s.seen else []
+        mind = [f"THE CLASS HAS SEEN {SEEN[s.seen].upper()} of this {what}"] if s.seen else []
         if f.top is None:
-            mind.append(f"NO SCORE: {f.why}")
+            mind.append(f"NO {'ANSWER' if s.preset else 'SCORE'}: {f.why}")
         elif s.preset:
             found += "   |   one clean swing. Was it really a ball on a string? A hand can pass for one"
-            if none := pendulum.silent(s.trial, f):
-                mind.append(f"NO ANSWER: no speed is known at the {' and the '.join(none)}. Take another part")
+            if none := pendulum.speeds(s.trial, f)[1]:
+                mind.append(f"NO ANSWER, take another part: {none}")
         else:
             x, y = s.trial.xy[f.top]
             found += f"   |   free flight, highest measured point at {x:.2f} m, {y:.2f} m"
+            if none := f.no_speed(s.trial):
+                mind.append(f"NO VELOCITY AT THE TOP: {none}")
             row = int(np.nanargmax(s.trial.xy[:, 1]))
             if (more := s.trial.xy[row, 1] - y) > HIGHER_M:
                 mind.append(f"THE BALL WAS MEASURED {more:.2f} m HIGHER, at {t[row]:.2f} s: is this the right part?")
@@ -327,7 +331,7 @@ def help_lines(s: State, now: float) -> tuple[str, str, str]:
                     "   g weaker gravity" if s.step == "down" and p.ended(now) and not s.preset else "") + end, "")
     where = ("click left, middle or right" if s.preset else "click where the top will be") if s.target is None else \
         s.target if s.preset else f"{s.target[0]:.2f} m, {s.target[1]:.2f} m"
-    return (("The guess" if s.capture else "A guess after the throw") + f": {where}" + dark,
+    return (("The guess" if s.capture else f"A guess after the {what}") + f": {where}" + dark,
             "click again to move it   Enter keeps it" + (", then the camera starts" if s.capture else "") + end,
             "the ball must swing at least three times" if s.preset and s.capture else "")
 

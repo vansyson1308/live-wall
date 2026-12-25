@@ -22,9 +22,10 @@ STEP = 1 / 4800
 
 
 def _swing(fps=60, length=1.0, degrees=25.0, damping=0.1, turned=0.0, s=4.0, noise=0.003, seed=0, seen=None,
-           slow_from=99.0):
+           slow_from=99.0, beside=()):
     """A ball on a string, let go at the right. turned: degrees between its plane and the wall; a camera 4 m from the
-    wall sees it. slow_from: only each third picture from then on. (Trial, speed along the wall in each row)"""
+    wall sees it. slow_from: only each third picture from then on. beside: (row, row after it, metres): there the ball was
+    measured so far to the right of its place. (Trial, speed along the wall in each row)"""
     a, w, path = math.radians(degrees), 0.0, []
     for _ in range(round(s / STEP)):
         path.append((length * math.sin(a), -length * math.cos(a), length * w))
@@ -34,6 +35,8 @@ def _swing(fps=60, length=1.0, degrees=25.0, damping=0.1, turned=0.0, s=4.0, noi
     x, z = along * math.cos(math.radians(turned)), along * math.sin(math.radians(turned))
     near = 4 / (4 - z)
     xy = np.c_[1.5 + x * near, 0.75 + (up + length - 0.1) * near]
+    for first, stop, m in beside:
+        xy[first:stop, 0] += m
     rows = np.arange(len(xy))
     rows = rows[(rows < slow_from * fps) | (rows % 3 == 0)]
     return _trial(rows / fps, xy[rows], seen, noise, seed), abs(speed[rows])
@@ -136,19 +139,43 @@ def test_the_dots_of_a_part_are_at_equal_times_up_to_its_end():
     assert len(dots) == 8 and dots - dots[0] == pytest.approx(0.1 * np.arange(8)) and trial.t[stop - 1] - dots[-1] > 0.05
 
 
+@pytest.mark.parametrize("place, pictures, says", [
+    ("left", 3, "Trái chưa rõ"), ("middle", 4, ", Giữa chưa rõ, "), ("right", 3, "Phải chưa rõ")])
+def test_a_speed_that_does_not_fit_the_swing_is_not_said(place, pictures, says):
+    """Something in front of the ball, or the ring on it: a few pictures 25 mm beside its place, and LiveKinematics is
+    wrong by 0.3 to 0.5 m/s. The part as a whole is still a clean swing."""
+    clean, speed = _swing(degrees=17)
+    first, stop = min(pendulum.propose(clean))                                       # from the left to the right
+    at = tuple(pendulum.PLACES).index(place)
+    row = pendulum.examine(clean, first, stop).places[at]
+    trial, _ = _swing(degrees=17, beside=[(row - pictures + 1, row + 1, -0.025)])
+    s = pendulum.examine(trial, first, stop)
+    wrong = s.places[at]
+    assert s.why is None and abs(np.hypot(*trial.v[wrong]) - speed[wrong]) > 0.3
+    first_line, said = pendulum.result(trial, s)
+    assert first_line == "Chưa đủ dữ liệu" and says in said and said.count("chưa rõ") == 1
+    told = lesson.help_lines(lesson.replace(lesson.loaded(_begin(trial), trial), flight=s), 0)[2]
+    assert f"NO ANSWER, take another part: {np.hypot(*trial.v[wrong]):.1f} m/s was measured at the {place}, " in told
+    assert "the string in front of the ball" in told and "--motion-to-photon-ms" in told
+    assert None not in pendulum.speeds(clean, pendulum.examine(clean, first, stop))[0]
+
+
 def test_a_speed_is_only_said_where_there_is_one_and_a_small_difference_is_no_answer():
-    def said(*v, why=(None,) * 3, wide=0.3):
-        """wide: metres from the middle to an end, in one second from end to end"""
+    def said(*v, why=(None,) * 3, wide=0.3, fast=1.94):
+        """wide: metres from the middle to an end, in one second from end to end. fast: that of the fit"""
         trial = SimpleNamespace(v=np.c_[v, (0, 0, 0)], v_why=why, t=np.array([0, 0.5, 1]), xy=np.c_[(-wide, 0, wide), (0, 0, 0)])
-        return pendulum.result(trial, pendulum.Swing(0, 3, None, None, (0, 1, 2)))
+        return pendulum.result(trial, pendulum.Swing(0, 3, None, None, (0, 1, 2), fast))
     assert said(0.05, -1.94, 0.1) == ("Đo được: nhanh nhất ở giữa", "Trái gần 0, Giữa 1,9 m/s, Phải gần 0")
-    assert said(1.3, 0.6, 0.1)[0] == "Đo được: nhanh nhất ở bên trái"                # measured, not assumed
-    assert said(0.6, 0.1, 1.3)[0] == "Đo được: nhanh nhất ở bên phải"
-    assert said(1.0, 1.2, 0.1) == (pendulum.SAME, "Trái 1,0 m/s, Giữa 1,2 m/s, Phải gần 0")
+    assert said(1.3, 1.94, 0.1) == ("Chưa đủ dữ liệu", "Trái chưa rõ, Giữa 1,9 m/s, Phải gần 0")       # it turns there
+    assert said(0.1, 1.94, 1.3) == ("Chưa đủ dữ liệu", "Trái gần 0, Giữa 1,9 m/s, Phải chưa rõ")
+    for v in (0.9, 1.68, 2.2, 3.0):                                                  # too slow, or too fast
+        assert said(0.05, v, 0.1) == ("Chưa đủ dữ liệu", "Trái gần 0, Giữa chưa rõ, Phải gần 0")
+    assert said(0.05, 1.7, 0.1)[1] == "Trái gần 0, Giữa 1,7 m/s, Phải gần 0"         # LiveKinematics's own, not the fit's
+    assert said(0.21, 0.48, 0.1, fast=0.6) == (pendulum.SAME, "Trái 0,2 m/s, Giữa 0,5 m/s, Phải gần 0")
     for v in (np.nan, 9.0):
         assert said(v, 1.94, 0.1, why=("short", None, None)) == \
             ("Chưa đủ dữ liệu", "Trái chưa rõ, Giữa 1,9 m/s, Phải gần 0")
-    assert "Trái 0,2 m/s" in said(0.21, 1.94, 0.1)[1] and "Trái gần 0" in said(0.21, 2.9, 0.1, wide=0.6)[1]
+    assert "Trái 0,2 m/s" in said(0.21, 1.94, 0.1)[1] and "Trái gần 0" in said(0.21, 2.9, 0.1, wide=0.6, fast=2.9)[1]
 
 
 # ---------------------------------------------------------------- the lesson
@@ -199,7 +226,7 @@ def test_a_clean_swing_without_a_speed_at_one_place_comes_later_and_the_operator
     s = lesson.loaded(_begin(trial), trial)
     assert (s.flight.first, s.flight.stop) != (best.first, best.stop) and not lesson.help_lines(s, 0)[2]
     s = lesson.replace(s, flight=best)
-    assert "NO ANSWER: no speed is known at the left" in lesson.help_lines(s, 0)[2]
+    assert "NO ANSWER, take another part: no speed is known at the left" in lesson.help_lines(s, 0)[2]
     assert pendulum.result(trial, best)[0] == "Chưa đủ dữ liệu"
 
 
