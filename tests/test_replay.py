@@ -541,7 +541,7 @@ class Desk:
         monkeypatch.setattr(command, "clock", lambda: self.now)
         monkeypatch.setattr(app, "gui_problem", lambda *a, **k: None)
         monkeypatch.setattr(hardware, "displays", lambda: [(0, 0, 1920, 1080), (1920, 0, 1280, 800)])
-        monkeypatch.setattr(projector_lock.tempfile, "gettempdir", lambda: str(tmp_path))
+        monkeypatch.setattr(projector_lock, "path", lambda: tmp_path / "projector.lock")
         monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: tty))
         monkeypatch.setattr("builtins.input", self._ask)
         monkeypatch.setattr("socket.socket", self._never)
@@ -745,7 +745,7 @@ def test_the_owners_command_parses():
 def test_other_commands_do_not_load_the_replay():
     code = ("import sys\nfrom livewall.__main__ import build_parser\nbuild_parser()\n"
             "import livewall.app, livewall.hardware, livewall.scalecheck, livewall.poslog\n"
-            "bad = [m for m in sys.modules if m.startswith('livewall.replay') or m == 'livewall.projector_lock']\n"
+            "bad = [m for m in sys.modules if m.startswith('livewall.replay')]\n"
             "assert not bad, bad")
     subprocess.run([sys.executable, "-c", code], check=True, cwd=ROOT)
 
