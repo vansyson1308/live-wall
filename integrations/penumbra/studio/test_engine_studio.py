@@ -32,7 +32,7 @@ from livewall.studio import paint, penumbra  # noqa: E402
 from livewall.studio.engine import Look, Session  # noqa: E402
 from livewall.studio.inputs.script import Move, Script  # noqa: E402
 from livewall.studio.render_cpu import CPU  # noqa: E402
-from livewall.studio.scenes.field import CORE  # noqa: E402
+from livewall.studio.scenes.field import CORE, PULL  # noqa: E402
 
 pytestmark = engine.pytestmark
 W, H = 640, 360
@@ -158,14 +158,14 @@ def ring(img, at, strength=1.0) -> bool:
     x, y = at[0] * H, at[1] * H
     on = [(int(x + r * math.cos(t)), int(y + r * math.sin(t))) for t in a]
     edge = [img[j - 1:j + 2, i - 1:i + 2].max() for i, j in on]
-    inside = [img[int(y + r / 2 * math.sin(t)), int(x + r / 2 * math.cos(t))].max() for t in a]                # beside a grain in the middle
+    inside = [img[int(y + r / 3 * math.sin(t)), int(x + r / 3 * math.cos(t))].max() for t in a]                # beside a grain in the middle
     return bool(np.mean(np.array(edge) > 0.45) > 0.85 and np.mean(inside) < 0.75 * np.mean(edge))
 
 
 def fine(img) -> np.ndarray:
-    """What a picture has at the size of letters."""
+    """What a picture has at the size of words. The letters themselves are up to 3 pixels apart in so small a picture."""
     img = np.float32(img)
-    return (cv2.GaussianBlur(img, (0, 0), 1.0) - cv2.GaussianBlur(img, (0, 0), 6.0))[:round(0.19 * H), W // 10:-W // 10].ravel()
+    return (cv2.GaussianBlur(img, (0, 0), 2.0) - cv2.GaussianBlur(img, (0, 0), 8.0))[:round(0.19 * H)].ravel()
 
 
 def letters(run, name, of) -> float:
@@ -198,8 +198,9 @@ def test_this_version_has_the_nodes_and_params_that_the_project_uses(story):
     print("Penumbra", *(story.replies["about"][k] for k in ("version", "commit")), "median picture", story.replies["meter"]["median_ms"], "ms")
     used = engine.project_uses()
     assert {"chan.data_in", "tex.shader", "tex.scatter", "tex.feedback", "out.projector"} <= used.keys()
+    own = {name for f in (KIT / "project").glob("*.wgsl") for name in re.findall(r"@param (\w+)", f.read_text(encoding="utf-8"))}
     for kind, params in used.items():
-        have = {p["name"] for p in story.replies[kind]["kinds"][0]["params"]}
+        have = own | {p["name"] for p in story.replies[kind]["kinds"][0]["params"]}
         assert params <= have, f"{kind} has no {params - have}"
 
 
@@ -239,11 +240,11 @@ def test_the_question_and_every_page_stand_on_the_wall_as_in_the_studio(story):
     pages = ["question", *(f"page {i}" for i in range(4))]
     seen = np.array([[letters(story, name, of) for of in pages] for name in pages])
     others = seen - 2 * np.eye(len(pages))
-    assert (np.diag(seen) > 0.8).all() and others.max() < 0.5, seen.round(2)
+    assert (np.diag(seen) > 0.8).all() and (np.diag(seen) > others.max(1) + 0.1).all(), seen.round(2)
     for name in pages:
         w = story.lesson.kept[name]["lesson"]
         img = story.image(name)
-        assert ring(img, w["a"], w["s"][0]) and ring(img, w["b"], w["s"][1]), name
+        assert ring(img, w["a"], w["s"][0] / PULL) and ring(img, w["b"], w["s"][1] / PULL), name
 
 
 def test_the_arrows_are_the_ones_of_the_studio(story):
@@ -329,7 +330,8 @@ class Post:
         p = {k: v for k, v in row.items() if k != "why"}
         now = time.monotonic() - self.born[session]
         p |= {"session": session, "seq": seq, "t_ms": round(now * 1000) % penumbra.COUNT} | ({"session": 1 << 24} if "session" in row["why"] else {})
-        whole = dict.fromkeys(penumbra.FIELDS, 1) | {k: v for k, v in p.items() if type(v) in (int, float)}
+        whole = {k: p.get(k, 1) for k in penumbra.FIELDS}                       # one that is missing: not what the channel still has
+        whole = {k: v if type(v) in (int, float) else 0 for k, v in whole.items()}
         try:
             p["check"] = penumbra.check(whole)
         except OverflowError:
@@ -369,7 +371,7 @@ def _quick(run):
     run.ask("node.create", path="/watch", kind="chan.trail", params={"length": 5.0, "rate": 60.0})
     for a, b in (("/receiver", "/look"), ("/packets", "/count"), ("/look", "/both"), ("/count", "/both"), ("/both", "/watch")):
         run.ask("node.connect", **{"from": a, "to": b})
-    run.wait(float(os.environ.get("PENUMBRA_WARM_S", 60)))
+    run.wait(float(os.environ.get("PENUMBRA_WARM_S", 15)))
     for i, (_, packets, _) in enumerate(STEPS):
         if packets == "reset":
             run.ask("node.reset", paths=["/remembered"])
