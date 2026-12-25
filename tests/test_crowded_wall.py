@@ -103,6 +103,11 @@ def test_the_work_of_a_frame_has_a_limit(counted):
     empty, one = np.zeros((H, W), np.uint8), np.ones(4609)
     assert not BallTracker._unsuitable(empty, 0 * one[1:], one[1:], one[1:])
     assert BallTracker._unsuitable(empty, 0 * one, one, one)
+    dust = np.full((720, 1280, 3), 180, np.uint8)                        # 6400 flecks of 4 x 4 px on a part of a wall
+    for y in range(500):
+        dust[y, :, :] = np.where((np.arange(1280)[:, None] % 10 < 4) & (y % 10 < 4), ORANGE, 180)
+    tr = make_tracker("baseline", R)
+    assert tr.update(dust, 0.0) is None and tr.refused and not any(counted.values())
 
 
 ROOMS = {                     # boxes (x0, y0, x1, y1) in a picture of 640 x 360, and how thick their lines are (-1: full)
@@ -114,7 +119,8 @@ ROOMS = {                     # boxes (x0, y0, x1, y1) in a picture of 640 x 360
     "a frame at the edge and one inside it": [(0, 0, W - 1, H - 1, 18), (40, 40, 600, 320, 9)]}
 
 
-@pytest.mark.parametrize("room", [*ROOMS, "garlands", "light wood below", "a white board on light wood", "pale spots"])
+@pytest.mark.parametrize("room", [*ROOMS, "garlands", "light wood below", "a white board on light wood", "pale spots",
+                                  "a cupboard, and small lights everywhere"])
 def test_larger_things_of_its_colour_do_not_cost_the_ball(room):
     """The wall is plain. Whatever stands or hangs before it, and however far it reaches, the ball is found."""
     img = _spots((108, 150, 215))[0] if room == "pale spots" else _wall()
@@ -123,6 +129,9 @@ def test_larger_things_of_its_colour_do_not_cost_the_ball(room):
     if room == "garlands":                                               # from corner to corner, above and below the ball
         for y0, y1 in ((2, 150), (212, 356)):
             cv2.line(img, (0, y0), (W, y1), (35, 115, 235), 5)
+    if room == "a cupboard, and small lights everywhere":
+        ys, xs = np.mgrid[:H, :W]
+        img[(ys % 20 < 4) & (xs % 20 < 4) & (abs(ys - H / 2) > 15)] = img[200:, 480:] = ORANGE
     if room == "light wood below":                                       # which is refused as the whole wall
         img[210:] = _wood(121)[210:]
     if room == "a white board on light wood":                            # 30 % of the picture is plain
@@ -135,9 +144,9 @@ def test_larger_things_of_its_colour_do_not_cost_the_ball(room):
 @pytest.mark.parametrize("width, height", [(640, 360), (640, 480), (960, 540), (1280, 720), (1920, 1080)])
 @pytest.mark.parametrize("coloured, refused", [(0.80, False), (0.90, True)])
 def test_the_same_wall_gets_the_same_answer_from_every_camera(width, height, coloured, refused):
-    """The ball's colour in the left part of the picture, on every second pixel there: how much is plain decides."""
-    m = np.zeros((height, width), np.uint8)
-    m[:, :round(coloured * width):2] = 255
+    """Stripes of the ball's colour in the left part of the picture, 24 to its size: how much is plain decides."""
+    m, x, period = np.zeros((height, width), np.uint8), np.arange(width), (width * height) ** 0.5 / 24
+    m[:, (x < coloured * width) & (x % period < period / 2)] = 255
     n = np.array([1])
     assert BallTracker._unsuitable(m, width * n, height * n, (m > 0).sum() * n) == refused
 
