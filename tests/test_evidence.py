@@ -287,7 +287,8 @@ def test_json_has_no_infinity():
 # ---------- manifests
 @pytest.fixture
 def visit(tmp_path):
-    run = evidence.new_run(tmp_path / "runs")
+    run = tmp_path / "runs" / evidence.new_id()
+    run.mkdir(parents=True)
     room, log = run / "room.json", run / "throw.csv"
     room.write_text("{}")
     log.write_text("a,b\n")
@@ -307,8 +308,8 @@ def test_a_manifest_says_what_belongs_together_and_nothing_private(visit, tmp_pa
     assert evidence.manifest_of(room) is None
 
 
-def test_two_visits_in_the_same_second_do_not_meet(tmp_path):
-    assert len({evidence.new_run(tmp_path).name for _ in range(20)}) == 20
+def test_two_visits_in_the_same_second_do_not_meet():
+    assert len({evidence.new_id() for _ in range(20)}) == 20
 
 
 def test_a_changed_file_or_calibration_is_noticed(visit):

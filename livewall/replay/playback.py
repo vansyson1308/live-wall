@@ -5,6 +5,7 @@ seconds, always given by the caller: nothing here reads a clock.
 
     p = begin(trial.start_s, trial.end_s, speed=0.25)
     p = p.play(now) ... p.pause(now), p.toggle(now), p.seek(t, now), p.restart(now), p.at_speed(1.0, now)
+    p = p.until(end_s, now)     another end, e.g. to go on after a stop on the way: nothing jumps
     p.at(now)       source time, held between start_s and end_s
     p.running(now)  does the source time move? False when paused and at the end
     p.epoch         goes up when the source time jumps (seek, restart, another trial): whoever keeps a history of what
@@ -73,6 +74,10 @@ class Playback:
     def restart(self, now: float, playing: bool | None = None) -> "Playback":
         """Back to the start: playing if play was pressed last, also when it has reached the end."""
         return self._from(self.start_s, now, playing=self.playing if playing is None else playing, epoch=self.epoch + 1)
+
+    def until(self, end_s: float, now: float) -> "Playback":
+        """The same trial up to another end. A later one lets it go on from where it stands."""
+        return replace(self, end_s=end_s, anchor_now=now, anchor_t=min(self._exact(now), end_s))
 
     def another(self, start_s: float, end_s: float, now: float) -> "Playback":
         """Another trial with the same speed: paused at its start."""

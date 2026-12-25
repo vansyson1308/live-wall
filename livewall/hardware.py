@@ -9,7 +9,8 @@ What can be checked (files, regions, screens, windows) is checked before the cam
 file: a name that is taken is refused then, and one that is taken by the end leaves both files (evidence.py). Exit
 codes: 0 done, 1 refused, stopped with a reason or not saved, 2 cannot start. The projector window gets the projector
 frame of a camera frame first; the laptop window (camera picture, status, keys) comes after it and only every
-PREVIEW_EVERY frames.
+PREVIEW_EVERY frames. One command at a time has the projector (projector_lock.py): from before its first window opens
+until the last one is closed, however it ends. Another one cannot start in between; nothing is closed for it.
 
 calibrate. projector.calibrate gives camera <- projector. The metres come from four tape marks, clicked in the
 camera picture (or --marks-px), in the order MARKS; by default the corners of a 3 x 1.5 m rectangle. Wall
@@ -75,12 +76,13 @@ import sys
 import textwrap
 import time
 from collections import Counter, deque
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from livewall import app, evidence
+from livewall import app, evidence, projector_lock
 from livewall.app import DO_NOT_COUNT, G2GResponder, ProjectorRenderer
 from livewall.geometry import apply_h, estimate_homography
 from livewall.latency import video
@@ -183,8 +185,18 @@ def projector_position(display: int | None, pos=None) -> tuple[int, int]:
     return found[display][:2]
 
 
-def open_windows(a) -> None:
-    """The laptop's window, and the projector's: black, full screen on the screen of --display or --display-pos."""
+def screen_size(position) -> tuple[int, int] | None:
+    """Width and height of the screen whose top left corner is there; None if no known screen starts there. In the
+    pixels that `displays` reports: the screen's own ones, except where Windows scales two screens differently."""
+    try:
+        return next((r[2:] for r in displays() if r[:2] == tuple(position)), None)
+    except ValueError:
+        return None
+
+
+def open_windows(a) -> tuple[int, int]:
+    """The laptop's window, and the projector's: black, full screen on the screen of --display or --display-pos. Returns
+    where that screen starts."""
     instead = app.NO_WINDOW if hasattr(a, "headless") else ""
     app.require_gui(instead)
     position = projector_position(a.display, a.display_pos)
@@ -195,6 +207,7 @@ def open_windows(a) -> None:
     cv2.imshow(PROJECTOR, np.zeros((PROJ_H, PROJ_W, 3), np.uint8))
     cv2.waitKey(50)
     app.set_fullscreen(PROJECTOR, True)
+    return position
 
 
 def enlarge(width: int, height: int) -> None:
@@ -396,6 +409,8 @@ def check_writable(path) -> None:
 
 def check_new(path) -> None:
     """ValueError if a result or its manifest cannot get its name after the work. To be asked before a window opens."""
+    if not str(path):
+        raise ValueError("cannot write a file without a name")
     check_writable(evidence.refuse_taken(path))
     evidence.refuse_taken(evidence.manifest_path(path))
 
@@ -418,49 +433,73 @@ def unfinished(log) -> Path:
 
 
 class Visit:
-    """The names of the files of one command (--run: numbered in the folder of the visit) and their manifests."""
+    """The names of the files of one command (--run: numbered in the folder of the visit) and their manifests. A command
+    asks for the names, checks what it can, opens its windows and the camera, and calls `begin` before the work."""
 
     def __init__(self, run: str | None):
         self.folder, self.trial, self.started = None, evidence.new_id(), evidence.utc()
-        if run == "new":
-            self.folder = evidence.new_run()
-            print(f"the files of this visit are in {self.folder}: go on with --run last")
-        elif run == "last":                                   # also an empty one, if its first command was refused
-            found = [p for p in Path("runs").glob("*") if evidence.is_id(p.name) and p.is_dir()]
-            if not found:
-                raise ValueError("there is no visit in the folder runs: begin with `calibrate --run new`")
-            self.folder = max(found)                          # the names begin with the time
+        self._new, self._earlier = run == "new", []
+        if self._new:
+            self.folder = Path("runs") / evidence.new_id()    # only the name, until `begin`
+        elif run == "last":
+            self.folder, self._earlier = self._last()
             print(f"visit {self.folder}")
         elif run is not None:
             self.folder = Path(run)
             if not self.folder.is_dir():
                 raise ValueError(f"there is no folder {run}: `--run new` makes one in runs")
-        self.session = self._session()
+        self.session = self.folder and self._id(self.folder) or evidence.new_id()      # never a name somebody gave
 
-    def _session(self) -> str:
-        """The name of the folder if it is an id. A name that somebody gave stays out of the manifests: then the id in
-        those that are there, or a new one."""
-        if self.folder:
-            if evidence.is_id(name := self.folder.resolve().name):
-                return name
-            for p in sorted(self.folder.glob("*.manifest.json")):
-                try:
-                    if evidence.is_id(session := json.loads(p.read_text(encoding="utf-8"))["session"]):
-                        return session
-                except (OSError, ValueError, KeyError, TypeError):
-                    pass
-        return evidence.new_id()
+    def _last(self) -> tuple[Path, list[Path]]:
+        """The newest visit, also if it is empty because its first command was refused, and those before it. One that
+        somebody renamed ("<id> class 5A", "class 5A") is passed over, and that is said if it is the newest."""
+        n = len(self.trial)
+        found = sorted((p.name[:n] if evidence.is_id(p.name[:n]) else self._id(p) or "", p)
+                       for p in Path("runs").glob("*") if p.is_dir())                                       # by time
+        ours = [p for _, p in found if evidence.is_id(p.name)]
+        if found and found[-1][0] > (ours[-1].name if ours else ""):
+            print(f"WARNING: somebody renamed the newest visit, so `last` does not find it: --run \"{found[-1][1]}\"")
+        if not ours:
+            raise ValueError("there is no visit in the folder runs: begin with `calibrate --run new`")
+        return ours[-1], ours[:-1]
+
+    def begin(self) -> None:
+        """Make the folder of --run new. Not earlier: a mistake in the command, or a projector that is off, would leave
+        an empty visit, and that is `last` then. Not later: after a calibration that was refused, `last` must not be
+        the visit of yesterday."""
+        if self._new:
+            self.folder.mkdir(parents=True)
+            self._new = False
+            print(f"the files of this visit are in {self.folder}: go on with --run last")
+
+    @staticmethod
+    def _id(folder: Path) -> str | None:
+        """The id of a visit: the name of its folder, or if somebody gave it another one, that in its manifests."""
+        if evidence.is_id(name := folder.resolve().name):
+            return name
+        for p in sorted(folder.glob("*.manifest.json")):
+            try:
+                if evidence.is_id(session := json.loads(p.read_text(encoding="utf-8"))["session"]):
+                    return session
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        return None
 
     def _numbers(self, stem: str) -> list[int]:
         """The numbers in use, also by what is left of a file: presses2.unfinished.json, presses3.json.manifest.json."""
-        names = (p.name for p in (self.folder.iterdir() if self.folder else ()))
+        names = (p.name for p in (self.folder.iterdir() if self.folder and not self._new else ()))
         return sorted({int(m[1]) for n in names if (m := re.match(rf"{stem}(\d+)\.", n))})
 
     def name(self, given, stem: str, suffix: str = ".json"):
-        """The name for a new file: the one given, else the next number, None without --run."""
-        if given is not None or not self.folder:
-            return given
-        return self.folder / f"{stem}{1 + max(self._numbers(stem), default=0)}{suffix}"
+        """The name for a new file: the one given, else the next number, None without --run. ValueError if it cannot
+        be used (check_new)."""
+        if given is None and self.folder:
+            given = self.folder / f"{stem}{1 + max(self._numbers(stem), default=0)}{suffix}"
+            if self._new:                                     # nothing is in its way there, and nothing can be tried
+                return given
+        if given is not None:
+            check_new(given)
+        return given
 
     def made(self, stem: str) -> list[Path]:
         """The files of this kind in the folder, the first one first; of a killed session, what it kept."""
@@ -473,8 +512,14 @@ class Visit:
             return given
         if not self.folder:
             raise ValueError(f"{option} needs the file that `calibrate` wrote, or --run and a visit that has one")
+        if self._new:
+            raise ValueError("a new visit has no calibration yet: `calibrate --run new` begins one, --run last goes on "
+                             "with the newest")
         if not (found := self.made("room")):
-            raise ValueError(f"the visit {self.folder} has no calibration yet: `calibrate --run {self.folder}`")
+            other = next((p for p in reversed(self._earlier) if Visit(str(p)).made("room")), None)
+            raise ValueError(f"the visit {self.folder} has no calibration yet: `calibrate --run {self.folder}`" + (
+                f". The visit {other} has one: --run {other}, if camera and projector were not moved since" if other
+                else ""))
         return found[-1]
 
     def record(self, path, kind: str, problem: str | None = None, files: dict | None = None, **more) -> None:
@@ -482,10 +527,16 @@ class Visit:
         try:
             evidence.write_manifest(
                 path, kind, session=self.session, trial=self.trial, started_utc=self.started, complete=problem is None,
-                problem=problem and problem.replace(f"{Path(path).parent}{os.sep}", ""), versions=versions(), **more,
+                problem=problem and _no_folder(problem, Path(path)), versions=versions(), **more,
                 **{k: evidence.describe(p) for k, p in (files or {}).items()})
         except Exception as e:                                # whatever it is: the file itself is there and stays
             print(f"WARNING: no manifest was written, so {path} is unverified: {e}")
+
+
+def _no_folder(text: str, path) -> str:
+    """The text without the folder of this path, which can be somebody's name. It must name the file as the Path does,
+    not as it was typed: "Nguyen//b.csv", or on Windows "Nguyen/b.csv", would not be found."""
+    return text.replace(str(path)[:-len(path.name)], "")
 
 
 def versions() -> dict:
@@ -517,19 +568,19 @@ def calibrate_main(a) -> int:
     def run():
         visit = Visit(a.run)
         out = Path(visit.name(a.out, "room"))
-        check_new(out)
         w, h = a.marks_m
         if not (w > 0 and h > 0):
             raise ValueError("--marks-m needs a width and a height in metres")
         if a.marks_px is not None and (why := marks_problem(np.reshape(a.marks_px, (4, 2)))):
             raise ValueError(why)
-        open_windows(a)
+        position = open_windows(a)
         cap, _, frames = open_source(a)
         try:
             seen: dict = {}
             frames = app.watched(frames, seen)
             if a.marks_px is not None and (first := next(frames, None)):
                 check_inside(np.reshape(a.marks_px, (4, 2)), first[1].shape[1::-1])
+            visit.begin()
             capture = pattern_capture(frames, a.settle_ms / 1000)
             print("projecting 24 patterns: keep the camera still and stay out of the picture")
             report = calibrate_report(capture)
@@ -553,6 +604,7 @@ def calibrate_main(a) -> int:
         px = click_marks(picture) if a.marks_px is None else np.reshape(a.marks_px, (4, 2))
         room = make_room(report, (picture.shape[1], picture.shape[0]), [[0, 0], [w, 0], [w, h], [0, h]], px,
                          a.webcam)
+        room["projector_screen"] = screen_size(position)      # its pixels as `displays` reports them, or None
         lost = save(out, room)
         if not lost:
             visit.record(out, "calibration", settings={
@@ -571,22 +623,19 @@ def calibrate_main(a) -> int:
               "the ball at one or two other measured points, for example the middle of the rectangle")
         if lost:
             raise Refused(lost)
-    return _exit("calibrate", run)
+    return _exit("calibrate", run, projector="calibrate")
 
 
 # ---------------------------------------------------------------- app --projector, app --g2g
 class PositionLog:
-    """The file of --log-positions (module docstring). ValueError if it is there already or cannot be written. It is
-    made with the first camera frame; if another program has taken the name by then, all rows go to evidence.kept_name.
+    """The file of --log-positions (module docstring), under a name that was checked (Visit.name). It is made with the
+    first camera frame; if another program has taken the name by then, all rows go to evidence.kept_name.
     A row is one write, without a buffer: a session that is killed keeps them all. A write that fails (disk full, USB
     stick gone) ends the log. The projector goes on in both cases, `problem` says what happened, and the command ends
     with 1: the file that was asked for is not there, or not whole."""
 
     def __init__(self, path, motion_to_photon_ms: float, source: str, calibration: str):
-        if os.path.lexists(path):
-            raise ValueError(f"{path} is there already and is not overwritten: give --log-positions another name")
-        check_writable(path)
-        self.path, self.rows, self.problem, self.ended = path, 0, None, False
+        self.path, self.rows, self.problem, self.ended = Path(path), 0, None, False
         self._file, self._t0, self._mtp_s = None, 0.0, motion_to_photon_ms / 1000
         self._origin = f"{motion_to_photon_ms:g}", source, calibration
 
@@ -725,11 +774,13 @@ class G2GView:
         self.before_n: list[list[dict]] = []
         self._now = None
         self._new, self._held = False, None                   # something to keep? how many presses the checkpoint has
+        self._over = False                                    # n was pressed in the middle of this press
         self.problem = self.lost = None                       # with the last checkpoint, with the log
 
     def step(self, t, frame) -> np.ndarray:
         out = self.r.render(t, frame)
-        if self.r.led_on:
+        self._over &= bool(self.r.led_on)                     # a picture that cannot be judged ends a press too
+        if self.r.led_on and not self._over:
             if self._now is None:
                 self._now = {"t": t, "frame": self.r.counter, "first": self.r.reason, "later": None, "counts": True}
             p = self._now
@@ -783,6 +834,7 @@ class G2GView:
         elif k == "n":
             if self._now is not None:
                 self._end()
+                self._over = True                             # it belongs to those before, and is not one more
             if self.presses:
                 self.before_n.append(self.presses)
                 print(f"counting from 1 again: the {len(self.presses)} presses until now " + (
@@ -889,10 +941,11 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
             + (" | this computer was slower than the camera" if slow else "")), early
 
 
-def app_main(a) -> int:
-    """`app --projector FILE` and `app --g2g`."""
+def app_main(a, lesson=None) -> int:
+    """`app --projector FILE` and `app --g2g`. lesson: the Visit of a lesson, whose trial this is. The lesson has the
+    projector already, before and after the throw too. Nothing else differs."""
     def run():
-        live, visit = a.video is None, Visit(a.run)
+        live, visit = a.video is None, lesson or Visit(a.run)
         settings = {"webcam": a.webcam, "video": a.video and Path(a.video).name, "display": a.display,
                     "display_pos": a.display_pos, "asked_size": [a.width, a.height]}
         room_file = (visit.made("room") or [None])[-1]
@@ -914,8 +967,6 @@ def app_main(a) -> int:
             log = None if path is None else PositionLog(
                 path, ms, source,
                 f"{Path(a.projector).name} made {made}" + f"; webcam {a.webcam} not {room['webcam']}" * other)
-            if log:
-                evidence.refuse_taken(evidence.manifest_path(path))
             settings.update(webcam=a.webcam, motion_to_photon_ms=ms, motion_to_photon_source=source, tracker=a.tracker,
                             calibration_manifest=origin(a.projector)[0])
             try:
@@ -936,12 +987,10 @@ def app_main(a) -> int:
             print(f"motion-to-photon {ms:g} ms", *a.notes, sep="\n- ")
         else:
             a.log = visit.name(a.log, "presses")
-            if a.log:
-                check_new(a.log)
-                if os.path.lexists(left := unfinished(a.log)):
-                    raise ValueError(f"{left} is left from a session that did not end, and is not overwritten. `g2g "
-                                     "--video` can read it with --log if you have the film. Else move it away, or give "
-                                     "--log another name")
+            if a.log and os.path.lexists(left := unfinished(a.log)):
+                raise ValueError(f"{left} is left from a session that did not end, and is not overwritten. `g2g "
+                                 "--video` can read it with --log if you have the film. Else move it away, or give "
+                                 "--log another name")
             view = G2GView(a.led_roi, a.log) if a.led_roi else None
             if view is None and a.headless:
                 raise ValueError("--headless needs --led-roi x,y,w,h: nothing can be drawn")
@@ -959,6 +1008,7 @@ def app_main(a) -> int:
                     raise Refused("no frame from the camera")
                 view = G2GView(draw_region(picture, "round the LED (on or off, no hand near it)",
                                            "and switch the LED off before you press Enter"), a.log)
+            visit.begin()
             if a.g2g:
                 print("no tracker runs in this mode. LED off and hands away until it says \"ready for a press\"; then "
                       "press at uneven intervals, 0.5 s apart or more")
@@ -981,7 +1031,7 @@ def app_main(a) -> int:
         print(f"{timing} | {view.summary()} | no video kept")
         if early or view.lost:
             raise Refused("; ".join(filter(None, (early, view.lost))))
-    return _exit("app", run)
+    return _exit("app", run, projector=None if a.headless or lesson else "app --g2g" if a.g2g else "app --projector")
 
 
 # ---------------------------------------------------------------- g2g --video
@@ -1242,8 +1292,6 @@ def g2g_main(a) -> int:
             raise ValueError(f"there is no file {a.video}")
         visit = Visit(a.run)
         a.out, logs = visit.name(a.out, "latency"), {}
-        if a.out is not None:
-            check_new(a.out)
         for path in [a.log] if a.log else visit.made("presses"):
             try:
                 logs[path] = json.loads(Path(path).read_text())
@@ -1257,6 +1305,7 @@ def g2g_main(a) -> int:
             picture = lit_picture(a.video)
             rois = {k: v or draw_region(picture, where) for (k, v), where in
                     zip(rois.items(), ("round the LED", "inside the lit wall patch"))}
+        visit.begin()
         made = a.presses
         if made is None and sys.stdin is not None and sys.stdin.isatty():
             reply = input("How many times did you press the button while filming? (Enter: I do not know) ").strip()
@@ -1288,11 +1337,40 @@ def g2g_main(a) -> int:
     return _exit("g2g", run)
 
 
-def _exit(cmd: str, run) -> int:
+@contextmanager
+def keep_projector(command: str | None):
+    """No other LiveWall command gets the projector during the block. projector_lock.Busy, a ValueError, if one has it.
+    The lock is there for the measurement and must not cost one: if the lock itself fails, that is said and the work
+    goes on. command: the name that others are told. None: nothing is shown there. Not to be used inside itself."""
+    lock = command and projector_lock.hold(command)
+    try:
+        if lock:
+            lock.__enter__()
+    except projector_lock.Busy:
+        raise
+    except (ValueError, OSError) as e:
+        lock = None
+        print(f"WARNING: the projector is not kept for this command ({e}). It goes on. Another LiveWall command may "
+              "have the projector already: look, and start none now")
+    try:
+        yield
+    finally:
+        if lock:
+            with suppress(OSError):                           # the file could not be emptied, but it is unlocked
+                lock.__exit__(None, None, None)
+
+
+def _exit(cmd: str, run, projector: str | None = None) -> int:
+    """Run a command and give its exit code. projector: its name for others, if it shows something there."""
     if hasattr(sys.stdout, "reconfigure"):                    # a letter that the terminal does not know ends no session
         sys.stdout.reconfigure(errors="replace")
     try:
-        run()
+        with keep_projector(projector):
+            try:
+                run()
+            finally:                                          # first dark, then free for the next one
+                for name in (PROJECTOR, LAPTOP):
+                    app._close_window(name)
         return 0
     except Refused as e:
         print(f"livewall {cmd}: refused: {e}", file=sys.stderr)
@@ -1303,6 +1381,3 @@ def _exit(cmd: str, run) -> int:
     except KeyboardInterrupt as e:
         print(f"livewall {cmd}: interrupted" + (f": {e}" if str(e) else ""), file=sys.stderr)
         return 130
-    finally:
-        for name in (PROJECTOR, LAPTOP):
-            app._close_window(name)
