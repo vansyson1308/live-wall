@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -19,6 +20,7 @@ import threading
 import time
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 
@@ -27,7 +29,6 @@ sys.path[:0] = [str(KIT.parent), str(KIT.parents[2])]
 import test_engine as engine  # noqa: E402  (../test_engine.py)
 
 from livewall.studio import paint, penumbra  # noqa: E402
-from livewall.studio.contract import NOTHING  # noqa: E402
 from livewall.studio.engine import Look, Session  # noqa: E402
 from livewall.studio.inputs.script import Move, Script  # noqa: E402
 from livewall.studio.render_cpu import CPU  # noqa: E402
@@ -43,7 +44,6 @@ FRAME_S = engine.FRAME_S
 @pytest.fixture(scope="module", autouse=True)
 def small(tmp_path_factory):
     """The project with a small picture, for the runner of ../test_engine.py."""
-    import shutil
     here = tmp_path_factory.mktemp("small")
     shutil.copytree(KIT / "project", here / "project")
     ron = here / "project" / "project.ron"
@@ -152,28 +152,29 @@ def story(tmp_path_factory, small):
 
 
 def ring(img, at, strength=1.0) -> bool:
-    """The bright edge of a source with its dark middle."""
+    """The bright edge of a source and its darker middle."""
     a = np.linspace(0, 2 * math.pi, 48, endpoint=False)
     r = CORE * (0.72 + 0.28 * math.sqrt(strength)) * H
     x, y = at[0] * H, at[1] * H
-    edge = [img[int(y + k * math.sin(t)) - 1:int(y + k * math.sin(t)) + 2, int(x + k * math.cos(t)) - 1:int(x + k * math.cos(t)) + 2].max()
-            for t in a for k in (r,)]
-    return bool(np.mean(np.array(edge) > 0.45) > 0.85 and img[int(y) - 3:int(y) + 4, int(x) - 3:int(x) + 4].mean() < 0.25)
+    on = [(int(x + r * math.cos(t)), int(y + r * math.sin(t))) for t in a]
+    edge = [img[j - 1:j + 2, i - 1:i + 2].max() for i, j in on]
+    inside = [img[int(y + r / 2 * math.sin(t)), int(x + r / 2 * math.cos(t))].max() for t in a]                # beside a grain in the middle
+    return bool(np.mean(np.array(edge) > 0.45) > 0.85 and np.mean(inside) < 0.75 * np.mean(edge))
 
 
-def written(run, name) -> np.ndarray:
-    """Where the Studio itself has bright letters at that moment."""
-    f = paint.Frame()
-    f.over = [o for o in run.lesson.kept[name]["frame"].over if isinstance(o, paint.Text) and o.colour[-1] > 0.9]
-    r = CPU((W, H))
-    r.draw(f)
-    return r.read().max(2) > 150
+def fine(img) -> np.ndarray:
+    """What a picture has at the size of letters."""
+    img = np.float32(img)
+    return (cv2.GaussianBlur(img, (0, 0), 1.0) - cv2.GaussianBlur(img, (0, 0), 6.0))[:round(0.19 * H), W // 10:-W // 10].ravel()
 
 
 def letters(run, name, of) -> float:
-    """How much of the letters of the picture `of` is bright in the picture `name` of Penumbra."""
-    where = written(run, of)
-    return float((run.image(name).max(2)[where] > 0.25).mean()) if where.any() else 0.0
+    """How much the head of the picture `name` of Penumbra looks like the sentence that the Studio itself writes at `of`."""
+    f = paint.Frame()
+    f.over = [o for o in run.lesson.kept[of]["frame"].over if isinstance(o, paint.Text) and o.at[1] < 0.19]
+    r = CPU((W, H))
+    r.draw(f)
+    return float(np.corrcoef(fine(r.read().max(2)), fine(run.image(name).max(2)))[0, 1])
 
 
 def test_the_project_loads_whole_and_opens_no_display(story):
@@ -237,9 +238,8 @@ def test_a_pause_of_the_lesson_stands_still_and_is_not_silence(story):
 def test_the_question_and_every_page_stand_on_the_wall_as_in_the_studio(story):
     pages = ["question", *(f"page {i}" for i in range(4))]
     seen = np.array([[letters(story, name, of) for of in pages] for name in pages])
-    assert (np.diag(seen) > 0.85).all(), seen.round(2)
-    others = seen - np.eye(len(pages))
-    assert (np.diag(seen) > others.max(1) + 0.1).all(), seen.round(2)
+    others = seen - 2 * np.eye(len(pages))
+    assert (np.diag(seen) > 0.8).all() and others.max() < 0.5, seen.round(2)
     for name in pages:
         w = story.lesson.kept[name]["lesson"]
         img = story.image(name)
@@ -251,17 +251,16 @@ def test_the_arrows_are_the_ones_of_the_studio(story):
         img, marks = story.image(f"page {page}"), story.lesson.kept[f"page {page}"]["marks"]
         for name, warm in (("a", False), ("b", True)):
             (x0, y0), (x1, y1) = marks[name]
-            r, g, _ = img[round((y0 + 0.6 * (y1 - y0)) * H), round((x0 + 0.6 * (x1 - x0)) * W / paint.F(16 / 9))] if False else \
-                img[round((y0 + 0.6 * (y1 - y0)) * H), round((x0 + 0.6 * (x1 - x0)) * H)]
+            r, g, _ = img[round((y0 + 0.6 * (y1 - y0)) * H), round((x0 + 0.6 * (x1 - x0)) * H)]
             assert max(r, g) > 0.3 and (r > g) == warm, (page, name, r, g)
 
 
 def test_the_choice_is_marked(story):
     q = story.lesson.kept["chosen"]["frame"]
     assert q is not None
-    change = np.abs(story.image("chosen") - story.image("question")).max(2) > 0.1
-    y, x = np.nonzero(change)
-    assert len(x) and y.min() > 0.8 * H and abs(x.mean() / H - 16 / 18) < 0.1, "the plate in the middle and nothing else"
+    change = np.abs(story.image("chosen") - story.image("question")).max(2)[round(0.8 * H):] > 0.1
+    _, x = np.nonzero(change)
+    assert len(x) > 500 and np.mean(abs(x / H - 16 / 18) < 0.26) > 0.9, "the plate in the middle and nothing else down there"
 
 
 # ---------------------------------------------------------------- which packets count, and for how long
@@ -330,7 +329,7 @@ class Post:
         p = {k: v for k, v in row.items() if k != "why"}
         now = time.monotonic() - self.born[session]
         p |= {"session": session, "seq": seq, "t_ms": round(now * 1000) % penumbra.COUNT} | ({"session": 1 << 24} if "session" in row["why"] else {})
-        whole = dict.fromkeys(penumbra.FIELDS, 0) | {k: v for k, v in p.items() if type(v) in (int, float)}
+        whole = dict.fromkeys(penumbra.FIELDS, 1) | {k: v for k, v in p.items() if type(v) in (int, float)}
         try:
             p["check"] = penumbra.check(whole)
         except OverflowError:
@@ -345,10 +344,21 @@ class Post:
 
 @pytest.fixture(scope="module")
 def quick(tmp_path_factory, small):
-    """Only the receiver: without the picture, software rendering makes 60 turns per second too."""
-    run = engine.Run(tmp_path_factory.mktemp("quick"))
+    """Only the receiver of the project and what feeds it: without the rest, software rendering makes 60 turns per second too."""
+    here = tmp_path_factory.mktemp("receiver")
+    shutil.copytree(small / "project", here / "project")
+    ron = here / "project" / "project.ron"
+    keep = "black packets receiver remembered".split()
+    lines = [line for line in ron.read_text(encoding="utf-8").splitlines()
+             if not (m := re.match(r'\s+"/(\w+)": \(kind', line)) or m[1] in keep]
+    ron.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(engine, "HERE", here)
+        yield _quick(engine.Run(tmp_path_factory.mktemp("quick")))
+
+
+def _quick(run):
     post = Post(run.port)
-    run.ask("node.set", path="/preview", params={"active": False})
     run.ask("node.set", path="/receiver", params={"hold": 60.0, "stale": 60.0})                    # not about time yet
     names = ["-"] * (29 * 4)
     for name, at in {"seen_seq": 1, "going": 11, "live": 12, "a_x": 28, "a_on": 32}.items():

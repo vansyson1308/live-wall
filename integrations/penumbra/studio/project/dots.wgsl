@@ -17,7 +17,7 @@ fn main(v: PnVertex) -> Out {
     let home = textureLoad(in2, star, 0);
     let life = 5.0 + 9.0 * fract(home.w * 7.31 + home.z);
     let alive = clamp(more.x / 0.8, 0.0, 1.0) * clamp((life - more.x) / 1.2, 0.0, 1.0);
-    let twinkle = 0.75 + 0.25 * sin(TAU * home.w + pn_time.seconds * (0.6 + home.z));
+    let twinkle = 0.75 + 0.25 * sin(TAU * home.w + more.x * (0.6 + home.z));     // its own age, which stands in a pause
     let heat = clamp(length(s.zw) / 0.9, 0.0, 1.0);
     let warm = select(vec3f(1.0, 0.86, 0.64), vec3f(1.0, 0.60, 0.24), home.z > 0.72);
     let big = pow(home.z, 9.0);
