@@ -203,15 +203,14 @@ def lines(res: dict) -> list[str]:
             text.append("  mean of {} {mean:.2f}, median {median:.2f}, 95 % below {p95:.2f}, largest {max:.2f} ".format(
                 of, **res[f"of_seen_{key}"]) + unit)
         text.append(f"THE METRES ARE NOT CHECKED: {METRES}")
-        ask = ". Another light, a reflection, somebody in the picture, the edge of a bright sheet under it?"
-        if len(res["far_off"]) >= MIN_PART:
-            ask = ""
-            text.append(f"{len(res['far_off'])} dots are far off, unlike the others. Was the camera, the projector or the "
-                        "table bumped during the check? Then run it again. Or was somebody in the picture?")
-        for d in res["each"]:
-            if d["projector_px"] in res["far_off"]:
-                text.append("- far off, unlike the others: projector px {:.0f},{:.0f} by {:.1f} camera px"
-                            .format(*d["projector_px"], d["camera_err_px"]) + ask)
+        one = ("- far off, unlike the others: projector px {:.0f},{:.0f} by {:.1f} camera px. Another light, a "
+               "reflection, somebody in the picture, the edge of a bright sheet under it?")
+        if len(res["far_off"]) >= MIN_PART:                        # they can be the ones that are still in place
+            one = "- unlike the others: projector px {:.0f},{:.0f}"
+            text.append(f"{len(res['far_off'])} dots are unlike the others. Was the camera, the projector or the table "
+                        "bumped during the check? Then run it again. Or was somebody in the picture?")
+        text += [one.format(*d["projector_px"], d["camera_err_px"]) for d in res["each"]
+                 if d["projector_px"] in res["far_off"]]
     if res["reason"]:
         return text + [f"NO RESULT: {res['reason']}"]
     text.append("DIAGNOSTIC: AC-6.1 asks for a mean of at most 3 px and does not say which pixels. The owner or QC "

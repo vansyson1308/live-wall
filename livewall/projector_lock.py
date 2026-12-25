@@ -9,8 +9,9 @@ also after a crash or a power cut, loses its lock. So a file that is left behind
 process number that was given to another program cannot block the projector. Nothing is ever ended or closed here: the
 operator is told which command to close. The file stays, empty, when nobody has the projector.
 
-The folder is always the same one. If the file cannot be made there, that is an error: in another folder the next
-command would find nobody, and two would have the projector. A full disk does not matter.
+The folder is the same one for all commands that are started with the same TMPDIR (Windows: TMP). One with another
+folder there finds nobody, and two have the projector. So if the file cannot be made there, that is an error, and no
+other folder is tried. A full disk does not matter.
 
 It is an agreement between LiveWall commands of the same user. Other programs do not know it: whether the projector
 shows something else is for the operator to see.
