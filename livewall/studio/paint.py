@@ -230,7 +230,7 @@ def ribbon(s: Strokes, soft: float) -> tuple[np.ndarray, np.ndarray, np.ndarray,
     t /= norm[:, None]
     ends = start | last
     wide = np.where(ends, 1.0, np.minimum(2.0 / np.maximum(norm, 1e-6), 1.6))         # a corner is wider, not a spike
-    half = (s.r * wide + soft)[:, None].astype(F)
+    half = np.maximum(s.r * wide + soft, 1e-5)[:, None].astype(F)
     normal = np.stack([-t[:, 1], t[:, 0]], 1)
     points = np.empty((2 * n, 2), F)
     points[0::2], points[1::2] = xy + normal * half, xy - normal * half

@@ -46,7 +46,9 @@ class View:
     good: bool = True
     status: str = ""
     trouble: str = ""                                         # what to do now, if something is wrong
-    camera: bool = False                                      # a camera was asked for: retry and mouse are offered
+    camera: bool = False                                      # a camera is the input: the mouse is always offered
+    retry: str = ""                                           # words of the button that opens a camera, if there is one
+    reach: bool = False                                       # how far the hands reach can be set anew
     said: str = ""
     pace: str = ""
     wall: str = ""
@@ -187,10 +189,10 @@ def _strip(img, b: Boxes, v: View, buttons: Buttons) -> None:
     cv2.circle(img, (x + 5, y - 5), 5, GOOD if v.good else STOP, -1, cv2.LINE_AA)
     _line(img, f"{v.source} · {v.status}" if v.status else v.source, (x + 18, y), 10.0, INK, room - 18)
     y += 25
-    if v.setup:
-        _line(img, v.setup, (x, y), 10.0, MAIN, room)
-    elif v.trouble:
+    if v.trouble:
         _line(img, v.trouble, (x, y), 10.0, WARN, room)
+    elif v.setup:
+        _line(img, v.setup, (x, y), 10.0, MAIN, room)
     elif v.said:
         _line(img, v.said, (x, y), 10.0, MAIN, room)
     elif v.playing:
@@ -199,16 +201,20 @@ def _strip(img, b: Boxes, v: View, buttons: Buttons) -> None:
     row = []
     if v.playing:
         row.append(("Tự chơi bằng chuột", "play", "T"))
-    if v.camera and v.trouble:
-        row += [("Thử lại camera", "retry", "O"), ("Dùng chuột", "mouse", "")]
+    if v.retry:
+        row.append((v.retry, "retry", "O"))
+    if v.camera:
+        row.append(("Dùng chuột", "mouse", "U"))
+    if v.reach and not v.lost_wall:
+        row.append(("Chỉnh tầm tay", "reach", "K"))
     if v.lost_wall:
         row.append(("Mở lại màn hình tường", "wall", "W"))
     row.append(("Trợ giúp", "help", "H"))
-    at = x
-    for words, command, key in row:
-        w = round(text.width(words, 9.0) + (text.width(key, 9.0) + 9 if key else 0)) + 24
-        _button(img, buttons, (at, y, w, 26), words, command, v, key, command == "help" and v.help)
-        at += w + 6
+    at, wide = x, [round(text.width(words, 9.0) + text.width(key, 9.0) + 9) + 24 for words, _, key in row]
+    less = min((room - 6 * (len(row) - 1)) / sum(wide), 1.0)
+    for (words, command, key), w in zip(row, wide):
+        _button(img, buttons, (at, y, int(w * less), 26), words, command, v, key, command == "help" and v.help)
+        at += int(w * less) + 6
     y += 44
     _line(img, " · ".join(s for s in (v.wall, v.pace) if s), (x, y), 8.5, SOFT, room)
 

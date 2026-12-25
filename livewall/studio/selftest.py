@@ -25,6 +25,7 @@ from livewall.studio.scenes import ORDER
 FPS = 60
 LOW = Look(amount=0.17)                                       # the lowest tier: what works there works everywhere
 CHANGED = 6                                                   # grey levels: more than noise, less than anything to see
+NEAR = 0.35                                                   # heights of the picture
 NAMES = {"idle": "nghỉ", "response": "phản ứng", "question": "câu hỏi", "explain": "giải thích", "vary": "đổi một điều"}
 
 
@@ -103,13 +104,19 @@ def lesson(key: str, renderer, out: Path | None, seed: int = 1) -> dict:
             renderer.draw(s.frame())
         for k in due:
             shots[k] = renderer.read()
+    while s.state == EXPLAIN:                                 # the pages that the trace leaves out
+        pages = max(pages, s.page + 1)
+        _run(s, script, s.time + 0.5)
+        renderer.draw(s.frame())
+        s.do("next")
+    states += [s.state] if s.state != states[-1] else []
     facts = s.scene.facts()
     if out is not None:
         import cv2
         for k, img in shots.items():
             ok, png = cv2.imencode(".png", img)
             (out / f"{key}-{list(NAMES).index(k) + 1}-{k}.png").write_bytes(png.tobytes())
-    return {"states": states, "pages": pages, "answered": answer is not None, "right": asked.right if asked else None,
+    return {"states": states, "pages": pages, "of": s.scene.pages, "answered": answer is not None, "right": asked.right if asked else None,
             "snapshot": sorted(asked.snapshot) if asked else [], "finite": _finite(facts), "shots": sorted(shots),
             "seconds": round(time.perf_counter() - begin, 1), "step ms p95": round(1000 * float(np.percentile(took, 95)), 2)}
 
@@ -127,10 +134,12 @@ def judge(seen: dict, done: dict) -> list[str]:
     out = []
     if seen["picture"] is None or seen["picture"] > 2:
         out.append("tay vào mà hai hình đầu không đổi")
-    if done["states"][:3] != [EXPLORE, PREDICT, EXPLAIN]:
-        out.append("không đi hết Khám phá, Dự đoán, Giải thích")
-    if done["pages"] < 2:
-        out.append("chưa tới phần đổi một điều")
+    elif seen["distance"] is not None and seen["distance"] > NEAR:
+        out.append(f"hình đổi ở chỗ cách tay {seen['distance']:.2f} chiều cao hình")
+    if done["states"][:4] != [EXPLORE, PREDICT, EXPLAIN, EXPLORE]:
+        out.append("không đi hết Khám phá, Dự đoán, Giải thích rồi về Khám phá")
+    if done["pages"] < max(done["of"], 2):                    # the second one changes one thing
+        out.append(f"mới mở {done['pages']}/{done['of']} trang giải thích")
     if not done["answered"]:
         out.append("câu trả lời không được ghi nhận")
     if not done["snapshot"]:
@@ -147,7 +156,9 @@ def main(a) -> int:
     out = None
     if a.out:
         out = Path(a.out)
-        out.mkdir(parents=True, exist_ok=False)
+        if out.exists():
+            raise ValueError(f"{out} đã có. Chọn một tên thư mục mới: không ghi đè gì")
+        out.mkdir(parents=True)
     renderer, report, bad = CPU((960, 540)), {}, 0
     order = ORDER if a.scene == "all" else (a.scene,)
     print("LiveWall Studio, tự kiểm tra bằng chuyển động mẫu: không camera, không máy chiếu, vẽ bằng CPU")
@@ -158,7 +169,7 @@ def main(a) -> int:
         report[key] = {"response": seen, "lesson": done, "problems": wrong}
         near = "" if seen["distance"] is None else f", cách tay {seen['distance']:.2f} chiều cao hình"
         print(f"  {'FAIL' if wrong else 'PASS'}  {key:9} phản ứng ở hình thứ {seen['picture']}{near}; "
-              f"{done['pages']} trang giải thích; bước p95 {done['step ms p95']} ms"
+              f"{done['pages']}/{done['of']} trang giải thích; bước p95 {done['step ms p95']} ms"
               + "".join(f"\n        {w}" for w in wrong))
     if out is not None:
         about = {"command": "studio --self-test --headless", "machine": f"{platform.system()} {platform.machine()}",

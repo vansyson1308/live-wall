@@ -27,6 +27,7 @@ WRIST, THUMB, KNUCKLE, INDEX, MIDDLE, RING, LITTLE = 0, 4, 5, 8, 9, 13, 17
 POSE = dict(zip(JOINTS, (0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28)))
 COME, STAY = 0.65, 0.5                                        # how visible a joint has to be: one that was missing, one that was not
 SILENT = 15                                                   # reads without a picture until the camera counts as gone
+SELDOM = 0.20                                                 # seconds between two answers
 
 
 class Unavailable(RuntimeError):
@@ -54,6 +55,7 @@ class Camera:
         self._have = threading.Condition()
         self._seq = 0
         self._threads = []
+        self._begun = clock()
 
     # ------------------------------------------------ window thread
     def start(self) -> "Camera":
@@ -63,6 +65,7 @@ class Camera:
                          for f in (self._read, self._think)]
         for t in self._threads:
             t.start()
+        self._begun = self.clock()
         return self
 
     def poll(self, now: float) -> Observation | None:
@@ -72,13 +75,29 @@ class Camera:
         """The newest picture, small and mirrored like the hands, for the framing guide on the laptop. Not kept."""
         return self._small
 
-    def close(self) -> None:
-        self._stop.set()
+    def silent(self, now: float) -> float:
+        """Seconds without an answer: a camera that hangs says nothing by itself."""
+        return now - (self.answered[-1] if self.answered else self._begun)
+
+    def slow(self) -> float | None:
+        """Answers a second, if they come too seldom for a hand that is held up to stay one hand; else None."""
+        if len(self.answered) < 10:
+            return None
+        last = list(self.answered)[-10:]
+        gap = sorted(b - a for a, b in zip(last, last[1:]))[4]
+        return 1 / gap if gap > SELDOM else None
+
+    def stop(self) -> None:
+        """Ask it to end, without waiting for it: `alive` says when the camera is free again."""
         with self._have:
+            self._stop.set()
+            self._newest = self._small = self._out = None
             self._have.notify_all()
+
+    def close(self) -> None:
+        self.stop()
         for t in self._threads:
             t.join(timeout=3)
-        self._newest = self._small = None
 
     @property
     def alive(self) -> bool:
@@ -92,14 +111,14 @@ class Camera:
             self._fail(f"Phần nhận dạng dừng vì lỗi {type(e).__name__}: {e}"[:160])
 
     def _fail(self, why: str) -> None:
-        if self._stop.is_set():
-            return
-        self._stop.set()
-        self.reason, self.lost = why, True
-        now = self.clock()
-        self._seq += 1
-        self._out = Observation(self._seq, now, now, CAMERA, valid=False, reason=why)
-        with self._have:
+        with self._have:                                      # what the other thread has just found does not come after it
+            if self._stop.is_set():
+                return
+            self._stop.set()
+            self.reason, self.lost, self._newest, self._small = why, True, None, None
+            now = self.clock()
+            self._seq += 1
+            self._out = Observation(self._seq, now, now, CAMERA, valid=False, reason=why)
             self._have.notify_all()
 
     def _read(self) -> None:
@@ -121,6 +140,8 @@ class Camera:
                 missed = 0
                 self.count["pictures"] += 1
                 with self._have:
+                    if self._stop.is_set():
+                        return
                     if self._newest is not None:
                         self.count["dropped"] += 1
                     self._newest = self.clock(), picture
@@ -142,14 +163,19 @@ class Camera:
                 self.shape = picture.shape[1] / picture.shape[0]
                 if self.reach.shape != self.shape:
                     self.reach = replace(self.reach, shape=self.shape)
-                self._small = _thumbnail(picture, self.mirror)
+                small = _thumbnail(picture, self.mirror)
+                with self._have:
+                    if self._stop.is_set():                   # no picture is left behind in a camera that is off
+                        return
+                    self._small = small
                 hands, body = self._places(detect(picture, last), tracker, last)
-                now = self.clock()
-                if self._stop.is_set():
-                    return                                    # closed meanwhile: this answer belongs to nobody
-                self._seq += 1
-                self._out = Observation(self._seq, last, now, CAMERA, hands, body)
-                self.reason = None
+                with self._have:
+                    now = self.clock()
+                    if self._stop.is_set():
+                        return                                # closed meanwhile: this answer belongs to nobody
+                    self._seq += 1
+                    self._out = Observation(self._seq, last, now, CAMERA, hands, body)
+                    self.reason = None
                 self.count["answers"] += 1
                 self.answered.append(now)
                 self.took.append(now - last)
@@ -173,7 +199,8 @@ class Camera:
                 raw.append(Raw(self.reach(u, v), self.reach(self._u(h["tip"][0]), h["tip"][1]), h["gap"], h["size"],
                                h["side"], h["score"]))
             return tracker.update(raw, now), None
-        joints, before = {}, self._out.body.joints if self._out and self._out.body else {}
+        out = self._out                                       # the window's thread may take it away
+        joints, before = {}, out.body.joints if out and out.body else {}
         for name, (u, v, seen) in found.items():
             if seen >= (STAY if name in before else COME) and 0 <= u <= 1 and 0 <= v <= 1:             # the height of the picture is that of the wall
                 joints[name] = ASPECT / 2 + (self._u(u) - 0.5) * self.shape, v
@@ -210,10 +237,10 @@ def _detector(what: str):
         import mediapipe as mp
         from mediapipe.tasks.python import BaseOptions, vision
     except ImportError as e:
-        raise Unavailable(f"Chưa có MediaPipe ({e}). Chạy scripts/setup_studio.py, hoặc dùng --input mouse") from e
+        raise Unavailable(f"Chưa có MediaPipe ({e}). Chạy py -3.11 scripts\\setup_studio.py, hoặc chơi bằng chuột") from e
     why = models.problem(model)
     if why:
-        raise Unavailable(f"Model {model.what}: {why}. Chạy một lần khi có mạng: python -m livewall studio --prepare-models")
+        raise Unavailable(f"Model {model.what}: {why}. Chạy một lần khi có mạng: {models.command()}")
     base = BaseOptions(model_asset_buffer=model.file.read_bytes(), delegate=BaseOptions.Delegate.CPU)   # not by its path:
     return (_Hands if what == "hands" else _Pose)(mp, vision, base, vision.RunningMode.VIDEO)           # it may have accents
 

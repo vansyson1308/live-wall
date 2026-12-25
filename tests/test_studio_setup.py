@@ -30,19 +30,23 @@ def setup(tmp_path, monkeypatch):
     return module
 
 
-def steps(setup, monkeypatch, there=(), works=True, version=None, pip=True, args=()):
+def steps(setup, monkeypatch, there=(), works=True, version=None, pip=True, args=(), doctor=0, torn=()):
     done, version = [], version or "%d.%d" % sys.version_info[:2]
 
     def run(cmd, input=None, **k):
         assert "shell" not in k and k.get("cwd") in (None, setup.ROOT)
         if input:
-            return SimpleNamespace(stdout=json.dumps([version, list(there), works]))
+            return SimpleNamespace(stdout=json.dumps([version, list(there), works, list(torn)]))
         if cmd[-1] == "--version":
             return SimpleNamespace(returncode=not pip)
         done.append(" ".join(map(str, cmd[1:])))
-        return SimpleNamespace(returncode=0)
+        assert not setup.READY.exists(), "nobody may start it before the last step"
+        if "install" in cmd:
+            setup.READY.parent.mkdir(exist_ok=True)           # what `-m venv` would have made
+        return SimpleNamespace(returncode=doctor if cmd[-1] == "--doctor" else 0)
     monkeypatch.setattr(setup.subprocess, "run", run)
-    assert setup.main(list(args)) == 0
+    assert setup.main(list(args)) == doctor
+    assert setup.READY.exists() == (doctor == 0)
     return done
 
 
@@ -56,6 +60,23 @@ def test_it_makes_its_own_environment_and_takes_only_what_the_lock_names(setup, 
     assert "Studio.cmd" in capsys.readouterr().out
 
 
+def test_a_setup_that_did_not_come_to_its_end_is_not_called_ready(setup, monkeypatch, capsys):
+    """Also one that was ready before and is interrupted now: a double click must run the setup again then."""
+    steps(setup, monkeypatch)
+    assert "Xong." in capsys.readouterr().out
+    steps(setup, monkeypatch, doctor=1)
+    out = capsys.readouterr().out
+    assert "Chưa xong" in out and "Xong." not in out
+    steps(setup, monkeypatch)
+
+    def cut(*cmd):
+        raise setup.subprocess.CalledProcessError(1, cmd)
+    monkeypatch.setattr(setup, "run", cut)
+    with pytest.raises(setup.subprocess.CalledProcessError):
+        setup.main([])
+    assert not setup.READY.exists()
+
+
 def test_a_second_opencv_is_taken_out_and_the_right_one_alone_stays(setup, monkeypatch):
     setup.PYTHON.parent.mkdir(parents=True)
     setup.PYTHON.touch()
@@ -63,6 +84,8 @@ def test_a_second_opencv_is_taken_out_and_the_right_one_alone_stays(setup, monke
     both = steps(setup, monkeypatch, ["opencv-contrib-python", "opencv-python-headless"])
     assert both[0] == "-m pip uninstall -y opencv-contrib-python opencv-python-headless" and "install" in both[1]
     assert "uninstall" in steps(setup, monkeypatch, [setup.ONE], works=False)[0]
+    repaired = steps(setup, monkeypatch, [setup.ONE], torn=["mediapipe", "pip"])
+    assert repaired[0] == "-m pip uninstall -y mediapipe" and "install" in repaired[1], "files of it had been deleted"
 
 
 def test_another_python_or_an_old_environment_is_told_and_nothing_is_done(setup, monkeypatch):
@@ -76,11 +99,12 @@ def test_another_python_or_an_old_environment_is_told_and_nothing_is_done(setup,
 
 def test_a_pack_is_made_and_used_without_the_network(setup, monkeypatch, tmp_path):
     pack = tmp_path / "pack"
-    monkeypatch.setattr(setup.shutil, "copy", lambda a, b: None)
+    monkeypatch.setattr(setup.shutil, "copy", lambda a, b: Path(b).mkdir())
     done = steps(setup, monkeypatch, args=("--pack", str(pack)))
     assert any("pip download" in s and "--require-hashes" in s for s in done) and any("--models-to" in s for s in done)
     with pytest.raises(setup.Stop, match="wheels"):
         setup.main(["--from", str(pack)])
+    assert (pack / ".gitignore").read_text() == "*\n", "the models in it are never committed"
     (pack / "wheels").mkdir(parents=True)
     done = steps(setup, monkeypatch, args=("--from", str(pack)))
     assert "--no-index --find-links" in done[1] and any("--models-from" in s for s in done)
@@ -104,12 +128,16 @@ def test_the_launcher_is_plain_and_changes_no_protection_of_windows():
     code = raw.decode("utf-8")
     assert 'cd /d "%~dp0"' in code and "-m livewall studio --menu" in code and "setup_studio.py" in code
     assert not re.search(r"powershell|ExecutionPolicy|reg add|runas|desktop\\", code, re.I)
+    assert 'ready.txt" if exist' in code and code.index("ready.txt") < code.index("setup_studio.py")
+    after = code[code.index("py -3.11 scripts\\setup_studio.py"):].splitlines()
+    assert after[1] == "if errorlevel 1 goto end" and after[2] == ":run", "what went wrong is the last thing to be read"
     for label in re.findall(r"goto (\w+)", code):
         assert f":{label}\r\n" in code
 
 
-def ask(replies, screens=((0, 0, 1366, 768), (1366, 0, 1280, 720)), monkeypatch=None):
+def ask(replies, screens=((0, 0, 1366, 768), (1366, 0, 1280, 720)), monkeypatch=None, lack=None):
     monkeypatch.setattr(wall, "screens", lambda: list(screens))
+    monkeypatch.setattr(models, "problem", lambda m: lack)
     replies, said = iter(replies), []
 
     def reply(_):
@@ -137,12 +165,41 @@ def test_the_menu_takes_a_camera_and_a_wall_only_when_they_are_chosen(monkeypatc
     assert a.display is None and any("một màn hình" in s for s in said)
 
 
+def test_the_menu_offers_the_models_that_hands_need_and_loads_nothing_without_a_yes(monkeypatch):
+    asked = []
+    monkeypatch.setattr(models, "prepare", lambda say: asked.append(1) or True)
+    a, said = ask(["3", "", "1", "", "1"], monkeypatch=monkeypatch, lack="chưa tải")
+    assert a.input == "mouse" and not asked and any("14 MB" in s for s in said)
+    a, _ = ask(["3", "c", "", "0", "1"], monkeypatch=monkeypatch, lack="chưa tải")
+    assert a.input == "hands" and asked
+    monkeypatch.setattr(models, "prepare", lambda say: False)
+    a, _ = ask(["3", "c", "1", "", "1"], monkeypatch=monkeypatch, lack="chưa tải")
+    assert a.input == "mouse", "no network: another way is asked for, none is taken silently"
+
+
+def test_the_way_to_the_models_names_the_python_that_runs(monkeypatch):
+    assert models.command() == "python -m livewall studio --prepare-models"
+    monkeypatch.setattr(models.sys, "executable", str(ROOT / ".venv-studio" / "Scripts" / "python.exe"))
+    assert models.command().replace("\\", "/").startswith(".venv-studio/Scripts/python.exe -m livewall studio")
+
+
 # ------------------------------------------------ the command
 @pytest.mark.parametrize("args, why", [
     (["--tour"], "--input script"), (["--webcam", "0"], "--input hands"), (["--headless"], "--self-test")])
 def test_options_that_do_not_go_together_are_refused(args, why, capsys):
     assert cli.main(build_parser().parse_args(["studio", *args])) == 2
     assert why in capsys.readouterr().err
+
+
+def test_without_the_library_for_the_graphics_card_the_processor_draws(monkeypatch, capsys):
+    from livewall.studio import window_cv
+    monkeypatch.setitem(sys.modules, "livewall.studio.window_gl", None)                           # its import fails
+    monkeypatch.setattr(window_cv, "Windows", lambda title, wall: ("cpu", wall))
+    args = build_parser().parse_args(["studio"])
+    assert cli._open(args, None) == ("cpu", None) and "Vẽ bằng CPU" in capsys.readouterr().out
+    args.renderer = "gl"
+    with pytest.raises(ValueError, match="Bỏ --renderer gl"):
+        cli._open(args, None)
 
 
 def test_the_wall_is_taken_only_after_a_yes_typed_by_a_person_and_never_the_laptop(monkeypatch, tmp_path):
@@ -184,6 +241,9 @@ def test_doctor_opens_nothing_and_ends_with_one_verdict(monkeypatch, capsys):
     code = cli.main(build_parser().parse_args(["studio", "--doctor"]))
     out = capsys.readouterr().out
     assert code in (0, 1) and out.count("KẾT LUẬN") == 1
+    from livewall import app
+    monkeypatch.setattr(app, "gui_problem", lambda: "no windows")
+    assert doctor.main(lambda s: None) == 1, "mouse mode needs a window"
     for result, thing, _, do in doctor.checks():
         assert do or result == doctor.GOOD, thing              # every problem comes with one step
 

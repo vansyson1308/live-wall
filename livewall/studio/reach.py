@@ -57,26 +57,30 @@ class Setup:
         self.redo()
 
     def redo(self) -> None:
-        self.u, self.v = [], []
+        self.places = []                                      # (u, v); the camera's thread adds, the window's one reads
         self.seconds = 0.0
 
     def take(self, u: float, v: float) -> None:
-        self.u.append(u)
-        self.v.append(v)
+        self.places.append((u, v))
+
+    def mirror(self) -> None:
+        """Left and right were exchanged: also in what is there already."""
+        self.places = [(1 - u, v) for u, v in self.places]
 
     def step(self, dt: float) -> None:
         self.seconds += dt
 
-    def _range(self):
-        u, v = sorted(self.u), sorted(self.v)                 # without the outer 2 %: one wrong place does not decide
-        n = len(u) - 1
+    def _range(self, places):
+        u, v = map(sorted, zip(*places))                      # without the outer 2 %: one wrong place does not decide
+        n = len(places) - 1
         return u[int(0.02 * n)], u[math.ceil(0.98 * n)], v[int(0.02 * n)], v[math.ceil(0.98 * n)]
 
     def missing(self) -> tuple[str, ...]:
         """Directions in which the hand has not moved enough yet, in words for the wall."""
-        if len(self.u) < 15:
+        places = list(self.places)
+        if len(places) < 15:
             return SIDES
-        l, r, t, b = self._range()
+        l, r, t, b = self._range(places)
         need = 0.20                                           # of the picture's height
         return (() if (r - l) * self.shape >= need else SIDES[:2]) + (() if b - t >= need else SIDES[2:])
 
@@ -85,18 +89,19 @@ class Setup:
 
     def _settled(self) -> bool:
         """The last quarter brought nothing new."""
-        k = len(self.u) - max(len(self.u) // 4, 20)
+        u, v = zip(*self.places) if self.places else ((), ())
+        k = len(u) - max(len(u) // 4, 20)
         if k < 20:
             return False
-        l, r, t, b = min(self.u[:k]), max(self.u[:k]), min(self.v[:k]), max(self.v[:k])
-        return (min(self.u[k:]) > l - 0.02 and max(self.u[k:]) < r + 0.02 and min(self.v[k:]) > t - 0.02
-                and max(self.v[k:]) < b + 0.02)
+        return (min(u[k:]) > min(u[:k]) - 0.02 and max(u[k:]) < max(u[:k]) + 0.02 and min(v[k:]) > min(v[:k]) - 0.02
+                and max(v[k:]) < max(v[:k]) + 0.02)
 
     def result(self) -> Reach:
         """The largest part with the shape of the wall whose edges are inside what was reached. Too little seen: the
         smallest part that still works, round the middle of it."""
-        if len(self.u) < 15:
+        places = list(self.places)
+        if len(places) < 15:
             return Reach(shape=self.shape)
-        l, r, t, b = self._range()
+        l, r, t, b = self._range(places)
         half = min((b - t) / 2, (r - l) * self.shape / 2 / ASPECT)
         return Reach((l + r) / 2, (t + b) / 2, min(max(half * 0.95, LEAST), MOST), self.shape)

@@ -11,14 +11,14 @@
 4. Bấm **E**. Hai mũi tên bằng nhau, ngược chiều, tổng = 0.
 
 ## 10 phút
-5. Trước khi bấm **E** lần nữa, hỏi: "Nếu chỉ một nguồn mạnh gấp đôi thì sao?" Rồi bấm. Bấm **V** để nhân đôi nguồn bên kia và so sánh.
-6. Bấm **E**: hạt **đang bay** đi qua giữa. "Lực bằng 0 rồi, sao nó không dừng?"
+5. Trước khi bấm **E** lần nữa, hỏi: "Nếu chỉ một nguồn mạnh gấp đôi thì sao?" Rồi bấm. Mũi tên của nguồn kia giữ nguyên chiều dài: chỉ một điều đã đổi. Bấm **V** để nhân đôi nguồn bên kia và so sánh.
+6. Bấm **E**: hạt **bay từ ngoài vào**, qua đúng điểm giữa rồi bay ra, lặp lại mãi. "Ở giữa lực bằng 0 rồi, sao nó không dừng?"
 7. Bấm **E**: đưa tay dời hạt thử. Cho hai em tìm chỗ mũi tên trắng ngắn nhất, rồi giải thích vì sao ở đó.
 8. Bấm **E** để về Khám phá và thử lại với hai tay ở chỗ khác.
 
-**Quan sát mong đợi:** ở chính giữa hai nguồn bằng nhau, mũi tên tổng biến mất. Lệch khỏi giữa một chút, mũi tên tổng chỉ về nguồn gần hơn.
+**Quan sát mong đợi:** ở chính giữa hai nguồn bằng nhau, mũi tên tổng biến mất. Lệch khỏi giữa một chút **trên đường nối hai nguồn**, mũi tên tổng chỉ về nguồn gần hơn. Lệch sang hai bên đường nối thì mũi tên tổng chỉ ngược về đường nối.
 
-**Hiểu lầm hay gặp:** "Lực bằng 0 nghĩa là vật phải đứng yên." Bước 6 cho thấy ngược lại: lực bằng 0 nghĩa là vận tốc **không đổi**.
+**Hiểu lầm hay gặp:** "Lực bằng 0 nghĩa là vật phải đứng yên." Bước 6 cho thấy ngược lại: đúng lúc lực bằng 0, hạt đang bay **nhanh nhất** và cứ bay tiếp. Lực bằng 0 nghĩa là vận tốc không đổi lúc đó. Nếu học sinh hỏi sao sau đó hạt chậm lại: ra khỏi điểm giữa, hai lực không còn ngược chiều hẳn nên tổng khác 0 và kéo hạt về lại.
 
 **Câu hỏi phân biệt hiểu với đoán:** "Hạt ở gần nguồn trái, nhưng nguồn phải mạnh hơn. Em cần biết thêm điều gì để nói nó đi về đâu?" Trả lời hiểu bài: phải so độ lớn hai mũi tên **tại chỗ hạt đứng**, cả độ mạnh lẫn khoảng cách. Trả lời đoán: chỉ nhìn một trong hai.
 
@@ -34,4 +34,5 @@
 - Mỗi nguồn hút theo quy luật giảm dần theo khoảng cách, có làm mềm ở sát tâm để không có số vô hạn. Đây là trường lực lý tưởng, **không phải** lực của bàn tay, và chụm tay không phải là đo khối lượng.
 - Mũi tên, câu trả lời và đường bay của hạt thử tính từ đúng công thức đó, không có ma sát.
 - Các đốm sáng thì có thêm phần cho đẹp: chúng được kéo về chỗ cũ, bị cản, xoay quanh tay và già đi. Đừng dùng đốm sáng để đo.
-- Chiều dài mũi tên được phóng to cho dễ nhìn, và cùng một tỉ lệ cho mọi mũi tên trong một bước.
+- Chiều dài mũi tên được phóng to cho dễ nhìn, và cùng **một tỉ lệ cho cả câu hỏi**, từ lúc hỏi tới bước cuối. Sát một nguồn, lực lớn gấp nhiều lần nên mũi tên không đủ chỗ: nó bị cắt ngắn và có **hai vạch ngang** ở chỗ cắt.
+- Mới có một tay (hoặc chưa có tay nào) khi bấm **E**: Studio tự đặt nguồn còn thiếu ở phía đối diện, và nói điều đó trên laptop.

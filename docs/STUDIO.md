@@ -31,8 +31,11 @@ Studio dùng môi trường riêng `.venv-studio`, không đụng tới `.venv-d
 
 ## 2. Chơi bằng bàn tay thật
 
-Một lần, khi có mạng (tải 14 MB; từ đó về sau không cần mạng):
+Bấm đúp `Studio.cmd`, chọn `3`: lần đầu nó hỏi rồi tải model (14 MB; từ đó về sau không cần mạng).
+
+**Hoặc trong PowerShell**, ở thư mục dự án. Mỗi lần mở cửa sổ mới, gõ dòng `$py` trước. Tải model một lần:
 ```powershell
+$py = ".\.venv-studio\Scripts\python.exe"
 & $py -m livewall studio --prepare-models
 ```
 Rồi:
@@ -49,8 +52,9 @@ Hình của webcam chỉ hiện nhỏ trên laptop để căn chỗ đứng. Nó
 
 1. **Đóng mọi lệnh đo của LiveWall trước.** Cắm máy chiếu, bấm Windows + P, chọn **Extend (Mở rộng)**.
 2. Chạy `& $py -m livewall studio --doctor` để xem số của màn hình.
-3. Thêm `--display 1` vào lệnh ở trên:
+3. Thêm `--display 1` vào lệnh ở trên (hoặc bấm đúp `Studio.cmd` rồi chọn màn hình):
 ```powershell
+$py = ".\.venv-studio\Scripts\python.exe"
 & $py -m livewall studio --scene field --input hands --webcam 0 --display 1
 ```
 4. Đọc câu hỏi trong cửa sổ lệnh. Đúng là máy chiếu thì gõ `c` rồi Enter.
@@ -107,9 +111,12 @@ Mỗi cảnh có một thẻ một trang cho giáo viên:
 | Space | tạm dừng, chạy tiếp |
 | R | làm lại cảnh này |
 | **B** | **tắt sáng tường ngay, bấm lại để mở** |
-| P, C | ghim tay; chụm tay |
-| M | đổi gương trái phải của camera |
-| L, -, + | chuyển động nhẹ; tối hơn; sáng hơn |
+| P, C | ghim tay; chụm tay (chỉ khi dùng chuột) |
+| M, K | đổi gương trái phải của camera; chỉnh lại tầm tay |
+| O, U | thử lại camera; chuyển sang chuột |
+| W | mở lại cửa sổ tường sau khi cáp bị rút |
+| V | cảnh 1: đổi nguồn mạnh gấp đôi |
+| L, -, + | chuyển động nhẹ (ánh sáng đi chậm một nửa); tối hơn; sáng hơn |
 | T | đang xem chuyển động mẫu: tự chơi bằng chuột |
 | H | trợ giúp (chỉ trên laptop) |
 | Q, Esc | thoát, trả lại camera và máy chiếu |
@@ -123,18 +130,20 @@ Mỗi cảnh có một thẻ một trang cho giáo viên:
 | Cửa sổ tường biến mất | Cáp bị rút. Hình **không** tự nhảy sang laptop. Cắm lại, đợi vài giây, bấm **W** |
 | Tay sang phải, vòng sáng sang trái | **M** một lần |
 | "Một lệnh LiveWall khác đang giữ máy chiếu" | Đóng cửa sổ lệnh đó. Nếu nó đã tắt hẳn thì khóa tự hết, chỉ cần chạy lại. Không cần xóa tệp nào |
-| Giật, dưới 30 hình/giây | Chương trình tự giảm số hạt sáng, bài học không đổi. Cắm sạc, đóng chương trình khác, thêm `--quality 3`. Laptop có hai card: Settings, System, Display, Graphics, thêm `python.exe` của `.venv-studio`, chọn High performance |
+| Giật, dưới 30 hình/giây | Chương trình tự giảm số hạt sáng, bài học không đổi. Cắm sạc, đóng chương trình khác. Vẫn giật: thêm `--quality 4` (mức nhẹ nhất, giữ cố định). Laptop có hai card: Settings, System, Display, Graphics, thêm `python.exe` của `.venv-studio`, chọn High performance |
 | "Model bàn tay: chưa tải" | Có mạng, chạy `--prepare-models` một lần. Trong lúc chờ: chơi bằng chuột |
 | Không thấy tay | Thêm đèn chiếu vào người, đứng gần hơn, tránh cửa sổ sáng sau lưng. Ống tay cùng màu với nền thì xắn lên |
-| "Không mở được camera" | Đóng Zoom, Teams, Camera. Rồi **O** để thử lại, hoặc nút "Dùng chuột" |
+| "Không mở được camera", "Camera không trả lời" | Đóng Zoom, Teams, Camera, rút dây cắm lại. Rồi **O** để thử lại, hoặc **U** để chơi tiếp bằng chuột (sau đó **O** để về lại camera) |
+| "Máy chỉ kịp nhìn … lần mỗi giây" | Máy quá chậm cho bàn tay: cắm sạc, đóng bớt chương trình, hoặc **U** để dùng chuột |
+| Tay với không tới mép tường, hoặc đổi người chơi | **K** để chỉnh lại tầm tay trong 20 giây |
 | Chương trình đứng hình, tường vẫn sáng | Dùng nút Blank hoặc AV mute của máy chiếu, rồi đóng cửa sổ lệnh. Một chương trình đã treo không thể tự tắt sáng tường |
-| Không cài được | Đọc dòng cuối trong cửa sổ lệnh. Làm lại từ đầu: xóa thư mục `.venv-studio` rồi chạy lại `setup_studio.py` |
+| Không cài được, hoặc đang cài thì mất mạng | Đọc dòng cuối trong cửa sổ lệnh, rồi bấm đúp `Studio.cmd` lần nữa: nó cài tiếp. Vẫn không được: làm lại từ đầu: xóa thư mục `.venv-studio` rồi chạy lại `setup_studio.py` |
 
 Không phải đổi chính sách bảo mật của PowerShell, không phải sửa tệp cấu hình nào.
 
 ## 6. Quay lại buổi đo (R4)
 
-1. **Q** để thoát. Cửa sổ lệnh phải ghi "Đã trả lại màn hình tường".
+1. **Q** để thoát. Nếu đang dùng máy chiếu, cửa sổ lệnh phải ghi "Đã trả lại màn hình tường".
 2. Mở PowerShell **ở thư mục cũ** của buổi đo, dùng `.venv-desktop` như trước. Studio chưa đổi gì ở đó.
 3. Webcam hoặc máy chiếu có bị dời, dù chỉ một chút? Có: hiệu chuẩn lại và kiểm tra lại từ bước 2 của `docs/BUOI_DO.md`. Không: chạy `dot-check` một lần cho chắc.
 4. Muốn gỡ Studio: xóa thư mục `.venv-studio`, và `%LOCALAPPDATA%\livewall\studio` (hai model). Các lệnh đo không cần chúng.
@@ -151,7 +160,7 @@ Trên một máy có mạng, **cùng Windows 64 bit và Python 3.11**:
 ```powershell
 py -3.11 scripts\setup_studio.py --pack studio-offline
 ```
-Chép cả thư mục dự án và thư mục `studio-offline` (khoảng 150 MB) sang máy kia, rồi ở đó:
+Chép cả thư mục dự án và thư mục `studio-offline` (khoảng 190 MB) sang máy kia, rồi ở đó:
 ```powershell
 py -3.11 scripts\setup_studio.py --from studio-offline
 ```
