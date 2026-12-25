@@ -104,7 +104,8 @@ class Session:
             self.pinch = not self.pinch
         elif name == "act":
             self.said = self.scene.act(arg) or self.said
-            if self.state == EXPLAIN:                         # the page begins again: words and picture say the same
+            pages = next((a.pages for a in self.scene.actions if a.key == arg), ())
+            if self.state == EXPLAIN and (not pages or self.page in pages):     # it begins again: words and picture say the same
                 self.text, self.since = self.scene.explain(self.page), self.time
 
     def _pin(self) -> None:
@@ -142,6 +143,7 @@ class Session:
 
     def _enter(self, state: str) -> None:
         self.state, self.since, self.over, self.rest, self.at_place = state, self.time, None, 0.0, None
+        self.lying = None
         self.said = ""
         self.hub.forget(pins=False)                           # a hand that held on to something begins anew
 
@@ -172,6 +174,7 @@ class Session:
         if self.state == EXPLORE:
             self.scene.step(c)
         elif self.state == PREDICT:
+            self.scene.question_step()
             self._choose(c)
         else:
             self.scene.explain_step(c)
@@ -180,7 +183,11 @@ class Session:
         q = self.question
         hands = [h for h in c.hands if not h.pinned and not self.away]
         if q.options:
-            hit = next(((lesson.pointed(q, h), h) for h in hands if lesson.pointed(q, h) is not None), None)
+            on = {h.id: lesson.pointed(q, h) for h in hands}
+            there = {id for id, i in on.items() if i is not None}
+            # a hand that was already there when the question came has not chosen: it leaves the choices once first, or clicks
+            self.lying = (there if self.lying is None else self.lying & there) - c.pressed
+            hit = next(((on[h.id], h) for h in hands if h.id in there - self.lying), None)
             over = hit[0] if hit else None
             self.rest = self.rest + DT if over is not None and over == self.over else 0.0
             self.over = over

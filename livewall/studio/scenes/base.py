@@ -5,6 +5,8 @@ A scene has one simulation and three states of a lesson on it. The engine calls,
     step(controls)               Khám phá: DT seconds of the simulation
     ask() -> Question            the moment is frozen. What is asked, the right answer and everything that is drawn later
                                  come from the snapshot that is made here, never from a table
+    question_step()              DT seconds while the question is there. For a scene whose question is not quite what was
+                                 going on: it goes over to it, and then stands still
     explain(page) -> str         Giải thích, page 0, 1, ...: the sentence for the wall. A page changes exactly one thing
                                  against the page before it, and says so
     explain_step(controls)       DT seconds of that page
@@ -32,6 +34,7 @@ class Action:
     """Something only this scene can do: a button on the laptop, and a key for it."""
     key: str
     label: str
+    pages: tuple = ()                                         # of the explanation, that it changes; (): every page
 
 
 class Scene:
@@ -61,6 +64,9 @@ class Scene:
     # ------------------------------------------------ the lesson
     def ask(self) -> Question:
         raise NotImplementedError
+
+    def question_step(self) -> None:
+        pass
 
     def explain(self, page: int) -> str:
         raise NotImplementedError

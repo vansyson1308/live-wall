@@ -84,8 +84,8 @@ def main(argv=None) -> int:
     READY.unlink(missing_ok=True)
     if not PYTHON.exists():
         make()
-    version, there, works, torn = json.loads(subprocess.run([PYTHON, "-"], input=LOOK, cwd=ROOT, stdout=subprocess.PIPE, text=True,
-                                                      check=True).stdout)
+    said = subprocess.run([PYTHON, "-"], input=LOOK, cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True).stdout
+    version, there, works, torn = json.loads(said.strip().splitlines()[-1])     # a broken package has a word to say before that
     if version != "%d.%d" % WANTED:
         raise Stop(f"{VENV.name} được tạo bằng Python {version}. Xóa thư mục {VENV} rồi chạy lại lệnh này")
     if subprocess.run([PYTHON, "-m", "pip", "--version"], cwd=ROOT, capture_output=True).returncode:
@@ -96,7 +96,8 @@ def main(argv=None) -> int:
         run("-m", "pip", "uninstall", "-y", *torn)
     source = a.source.resolve() if a.source else None
     install(source)
-    hands = bool(source) and models("--models-from", source / "models")
+    if source:
+        models("--models-from", source / "models")
     if a.pack:
         run("-m", "pip", "download", "--disable-pip-version-check", "--no-cache-dir", "--require-hashes", "--only-binary=:all:",
             "-r", LOCK, "-d", a.pack.resolve() / "wheels")
@@ -115,6 +116,8 @@ def main(argv=None) -> int:
     print(f"\nXong. Mở bằng cách bấm đúp Studio.cmd, hoặc trong PowerShell ở thư mục {ROOT}:\n"
           '    $py = ".\\.venv-studio\\Scripts\\python.exe"\n'
           "    & $py -m livewall studio --scene field --input mouse")
+    hands = subprocess.run([PYTHON, "-B", "-c", "import sys; from livewall.studio import models as m; "
+                            "sys.exit(any(m.problem(x) for x in m.ALL.values()))"], cwd=ROOT).returncode == 0
     print("Chơi bằng bàn tay thật:\n    & $py -m livewall studio --scene field --input hands --webcam 0" if hands else
           "Muốn chơi bằng bàn tay thật, chạy một lần khi có mạng (14 MB):\n"
           "    & $py -m livewall studio --prepare-models")

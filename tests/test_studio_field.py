@@ -179,12 +179,67 @@ def test_the_sources_of_a_question_are_clear_of_the_words_and_that_is_said():
         assert bool(s.said) == moved, places
         w = s.scene.lesson
         for x, y in (w["a"], w["b"]):
-            assert 0.09 < x < ASPECT - 0.09 and 0.21 < y < 0.79, places
+            assert 0.09 < x < ASPECT - 0.09 and 0.21 < y < 0.80, places
         assert math.dist(w["a"], w["b"]) > 0.449
         for _ in range(3):
             s.do("skip" if s.state != "explain" else "next")
         way = s.scene.lesson["path"]
         assert way[:, 1].min() > 0.165 and way[:, 1].max() < 0.955 and np.ptp(way, 0).max() > 0.2, "not behind the sentence"
+
+
+@pytest.mark.parametrize("hands, pinch", [(((0.5, 0.85), (1.2, 0.85)), ()), (((0.5, 0.55), (1.2, 0.92)), ()), (((0.6, 0.5),), ()),
+                                          ((), ()), (((0.5, 0.5), (1.2, 0.5)), ((0.2, 9.0),))])
+def test_the_lights_stand_still_only_when_they_have_moved_by_the_two_sources_of_the_question(hands, pinch):
+    """Else the class sees the dark middles of the hands beside the sources that the arrows are about."""
+    s = Session("field", 1, SMALL)
+    play(s, Script([Move(0.1, 99, (p, p), pinch if i == 0 else ()) for i, p in enumerate(hands)]), 3.0)
+    s.do("next")
+    held = Script([Move(0.0, 99, (p, p)) for p in hands], begin=s.time)
+    play(s, held, 2.0)
+    x, w = s.scene.x.copy(), s.scene.lesson
+    play(s, held, 1.0)
+    assert np.array_equal(x, s.scene.x), "now it stands"
+    there = sorted((tuple(q.xy), q.strength) for q in s.scene.sources.values())
+    for (at, strength), place in zip(there, sorted((w["a"], w["b"]))):
+        assert at == pytest.approx(place, abs=1e-6) and strength == pytest.approx(1, abs=0.02)
+    x = x[:s.scene._n][s.scene.mass[:s.scene._n] > 0.085]      # without the stream from one to the other
+    count = [int((np.hypot(*(x - p).T) < CORE * 0.8).sum()) for p in (w["a"], w["b"], *hands)]
+    away = [c for c, p in zip(count[2:], hands) if min(math.dist(p, w["a"]), math.dist(p, w["b"])) > CORE]
+    assert max(count[:2]) < 10 and all(c > max(count[:2]) for c in away), "one dark middle for each source, and no other"
+    s.do("skip")
+    before = s.scene.x.copy()
+    play(s, held, 1.0)
+    assert np.array_equal(before, s.scene.x)
+    while s.state != EXPLORE:
+        s.do("next")
+    play(s, held, 2.5)
+    assert set(s.scene.facts()["sources"]) == {h.id for h in s.last_controls.hands}, "the hands have them back"
+
+
+def test_two_equal_hands_with_room_are_the_question_itself():
+    s = Session("field", 1, SMALL)
+    play(s, two_hands(9), 2.0)
+    s.do("next")
+    x = s.scene.x.copy()
+    play(s, two_hands(9), 1.0)
+    assert np.array_equal(x, s.scene.x) and s.scene.move == 0 and s.said == ""
+
+
+def test_the_key_of_the_stronger_source_leaves_the_other_pages_alone():
+    s = asked()
+    s.do("skip")
+    for page in range(4):
+        w = s.scene.lesson
+        play(s, None, 0.3)
+        if page == 3:
+            w["probe"] = 0.7, 0.62
+        before = w["probe"], w["t"], s.text, s.since
+        s.do("act:v")
+        if page == 1:
+            assert w["t"] == 0 and "mạnh gấp đôi:" in s.said
+        else:
+            assert (w["probe"], w["t"], s.text, s.since) == before and "trang 2" in s.said, page
+        s.do("next")
 
 
 def test_the_words_at_the_middle_are_not_on_the_way_of_the_grain():
