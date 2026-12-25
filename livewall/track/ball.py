@@ -39,9 +39,10 @@ legitimately has, and initialises / re-acquires only on candidates that pass the
   ball's learnt colour are read as ball. A candidate recovered from under our light is believed only
   as the continuation of the track (never acquired), and is not used to learn the ball's size or
   colour. Elsewhere, and until the model and the ball's colour are known, the mask is blanked.
-- **a background of the ball's colour** (light wood): hundreds of blobs, or one as large as the picture. Their number
-  and the size of their boxes are counted before any is measured. Beyond a limit (`_unsuitable`) the ball is not
-  looked for: `refused` says why, and what was known of its motion is not shown any more, not even as a coast.
+- **a background of the ball's colour** (light wood): hundreds of blobs, or a wall that is one. Their number, their
+  boxes and their pixels are counted before any is measured. Beyond a limit (`_unsuitable`) the ball is not looked
+  for: `refused` says why, and what was known of its motion is not shown any more, not even as a coast. A plain wall
+  with some large things (a wooden floor and door, a beam, garlands) costs time, not the ball.
 
 Acquisition, one rule: a track searches its gate with relaxed shape priors (paler candidates only
 while it is live, i.e. fewer than `max_coast` misses); whenever its prediction is not shown (see
@@ -76,8 +77,11 @@ from livewall.track.base import Detection
 from livewall.track.unproject import ProjectionModel
 
 _K3 = np.ones((3, 3), np.uint8)
-_AROUND_PX = 30               # what a ball-coloured thing costs beside its box: as much as if it were so much wider and higher
-WALL_REFUSED = "the background has the ball's colour (a wooden, yellow, orange or red wall, or many such spots?)"
+_AROUND = 1 / 24              # what a ball-coloured thing costs beside its box: as if it were wider and higher by this
+                              # share of the picture's size (30 px at 960 x 540)
+_WALL_SHARE = 0.65            # so much of the picture in the ball's colour is the wall itself
+_HOLD = 15                    # frames in which a refusal ends only if the picture is clearly better
+WALL_REFUSED = "too much in the picture has the ball's colour (a wooden, yellow, orange or red wall, or many spots?)"
 
 
 @dataclass
@@ -373,6 +377,7 @@ class BallTracker:
         self.ball_bgr = None           # learned gain-normalised colour of the ball seen in clean views
         self._proj = None
         self.refused = None            # why the ball was not looked for in the last picture (`_unsuitable`)
+        self.hold = 0                  # frames left in which it is refused more easily, after one that was
 
     # ------------------------------------------------------------------ priors
     def _diam(self):
@@ -498,13 +503,18 @@ class BallTracker:
         return c.width > 1.6 * D or c.area > np.pi * (D / 2) ** 2 * 3 + D * max(c.length - c.width, 0)
 
     # ------------------------------------------------------------------ detection
-    def _unsuitable(self, w, h, size) -> bool:
-        """Is the background of the ball's colour? From the widths and heights (px) of the ball-coloured things, before
-        any of them is measured: they are too much work if their boxes are together larger than the picture, `size` px.
-        One thing alone never is, however large, unless it is the wall. The grain of wood is hundreds, or boxes inside
-        boxes. A wall that was refused must be clearly better, else the answer would change from frame to frame."""
-        work = int(((w + _AROUND_PX) * (h + _AROUND_PX)).sum())
-        return work > (0.8 if self.refused else 1.0) * size
+    def _unsuitable(self, w, h, area, size) -> bool:
+        """Is the background of the ball's colour? From the widths, heights and areas (px) of the ball-coloured things
+        in a picture of `size` px, before any of them is measured. It is if they are most of the picture, or if their
+        boxes are together larger than it: the grain of wood is hundreds, bricks are many. The two largest things do
+        not count, a room has some (a floor with a door, a frame, a garland): they cost time but do not hide the ball.
+        So at most 578 things are measured, and their boxes hold at most three pictures. After a refusal the picture
+        must be clearly better for some frames, else the answer would change with the noise; but no longer: one bad
+        frame (a flash) does not turn a room that is just good enough into one that is not."""
+        around = _AROUND * size ** 0.5
+        load = max(np.sort((w + around) * (h + around))[:-2].sum(), area.sum() / _WALL_SHARE) / size
+        self.hold = _HOLD if load > 1 else max(self.hold - 1, 0)
+        return load > (0.8 if self.hold else 1)
 
     def _candidates(self, image, proj_mask, g, patch=None):
         """Colour components of the camera image. What we projected is blanked, except inside `patch`
@@ -523,9 +533,9 @@ class BallTracker:
         n, lab, st, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
         sat = hsv[..., 1]
         cands, big = [], []
-        seen = st[1:][st[1:, cv2.CC_STAT_AREA] >= self.min_area].astype(np.int64)
-        self.refused = WALL_REFUSED if self._unsuitable(seen[:, 2], seen[:, 3], m.size) else None
-        if self.refused:
+        _, _, *seen = st[1:][st[1:, cv2.CC_STAT_AREA] >= self.min_area].T
+        if self._unsuitable(*seen, m.size):
+            self.refused = WALL_REFUSED
             return hsv, m, cands, big
         for i in range(1, n):
             x, y, w, h, a = st[i]
@@ -651,6 +661,7 @@ class BallTracker:
 
     # ------------------------------------------------------------------ main loop
     def update(self, image, t, proj_mask=None):
+        self.refused = None
         if not np.isfinite(t):           # no time, no motion model: the frame is ignored
             warnings.warn(f"frame time {t}: the frame is ignored", stacklevel=2)
             return None
@@ -688,6 +699,7 @@ class BallTracker:
         hsv, cmask, cands, big = self._candidates(image, proj_mask, g, patch)
         if self.refused:                 # nothing is known of the ball, a prediction included: the track is not live
             self.misses = max(self.misses, self.max_coast)
+            self.prev_cands = []         # what a streak left behind is asked of the frame before, not of an older one
             return self._coast(t)
         self._date_blobs(cands + big, t)
 

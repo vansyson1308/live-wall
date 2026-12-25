@@ -512,7 +512,7 @@ def run(source, headless: bool = True, max_frames: int | None = None, *, tracker
 # like a ball, and the tracker's memory of that wall takes in our light: with the ball gone, a marker stayed on it.
 # The ball's colour is all that the tracker takes for it, so this holds for yellow paint, wood and an open hand too.
 # Nor is there one from before: a ball that is not seen for a frame or two is predicted, but once what was seen is
-# rejected, here or by the tracker (`refused`: the whole background has the ball's colour), it must be measured again.
+# rejected, here or by the tracker (`refused`: too much in the picture has its colour), it must be measured again.
 #
 # Feedback (SPEC 4.3). The camera sees our light. What it sees in the frame taken at t is not the frame we
 # are drawing now but the one that was on the wall at t: a frame drawn from the camera frame of time t0

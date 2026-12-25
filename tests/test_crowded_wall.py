@@ -6,13 +6,13 @@ import pytest
 
 from livewall import app, hardware
 from livewall.geometry import WallCamera, make_wall_camera
-from livewall.track import ball, make_tracker
+from livewall.track import BallTracker, ball, make_tracker
 from livewall.track.base import Detection
 
 W, H, R = 640, 360, 7.0
 SIZE = W * H
 ORANGE = (30, 110, 245)
-SPOT = 1764                   # what a spot of 12 x 12 px counts, with the 30 px around it
+AROUND = 20                   # px, what a thing counts around its box in a picture of this size
 
 
 def _wall():
@@ -31,7 +31,7 @@ def _wood(saturation, seed=0):
 
 
 def _spots(n, colour=ORANGE, side=12):
-    """n squares of 12 x 12 px (or side) in rows, none near the middle row where the ball goes. No square looks like a ball."""
+    """n squares of 12 x 12 px (or side) in rows, none near the middle row where the ball goes. None looks like a ball."""
     img, at = _wall(), [(x, y) for y in range(6, H - 12, 18) if abs(y - H // 2) > 40 for x in range(6, W - 12, 18)]
     for x, y in at[:n]:
         img[y:y + side, x:x + side] = colour
@@ -73,7 +73,7 @@ def test_a_wooden_wall_is_refused_before_anything_on_it_is_measured(counted, sat
 
 def test_the_work_of_a_frame_has_a_limit(counted):
     """As many flecks as are still looked at, each frame a little elsewhere: work for each of them, not for each pair."""
-    n = SIZE // SPOT - 3
+    n = SIZE // (12 + AROUND) ** 2 - 3
     tr = make_tracker("baseline", R)
     for i in range(8):
         counted.update(dict.fromkeys(counted, 0))
@@ -84,25 +84,46 @@ def test_the_work_of_a_frame_has_a_limit(counted):
 
 @pytest.mark.parametrize("side", [12, 4])
 def test_a_ball_among_many_spots_just_below_and_just_above_the_limit(side):
-    """Below it every frame has the ball, whatever else there is. Above it nothing is shown, and why: never a spot."""
-    n = (SIZE - (2 * R + 1 + 30) ** 2) // (side + 30) ** 2
-    tr, seen, at = _track(_spots(int(n), side=side))
+    """Below it every frame has the ball, whatever else there is. Above it nothing is shown, and why: never a spot.
+    The ball and one of the spots are the two largest things, which do not count."""
+    n = SIZE // (side + AROUND) ** 2 + 1
+    tr, seen, at = _track(_spots(n, side=side))
     assert tr.refused is None and all(np.linalg.norm(d.px - c) < 0.5 and not d.predicted for d, c in zip(seen, at))
-    tr, seen, _ = _track(_spots(int(n) + 1, side=side))
+    tr, seen, _ = _track(_spots(n + 1, side=side))
     assert tr.refused == ball.WALL_REFUSED and seen == [None] * len(seen)
 
 
-@pytest.mark.parametrize("thing", ["poster", "floor", "frame", "four posters", "pale spots"])
-def test_larger_things_of_its_colour_do_not_cost_the_ball(thing):
-    """One thing is never too much, however large, nor are some large ones."""
-    img = _wall()
-    for x0, y0, x1, y1, line in {"poster": [(20, 200, 620, 350, -1)], "floor": [(0, 200, W, H, -1)],
-                                 "frame": [(40, 40, 600, 320, 9)],
-                                 "four posters": [(x, y, x + 280, y + 120, -1) for x in (10, 340) for y in (10, 220)],
-                                 }.get(thing, []):
+ROOMS = {                     # boxes (x0, y0, x1, y1) in a picture of 640 x 360, and how thick their lines are (-1: full)
+    "a poster": [(20, 200, 620, 350, -1)], "a floor": [(0, 200, W, H, -1)], "a frame": [(40, 40, 600, 320, 9)],
+    "four posters": [(x, y, x + 280, y + 120, -1) for x in (10, 340) for y in (10, 220)],
+    "a floor and a door": [(0, 316, W, H, -1), (0, 0, 80, H, -1)],
+    "a beam and a post": [(0, 0, W, 18, -1), (596, 0, W, H, -1)],
+    "a frame at the edge of the picture": [(0, 0, W - 1, H - 1, 18)],
+    "a frame at the edge and one inside it": [(0, 0, W - 1, H - 1, 18), (40, 40, 600, 320, 9)]}
+
+
+@pytest.mark.parametrize("room", [*ROOMS, "garlands", "pale spots"])
+def test_larger_things_of_its_colour_do_not_cost_the_ball(room):
+    """The wall is plain. Whatever stands or hangs before it, and however far it reaches, the ball is found."""
+    img = _spots(100, (108, 150, 215)) if room == "pale spots" else _wall()
+    for x0, y0, x1, y1, line in ROOMS.get(room, []):
         cv2.rectangle(img, (x0, y0), (x1, y1), (35, 115, 235), line)
-    tr, seen, at = _track(_spots(100, (108, 150, 215)) if thing == "pale spots" else img)
+    if room == "garlands":                                               # from corner to corner, above and below the ball
+        for y0, y1 in ((2, 150), (212, 356)):
+            cv2.line(img, (0, y0), (W, y1), (35, 115, 235), 5)
+    tr, seen, at = _track(img)
     assert tr.refused is None and all(np.linalg.norm(d.px - c) < 0.6 and not d.predicted for d, c in zip(seen, at))
+
+
+@pytest.mark.parametrize("width, height", [(640, 360), (640, 480), (960, 540), (1280, 720), (1920, 1080)])
+def test_the_same_room_gets_the_same_answer_from_every_camera(width, height):
+    """Things as shares of the picture: two that reach all its sides, a ball, and small ones up to 0.97 or 1.03 of it."""
+    size = width * height
+    for load, refused in ((0.97, False), (1.03, True)):
+        n, around = 100, size ** 0.5 / 24
+        side = (load * size / n) ** 0.5 - around
+        w, h = np.array([[width, height], [width, height]] + n * [[side, side]]).T
+        assert BallTracker()._unsuitable(w, h, 0.05 * w * h, size) == refused
 
 
 def test_nothing_from_before_a_refusal_is_shown_after_it():
@@ -127,12 +148,44 @@ def test_the_ball_is_back_with_the_first_plain_picture(frames):
     assert all(np.linalg.norm(d.px - c) < 0.5 and not d.predicted for d, c in zip(seen, at))
 
 
+def test_a_still_thing_is_not_the_ball_after_a_refusal():
+    """A streak is the ball if a ball lay behind it in the frame before: before the refusal is too long ago."""
+    ball_there, cap = _ball(_wall(), (300, 180)), _wall()
+    cv2.line(cap, (313, 180), (335, 180), ORANGE, 12)                    # a pen beside the place where the ball was
+    for frames in (1, 2, 5):
+        tr = make_tracker("baseline", R)
+        assert all(tr.update(ball_there, i / 60) is not None for i in range(12))
+        assert all(tr.update(_wood(120), i / 60) is None for i in range(12, 12 + frames))
+        assert [tr.update(cap, i / 60) for i in range(12 + frames, 30)] == [None] * (18 - frames)
+
+
+NEARLY = SIZE // (12 + AROUND) ** 2      # so many spots are one too few for a refusal
+
+
 def test_a_wall_near_the_limit_does_not_change_its_mind_with_every_frame():
-    n, tr, said = SIZE // SPOT, make_tracker("baseline", R), []
-    for i, more in enumerate((-1, 1, -1, 1, -1, -n // 4, -1)):
-        tr.update(_spots(n + more), i / 60)
+    tr, said = make_tracker("baseline", R), []
+    for i, more in enumerate((0, 3, 0, 3, 0, -NEARLY // 4, 0)):
+        tr.update(_spots(NEARLY + more), i / 60)
         said.append(tr.refused is not None)
-    assert said == [False, True, True, True, True, False, False]
+    assert said == [False, True, True, True, True, False, True]
+
+
+def test_one_bad_frame_costs_a_quarter_of_a_second_not_the_evening():
+    """A flash over a room that is only just good enough: the ball is back after 14 more pictures, as it was."""
+    room = _spots(NEARLY - 5)
+    tr, seen, _ = _track(room)
+    assert None not in seen and tr.update(_wood(140), 12 / 60) is None
+    _, seen, at = _track(room, tr=tr, n=20, t0=13)
+    assert [d is not None for d in seen] == [False] * 14 + [True] * 6
+    assert all(np.linalg.norm(d.px - c) < 0.5 and not d.predicted for d, c in zip(seen[14:], at[14:]))
+
+
+def test_a_frame_that_is_not_looked_at_is_not_a_refusal():
+    tr = make_tracker("baseline", R)
+    for t, lit in ((float("nan"), None), (1.0, np.zeros((5, 5), np.uint8))):
+        assert tr.update(_wood(140), 0.0) is None and tr.refused
+        with pytest.warns(UserWarning):
+            assert tr.update(_wood(140), t, lit) is None and tr.refused is None
 
 
 def test_the_follower_of_a_half_hidden_ball_ends_with_a_refusal():
@@ -225,4 +278,4 @@ def test_the_screen_demo_says_why_in_the_picture_and_at_the_end():
     assert res["n_shown"] == 6 and res["refused"] == {ball.WALL_REFUSED: 4}
     pipe = app.Pipeline(wall)
     pipe.step(0.0, clip[-1][1])
-    assert pipe.status == "no ball: the background has the ball's colour"
+    assert pipe.status == "no ball: too much in the picture has the ball's colour"
