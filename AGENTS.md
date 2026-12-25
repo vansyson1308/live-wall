@@ -83,18 +83,11 @@ QUESTIONS.md (what was tried, numbers, why the gate may be wrong) and switch wor
 protected file to get unstuck. When done: write `docs/HANDOFF.md` (gate table, how to run the demo
 on a webcam and on a projector, known limits) and stop.
 
-## Backlog — round 4 (owner QC 2026-12-25, D-023)
-Round 3 is merged; Q-19…Q-24 are answered in D-023. Hardware results come first: if there is a
-`reports/HW_<date>.md`, its problems are the first items of this round.
-
-**E1 film comparison** (AC-6.4, Q-23): `python -m livewall compare --video film.mp4 --log roll.csv --calib
-room.json`: the user clicks the 4 marks and the ball in 200 frames chosen by the program before the log is
-read; one time offset per film, fitted on the shape of the paths and refused if the ball never turns back or
-flies; median, share of clicks without a measured position, the rows left out. Clicks are saved and can be
-continued. Test with synthetic films with a known offset and a known 3 cm error.
-**A1 first size** ("track, first size" in PROGRESS): hold the first learnt size against the known radius.
-**A2** why a half free ball beside the arm is not taken at once (AC-1.8, Q-25).
-**A3** light wood wall: 1.3 s per frame; refuse with a reason instead of being slow.
+## Backlog — after round 4
+Round 4 (E1 film comparison, A1 first size, A3 wood wall, and the commands for a visit) is done, A2 was tried and not
+merged: table and numbers in `docs/PROGRESS.md`. Hardware results come first: if there is a `reports/HW_<date>.md`, its
+problems are the first items of the next round. Then the answers to Q-26…Q-29 in `docs/QUESTIONS.md`.
+Proposal of the lead: no more tracking work on drawn scenes until there are filmed ones.
 
 Not now: walk mode, photo input, second ball-like objects.
 

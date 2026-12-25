@@ -1,267 +1,201 @@
-# HANDOFF: round 3 (2026-12-22/23)
+# HANDOFF: vòng 4 (24 và 25/12/2026)
 
-Read this first, then `docs/PROGRESS.md` (what was tried, what is left). Rounds 1 and 2 are in the git history of this file.
+Đọc tệp này trước. Đi đo thì mở `docs/BUOI_DO.md`. Đã thử gì, còn gì: `docs/PROGRESS.md`. Bản tiếng Anh của vòng 1 đến 3 nằm trong lịch sử git của tệp này.
 
-## 1. Where things stand
-- main 6b6bcfb: **67 PASS, 0 FAIL, 0 MISSING, 3 SKIP(PASS), 8 waiting for hardware** on seed 0 and on `--seed-start 2000`. Every software gate of M1–M5 passes, the four of D-022
-  (AC-5.12 to 5.15) included. CI also passes on its hidden seeds (`--seed-start 1000`).
-- On 20 unseen seed sets everything holds by your sign-off rule except **AC-1.8: 9 of 10 on the first list, 8 of 10 on the second** (section 2, Q-25). You accepted this for now on 2026-12-23.
-- Round 3 did your backlog of D-022: the marker is a ring that leaves the ball unlit (#36), bounded memory for the depth (#34), `scale-check` for the metres of
-  the wall (#35), the position log (#37), the ball's radius for the tracker (#38). One more came out of the unseen seeds: the ball is lost less often where a hand or a poster touches it (#39, AC-2.6).
-- **Everything is simulated.** No real webcam, phone film or projector was available.
-- These parts pass their gates but are not in the app yet: walk mode (key m shows only a notice), sketch to simulation, the study runner, depth.
-- `MILESTONE` (M4), `reports/RATCHET.json` and the protected files are untouched; raising them is yours.
+**Mọi số trong tệp này là mô phỏng.** Chưa có webcam, điện thoại, máy chiếu, bóng, máy Windows hay lớp học thật nào.
 
-## 2. Gate table
-VM with 4 Xeon cores at 2.1 GHz, one bench at a time, `python -m livewall bench` as it is. SKIP(PASS): a timing gate that passes here but counts only on the reference laptop.
+## 1. Quyết định phát hành
 
-| Gate | Metric | Threshold | seed 0 | seed 2000 |
-|---|---|---|---|---|
-| AC-1.1 | `S1_clean.median_err_cm` | <= 0.5 | 0.1118 PASS | 0.1162 PASS |
-| AC-1.2 | `S1_clean.p95_err_cm` | <= 1.5 | 0.288 PASS | 0.3088 PASS |
-| AC-1.3 | `S1_clean.availability` | >= 0.99 | 1 PASS | 1 PASS |
-| AC-1.4 | `S2_hard.median_err_cm` | <= 1.0 | 0.1895 PASS | 0.1645 PASS |
-| AC-1.5 | `S2_hard.p95_err_cm` | <= 3.0 | 0.5275 PASS | 0.3456 PASS |
-| AC-1.6 | `S2_hard.availability` | >= 0.95 | 1 PASS | 1 PASS |
-| AC-1.7 | `S3_occlusion.availability` | >= 0.85 | 1 PASS | 1 PASS |
-| AC-1.8 | `S3_occlusion.max_loss_run` | <= 6 | 0 PASS | 0 PASS |
-| AC-1.9 | `S4_projector_feedback.false_lock_rate` | <= 0.01 | 0 PASS | 0 PASS |
-| AC-1.10 | `S4_projector_feedback.availability_pooled` | >= 0.97 | 1 PASS | 0.9986 PASS |
-| AC-1.15 | `S4_projector_feedback.availability` | >= 0.7 | 1 PASS | 0.9833 PASS |
-| AC-1.11 | `S5_fast.availability` | >= 0.9 | 1 PASS | 1 PASS |
-| AC-1.12 | `S5_fast.median_err_cm` | <= 1.5 | 0.2076 PASS | 0.2409 PASS |
-| AC-1.13 | `ALL.false_lock_rate` | <= 0.01 | 0 PASS | 0 PASS |
-| AC-1.14 | `S3_occlusion.max_reacquire_frames` | <= 6 | 0 PASS | 0 PASS |
-| AC-2.1 | `S1_clean.phys_rel_err.g` | <= 0.02 | 0.001451 PASS | 0.001591 PASS |
-| AC-2.2 | `S2_hard.phys_rel_err.g` | <= 0.04 | 0.001872 PASS | 0.002828 PASS |
-| AC-2.3 | `S1_clean.phys_rel_err.half_period` | <= 0.01 | 0.000318 PASS | 0.0005577 PASS |
-| AC-2.4 | `S1_clean.phys_rel_err.a_along` | <= 0.03 | 0.001175 PASS | 0.0006977 PASS |
-| AC-2.5 | `S1_clean.speed_rel_rmse` | <= 0.05 | 0.03104 PASS | 0.03222 PASS |
-| AC-2.6 | `S2_hard.speed_rel_rmse` | <= 0.12 | 0.07049 PASS | 0.04497 PASS |
-| AC-2.7 | `WALK.pos_rmse_cm` | <= 5.0 | 0.9555 PASS | 0.9555 PASS |
-| AC-2.8 | `WALK.vel_rmse_mps` | <= 0.15 | 0.1013 PASS | 0.1013 PASS |
-| AC-2.9 | `SCALE.R1.median_rel_err` | <= 0.01 | 0.004554 PASS | 0.004723 PASS |
-| AC-2.10 | `SCALE.R1.p95_rel_err_accepted` | <= 0.025 | 0.01583 PASS | 0.01592 PASS |
-| AC-2.11 | `SCALE.R1.refuse_rate` | <= 0.02 | 0 PASS | 0.0025 PASS |
-| AC-2.12 | `SCALE.R1.coverage95` | >= 0.9 | 0.9875 PASS | 0.995 PASS |
-| AC-2.13 | `SCALE.R2.p95_rel_err_accepted` | <= 0.05 | 0.01661 PASS | 0.02127 PASS |
-| AC-2.14 | `SCALE.R2.refuse_rate` | <= 0.1 | 0.0225 PASS | 0.0275 PASS |
-| AC-2.15 | `SCALE.R2.coverage95` | >= 0.88 | 0.9821 PASS | 0.9871 PASS |
-| AC-2.21 | `SCALE.R3.honest_rate` | >= 0.9 | 1 PASS | 1 PASS |
-| AC-2.22 | `SCALE.R4.refuse_rate` | >= 0.95 | 0.975 PASS | 0.995 PASS |
-| AC-2.16 | `OFFPLANE.O12.pos3d_rmse_cm` | <= 6.0 | 4.175 PASS | 4.406 PASS |
-| AC-2.17 | `OFFPLANE.O12.g_rel_err` | <= 0.1 | 0.07395 PASS | 0.09388 PASS |
-| AC-2.18 | `OFFPLANE.O12.speed_scale_err` | <= 0.12 | 0.06788 PASS | 0.07938 PASS |
-| AC-2.19 | `OFFPLANE.flag_acc` | >= 0.95 | 1 PASS | 1 PASS |
-| AC-2.20 | `OFFPLANE.O3.g_rel_err` | <= 0.02 | 0.005382 PASS | 0.005387 PASS |
-| AC-2.23 | `OFFPLANE.O3.speed_scale_err` | <= 0.03 | 0.01045 PASS | 0.01913 PASS |
-| AC-3.1 | `LATENCY.total.p95` | <= 25.0 | 13.1 SKIP(PASS) | 11.99 SKIP(PASS) |
-| AC-3.2 | `LATENCY.total.jitter_sd` | <= 5.0 | 2.939 SKIP(PASS) | 2.778 SKIP(PASS) |
-| AC-3.3 | `G2G.per_event_p95_abs_err_ms` | <= 4.2 | 0.6628 PASS | 0.6628 PASS |
-| AC-3.4 | `G2G.barcode_decode_rate` | >= 0.995 | 1 PASS | 1 PASS |
-| AC-3.7 | `G2G.blend_wrong_rate` | <= 0.0 | 0 PASS | 0 PASS |
-| AC-3.9 | `G2G.reversed_reject_rate` | >= 0.99 | 1 PASS | 1 PASS |
-| AC-3.10 | `G2G_VIDEO.per_event_p95_abs_err_ms` | <= 2.0 | 0.06151 PASS | 0.08147 PASS |
-| AC-3.11 | `G2G_VIDEO.detect_rate` | >= 0.98 | 1 PASS | 1 PASS |
-| AC-3.12 | `G2G_VIDEO.spurious_events` | <= 0 | 0 PASS | 0 PASS |
-| AC-3.5 | `STAIR.median_rel_abs_err` | <= 0.1 | 0.07971 PASS | 0.07971 PASS |
-| AC-3.8 | `STAIR.abs_median_bias` | <= 0.05 | 0.02244 PASS | 0.02244 PASS |
-| AC-3.6 | `STAIR.median_trials` | <= 80 | 80 PASS | 80 PASS |
-| AC-4.1 | `SKETCH.template_acc` | >= 0.95 | 1 PASS | 1 PASS |
-| AC-4.2 | `SKETCH.angle_mae_deg` | <= 3.0 | 0.7334 PASS | 0.7895 PASS |
-| AC-4.3 | `SKETCH.length_rel_mae` | <= 0.05 | 0.01332 PASS | 0.01412 PASS |
-| AC-4.4 | `SKETCH.unsupported_reject_rate` | >= 0.95 | 1 PASS | 1 PASS |
-| AC-4.5 | `SKETCH.p95_latency_s` | <= 3.0 | 0.004414 PASS | 0.003143 PASS |
-| AC-5.1 | `PROJ.sim_reproj_mean_px` | <= 1.0 | 0.003885 PASS | 0.00154 PASS |
-| AC-5.2 | `PROJ.sim_static_registration_cm` | <= 1.0 | 0.0015 PASS | 0.0005122 PASS |
-| AC-5.3 | `PROJ.sim_dynamic_lag_cm_at_3mps_pred` | <= 5.0 | 1.398 PASS | 1.079 PASS |
-| AC-5.4 | `STUDY.replay_identical` | >= 1 | 1 PASS | 1 PASS |
-| AC-5.5 | `STUDY.injected_delay_abs_err_ms_p95` | <= 9.0 | 7.714 PASS | 8.15 PASS |
-| AC-5.8 | `APP_PROJ.marker_present_rate` | >= 0.95 | 1 PASS | 1 PASS |
-| AC-5.9 | `APP_PROJ.marker_err_cm_p95` | <= 2.0 | 0.3907 PASS | 0.4887 PASS |
-| AC-5.12 | `LOOP.off_rate` | <= 0.005 | 0 PASS | 0 PASS |
-| AC-5.13 | `LOOP.marker_present_rate` | >= 0.97 | 1 PASS | 1 PASS |
-| AC-5.14 | `LOOP.max_gap_frames` | <= 1 | 0 PASS | 0 PASS |
-| AC-5.15 | `LOOP.ghost_frames` | <= 0 | 0 PASS | 0 PASS |
-| AC-5.10 | `APP_G2G.same_frame_rate` | >= 1 | 1 PASS | 1 PASS |
-| AC-5.11 | `APP_G2G.false_on_frames` | <= 0 | 0 PASS | 0 PASS |
-| AC-5.6 | `APP.frames_ok` | >= 1 | 1 PASS | 1 PASS |
-| AC-5.7 | `APP.p95_frame_ms` | <= 33.0 | 7.591 SKIP(PASS) | 5.478 SKIP(PASS) |
-
-The 8 gates of M6 (AC-6.1 to 6.8) need the hardware. There are commands now for AC-6.2, 6.3, 6.4 (the log, and `compare` for the film) and 6.6.
-AC-6.5, 6.7 and 6.8 have none. For AC-6.1 there is a diagnostic, `dot-check`, not a result: which pixels and points count is open (Q-26). Proposed for `HARDWARE_RUNBOOK.md`,
-section 2, step 1 (the owner's file), instead of "AC-6.1: reprojection error ≤ 3 px": "`calibrate` refuses a bad fit by itself. Then `python -m livewall dot-check --calib room.json --display 1`
-says how far light lands from where the calibration expects it (a diagnostic until Q-26 is answered)."
-
-### Unseen seeds (your sign-off rule: seed 0 and at least 9 of 10 unseen sets; AC-1.9 and AC-5.15 on every set)
-Two lists of ten seed starts, drawn at random and written down before any look; the whole bench ran on all 20 with main 6b6bcfb. Nobody tuned on the
-second list. #39 was built after a look at two sets of the first (1398914, 1742638), so the 10 of 10 of the first list for AC-2.6 is not an unseen result.
-
-| Gate | First list | Second list | Sets that fail |
+| Việc | Quyết định | Vì sao | Còn thiếu |
 |---|---|---|---|
-| AC-1.9, AC-5.15 (must hold on every set) | 10 of 10 | 10 of 10 | none: 0 on all 20 |
-| **AC-1.8** `S3_occlusion.max_loss_run` <= 6 | 9 of 10 | **8 of 10** | 1742638, 1532378, 1700110: 7 frames each |
-| AC-1.7 `S3_occlusion.availability` >= 0.85 | 9 of 10 | 9 of 10 | 1742638: 0.682, 1532378: 0.774 |
-| AC-1.6 `S2_hard.availability` >= 0.95 | 9 of 10 | 10 of 10 | 1717890: 0.859 |
-| AC-2.23 `OFFPLANE.O3.speed_scale_err` <= 0.03 | 9 of 10 | 10 of 10 | 1772048: 0.0503 |
-| AC-2.6 `S2_hard.speed_rel_rmse` <= 0.12 | 10 of 10 (8 before #39) | 10 of 10 | none; on other seeds 2 of 100 (builder) and 5 of 120 (qc) still fail |
-| all other software gates | 10 of 10 | 10 of 10 | none |
+| Buổi thử với máy chiếu | **Làm được** | Một phiên làm việc tự động (không phải người) chưa từng thấy hướng dẫn đã làm theo từng dòng từ bước 0 đến 7, với thiết bị giả lập (phần dán dấu và chỉnh máy chiếu không mô phỏng được). Sau đó hướng dẫn được viết lại theo 14 điều tìm thấy, và hai lệnh được sửa (#61, #62). Một phiên khác làm theo bản viết lại đó: `doctor`, hiệu chuẩn và ba phép kiểm tra, ghi nhật ký khi lăn bóng và khi ném, so phim của hai cú lăn (lăn đi rồi về: ra số; lăn một chiều: bị từ chối, đúng như hướng dẫn nói), `lesson --example` và `replay`. Phiên này không làm: cài đặt, đo độ trễ, con lắc, so phim cú ném, sao lưu và điền báo cáo, bài học với cú ném. Các chỗ sửa sau phiên đó chỉ được đọc lại, chưa ai làm theo. Không lệnh nào ghi đè dữ liệu cũ. Lệnh bị tắt giữa chừng vẫn để lại phần đã ghi (nhật ký vị trí khi đó mang tên bình thường, trông không khác nhật ký trọn vẹn) | Windows, webcam và máy chiếu thật |
+| Phân tích AC-6.4 (`compare`) | **Làm được, thử một phim ngắn trước** | Sai lệch đặt sẵn 3 cm được giữ nguyên. Chỗ mất bóng tính là xa vô hạn. Không tìm được giờ chung thì từ chối. Trong tổng duyệt: 1 trên 3 phim ra số (đúng), 2 phim bị từ chối, chủ yếu vì máy giả lập quá tải | Phim điện thoại thật |
+| Phát lại bằng Penumbra | **Chưa phát hành, chỉ để thử** | Chạy thật với Penumbra 0.12.0 trên Linux, vẽ bằng phần mềm | Windows, card đồ họa, máy chiếu. Có lỗi thì dùng `--renderer native` |
+| Dùng trong lớp | **Chưa. Người lớn tập trọn một lượt trước** | Hai bài học chạy từ đầu đến cuối bằng camera giả lập | Cú ném thật, chữ trên tường thật. Trẻ em chưa tham gia ở M6 |
 
-15 of the 20 sets pass every gate. The timing gates passed on all 20 with two benches running side by side.
+Bản đã kiểm: main `3b22e2c`. Bench: 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP(PASS), 8 chờ phần cứng ở seed 0, 2000 và 1000 (bảng ở mục 8). Ba chỉ tiêu SKIP vẫn phải đo trên đúng laptop chuẩn. Không mốc nào được tự nâng lên M6.
 
-**AC-1.8** is not new: the same clips fail with the same values on the main before this round (d7ef42f). In all three a pendulum hangs almost entirely behind the arm and shows about half of itself for a few frames, 7 are missed and 6
-are allowed. On 100 other sets (962000–962199, pendulum clips only) 1 fails. Accepted for now by you on 2026-12-23; numbers in Q-25.
+**Mức bằng chứng.** Bốn mức khác nhau: dữ liệu mẫu, đọc được tệp, gói tin đi trong cùng một máy, chạy thật trước máy chiếu. Chưa phần nào ở mức cuối.
 
-## 3. Demo on a laptop webcam
-```bash
-pip install -e ".[dev]"
-```
-```bash
-pip uninstall -y opencv-python opencv-python-headless
-```
-```bash
-pip install opencv-python
-```
-```bash
-python -m livewall app --webcam 0
-```
-- The second and third command are needed because the project installs the headless OpenCV, which cannot open windows. After every later `pip install -e .` run both again,
-  exactly as written. Both packages must be removed: they share their files, and with only the headless one removed `cv2` is left broken (the last HANDOFF had it wrong).
-  The app's own message still names only the headless one: follow the lines here.
-- Keys: **q** or **Esc** quit, **m** changes the mode, **h** latency display, **f** full screen.
-- Without `--calib` the scale is a guess (the picture is taken as a wall 4 m wide, `--wall-width-m`) and the picture says UNCALIBRATED.
-- Check speed and picture size without a window: `python -m livewall app --webcam 0 --headless --max-frames 300`.
-- The app writes no pictures and no video to disk.
-
-## 4. With a projector (the runbook has all of this since D-023)
-Follow `docs/HARDWARE_RUNBOOK.md`. In short:
-
-**First find the number of the USB webcam.** On a laptop with a camera of its own it is usually 1, not 0. Then add `--webcam 1` in step 1 and to `app --g2g` in step 3, not to `g2g --video`; steps 2 and 4 take it from `room.json`.
-
-1. **Calibrate.** Click the four tape marks (3 x 1.5 m), bottom left first, then bottom right, top right, top left. Other distances: `--marks-m W,H`.
-```bash
-python -m livewall calibrate --out room.json --display 1
-```
-2. **Check the metres** (new). Tape 4 plain white A4 sheets flat on the wall, one near each mark, half lying and half upright, tape only at the corners, no plastic
-   sleeve. The yellow crosses must lie on the tape marks; if not, the camera has moved: calibrate again. Click the 4 corners of every sheet, in any order; a green
-   outline means that the edges of the paper were found. Enter ends. It answers OK, NOT OK, CHECK THE MARKS or CANNOT TELL and says what to do. "Overexposed": cover the
-   projector's lens and light the whole room.
-```bash
-python -m livewall scale-check --calib room.json --display 1
-```
-3. **Measure the delay.** Press the LED's button at least 50 times and film LED and wall with a phone at 240 fps (`docs/LATENCY_MEASUREMENT.md`). `--presses` is the
-   number of presses you counted.
-```bash
-python -m livewall app --g2g --display 1 --log presses.json
-```
-```bash
-python -m livewall g2g --video film.mp4 --presses 50 --log presses.json
-```
-   A second run writes over `presses.json`: give every run its own name.
-4. **The marker on the ball**, with the median of step 3 in place of 60, and a file for the positions. Every start needs a new file name; an old log is not overwritten.
-```bash
-python -m livewall app --projector room.json --display 1 --motion-to-photon-ms 60 --log-positions roll.csv
-```
-
-- The marker is a green ring round the ball; the ball inside it stays dark. Nothing has to be learnt, the ring does not blink, key l is gone.
-- **Swing the ball evenly first.** If the ring trails behind it the delay is set too short, if it runs ahead too long. The app does not warn of a wrong delay.
-- "Too much of the ball's colour here": something orange, yellow, red or wooden is behind the ball, or an open palm, or the ball is far in front of the wall. Hold the ball in the fingers.
-- `--display 1` is the second screen. If the picture lands on the wrong one: `--display-pos=X,Y` (with the `=`). On a Mac always, because the program cannot find
-  the screens there.
-- The projector's own settings (game mode, input, keystone) are part of the delay: film in the mode in which the marker will run. After a change of keystone or
-  picture size calibrate again.
-
-What to look at first, because it could not be tried here:
-1. Whether the picture lands on the right display and fills it.
-2. Whether the camera delivers 60 fps at 1280x720 and the laptop keeps up (`--headless` line of section 3, with the number of the USB webcam). Below 55 fps add
-   `--width 960 --height 540` to every command that opens the webcam, not to `g2g --video`.
-3. The real delay from motion to light, before you judge the marker.
-
-## 5. Comparing the position log with a film (AC-6.4)
-The log has one row per camera picture: time, measured position, status, the marker's position and the time it is for. A film has another clock, so one time offset per
-film has to be found, and how it is found decides whether the result is honest: fitted on the smallest distance, a log that is 3 cm off reads 0.4 cm on a one-way roll.
-
-**Steps 5 to 7 need a script that is not in the repository (Q-23).** In the session record films and logs as in steps 1 to 4; the evaluation can follow later.
-
-1. Phone right next to the webcam (within 10 cm), on a tripod, 240 fps, the four corner marks in view. 50 cm to the side adds about 1.7 cm for a ball 10 cm in front of the wall.
-2. One start of the app, one log and one film (under 1 minute) per kind of motion. In every film the ball must also **turn back or fly**: there and back, a pendulum or a throw.
-3. In **every** log (every start of the app) make the computer very busy for a second once. Then look, in that log, at the column `waited_for_picture_ms`: its smallest value must be below a quarter
-   of its median. If it is not, although the computer was busy, the log cannot be used: calibrate with a smaller picture and repeat. If it is, leave out every row in which the column is empty or below half of the median, and write down their
-   share: those pictures are older than their time says (up to 29 ms after a hiccup, that is 9 cm at 3 m/s).
-4. Ball at rest on the 2 other marks (not only on the four corners, from which the calibration was made): compare `measured_x_m`, `measured_y_m` with the tape. This needs no clock.
-5. Choose the film frames before looking at the log: every n-th with the ball in view, 200 in all. Click the ball's centre, get metres from the same four marks, and take the time from the
-   original film file, not from frame number / 240.
-6. Fit ONE time offset per film, on the part where the ball turns back or flies: the offset at which the distance between the two paths is most constant. That constant distance is an error
-   of the system and stays in. Never fit it on a ball that only rolls one way.
-7. AC-6.4 is the median distance over all clicked frames. A click for which the log has no measured position counts as infinitely far; report that share too. A click
-   beside a row that step 3 leaves out is not used. Never interpolate over a gap longer than 25 ms.
-8. Marker on the ball: click the centre of the ring and of the ball in the same film frame. This needs neither log nor clock.
-9. A spreadsheet with a decimal comma must import the file with English number format, or 1.2345 is read as 12345.
-
-## 6. Changes I propose for the runbook (your file, not edited)
-- **Section 0, installation:** `pip uninstall -y opencv-python opencv-python-headless`, then `pip install opencv-python`. As it stands now, a second pass leaves `cv2` broken.
-- **Section 0, webcam:** the check needs the number of the USB webcam (often `--webcam 1`), and "every command" is "every command that opens the webcam".
-- **Section 0:** 4 plain white A4 sheets instead of 2. A white, grey or light blue wall: in front of yellow, orange, red and wooden walls the ring is not shown (Q-19).
-- **Section 0, room light:** "twice as bright" is no longer needed for the marker. In simulation the ring was shown in 100 % of the frames from 0.25 to 3 times the room
-  light, at most 1.4 cm off. Not full daylight still holds, for the picture itself.
-- **Section 2,** a new step after the calibration: `scale-check` as in section 4 above; copy its last line into `reports/HW_<date>.md`. It replaces step 4.3.
-- **Section 4.1:** the text about the ring, the swing test and the palm from section 4 above.
-- **Section 4.2:** the steps of section 5 above.
-
-## 7. Known limits
-**Marker**
-- A marker can stay for a moment after the ball is gone, where an open palm is behind it: 64 frames in 300 clips drawn for this (`LOOP`, AC-5.15, has 0 on all sets).
-- Nothing warns of a wrong delay (Q-20). 20 ms too short with a partly covered ball: markers in 73 % of the frames, up to 19 cm off.
-- Bounces cannot be predicted 60 ms ahead: up to 37 cm off for a moment, the same as without any light.
-- A ball thrown out of a hand of saturated skin colour gets its first marker after 100 to 167 ms (17 to 100 ms with the disc of round 2; qc of #36).
-- A ball held 0.2 to 0.4 m in front of the wall: the light lands beside it. From 4 cm beside it on, markers in 91 to 93 % of the frames, 8 to 11 % of them more than 2 cm off.
-
-**Scale check:** a lens that bends straight lines by 3 % (a wide webcam may): 30 % of the rooms that are really 2.94 m wide instead of 3.00 are called OK, and 34 % of the right ones get CHECK THE MARKS. Also a camera that darkens its picture after the white was clipped (7 of 20 wrong rooms OK with strong overexposure), a clear plastic sleeve, and paper
-that is hardly brighter than the wall with one mark 5 cm off (about 1 room in 20 to 40 OK) get past it.
-
-**Position log (#37):** the camera's own delay is not in it (the time offset of the film takes it in). A row can be late when the whole computer stood still. A webcam driver that needs 2 ms or more to hand out a
-picture makes the rule of section 5 refuse logs that were good, and from 6 ms on all of them. Not tried on Windows or on a network drive.
-
-**Depth (#17, #34):** not used by the app yet. A ball radius that is 3 % off shows a ball on the wall 7 cm in front of it. What "planar" promises: Q-21.
-
-**Latency:** the latency test runs no tracker, so AC-6.2 leaves out the tracking time. A webcam slower than 60 fps makes the median too long (up to 8 ms at 30 fps). A DLP projector
-with a colour wheel can read 2 to 3 ms too short: treat a p95 of 56 to 60 ms as undecided. Film in SDR.
-
-**Tracking** ("as before": it was so before this round)
-- A ball that is half hidden, or touches an orange poster, when it is first seen is shown in more of the frames (#38, needs a real calibration): half behind an arm 89 → 97 %, touching an orange poster 79 → 91 %. Not where an arm in warm light has the ball's
-  colour itself, and not with another ball than the kit's (radius 3.3 cm).
-- An orange bar with a round end of about the ball's width, half covered by an arm when it comes into view, is taken for the ball: in 32 of 72 clips already before this round, now in 8 more, 5 of them for the whole clip.
-  A larger orange disc beside the ball is taken for it too (as before). Keep both out of the room.
-- After a half hidden start the marker can jump up to 12.6 cm beside the ball for a few frames (1 of 24 clips), and after a complete cover the track can go on with the hand: 176 more
-  wrong frames in 6 of 32 clips, on top of 847 before this round.
-- When the first thing in view is only a sliver of the ball (coming out from behind an arm or lying in front of an orange poster), its size is learnt too small and the whole ball is refused after that: in
-  one clip a ball in plain view was not shown for 17 frames. In front of a poster the scrap itself can be shown in the wrong place (S2 seed 951081: 5.1 % of the
-  frames, AC-1.13 allows 1 %). Also with a real calibration, and as before. It is rare (1 of 200 pendulum clips) and the first thing to repair next.
-- Skin: a hand in warm light, or dark skin in a tone that qc made up, can be taken for the ball while it is in view (as before). A hand that closes over the ball is followed
-  longer since #39 in single clips (the worst of 224: 5 → 46 frames). Look at it with real hands in the first session.
-- Without a ball in the picture, orange things can be shown as one: a poster that swings (342 frames in 48 clips), or 4 hands and 3 orange posters at once (50 of 192 clips), as before.
-- A wall whose colour is close to the ball's (light wood): about 1.3 s per frame (as before). A very large orange poster (480 × 280 px): 25 to 38 ms per frame (as before, reviews of #39).
-  While a half hidden ball is followed beside a poster: 23 ms instead of 11 (#38). 60 fps leave 16.7 ms.
-- Large red posters: the ball is seen in 0 to 27 % of the frames (as before).
-
-## 8. Rules: what you should know
-- `livewall/feasibility.py` holds reference solutions (D-009) and builders must not read it. In round 3 some commands touched it. One showed lines of it: a search of the builder of #34 was too
-  wide and printed three imports, one registry import and one line that appends clip metrics; the reviewer of #34 judged the change to be the builder's own work. The PR text of #34 does not mention this search. The others showed nothing: three
-  builders (#35, #37, #38) counted lines with `wc -l livewall/*.py`, two searches (builder of #38, qc of #37) ran over it, and copies of the whole package folder for tests contained it. All reported it themselves.
-- The commit message of #35 on main names the options of `scale-check` wrongly (my mistake). Right: `--calib room.json`, `--image wall.png`.
-
-## 9. Open questions for you
-Details and numbers are in `docs/QUESTIONS.md`.
-
-| | Question | My proposal |
+| Phần | Đã thử tới đâu | Còn chờ |
 |---|---|---|
-| 1 | The ring is not shown in front of a yellow, orange, red or wooden wall or an open palm (Q-19). Is that acceptable as a condition of the room? | Yes: a white, grey or light blue wall, the ball in the fingers. |
-| 2 | Nothing warns of a wrong delay any more (Q-20). Enough for the demo? | Yes. Later the delay can be estimated from the ring itself. |
-| 3 | "Planar" now speaks about the last 4 seconds of seen ball, SPEC 5.6 and ACCEPTANCE 2c say "end of clip" (Q-21). | Correct the two sentences. |
-| 4 | AC-6.6: all edges together, or the worse of the two directions? 2 sheets or 4 (Q-22)? | The worse direction, and 4 sheets. |
-| 5 | AC-6.4: the measured position or the marker? Should the comparison with the film become a command (Q-23)? | The measured position; yes, after the first film. |
-| 6 | Should the bench give the tracker the ball's radius, as the app does (Q-24)? | Yes, as a decision of its own: the gates get easier in the rare hard clips. |
-| 7 | AC-1.8 passes on 17 of 20 unseen sets, on the second list on 8 of 10 (Q-25). Does it hold for you? | **Answered 2026-12-23: accepted for now.** In all 4 of 120 sets fail, three of them by one frame, and nothing false is shown in the three. Ten new sets after the next tracking round. |
-| 8 | 37 branches that are done are still on GitHub; deleting them does not work from here. | Delete the ones listed below. Two were never merged, their numbers are in PROGRESS.md: `wsA/first-view-size` (#19) and `wsE/marker-own-light` (not needed since the ring). |
+| Hiệu chuẩn, `dot-check`, `scale-check`, `app`, `g2g` | chạy trọn lệnh, cửa sổ mở trên màn hình ảo (Linux), camera và máy chiếu giả lập | Windows, màn hình thật, webcam, máy chiếu, đèn LED, phim 240 khung/giây |
+| Cài đặt (`setup_desktop.py`) | cài thật trên Linux | Windows |
+| `compare` | phim vẽ bằng máy, độ lệch biết trước | phim điện thoại, ống kính thật |
+| `replay`, `lesson` | dữ liệu mẫu và camera giả lập, cửa sổ mở trên màn hình ảo (Linux) | màn hình thật, cú ném thật, chữ trên tường thật, người dạy |
+| `replay --renderer penumbra` | Penumbra 0.12.0 thật nhận gói tin trong cùng máy, vẽ bằng phần mềm | Windows, card đồ họa, máy chiếu |
+| AC-6.1 đến 6.8 | chưa có số nào | thiết bị thật; AC-6.6 cần ba phòng |
 
-Branches to delete: `docs/licence`, `qc/referee-round2`, `qc/round3`, `wsA/calibrated-radius`, `wsA/first-view-size`, `wsA/offscreen-crash`, `wsA/pin-part-limits`, `wsA/projector-residual`, `wsA/robust-init`, `wsA/steady-speed`, `wsA/still-ball`, `wsB/bounded-depth`, `wsB/depth-from-size`, `wsB/heel-walk`, `wsB/live-velocity`, `wsB/mage-scale`, `wsB/planar-flag`, `wsC/barcode-locator`, `wsC/docs-latency`, `wsC/onset-extrapolation`, `wsC/phone-video`, `wsC/staircase-reversals`, `wsC/strip-orientation`, `wsC/study-runner`, `wsC/video-warnings`, `wsD/stroke-templates`, `wsE/calibrate-corner-order`, `wsE/demo-app`, `wsE/g2g-responder`, `wsE/hardware-commands`, `wsE/marker-own-light`, `wsE/normalised-calibration`, `wsE/position-log`, `wsE/predictor`, `wsE/projector-renderer`, `wsE/ring-marker`, `wsE/scale-check`.
+## 2. Chạy được gì khi không cài Penumbra
+Tất cả, trừ đúng tùy chọn `replay --renderer penumbra`. Ngoài tùy chọn đó và bước cài đặt, không lệnh nào mở kết nối mạng.
+
+| Lệnh | Làm gì | Cần thiết bị |
+|---|---|---|
+| `doctor` | máy này sẵn sàng chưa, thiếu thì sửa thế nào | không |
+| `calibrate` | máy chiếu và webcam khớp với 4 dấu trên tường | webcam, máy chiếu |
+| `dot-check` | 24 chấm chưa dùng khi hiệu chuẩn lệch bao nhiêu | webcam, máy chiếu |
+| `scale-check` | mét trên tường có đúng không, bằng 4 tờ A4 | webcam, máy chiếu |
+| `app --g2g` rồi `g2g` | độ trễ từ đèn LED đến tường, bằng phim 240 khung/giây | tất cả |
+| `app --projector` | vòng xanh quanh bóng, ghi nhật ký vị trí | webcam, máy chiếu |
+| `compare` | nhật ký lệch phim bao nhiêu (AC-6.4) | không |
+| `replay` | xem lại một nhật ký, chậm bốn lần; `--on-wall` vẽ đúng chỗ trên tường | không; máy chiếu nếu muốn |
+| `lesson` | bài "Đoán đỉnh quỹ đạo"; `--preset pendulum`: "Con lắc nhanh nhất ở đâu?" | webcam, máy chiếu; `--example` không cần gì |
+
+Thử ngay bây giờ, không cần thiết bị:
+```powershell
+python -m livewall lesson --example
+```
+
+## 3. Cài trên Windows
+```powershell
+py -3.11 scripts\setup_desktop.py
+```
+```powershell
+$env:Path = "$PWD\.venv-desktop\Scripts;$env:Path"
+```
+```powershell
+python -m livewall doctor
+```
+Lệnh đầu tạo môi trường riêng `.venv-desktop` với đúng một bản OpenCV mở được cửa sổ. Dòng thứ hai phải gõ lại trong mỗi cửa sổ PowerShell mới.
+
+Trên máy sẽ đo AC-3.1, 3.2 và 5.7: gõ một lần `setx LIVEWALL_MACHINE_ID reference-laptop` rồi mở cửa sổ mới. Chỉ làm trên đúng laptop chuẩn.
+
+## 4. Buổi đo tới
+Theo `docs/BUOI_DO.md`, chép `reports/HW_TEMPLATE.md` để ghi kết quả. Bốn điều quan trọng nhất:
+1. **Thử một phim ngắn từ đầu đến cuối trước** (hiệu chuẩn, một cú ném, quay phim, `compare`). Quy trình có vướng thì biết ngay, trước khi bấm 200 khung hình cho cả loạt.
+2. **Sau khi hiệu chuẩn, giữ bóng ở hai dấu phụ và đọc tọa độ.** Cả bàn bị đẩy ngang thì `dot-check` vẫn báo tốt. `scale-check` hỏi bốn chữ thập vàng có nằm đúng trên dấu không (#61): trả lời ẩu bằng `y` thì vẫn ra OK.
+3. **Nhìn lên tường, đừng chỉ nhìn laptop.**
+4. **Đo quá 60 ms vẫn là kết quả.** Vị trí (AC-6.4), mét trên tường (AC-6.6) và bài học dùng được dù độ trễ không đạt.
+
+## 5. So nhật ký với phim (AC-6.4)
+Nhật ký có một dòng cho mỗi khung hình của webcam: thời gian, vị trí đo được, trạng thái, vị trí vòng xanh. Phim có đồng hồ khác, nên mỗi phim cần **một** độ lệch giờ. Tìm nó thế nào quyết định kết quả có trung thực không: chọn độ lệch cho khoảng cách nhỏ nhất thì một nhật ký sai hẳn 3 cm có thể ra gần 0 khi bóng chỉ lăn một chiều.
+
+Cách làm, và `compare` làm đúng từng bước:
+1. **Điện thoại** sát webcam (không quá 10 cm), trên chân máy, 240 khung/giây, thấy đủ 4 dấu. Cách 50 cm là lệch thêm 1,7 cm với bóng ở trước tường 10 cm.
+2. **Một lần mở `app`, một nhật ký, một phim** (dưới một phút) cho mỗi chuyển động. Trong phim bóng phải đổi chiều hoặc bay. Trước cú ném hoặc cú lăn, vẫy bóng qua lại 3 đến 4 giây.
+3. **Trong mỗi nhật ký** làm máy thật bận một giây, một lần, trước khi quay, khi bóng ở ngoài hình. Cột `waited_for_picture_ms` phải có giá trị nhỏ hơn một phần tư trung vị. Không có thì nhật ký không dùng được. `app --projector` nói điều này ở dòng cuối `for compare: …` ngay khi nhấn `q` (#62), cùng với những đoạn xấu và mỗi đoạn cách lúc nhấn `q` bao nhiêu giây. Nếu lúc đó không quay phim thì thời gian trong nhật ký vẫn tốt. Đọc nó khi còn ở phòng. Có thì `compare` bỏ các dòng trống hoặc dưới nửa trung vị, và báo cáo ghi rõ bỏ bao nhiêu.
+4. **Hai dấu phụ** là phép so riêng bằng thước, không cần phim: trung vị `measured_x_m`, `measured_y_m` trong ít nhất một giây so với thước.
+5. **Chọn khung hình trước, xem nhật ký sau.** Lệnh chọn 200 khung hình cách đều trong các đoạn thấy bóng, người bấm tâm bóng, rồi niêm phong. Chỉ sau đó nhật ký mới được mở.
+6. **Độ lệch giờ** là chỗ khoảng cách giữa hai đường ít thay đổi nhất. Phần sai lệch không đổi còn lại là sai số của hệ thống và **được giữ nguyên**.
+7. **AC-6.4** là trung vị khoảng cách. Lần bấm mà nhật ký không có vị trí đo tính là xa vô hạn. Không nội suy qua khoảng trống quá 25 ms.
+8. Nếu bấm cả tâm vòng xanh trong cùng khung hình thì có thêm một số để chẩn đoán, không phải AC-6.4.
+
+```powershell
+python -m livewall compare --video runs\<buổi>\roll3.mp4 --log runs\<buổi>\positions3.csv --calib runs\<buổi>\room1.json
+```
+Phim đi với đúng nhật ký của lần quay đó. `positions1.csv` thường là lần giữ bóng ở hai dấu, không có phim. Một phim cho một báo cáo. Không lấy trung bình nhiều phim, không xóa kết quả cũ: phim bấm lại sẽ nêu tên kết quả cũ. Nhật ký mở bằng Excel tiếng Việt phải nhập với định dạng số kiểu Anh, nếu không 1.2345 thành 12345.
+
+## 6. Đề nghị sửa `HARDWARE_RUNBOOK.md` (tệp của anh, tôi không sửa)
+Tệp này có thể thay trọn bằng `docs/BUOI_DO.md`. Nếu giữ, các chỗ cần sửa:
+- **Mục 0, cài đặt:** thay các dòng `pip` bằng `py -3.11 scripts\setup_desktop.py` và dòng `$env:Path` ở mục 3 trên đây.
+- **Mục 1:** đặt 2 dấu phụ ở (0; 0,75) và (3; 0,75). Chúng dùng được cho cả kiểm tra vị trí lẫn `replay --on-wall`.
+- **Mục 2, bước 1.** Hiện ghi "AC-6.1: reprojection error ≤ 3 px". Số mà `calibrate` in ra là độ khớp của chính các đường nó vừa dùng, nên không phải AC-6.1. Câu thay thế: "`calibrate` refuses a bad fit by itself. Then `python -m livewall dot-check --calib room.json --display 1` says how far light lands from where the calibration expects it (a diagnostic until Q-26 is answered)."
+- **Mục 2, bước 2** (`scale-check`): thêm trước "click the corners": "It first shows the four marks, enlarged. Look, then press y only if every yellow cross is on the middle of its mark; n: calibrate again. The sheets must leave the marks free."
+- **Mục 2 đến 4:** dùng `--run new` rồi `--run last` để mọi tệp của một buổi vào cùng thư mục. Không dùng thì thêm `--out latency1.json` cho `g2g`.
+- **Mục 3:** thêm "Only one LiveWall command at a time can use the projector" và "Write the logs to the laptop's own disk, not to a stick or a network folder".
+- **Mục 4, bước 5:** thêm vẫy bóng 3 đến 4 giây; "Evaluation" là lệnh `compare`, mục 5 trên đây.
+- **Phần gửi cho QC:** cả thư mục `runs/<buổi>/`, vì các tệp `.manifest.json` nối nhật ký với hiệu chuẩn.
+- **Mục 5:** "Delete a film only after the result says COMPLETE, is saved, and somebody has reviewed it."
+
+## 7. Giới hạn đã biết
+
+**Kiểm tra hiệu chuẩn**
+- `dot-check` không kiểm được mét và không thấy cả bàn bị đẩy. Chấm nằm vắt qua mép tờ giấy và bị cháy sáng: lệch tới 2,9 pixel.
+- `scale-check` (vòng 3): ống kính làm cong đường thẳng 3 % thì 30 % phòng sai 2 % vẫn được báo OK. Ảnh quá cháy sáng, giấy trong túi nhựa, giấy gần như cùng màu tường cũng có thể qua được.
+- Chữ thập của `--on-wall` không thấy máy chiếu đã bị dời rồi ngắm lại cho khớp: dời 10 cm thì đường bay lệch tới 4 cm, 30 cm thì 8 cm.
+
+**Đo độ trễ**
+- `app --g2g` không chạy bộ theo dõi bóng, nên AC-6.2 chưa gồm thời gian theo dõi. `app --projector` in thời gian đó riêng, có ghi rõ không phải độ trễ.
+- Webcam chậm hơn 60 khung/giây làm trung vị dài thêm (tới 8 ms ở 30 khung/giây). Máy chiếu DLP có bánh màu có thể ra ngắn hơn thật 2 đến 3 ms: p95 từ 56 đến 60 ms coi là chưa rõ.
+
+**Vòng xanh và theo dõi bóng**
+- Không hiện trước tường vàng, cam, đỏ, gỗ hoặc lòng bàn tay. Giữ bóng cách tường 20 đến 40 cm thì ánh sáng rơi cạnh bóng.
+- Trong phòng chỉ được có một vật màu cam. Hình tròn lớn màu cam (trên áp phích, áo) mà bóng đi qua, hoặc vật tròn ở gần tay, có thể bị nhận là bóng. Áp phích hình chữ nhật thì không gây hại trong mô phỏng.
+- Bóng ló ra chậm từ sau cánh tay vẫn bị nhận trễ vài khung hình (#57 đã thử, không gộp).
+- Khi đo và khi chạy vòng xanh, không lệnh nào cảnh báo đặt sai độ trễ. Riêng bài học không chịu nói vận tốc nếu số đo không khớp với cả đường bay (#56). Bóng nảy không đoán trước được: vòng lệch tới 37 cm trong chốc lát.
+- Tay trong ánh sáng ấm hoặc da sẫm màu có thể bị nhận là bóng khi còn trong hình. Hãy xem kỹ với tay thật ở buổi đầu.
+- Tường gỗ, gạch, vàng, cam hoặc đỏ phủ **cả hình**: chương trình không tìm bóng và nói rõ lý do ở màn hình, ở bản tóm tắt và trong file vị trí (#52). Trên 9 trong 13 bức tường bị từ chối, máy vẫn tìm được bóng nếu cho phép: đó là cái giá. Phòng còn một mảng tường trơn, từ khoảng một phần ba hình, thì vẫn đo, nhưng nhiều gỗ làm chậm: hình vẽ ở cỡ 960 × 540 mất khoảng 0,1 giây mỗi khung khi thấy bóng. Khi bóng vừa ra khỏi hình, tường gạch đỏ cạnh mảng trơn có thể mất 1 đến 3 giây mỗi khung trong chốc lát. Chưa thử với tường gỗ thật.
+
+**Nhật ký và `compare`**
+- Chưa thử với phim điện thoại thật (HEVC 1920×1080, 240 khung/giây).
+- Trong mô phỏng, phim chỉ có cú ném: 25 trên 73 phim đo được. Vẫy bóng trước rồi ném: 38 trên 49. Phim bị từ chối thì có lý do, không có số sai.
+- Nhật ký của một lần khác có chuyển động gần giống thì không phân biệt được. Kết quả cũ đã xóa thì không để lại dấu vết.
+
+**Bài học**
+- Ném về phía camera 0,5 m/s vẫn lọt qua trong 5, 23 và 44 % trường hợp khi camera cách tường 3, 4 và 5 m. Khi đó đỉnh lệch 4 đến 7 cm (trung vị), có khi 20 đến 27 cm.
+- Bóng bay cách tường 5 đến 30 cm: đỉnh lệch khoảng 5 cm, có khi 14 cm. Dấu ± không tính phần này.
+- "Nếu trọng lực yếu hơn?": bóng bị chạm nhẹ (0,3 m/s) vẫn có đường mô phỏng trong khoảng 30 % trường hợp.
+- Con lắc: tay đưa bóng theo hình cung bị nhận là con lắc trong 14 đến 44 % lần thử, tùy cách đưa tay. Người điều khiển phải nhìn.
+- Phép kiểm vận tốc không thấy lỗi làm cong cả đường bay, như hiệu chuẩn sai hoặc bóng ở xa tường. Camera 30 khung/giây: bóng tới đỉnh sớm hơn 0,25 giây sau khi rời tay thì tường báo không đo được vận tốc.
+- Bóng rất nhẹ (8 đến 12 g) thường bị từ chối vì sức cản không khí. Bóng 20 đến 60 g thì được. Nhờ anh cân thử quả bóng 66 mm.
+
+**Penumbra**
+- Chưa thử trên Windows, card đồ họa hay máy chiếu. Máy chậm có thể làm mất nét vẽ trong chốc lát.
+- Mũi tên vận tốc trong Penumbra là số đo thô, chưa qua phép kiểm của bài học.
+- Sau khi phát lại xong, Penumbra vẫn vẽ "Chờ dữ liệu": che tường, hoặc nằm khuất sau hình của LiveWall. Tắt `active` hoặc thoát Penumbra trước khi ghi lần tiếp theo.
+
+## 8. Vòng này đã làm gì
+| PR | Kết quả |
+|---|---|
+| #44, #50 | Mỗi phép đo ra một kết luận rõ (`g2g`), có `dot-check` cho hiệu chuẩn, thời gian xử lý của chương trình được in riêng với độ trễ |
+| #45, #54 | Không ghi đè dữ liệu, tắt ngang vẫn giữ phần đã ghi, mỗi buổi một thư mục, mỗi lúc một lệnh dùng máy chiếu |
+| #48, #59, #60 | `doctor`, cài đặt cho Windows, cửa sổ không bị đen, bàn phím tiếng Việt, lời báo lỗi rõ hơn |
+| #46, #62 | `compare`: so nhật ký với phim điện thoại (AC-6.4); `app --projector` báo sớm khi thời gian trong nhật ký không dùng được |
+| #43, #51 | `replay`: xem lại trên laptop hoặc đúng chỗ trên tường |
+| #49, #55, #56 | Hai bài học, và "Nếu trọng lực yếu hơn?" |
+| #47, #58 | Phát lại bằng Penumbra (tùy chọn) |
+| #61 | `scale-check` hỏi bốn chữ thập có nằm đúng trên dấu không |
+| #53, #52 | Theo dõi bóng: lần đầu chỉ thấy một phần bóng; tường cùng màu với bóng |
+| #57 | Không gộp: thử cho bóng ló ra từ sau tay nhanh hơn, nhưng sinh ra bóng ma |
+
+**Tệp đã đổi** (so với `eef5a9b`): các lệnh trong `livewall/` (`doctor.py`, `dotcheck.py`, `scalecheck.py`, `hardware.py`, `evidence.py`, `poslog.py`, `projector_lock.py`, `app.py`), `livewall/compare/`, `livewall/replay/`, bộ theo dõi `livewall/track/ball.py` và `outline.py`, `integrations/penumbra/`, `scripts/setup_desktop.py`, `tools/`, `tests/`, `livewall/__main__.py`, `pyproject.toml`, `NOTICE`, `.gitignore`, tài liệu. Danh sách đủ: `git diff --stat eef5a9b HEAD`. Không tệp được bảo vệ nào đổi.
+
+Mỗi PR có một người duyệt và một người kiểm định độc lập, và CI xanh ở đúng bản được gộp. Họ là các phiên làm việc tự động khác, không phải người. Phần kiểm định của anh (D-022) vẫn là của anh.
+
+### Bảng chỉ tiêu
+Đầu vòng: main `eef5a9b`. Cuối vòng: main `3b22e2c`. Hai PR gộp sau đó (#61 `f075ba4`, #62 `396a64a`) chỉ sửa lệnh dùng khi đo, bench không nạp chúng.
+
+| Seed | Đầu vòng | Cuối vòng |
+|---|---|---|
+| 0, 1 | 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP_MACHINE(PASS), 8 PENDING_HW | như cũ |
+| 2000, 2001 | 67 PASS, 0 FAIL, 0 MISSING, 2 SKIP_MACHINE(PASS), 1 SKIP_MACHINE(FAIL), 8 PENDING_HW | 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP_MACHINE(PASS), 8 PENDING_HW |
+| 1000, 1001 | 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP_MACHINE(PASS), 8 PENDING_HW | như cũ |
+
+66 trên 70 chỉ tiêu có số đo cho đúng giá trị cũ ở cả ba lần chạy; 8 chỉ tiêu phần cứng chưa có số. Bốn chỉ tiêu đo thời gian đổi theo tải của máy, không phải tiến bộ:
+
+| Chỉ tiêu | Ngưỡng | Seed 0 | Seed 2000 | Seed 1000 |
+|---|---|---|---|---|
+| AC-3.1 thời gian xử lý p95 (ms) | 25 | 13.61 → 13.4 | 13.92 → 13.37 | 15.77 → 14 |
+| AC-3.2 độ dao động (ms) | 5 | 3.52 → 3.237 | 9.455 → 2.96 | 3.809 → 3.335 |
+| AC-4.5 bản vẽ p95 (s) | 3 | 0.0062 → 0.0048 | 0.0038 → 0.0054 | 0.0045 → 0.0033 |
+| AC-5.7 một khung của app p95 (ms) | 33 | 18.01 → 6.117 | 19.16 → 7.661 | 9.373 → 9.149 |
+
+AC-3.1, AC-3.2 và AC-5.7 là ba chỉ tiêu SKIP: số trên máy này không tính, chỉ laptop chuẩn mới kết luận được. AC-3.2 từng vượt ngưỡng một lần ở đây (9.455), nên hãy tắt các chương trình khác khi chạy bench trên laptop.
+
+Dòng máy: `machine: Linux x86_64 x86_64 | machine_id: unknown` (4 nhân). Lệnh:
+```powershell
+python -m livewall bench
+python -m livewall bench --seeds 2 --seed-start 2000
+python -m livewall bench --seeds 2 --seed-start 1000
+```
+
+## 9. Việc cần anh quyết định
+Chi tiết và số liệu trong `docs/QUESTIONS.md`. Chưa trả lời thì mọi thứ vẫn chạy.
+
+| | Câu hỏi | Tôi đề nghị |
+|---|---|---|
+| Q-26 | AC-6.1 ghi "≤ 3 px" nhưng chưa nói pixel của camera hay máy chiếu, tính trên điểm nào, gộp ra sao | Pixel camera (quy về ảnh rộng 1280), 24 chấm của `dot-check`, trung bình khoảng cách của từng chấm |
+| Q-27 | "Nếu trọng lực yếu hơn?" bắt đầu mô phỏng từ đỉnh đo được (hiện nay) hay từ lúc ném? | Từ đỉnh: cuối đường lệch 1,2 cm thay vì 5,6 cm (trung vị). Phím `t` đổi sang từ lúc ném |
+| Q-28 | `pip install -e .` luôn kéo theo OpenCV không có cửa sổ. Có sửa `pyproject.toml` không? | Chưa cần: `setup_desktop.py` tránh được |
+| Q-29 | Penumbra có chạy mượt trên laptop của anh không? | Chạy bộ thử trong `integrations/penumbra/README.md` một lần, khi buổi đo đã xong |
+
+Các nhánh đã xong (`ws*/…`, `qc/…`) vẫn còn trên GitHub vì từ đây không xóa được. Xóa được hết, trừ khi anh muốn giữ ba nhánh chưa gộp: `wsA/half-free` (#57), `wsA/first-view-size` (#19) và `wsE/marker-own-light` (vòng 2). Nhánh cuối không có PR: xóa là mất hẳn.
+
+## 10. Quay về bản chỉ có phần đo
+Bản `1db01e71` có đủ hiệu chuẩn, `scale-check`, đo độ trễ, nhật ký vị trí, `doctor` và phần chống ghi đè. Nó chưa có bài học, `compare`, `dot-check` và Penumbra.
+```powershell
+git worktree add ..\live-wall-do 1db01e71
+```
+Vào thư mục `..\live-wall-do` và cài lại như mục 3. Làm ở nhà trước, vì cài đặt cần mạng. Số "AC-6.1" mà `calibrate` của bản này in ra không phải là AC-6.1. Kết quả cũ trong `runs\` không bị động tới. Nhật ký ghi bằng bản này vẫn dùng được với `compare` của bản mới.
+
+Ở bản này `scale-check` **không hỏi** về chữ thập và vẫn in OK khi webcam hoặc bàn đã xê dịch: tự nhìn bốn chữ thập vàng, và luôn làm bước c. Không lệnh nào của bản này báo máy chiếu bị dịch, và hai lệnh đo có thể chạy cùng lúc. Kết quả mới nằm trong `..\live-wall-do\runs`: chép ra trước khi bỏ thư mục đó.

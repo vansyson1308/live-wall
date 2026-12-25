@@ -3,6 +3,9 @@
 Update after every merge. A fresh session reads this first and continues from "Next".
 
 ## Status (main)
+- **Round 4** (owner's campaign for the first visit, from main eef5a9b, 2026-12-24; machine: 4-core Xeon 2.1 GHz VM). At the start and at the end (3b22e2c) **67 pass / 0 fail / 0 missing** / 3 skip-machine /
+  8 pending hw on seeds 0, 2000 and 1000; 66 of the 70 measured values identical, the other four are times (table: HANDOFF.md, section 8). Nothing in this round moves a gate: it makes the visit possible (commands, evidence, guide), adds the replay and the lesson, and mends rare tracking cases that no gate sees.
+  **Everything is simulated. No webcam, phone, projector, ball or Windows computer was used.** What the owner can run and what is not released: HANDOFF.md, section 1.
 - **Round 3** (owner's D-022, from main d7ef42f, 2026-12-22; machine: 4-core Xeon 2.1 GHz VM). At the start 65 pass / 2 fail on seed 0 (AC-5.12, 5.14) and
   64 / 3 on `--seed-start 2000` (5.12, 5.13, 5.14). Since #36: **67 pass / 0 fail / 0 missing** / 3 skip-machine(PASS) / 8 pending hw on both.
 - **Main now (6b6bcfb, 2026-12-23): the same, 67 / 0 / 0 on seeds 0 and 2000.** The backlog of D-022 is done (#34–#38), #39 came on top. 20 unseen seed sets, two lists of ten: AC-1.9 and AC-5.15 0 on all, every gate
@@ -14,6 +17,31 @@ Update after every merge. A fresh session reads this first and continues from "N
   M1–M5 passes.
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
+
+## Rounds — round 4
+"No gate" means: 67/0/0 before and after, and every value that is not a time identical where a bench was run. The commands (E, P) are not loaded by the bench at all.
+| Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
+|---|---|---|---|---|---|
+| 2026-12-24 | E | #44 | One function that decides about a latency film, for the text and for the machine, never tells the owner to delete a film that must be made again (E0a) | No gate | reviewer APPROVE (third look), qc PASS, CI green, **merged** 063213b. Reproduced first: 8 of 50 presses left out → a warning, and still "delete the film". Verdicts: complete, open, retake, refused. A slow wall in a valid film is complete, its target MISSED |
+| 2026-12-24 | E | #45 | Refusing taken names before a device opens, and checkpoints that call themselves unfinished, keep every press and every calibration (E0a); `--run new/last/FOLDER`, a manifest beside every file | No gate | reviewer APPROVE (second look), qc PASS (projector pictures and logs identical for the same input), CI green, **merged** 6faa3e7. Files without a manifest are used and called unverified |
+| 2026-12-24 | P | #43 | Choosing everything by the time in the log makes every speed show the same measurement at the same moment (P1): `replay` | No gate | reviewer APPROVE (second look), qc PASS, CI green, **merged** 2f42c21. Missing rows stay gaps, speeds only where LiveKinematics has a valid one |
+| 2026-12-25 | E | #48 | One read-only command can say before the visit what will not work there (E0b): `doctor`; `scripts/setup_desktop.py` makes an environment with one OpenCV that has windows | No gate | reviewer APPROVE, qc PASS, CI green, **merged** 1db01e7. What cannot be known stays "unavailable". Not tried on Windows |
+| 2026-12-25 | P | #49 | Guess, seal, throw, look works without a developer (P3, L1): `lesson` | No gate | reviewer APPROVE, qc PASS, CI green, **merged** f713eeb. Limits: a throw towards the camera (0.5 m/s) passes in 5 / 23 / 44 % at 3 / 4 / 5 m |
+| 2026-12-25 | E | #46 | Blind clicks, one time offset fitted on the shape, and a missing ball counted as infinitely far give AC-6.4 without flattering it (E1): `compare` | No gate | reviewer APPROVE, qc PASS, CI green, **merged** 5eaf131. Owner's fixture: 73.0 ms and 3.00 cm, the even roll refused. Films with throws only: 25 of 73 can be scored; with 3–4 s of waving first 38 of 49 |
+| 2026-12-25 | P | #47 | One flat JSON datagram per picture is enough for an optional replay in Penumbra 0.12.0 (P2) | No gate | reviewer APPROVE, qc PASS with the real engine (Linux, software rendering), CI green, **merged** 1462294. A dead sender: the ball is gone after 183–217 ms. Windows, graphics card and projector UNVERIFIED |
+| 2026-12-25 | E | #54 | The lock of `replay` also has to hold for the measuring commands | No gate | reviewer APPROVE, qc PASS, CI green, **merged** 965b9ec. Also: no empty visit folder after a mistyped screen |
+| 2026-12-25 | P | #51 | Two crosses that the operator checks at two measured points make a replay at the real place safe (P1) | No gate | reviewer APPROVE, qc PASS after one repair, CI green, **merged** d941f0d. Path at most 2.1 cm off (simulated). Limit: a projector moved and aimed back so that the crosses fit, 3.8 cm off for 10 cm, 8.4 for 30 |
+| 2026-12-25 | E | #50 | Dots that the calibration never saw say more than its own residual (E0c, Q-26): `dot-check`; `calibrate` does not say "AC-6.1" any more | No gate | qc FAIL once (it did not say that the metres are unchecked) → fixed, reviewer APPROVE, qc PASS, CI green, **merged** b9817fe. It does not see marks 2.70 m apart entered as 3 m (`scale-check` does), nor a table pushed by 20 cm (only the ball held at a mark does) |
+| 2026-12-25 | P | #55 | A curve calculated from the measured highest point is a fair "what if" (P3, L2): key g in `lesson` and `replay` | No gate | reviewer APPROVE, qc PASS, CI green, **merged** f836bc9. End of the curve 1.2 cm off from the top, 5.6 cm from the throw (median, Q-27) |
+| 2026-12-25 | P | #58 | `replay --renderer penumbra` ends with a TypeError as soon as the ball leaves the diagram, because one row outside makes a counter a number of numpy (P2) | No gate | reviewer APPROVE, qc PASS (real engine, two throws that crashed #47), CI green, **merged** 530fc1b. Found after the merge of #47: the example throw never leaves the diagram. The command holds the projector's lock too |
+| 2026-12-25 | A | #53 | A first view clearly smaller than the ball on the wall is only a part of it: followed as before, but the first whole view sets the size at once (A1) | No gate; every value that is not a time identical on seeds 0, 2000 and 1000 | reviewer APPROVE after a repair, qc PASS (own clips: 12 of 12 closed-loop clips with the ball first between fingers better, 0 worse; CPU time per frame unchanged), CI green, **merged** 873ac35. S2 951081 and S3 962117 cured, S2 930165 0.564 → 0.307 (still fails). Hold-out, 53 S2 clips that begin with a scrap: missed 2101 → 988, wrong 177 → 64, 49 better, none worse. Price: after a part of the ball a large round orange thing in front of or beside it can take the track (reviewer's 20 clips: wrong 3 → 175); the one-ball rule of D-022 excludes it |
+| 2026-12-25 | E | #59 | Windows stay black and keys get lost on Linux because pip's OpenCV brings a libX11-xcb that does not fit the system's libX11; loading the system's one first cures both | No gate; every value that is not a time identical on seeds 0 and 2000 | reviewer APPROVE, qc PASS (seven commands with windows, judged by the screen), CI green, **merged** a2d559c. Virtual screens, slowed: a plain window black 12 → 0 of 40, the class's screen after a recorded lesson 4 → 0 of 12. No real desktop was tried; Windows has none of these libraries |
+| 2026-12-25 | E | #60 | Fourteen small traps for the operator (wrong key, wrong visit, covered wall, a text that does not help) each go away with a few lines and without changing a measured number | No gate | reviewer CHANGES (arrows and Caps Lock gave a reason in `compare`) → fixed, APPROVE; qc PASS (same 200 clicks, same result file as main; keys by their place on a US and a Vietnamese layout; 30 failing `--run new`), CI green, **merged** fb206cc. Windows key codes are taken from code page 1258, not tried |
+| 2026-12-25 | E | #56 | Dots at equal times let a class see where a pendulum is fastest before any number is shown (P3); and a measured speed belongs on the wall only if it is within 0.25 m/s of the curve through the whole part, for the throw too | No gate. Simulated: shown speeds wrong by > 0.3 m/s, without → with the check: string 3 mm 12 → 0 of 24 parts, delay set 40 ms too short 11 → 0 of 24, throws with that delay 2 → 0 of 6; right speeds held back: 0 of 24 clean parts | reviewer APPROVE; qc FAIL (1.8 m/s shown for a true 0.89) → check added; reviewer APPROVE, qc PASS, CI green, **merged** e15b2e5 |
+| 2026-12-25 | A | #52 | On a wall near the ball's colour, picking the few near things at once and refusing a picture that has the colour everywhere (> 85 % of the fields of 1/24, or work > 8 pictures of boxes) bounds the work of a frame, and no room with a plain part loses the ball (A3) | No gate; seeds 0, 2000, 1000: 67 pass before and after, only times differ. Synthetic: 0 of 84 rooms refused; middle room 185 → 75 ms, parquet over 68 % of the picture 1057 → 89 ms; whole wooden wall 727 → 7 ms, refused with a reason (main found the ball there, slowly) | reviewer CHANGES twice (rooms with a plain part were refused) → rule rewritten, limits fixed before new rooms were drawn; reviewer APPROVE, qc PASS, CI green, **merged** 3b22e2c |
+| 2026-12-25 | E | #61 | `scale-check` asks whether the four crosses are on the marks, so a turned webcam or a pushed table is no longer called OK (rehearsal: only the eye saw it) | No gate; the bench does not load it | reviewer CHANGES (a `y` struck while the camera opened answered the question) → a key counts only after the question was there for about 1 s, also in `doctor --show` and `replay --on-wall`; reviewer APPROVE, qc PASS (244 other keys do nothing; same clicks, same result as before), CI green, **merged** f075ba4. A person sees 2 cm, 1 cm not surely |
+| 2026-12-25 | E | #62 | `app --projector` can say at its end, with the rules of `compare`, whether the times of a log are good enough, so nobody clicks 200 pictures for nothing (rehearsal: three logs refused only after the clicks) | No gate; the bench does not load it | reviewer CHANGES and qc FAIL (a mean over the log misleads both ways; missing pictures, then long holes, counted as 0 %) → the worst 4 s with a ball decide and the line says when; reviewer APPROVE, qc PASS (94 logs), CI green, **merged** 396a64a. An early warning: 10 of 22 "usable" logs still gave no result, for the film (rate, length), the motion or a lost ball |
+| 2026-12-25 | A | #57 | A ball that comes out slowly from behind an arm is taken when its outline is looked for again (A2) | No gate | **closed, not merged**: 20 % fewer lost frames on the hold-out clips, 30 % was the limit written down before. See "Tried and failed" |
 
 ## Rounds — round 3
 | Date | WS | PR | Hypothesis | Gates before → after (seed 0 / seed 2000) | Result |
@@ -82,10 +110,29 @@ Update after every merge. A fresh session reads this first and continues from "N
 - E, round 3, rule for late rows of the position log (#37), 180 simulated sessions per time that the driver needs to hand out a picture (2 / 3 / 4 / 6 ms): "median wait at least 2 ms"
   lets 71 / 94 / 105 / 135 bad sessions through, "at least a quarter of the interval" 0 / 9 / 11 / 93, the merged rule (one deliberate hiccup) 0 / 0 / 0 / 0.
 
+- A, round 4, a ball that comes out slowly from behind an arm (A2, #57, not merged). Cause: its first frame always has less than 205 degrees of edge free, and the outline is looked for only when the blob is new.
+  Looking again whenever a tenth more is in view: S3 slow 148 → 117 lost frames (45 clips), own rooms 263 → 228 and 496 → 377 (24 clips each), nothing more shown wrongly in 80 clips made to provoke it. It missed the
+  30 % written down before the look. An arc limit of 187 degrees (development clips only) finds more, but takes a half disc sticker under an arm for the ball in 1 of 16 clips, with the second look in 2 of 16. One
+  picture cannot tell these apart; a next attempt needs something over time, for example whether the free edge moves.
+- A, round 4, first size (#53): the known radius used as the size until a whole view comes: 1 → 116 false frames in a development clip without a ball.
+- Stop rule: A1, A2 and A3 of round 4 are three tracking hypotheses in a row that move no gate (the clips they mend are in none of the bench's seeds). Tracking stopped there; the next one needs filmed pictures.
+
 ## Follow-ups (not started; each is its own hypothesis)
+Round 4:
+- track, first size (#53): a ball carried in front of a large round motif is still lost to it in 3 of 20 drawn clips; a small orange mark left at the hand can be followed after a release; 43 of the 53 clips that begin with
+  a scrap still miss 0.12 in speed, often because the ball is first seen 20–34 frames in; a scrap of 0.75 or more still fixes the size; the colour is still learnt from the scrap. Rare: 1 in 900 S2 clips.
+- track: `BallTracker` follows the noise of a dark red sleeve in one own room (47 lost, 63 wrong frames), on main too (found with #57).
+- keys: two presses within one turn of the loop count as one, the last. OpenCV hands out no more (found with #59).
+- lesson, pendulum (#56): a hand that moves the ball on an arc passes as a pendulum in 14 to 44 % of simulated attempts (builder and reviewer, other motions). Needs real swings.
+- "for compare" (#62): an overloaded computer whose waits have a median of 0.1 to 0.3 ms and a smallest of 0.0 ms is accepted by `path_of`, so the line says "usable" or "better once more" and not "too busy the whole time"; the summary above it says "slower than the camera". Not seen: throws marked one by one with the computer busy only in the flights, and a ball that only the phone saw
+- keys: outside the questions (#61) the key loops still read 8 bits of the code, so on Linux the left arrow gives up while the corners of the sheets are clicked; text typed ahead with Enter answers the consent question of `lesson` and `replay` in the terminal (read, not tried)
+- docs: `integrations/penumbra/README.md` lists the commands that use the projector without `dot-check`, `app --g2g` and `doctor --show`.
+- replay to Penumbra (#58): `vx_mps`, `vy_mps` are the LiveKinematics speed as it is; the lesson's check against the whole part (#56) is not applied there. The arrow in the Penumbra picture can be wrong
+  with a wrong delay or a string before the ball. At 30 pictures/s the speed at a top less than 0.25 s after the hand is wrong in 29 of 248 clean simulated throws (LiveKinematics still uses the hand's pictures).
+- compare: no phone film yet. Its limits for the time offset and the marks are from simulated films.
 Round 3:
-- track, speed: a wall whose colour is close to the ball's (light wood, S about 120) gives hundreds of candidates and `update()` needs about 1.3 s per frame, on main before
-  and after #38. Cap the number of candidate blobs, largest or best first, and measure what a cap loses.
+- track, crowded pictures (#52, synthetic, one thread): what is accepted costs at worst about 1.6 s a frame at 960 x 540, 1.9 s at 1280 x 720, 3.8 s at 1920 x 1080; a middle room with much wood 0.08, 0.15 and 0.28 s. That is bounded, not real time.
+  From 6 to 24 frames after the ball is gone `_moved_like_streak` still compares all pairs (as before #52): 0.7 to 3.9 s a frame with 800 to 1600 oblong things, up to 9 s with 2900. To do: pick the near ones all at once, as `_date_blobs` does now. A whole wall at the limit (wood of saturation 117) flickers between refused and not. No real wooden wall yet.
 - track: when a tracked ball is covered completely, the live track may jump to another ball-coloured thing (the rule for a ball thrown from rest). To try: after a loss under cover
   accept only something of the known size, or something seen coming out from behind the cover.
 - track, outline (#38): when the outline is missed for one frame, `_HalfSeen` measures the middle of the visible part (1.2–1.9 cm off) and the predictor takes that for motion: a marker up to 12.6 cm
@@ -99,10 +146,6 @@ Round 3:
   seeds, would make it a real guard.
 - track, hands: a dark skin tone (BGR 40,75,130, made up by qc) is taken for the ball as long as it is in view (27 of 27 drawn clips), and one before an orange poster for about a second (30 of 30); a hand in warm light (saturation 140–165) that closes over the
   ball is shown as the ball in 231–552 of 1350 frames. Needs filmed hands, not more drawn ones.
-- track, first size (next thing to try for AC-2.6 and AC-1.13): in S2 951081 (false-lock rate 5.1 %) and 930165 (AC-2.6 0.564) the first sighting is a scrap of the ball inside the poster, its size is
-  learnt (4.1 and 2.6 px instead of 7) and the whole ball is refused after that. The known radius of #38 does not cure them. S3 pendulum 962117 is the clearest case: a sliver beside the arm, 3.7 px learnt instead of 7.1, then the ball in plain view is
-  refused for 17 frames, with the known radius too. To try: hold the first learnt size against the known radius (this shows only in the
-  app, Q-24). 8 of the 13 clips that still fail AC-2.6 (of 3200) are such late first sightings in front of the poster.
 - kinematics: `LiveKinematics.max_gap_s` = 0.05 is exactly 3 frames at 60 fps, so float rounding decides whether two lost frames restart the velocity window.
 - track, weak clips on main found by qc: S2 projectile 660112 (availability 0.128: a hand in the ball's colour range takes the track; 0.846 with the known radius), S4 free_fall 660109
   (0.683), S3 pendulums 1532378 and 1700111 (7 frames missed while about half of the ball is free beside the arm, Q-25) and 1742639 (0.682: the ball is in view in only 22 of 210 frames and missed in the first five), S2 projectile 1717890 (0.859: not shown in its first
@@ -148,6 +191,7 @@ Round 2:
   ad-hoc scripts need PYTHONPATH=<worktree> (the editable install otherwise loads the main checkout).
 - One worktree per round under ../wt/<branch>; reviewer and qc get their own read-only checkouts.
 
-## Next (round 4, see AGENTS.md › Backlog and DECISIONS D-023)
-1. The owner runs docs/HARDWARE_RUNBOOK.md; results in `reports/HW_<date>.md`. Its problems come first.
-2. E1 film comparison, A1 first size, A2 half free ball, A3 wood wall.
+## Next
+1. The owner's first visit: `docs/BUOI_DO.md`, results in `reports/HW_<date>.md` (from `reports/HW_TEMPLATE.md`). Its problems come first.
+2. The answers to Q-26 to Q-29.
+3. With real pictures: hands of different colour, a ball that comes out from behind an arm, throws and swings for the lesson. No more tracking on drawn scenes before that.
