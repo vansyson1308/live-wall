@@ -15,7 +15,8 @@ anew, `reset` marks the first packet of it. `t_ms` is the time of the sender sin
 again at 0 after 4.6 hours, like `seq` at 2**24): the receiver finds packets with it that waited somewhere. `fresh_ms`: how
 long ago the last answer about the hands came.
 
-Whole numbers stay below 2**24 and all others are multiples of 1/4096 below 4096: float32 holds both exactly.
+Whole numbers stay below 2**24 and all others are multiples of 1/4096 below 4096: float32 holds both exactly. So the receiver
+can work out `check` again from what it reads: a packet with a field that is missing, no number or damaged does not count.
 
 The words are on a sheet that lies in the project (words.png, tools/make_penumbra_words.py). A packet names the row.
 """
@@ -40,7 +41,7 @@ SLOTS, PLATES, ARROWS = ("a", "b"), ("o1", "o2", "o3"), ("one", "two", "sum")
 
 # name: (smallest, largest). Two whole numbers: a whole number. The reader's side: integrations/penumbra/studio/packet.schema.json
 FIELDS: dict[str, tuple] = {
-    "studio": (VERSION, VERSION), "session": WHOLE, "seq": WHOLE, "t_ms": WHOLE, "epoch": WHOLE, "reset": FLAG, "end": FLAG,
+    "studio": (VERSION, VERSION), "check": WHOLE, "session": WHOLE, "seq": WHOLE, "t_ms": WHOLE, "epoch": WHOLE, "reset": FLAG, "end": FLAG,
     "dark": FLAG, "paused": FLAG, "sample": FLAG, "calm": FLAG, "bright": (0.0, 2.0),
     "state": (0, 2), "page": (0, 7), "state_s": (0.0, 600.0),
     "hands": (0, 2), "fresh": FLAG, "fresh_ms": (0, 60000)}
@@ -62,6 +63,7 @@ for _s in PLATES:
 FIELDS |= {"over": (0, 3), "chosen": (0, 3), "rest": (0.0, 1.0), "cursors": (0, 2)}
 for _s in ("c1", "c2"):
     FIELDS |= {f"{_s}_x": FAR, f"{_s}_y": FAR}
+UNREAD = {"check", "reset", "fresh", "fresh_ms"}              # the receiver has no use for the last three: they are for people
 
 
 def packet(*, session: int, seq: int, epoch: int, reset: bool = False, end: bool = False, **state) -> dict:
@@ -70,7 +72,17 @@ def packet(*, session: int, seq: int, epoch: int, reset: bool = False, end: bool
     if unknown:
         raise ValueError(f"no such field: {sorted(unknown)}")
     state |= {"studio": VERSION, "session": session % COUNT, "seq": seq % COUNT, "epoch": epoch % COUNT, "reset": reset, "end": end}
-    return {name: _number(state.get(name, 0), *span) for name, span in FIELDS.items()}
+    out = {name: _number(state.get(name, 0), *span) for name, span in FIELDS.items()}
+    return out | {"check": check(out)}
+
+
+def check(p: dict) -> int:
+    """One number from all fields that the receiver reads, in their order; receiver.wgsl works it out in the same way."""
+    n = 0
+    for name, span in FIELDS.items():
+        if name not in UNREAD:
+            n = (n * 31 + round(p[name] * (1 if span == WHOLE else udp.STEP))) % 2 ** 32
+    return n >> 8
 
 
 def _number(x, low, high):

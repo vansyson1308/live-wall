@@ -2,10 +2,11 @@
 // tex.feedback (in0), so this shader remembers. The other shaders read only these texels, never the channels themselves: a
 // channel keeps its last number when the sender is gone, and takes a late packet like any other.
 //
-// A packet counts when it is of this format, its numbers are within their limits, its seq and its time come after those of
-// the last one that counted, and it did not wait on the way for longer than `max_lag`. A packet of another session counts from its second one on, and only if that
-// session began later or nobody is sending. So a number that was left in the channels, a doubled packet and a late one count
-// for nothing. The first packet after the start or a reset of the node only says where the count stands. After `stale`
+// A packet counts when it is of this format, it is whole (`check`: a channel whose field was missing or no number still has
+// the number of the packet before), its numbers are within their limits, its seq and its time come after those of the last
+// one that counted, and it did not wait on the way for longer than `max_lag`. A packet of another session counts from its
+// second one on, and only if that session began later or nobody is sending. So a number that was left in the channels, a
+// doubled packet and a late one count for nothing. The first packet after the start or a reset of the node only says where the count stands. After `stale`
 // seconds without one that counts no hand is there any more: the lights let go. After `hold` seconds, or after a goodbye
 // (`ended`), nobody is sending: `live` is 0 and the wall is black.
 // The same if more packets came since the last picture than anybody sends in the time between: then the show clock of
@@ -30,6 +31,7 @@
 //  28  foot of the words "sum = 0": x, y, they are there
 //
 // @param proto int = 0
+// @param check int = 0
 // @param session int = 0
 // @param seq int = 0
 // @param t_ms int = 0
@@ -87,7 +89,7 @@
 // @param pick vec4 = [0, 0, 0, 0]
 // @param cursors vec4 = [0, 0, 0, 0]
 // @group limits
-// @param stale float = 0.25 0.05..2 -- seconds without a packet until no hand counts any more
+// @param stale float = 0.2 0.05..2 -- seconds without a packet until no hand counts any more
 // @param hold float = 0.4 0.05..2 -- seconds without a packet until the wall is black
 // @param max_lag float = 0.25 0.05..2 -- a packet that came this much later than the quickest one does not count
 // @param max_hz float = 200 1..10000 -- more packets than this in a second of the show clock: the clock stands
@@ -102,6 +104,37 @@ fn old(i: i32) -> vec4f { return textureLoad(in0, vec2i(i, 0), 0); }
 // How far a is after b in a count that starts again at 0; more than half of it: a is before b
 fn ahead(a: i32, b: i32) -> i32 { return (a - b + 2 * COUNT) % COUNT; }
 fn later(a: i32, b: i32) -> bool { return ahead(a, b) > 0 && ahead(a, b) < COUNT / 2; }
+
+fn whole(n: u32, x: i32) -> u32 { return n * 31u + bitcast<u32>(x); }
+fn one_(n: u32, x: f32) -> u32 { return n * 31u + bitcast<u32>(i32(round(x * 4096.0))); }
+fn two_(n: u32, v: vec2f) -> u32 { return one_(one_(n, v.x), v.y); }
+fn four(n: u32, v: vec4f) -> u32 { return two_(two_(n, v.xy), v.zw); }
+
+// `check` of livewall/studio/penumbra.py: the fields in its order
+fn total() -> i32 {
+    var n = one_(0u, f32(params.proto));
+    n = whole(whole(whole(whole(n, params.session), params.seq), params.t_ms), params.epoch);
+    n = four(n, vec4f(f32(params.ended), f32(params.dark), f32(params.paused), f32(params.sample)));
+    n = four(n, vec4f(f32(params.calm), params.bright, f32(params.state), f32(params.page)));
+    n = two_(n, vec2f(params.state_s, f32(params.hands)));
+    n = four(two_(n, vec2f(f32(params.a_on), f32(params.a_pin))), params.a);
+    n = two_(four(n, vec4f(params.a_more.xyz, f32(params.a_turn))), params.a_from);
+    n = four(two_(n, vec2f(f32(params.b_on), f32(params.b_pin))), params.b);
+    n = two_(four(n, vec4f(params.b_more.xyz, f32(params.b_turn))), params.b_from);
+    n = two_(four(n, vec4f(params.p.xy, params.q.xy)), vec2f(params.p.z, params.q.z));
+    n = two_(one_(n, f32(params.still)), params.probe);
+    n = two_(one_(n, f32(params.grain_on)), params.grain);
+    n = two_(one_(n, f32(params.zero_on)), params.zero);
+    n = four(one_(n, f32(params.way_on)), params.way);
+    n = four(one_(n, f32(params.one_on)), params.one);
+    n = four(one_(n, f32(params.two_on)), params.two);
+    n = four(one_(n, f32(params.sum_on)), params.sum);
+    n = one_(two_(n, vec2f(f32(params.one_cut), f32(params.two_cut))), f32(params.sum_cut));
+    n = four(four(n, params.say), params.guess);
+    n = four(four(four(n, params.o1.zwxy), params.o2.zwxy), params.o3.zwxy);
+    n = four(four(n, params.pick), params.cursors);
+    return i32(n >> 8u);
+}
 
 // Nothing that the Studio could say is outside of these limits (livewall/studio/penumbra.py, FIELDS)
 fn possible() -> bool {
@@ -153,15 +186,15 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     var past = old(1);
     var next = old(2);
     let before = old(3);
-    let whole = who.w == MARK;
-    if (!whole) {
+    let known = who.w == MARK;
+    if (!known) {
         who = vec4f(0.0, 0.0, 0.0, MARK);
         past = vec4f(0.0, 0.0, 0.0, now);
         next = vec4f(f32(params.session), f32(params.seq), 0.0, 0.0);
     }
     let frame = max(now - past.w, 0.0);
     let age = now - who.z;
-    let quiet = !whole || before.x != 1.0;       // nobody was sending in the last picture, however long ago that was
+    let quiet = !known || before.x != 1.0;       // nobody was sending in the last picture, however long ago that was
     let same = next.z != 0.0 && params.session == i32(who.x);
     let newer = same && later(params.seq, i32(who.y));
     let skipped = same && f32(ahead(params.seq, i32(who.y))) > BURST + params.max_hz * frame && newer;
@@ -169,7 +202,7 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     let took = ahead(params.t_ms, i32(past.y));
     let lag = select(max(past.z + age - f32(took) / 1000.0, 0.0), 0.0, !same || quiet);
     let in_time = took < COUNT / 2 && lag <= params.max_lag + 2.0 * frame;          // a slow picture reads all of them late
-    let counts = whole && params.proto == VERSION && possible()
+    let counts = known && params.proto == VERSION && params.check == total() && possible()
         && ((newer && in_time) || (follows && (quiet || later(params.session, i32(who.x)))));
     if (!same || quiet) {
         next = vec4f(f32(params.session), f32(params.seq), next.z, 0.0);
@@ -184,7 +217,7 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     let gone = next.z != 1.0 || (counts && skipped) || (!counts && (age > params.hold || age < 0.0));
     let exploring = params.state == 0;
     var out = old(i);
-    if (!whole) { out = vec4f(0.0); }
+    if (!known) { out = vec4f(0.0); }
     if (counts) { out = told(i, exploring); }
     let stale = !counts && age > params.stale;
     if (stale && (i == 8 || i == 10)) { out.x = 0.0; out.w += frame; }     // as if its hand was lost: it fades
@@ -199,16 +232,16 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     if (i == 2) { out = next; }
     if (i == 3) { out = act; }
     if (i == 4) {
-        let up = select(old(4).w + frame, 0.0, quiet || !whole);
+        let up = select(old(4).w + frame, 0.0, quiet || !known);
         out = select(vec4f(old(4).xyz, up), vec4f(f32(params.page), params.state_s, params.bright, up), counts);
     }
     if (i == 5) {
-        out = select(vec4f(0.0), old(5), whole);
+        out = select(vec4f(0.0), old(5), known);
         if (counts) { out = vec4f(select(out.xy, who.xy, begins), f32(params.hands), f32(params.sample)); }
     }
     if (i == 6) {
         // the threads follow a hand softly, and fall back when it is gone
-        var lean = select(vec2f(0.0), old(6).xy, whole);
+        var lean = select(vec2f(0.0), old(6).xy, known);
         let aim = select(vec2f(f32(params.a_on) * params.a_more.x, f32(params.b_on) * params.b_more.x), vec2f(0.0), stale);
         if (act.x == 1.0 && exploring) { lean += (aim - lean) * (1.0 - exp(-next.w / 0.12)); }
         if (begins) { lean = vec2f(0.0); }

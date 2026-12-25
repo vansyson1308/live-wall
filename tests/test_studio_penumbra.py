@@ -106,7 +106,7 @@ def test_the_schema_the_sender_and_the_project_name_the_same_fields():
     assert SCHEMA["required"] == list(SCHEMA["properties"]) == list(penumbra.FIELDS)
     project = (KIT / "project" / "project.ron").read_text(encoding="utf-8")
     used = set(re.findall(r'"packets:(\w+)"', project))
-    assert penumbra.FIELDS.keys() - used == {"reset", "fresh", "fresh_ms"}, "what only a person looks at"
+    assert penumbra.FIELDS.keys() - used == penumbra.UNREAD - {"check"}, "what only a person looks at"
     assert used <= penumbra.FIELDS.keys()
     params = re.findall(r"^// @param (\w+)", (KIT / "project" / "receiver.wgsl").read_text(encoding="utf-8"), re.M)
     bound = {name.split(".")[0] for name in re.findall(r'"([\w.]+)": "packets:', project)}
@@ -118,8 +118,23 @@ def test_the_packets_of_a_lesson_are_the_ones_in_the_fixtures(told):
     assert list(kept) == list(told)
     for name, p in told.items():
         assert wrong(p) == [] and p.keys() == kept[name].keys(), name
+        assert p["check"] == penumbra.check(p) and kept[name].pop("check") == penumbra.check(kept[name] | {"check": 0}), name
         # another computer rounds another way, by a step or two
-        assert all(abs(p[k] - kept[name][k]) <= (0 if isinstance(p[k], int) else 3 / 4096) for k in p), name
+        assert all(abs(p[k] - v) <= (0 if isinstance(penumbra.FIELDS[k][0], int) else 3 / 4096) for k, v in kept[name].items()), name
+
+
+def test_the_receiver_adds_up_the_same_fields_in_the_same_order():
+    code = (KIT / "project" / "receiver.wgsl").read_text(encoding="utf-8")
+    project = (KIT / "project" / "project.ron").read_text(encoding="utf-8")
+    comes = dict(re.findall(r'"([\w.]+)": "packets:(\w+)"', project))
+    total = code[code.index("fn total()"):code.index("return i32(n >> 8u)")]
+    order = []
+    for name, part in re.findall(r"params\.(\w+)(?:\.([xyzw]+))?", total):
+        size = re.search(rf"^// @param {name} (?:vec(\d))?", code, re.M)[1]
+        order += [comes[name]] if not size else [comes[f"{name}.{'xyzw'.index(k)}"] for k in part or "xyzw"[:int(size)]]
+    assert order == [k for k in penumbra.FIELDS if k not in penumbra.UNREAD]
+    unscaled = re.findall(r"params\.(\w+)", next(line for line in total.splitlines() if "whole(" in line))
+    assert unscaled == [k for k, span in penumbra.FIELDS.items() if span == penumbra.WHOLE and k != "check"]
 
 
 def test_a_bad_packet_does_not_fit_the_schema():
