@@ -46,7 +46,7 @@ a camera 4 m away sees the top 5 cm beside its place (median; 95 %: 14 cm).
 
 A velocity must agree with the motion it was measured in. The velocity that is shown is that of LiveKinematics, from the
 last pictures only. If the ball was measured 2 cm beside its place in a few of them (something in front of it, or the
-ring on it because the delay was set wrong), it is wrong by up to 1 m/s, and the part still looks like a flight. The
+ring on it because the delay was set wrong), it is wrong by up to 1.4 m/s, and the part still looks like a flight. The
 parabola of the whole part hardly moves: `v_mps`, simulated 0.04 m/s off at most, 0.11 with a wrong delay. It is only
 the check, and is not shown. AGREE was chosen with simulated throws and swings without such a fault: it refuses no throw
 at 60 pictures per second, no swing below 35 degrees and a tenth of those above 45. At 30 pictures per second it refuses
