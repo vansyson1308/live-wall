@@ -32,7 +32,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from livewall.studio import app, selftest, tours  # noqa: E402
-from livewall.studio.contract import CAMERA, NOTHING, Hand, Observation  # noqa: E402
+from livewall.studio.contract import CAMERA, Hand, Observation  # noqa: E402
 from livewall.studio.engine import EXPLORE, Look, Session  # noqa: E402
 from livewall.studio.hub import STALE  # noqa: E402
 from livewall.studio.pace import TIERS, Governor  # noqa: E402
@@ -204,8 +204,9 @@ def cycles(a) -> dict:
                     renderer.draw(s.frame())
             assert selftest._finite(s.scene.facts()), (key, i)
             s.switch(ORDER[(ORDER.index(key) + 1) % len(ORDER)])
-            s.advance(None, 1 / 60, 0.0)
-            assert s.last_controls == NOTHING or not s.last_controls.hands, "nothing of the scene before"
+            s.advance(None, 1 / 120, 0.0)                     # one step
+            c = s.last_controls                               # a hand that is still there is a new one, and does nothing by itself
+            assert not (c.pressed or c.released) and c.began == {h.id for h in c.hands}, key
             marks.append(state())
         warm = marks[min(3, len(marks) - 1)]
         out[key] = {"times": a.times, "MB after 4": warm["MB"], "MB at the end": marks[-1]["MB"], "most MB": max(m["MB"] for m in marks),
