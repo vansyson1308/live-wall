@@ -27,7 +27,7 @@ JOINTS = ("nose", "left_shoulder", "right_shoulder", "left_elbow", "right_elbow"
 @dataclass(frozen=True)
 class Hand:
     """One hand. id: the same as long as it is followed, never used again in a session."""
-    id: int
+    id: int                                       # what a source calls it; a scene gets a new one after every loss
     xy: tuple[float, float]                       # middle of the palm
     v: tuple[float, float] = (0.0, 0.0)           # canvas units per second
     tip: tuple[float, float] | None = None        # tip of the index finger
@@ -100,6 +100,7 @@ class Question:
     place: tuple[float, float] | None = None      # the right place, if the class has to point at one
     because: str = ""                             # one short sentence for the wall, computed from the same snapshot
     snapshot: dict = field(default_factory=dict)  # the numbers behind question, answer, arrows and variation
+    note: str = ""                                # for the operator: what the scene put in because the hands did not
 
 
 @dataclass(frozen=True)

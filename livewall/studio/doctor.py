@@ -20,9 +20,13 @@ def version(name: str) -> str | None:
         return None
 
 
+def whole(name: str) -> bool:
+    """Are the files of an installed package still there?"""
+    return all(f.locate().exists() for f in meta.files(name) or () if f.suffix in (".py", ".pyd", ".so", ".dll"))
+
+
 def checks() -> list[tuple[str, str, str, str]]:
     """(result, thing, what was found, what to do)"""
-    from livewall import app
     from livewall.studio import models
     out = []
 
@@ -32,29 +36,37 @@ def checks() -> list[tuple[str, str, str, str]]:
     add(GOOD if right else WARN, "Python", platform.python_version(), "" if right else "Bản đã thử là 3.11: py -3.11 "
                                                                                      "scripts\\setup_studio.py")
     there = [f"{n} {version(n)}" for n in OPENCV if version(n)]
-    why = app.gui_problem()
+    try:
+        from livewall.app import gui_problem
+        why = gui_problem()
+    except ImportError as e:                                  # numpy or cv2 is not there at all
+        why = str(e)
     if len(there) != 1:
         add(BAD, "OpenCV", ", ".join(there) or "chưa cài", "Phải có đúng một gói OpenCV: chạy lại scripts/setup_studio.py")
     else:
-        add(GOOD if why is None else WARN, "OpenCV", there[0] + ("" if why is None else ", không mở được cửa sổ"),
-            "" if why is None else "Chỉ chạy được --self-test --headless ở đây")
+        add(GOOD if why is None else BAD, "OpenCV", there[0] + ("" if why is None else ", không mở được cửa sổ"),
+            "" if why is None else "Ở đây chỉ chạy được --self-test --headless. Để có cửa sổ: chạy lại scripts/setup_studio.py")
     gl = [n for n in ("moderngl", "glfw") if not version(n)]
     add(GOOD if not gl else WARN, "Vẽ bằng card đồ họa", "có" if not gl else f"thiếu {', '.join(gl)}",
         "" if not gl else "Vẫn chạy bằng CPU, chậm và thô hơn. Chạy lại scripts/setup_studio.py để có đủ")
+    lack = [n for n in ("numpy", "scipy", "PyYAML") if not version(n)]
+    if lack:
+        add(BAD, "Thư viện tính toán", f"thiếu {', '.join(lack)}", "Chạy scripts/setup_studio.py")
     mp = version("mediapipe")
-    add(GOOD if mp == models.MEDIAPIPE else WARN, "MediaPipe (nhìn bàn tay)", mp or "chưa cài",
-        "" if mp == models.MEDIAPIPE else f"Cần đúng bản {models.MEDIAPIPE}: chạy lại scripts/setup_studio.py. Chuột và chuyển "
+    good = mp == models.MEDIAPIPE and whole("mediapipe")
+    add(GOOD if good else WARN, "MediaPipe (nhìn bàn tay)", (mp + ("" if good or mp != models.MEDIAPIPE else ", thiếu tệp"))
+        if mp else "chưa cài", "" if good else f"Cần đúng bản {models.MEDIAPIPE}: chạy lại scripts/setup_studio.py. Chuột và chuyển "
                                           "động mẫu không cần nó")
     for m in models.ALL.values():
         problem = models.problem(m)
         add(GOOD if problem is None else WARN, f"Model {m.what}", "đúng bản đã kiểm tra" if problem is None else problem,
-            "" if problem is None else "Khi có mạng: python -m livewall studio --prepare-models")
+            "" if problem is None else f"Khi có mạng: {models.command()}")
     try:
         from livewall import hardware
         found = hardware.displays()
         add(GOOD, "Màn hình", "; ".join(f"{i}: {w}×{h}" for i, (_, _, w, h) in enumerate(found)) or "không thấy",
             "" if len(found) > 1 else "Một màn hình là đủ để tập. Có máy chiếu thì đặt Windows ở chế độ Extend (Mở rộng)")
-    except ValueError:
+    except (ValueError, ImportError):
         add(WARN, "Màn hình", "không hỏi được hệ thống", "Chạy lệnh này trên chính laptop sẽ dùng")
     return out
 

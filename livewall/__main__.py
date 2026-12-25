@@ -230,10 +230,16 @@ def build_parser() -> argparse.ArgumentParser:
                     help="another question: where is a pendulum fastest, left, in the middle or right?")
     sub.add_parser("feasibility", help="reference implementations vs gate values -> reports/FEASIBILITY.md")
     sub.add_parser("protect", help="OWNER/QC ONLY: rewrite PROTECTED.sha256")
-    st = sub.add_parser("studio", help="seven lessons with light that follows a hand, a mouse or a written trace. No measurement; "
+    st = sub.add_parser("studio", help="lessons with light that follows a hand, a mouse or a written trace. No measurement; "
                                        "it opens a camera or takes the projector only when told to")
-    from livewall.studio.cli import add_arguments             # names and help only: no cv2, no camera
-    add_arguments(st)
+    parse = st.parse_known_args
+
+    def with_options(args=None, namespace=None):              # looked up when it is used: no other command loads the studio
+        from livewall.studio.cli import add_arguments
+        st.parse_known_args = parse
+        add_arguments(st)
+        return parse(args, namespace)
+    st.parse_known_args = with_options
     return ap
 
 

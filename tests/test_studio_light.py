@@ -1,0 +1,445 @@
+"""The light workshop of the studio: sums of light in what a display is really given, hands, and the lesson against both."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from livewall.studio import lesson, text
+from livewall.studio.contract import ASPECT, CAMERA, NOTHING, Controls, Hand, Observation
+from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
+from livewall.studio.hub import Hub
+from livewall.studio.inputs.script import Move, Script
+from livewall.studio.paint import Dots, Frame, Mesh, Text
+from livewall.studio.render_cpu import CPU
+from livewall.studio.scenes import light as li
+
+W, H = 640, 360
+
+
+def decode(display):
+    """sRGB of IEC 61966-2-1, 0..255 to linear 0..1, written down here and not taken from the scene."""
+    v = np.asarray(display, float) / 255
+    return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def picture(level, at=None, bloom=None):
+    """What a display would be given, RGB 0..255, of the light alone: no dust, no words."""
+    s = li.Light(1)
+    s.set_amount(0.0)
+    s.stage.level[:] = s.stage.want[:] = level
+    if at is not None:
+        s.stage.at[:] = at
+    f = Frame()
+    s.draw(f)
+    if bloom is not None:
+        f.bloom = bloom
+    r = CPU((W, H), scale=1.0)
+    r.draw(f)
+    return r.read()[:, :, ::-1]
+
+
+def pixel(img, at):
+    return img[int(at[1] * H), int(at[0] * H)].astype(float)
+
+
+VENN = li.GROUP + li.AROUND
+
+
+# ------------------------------------------------ the model, seen on the display
+def test_the_picture_of_all_lamps_is_the_sum_of_their_pictures(monkeypatch):
+    """In linear light, decoded from the display values, everywhere: also in the soft edges and the marks. Adding display
+    values, a film curve that is left in, or a bloom would all break it. Without the art in the air, that is not a sum."""
+    monkeypatch.setattr(li, "_air", lambda x, y, lamps: np.zeros((*x.shape, 3), np.float32))
+    for on in ((1, 1, 0), (1, 0, 1), (0, 1, 1), (1, 1, 1), (1, 0.5, 0.2)):
+        alone = [decode(picture(np.eye(3)[k] * on[k], VENN)) for k in range(3) if on[k]]
+        dark = decode(picture((0, 0, 0), VENN))
+        together = decode(picture(on, VENN))
+        total = sum(alone) - (len(alone) - 1) * dark
+        assert total.max() > 0.6 and np.abs(together - total).max() < 0.02, on
+
+
+@pytest.mark.parametrize("on, want", [((1, 1, 0), "vàng"), ((1, 0, 1), "hồng tím"), ((0, 1, 1), "xanh lơ"),
+                                      ((1, 1, 1), "trắng")])
+def test_colours_of_equal_lamps(on, want):
+    got = pixel(picture(on, VENN), li.GROUP)
+    lit = got[np.array(on) == 1]
+    assert np.ptp(lit) <= 1 and lit.min() > 190               # equal channels: yellow, magenta, cyan or a neutral grey
+    assert (got[np.array(on) == 0] < 12).all()
+    assert li.colour_name(li.lights(li.GROUP, li.Stage(VENN, on).lamps())) == want
+
+
+def test_a_clean_patch_and_the_wall_have_the_same_colour():
+    """The wall gives back a little less, of every channel alike; the patch is the sum itself: 0.82 of a full channel."""
+    on = (1.0, 0.5, 0.2)
+    here = li.lights(li.GROUP, li.Stage(VENN, on).lamps())
+    assert here == pytest.approx(on, abs=1e-6)
+    patch = decode(np.rint(255 * np.array(li.shown(here))))
+    assert patch == pytest.approx(0.82 * np.array(on), abs=0.004)
+    share = decode(pixel(picture(on, VENN), li.GROUP)) / patch
+    assert 0.65 < share.min() and np.ptp(share) < 0.03 and share.max() <= 1.01
+    f = Frame()                                               # and it is drawn where neither bloom nor film curve comes
+    li._patch(f, li.RED, (0.5, 0.5), 0.05, (1, 0, 0))
+    assert not f.art and tuple(f.over[0].rgba[0][:3]) == pytest.approx(li.shown((1, 0, 0)))
+
+
+def test_the_scene_asks_for_no_bloom_and_would_be_wrong_with_it():
+    f = Frame()
+    li.Light(1).draw(f)
+    assert f.bloom == 0
+    beside = VENN[li.RED] - (0.215, 0.0)                      # in the soft edge of the red disc
+    clean, glowing = (decode(pixel(picture((1, 1, 1), VENN, bloom=b), beside)) for b in (None, 0.6))
+    assert glowing[0] > clean[0] + 0.02
+
+
+def test_beams_and_dust_do_not_colour_a_disc():
+    """Green's beam runs over the red disc here: the disc stays pure. The dust is not in any number."""
+    at = [(1.30, 0.30), (1.42, 0.62), (0.3, 0.6)]
+    got = pixel(picture((1, 1, 0), at), at[0])
+    assert got[0] > 190 and got[1] < 14 and got[2] < 14
+    s = li.Light(1)
+    f = Frame()
+    s.draw(f)
+    dust = next(o for o in f.art if isinstance(o, Dots))
+    one = li.lights(dust.xy, s.stage.lamps())
+    pure = one[:, li.RED] > 0.9
+    assert pure.any() and dust.rgb[pure][:, 1:].max() < 0.01 * dust.rgb[pure][:, 0].max()  # red light, red dust
+
+
+def test_edge_marks_tell_the_lamps_apart_without_colour():
+    """The marks as grey pictures, unrolled around the disc: rays stand on it, beads float around it, and only the waves never
+    break."""
+    a, r = np.linspace(0, 2 * math.pi, 3600, endpoint=False), np.linspace(li.SOFT, li.FAR, 60)
+    grey = []
+    for k in range(3):
+        lamps = li.Stage([(0.9, 0.5)] * 3, np.eye(3)[k]).lamps()
+        x = np.stack([0.9 + r[:, None] * np.cos(a), 0.5 + r[:, None] * np.sin(a)], -1)
+        grey.append(li.lights(x, lamps)[..., k] > 0.25)
+        assert li.lights((0.9 + li.FAR + 0.001, 0.5), lamps).max() == 0
+    unbroken = [g.any(0).mean() for g in grey]
+    assert unbroken[li.BLUE] == 1 and max(unbroken[:2]) < 0.8
+    foot = [g[np.abs(r - li.SOFT - 0.005).argmin()].mean() for g in grey]
+    assert foot[li.RED] > 0.3 and foot[li.GREEN] < 0.05
+
+
+def test_names_of_mixtures():
+    names = {(1, 0.2, 0): "cam", (0.2, 0, 1): "tím", (1, 1, 0.5): "vàng nhạt", (0.5, 1, 1): "xanh lơ nhạt",
+             (0, 0, 0): "tối", (0.2, 0.2, 0.2): "trắng", (0.5, 0.5, 0): "vàng"}
+    assert {k: li.colour_name(k) for k in names} == names
+
+
+# ------------------------------------------------ hands
+def at(id, xy, pinch=False, pinned=False):
+    return Hand(id, xy, pinch=pinch, pinned=pinned)
+
+
+def hold(s, hands, seconds, first=None):
+    if first:
+        s.step(Controls(tuple(hands), **first))
+    for _ in range(round(seconds * 120)):
+        s.step(Controls(tuple(hands)))
+
+
+def test_a_hand_takes_the_nearest_lamp_and_a_pinch_puts_it_down():
+    s = li.Light(1)
+    hold(s, [at(1, (0.5, 0.5))], 0.6, {"began": frozenset({1})})
+    assert math.dist(s.stage.at[li.RED], (0.5, 0.5)) < 0.01 and s.stage.grips[1].lamp == li.RED
+    assert np.allclose(s.stage.at[1:], li.HOME[1:])
+    hold(s, [at(1, (0.5, 0.5), True)], 0.1, {"pressed": frozenset({1})})
+    hold(s, [at(1, (0.55, 0.5))], 0.4, {"released": frozenset({1})})
+    assert s.stage.down == [True, False, False] and s.stage.grips[1].lamp is None          # still near: no new lamp yet
+    hold(s, [at(1, (0.9, 0.5))], 0.6)
+    assert s.stage.grips[1].lamp == li.BLUE and math.dist(s.stage.at[li.BLUE], (0.9, 0.5)) < 0.01
+    assert math.dist(s.stage.at[li.RED], (0.5, 0.5)) < 0.01   # the same hand moves the second one, the first stays
+
+
+def test_everything_goes_without_a_pinch():
+    s = li.Light(1)
+    hold(s, [at(1, (0.36, 0.36))], 3.0, {"began": frozenset({1})})
+    assert s.stage.down == [False] * 3                        # it only rested where it came in
+    hold(s, [at(1, (0.6, 0.5))], 2.2)
+    assert s.stage.down[li.RED]
+    for place, k in (((0.95, 0.6), li.BLUE), ((1.3, 0.45), li.GREEN)):
+        hold(s, [at(1, place)], 2.4)
+        assert s.stage.down[k], li.NAMES[k]
+    hold(s, [at(1, (0.9, 0.95))], 0.3)
+    hold(s, [at(1, (0.6, 0.5))], 1.3)                         # rest on a lamp that was put down: it comes along again
+    assert s.stage.grips[1].lamp == li.RED and not s.stage.down[li.RED]
+
+
+def test_a_hand_that_trembles_can_rest():
+    """Through the hub like a camera: 30 answers a second, each 3 mm beside the truth on a picture of 1 m."""
+    s, hub, rng = li.Light(1), Hub(), np.random.default_rng(0)
+    for n in range(360):
+        if n % 4 == 0:
+            x, y = np.array((0.9, 0.95) if n < 60 else (0.6, 0.5)) + rng.normal(0, 0.003, 2)
+            hub.take(Observation(n + 1, n / 120, n / 120, CAMERA, (Hand(1, (x, y)),)))
+        s.step(hub.step(n / 120, 1 / 120))
+    assert s.stage.down == [False, False, True] and math.dist(s.stage.at[li.BLUE], (0.6, 0.5)) < 0.02
+
+
+def test_drag_and_drop_works_too():
+    s = li.Light(1)
+    s.stage.down = [True] * 3
+    s.quiet = 0.0
+    hold(s, [at(1, (0.40, 0.40))], 0.1, {"began": frozenset({1})})
+    assert s.stage.grips[1].lamp is None
+    hold(s, [at(1, (0.40, 0.40), True)], 0.1, {"pressed": frozenset({1})})
+    hold(s, [at(1, (0.80, 0.50), True)], 0.6)
+    s.step(Controls((at(1, (0.80, 0.50)),), released=frozenset({1})))
+    assert s.stage.down[li.RED] and math.dist(s.stage.at[li.RED], (0.8, 0.5)) < 0.01
+
+
+def test_a_lost_hand_puts_nothing_down_and_pulls_no_more():
+    s = li.Light(1)
+    hold(s, [at(1, (0.5, 0.5))], 0.05, {"began": frozenset({1})})
+    s.step(Controls((at(1, (1.2, 0.5)),)))                    # it pulls hard, and is gone
+    s.step(Controls(lost=frozenset({1})))
+    here = s.stage.at[li.RED].copy()
+    assert s.stage.down == [False] * 3 and not s.stage.grips
+    for _ in range(120):
+        s.step(NOTHING)
+    assert math.dist(here, s.stage.at[li.RED]) < 0.10 and np.abs(s.stage.v).max() < 1e-6
+    s.step(Controls((at(1, (1.4, 0.4)),), began=frozenset({1})))                           # the same id somewhere else
+    assert s.stage.grips[1].lamp == li.GREEN                  # it begins anew with what is near
+
+
+def test_a_pinned_hand_keeps_the_lamp_and_the_hand_goes_on():
+    s = li.Light(1)
+    pin = at(1_000_001, (0.6, 0.5), pinned=True)
+    hold(s, [at(1, (0.6, 0.5))], 0.5, {"began": frozenset({1})})
+    s.step(Controls((at(1, (0.6, 0.5)), pin), began=frozenset({pin.id})))
+    hold(s, [at(1, (1.3, 0.5)), pin], 0.8)
+    assert s.stage.grips[pin.id].lamp == li.RED and s.stage.grips[1].lamp == li.GREEN
+    assert math.dist(s.stage.at[li.RED], (0.6, 0.5)) < 0.01 and math.dist(s.stage.at[li.GREEN], (1.3, 0.5)) < 0.01
+
+
+def test_two_hands_at_one_place_a_dark_lamp_and_a_stall():
+    s = Session("light", 1)
+    script = Script([Move(0.1, 20.0, ((0.9, 0.5),)), Move(0.1, 20.0, ((0.9, 0.5),))], [(0.5, "act:a"), (0.6, "act:a"),
+                                                                                       (0.7, "act:a")], 30.0)
+    for elapsed in (0.2, 5.0, 0.1, 5.0, *[1 / 60] * 90):
+        s.advance(script, elapsed, 0.0)
+    stage = s.scene.stage
+    assert stage.want.tolist() == [0, 1, 1] and np.isfinite(stage.at).all()
+    held = [g.lamp for g in stage.grips.values() if g.lamp is not None]
+    assert len(held) == len(set(held)) and li.RED not in held
+    assert stage.level[li.RED] == 0 and pixel(picture(stage.level, stage.at), (0.9, 0.5))[0] < 12
+
+
+# ------------------------------------------------ time
+def explore(script, seconds, fps=60, look=Look()):
+    s = Session("light", 1, look)
+    while s.time < seconds - 1e-9:
+        s.advance(script, 1 / fps, 0.0)
+    return s
+
+
+def test_same_lamps_at_30_and_144_pictures_a_second():
+    trace = lambda: Script([Move(0.3, 1.9, ((0.4, 0.4), (0.9, 0.5), (0.7, 0.6)), ((1.5, 1.6),))], [], 30.0)
+    slow, fast = (explore(trace(), 2.0, fps) for fps in (30, 144))
+    while fast.time < slow.time - 1e-9:
+        fast.scene.step(fast.last_controls.still())
+        fast.time += 1 / 120
+    assert np.abs(slow.scene.stage.at - fast.scene.stage.at).max() < 1e-9
+    assert np.abs(slow.scene.dust - fast.scene.dust).max() < 1e-6
+
+
+def test_the_first_pictures_after_a_hand_came_in():
+    alone = explore(Script([], [], 30.0), 1.0 + 2 / 60).scene
+    touched = explore(Script([Move(1.0, 3.0, ((0.9, 0.9),))], [], 30.0), 1.0 + 2 / 60).scene
+    assert np.array_equal(alone.stage.at, li.HOME)
+    assert touched.stage.at[li.BLUE][1] > li.HOME[li.BLUE][1] + 0.004
+    assert np.array_equal(touched.stage.at[:2], li.HOME[:2])
+
+
+# ------------------------------------------------ the lesson
+def test_the_question_is_about_the_lamps_of_the_class():
+    s = li.Light(1)
+    s.stage.at[:2] = (0.40, 0.50), (1.10, 0.52)
+    q = s.ask()
+    assert q.text == "Ánh sáng đỏ chồng lên ánh sáng xanh lá sẽ thành màu gì?"
+    assert q.snapshot["real"] and np.allclose(q.snapshot["places"], [(0.40, 0.50), (1.10, 0.52)])
+    assert q.options[q.right].text.lower() == q.snapshot["name"] == "vàng" and q.snapshot["sum"] == pytest.approx([1, 1, 0])
+    f = Frame()
+    s.draw(f)
+    assert np.allclose(f.art[0].values["lamps"][:2, :2], q.snapshot["places"], atol=1e-6)  # the picture shows these places
+    assert f.art[0].values["lamps"][2, 2] == 0
+
+
+@pytest.mark.parametrize("a, b", [((0.05, 0.05), (1.75, 0.99)), ((0.9, 0.5), (0.9, 0.5)), ((1.7, 0.5), (1.65, 0.5)),
+                                  ((0.9, 0.1), (0.9, 0.9))])
+def test_a_fitting_pair_is_built_from_what_was_there(a, b):
+    s = li.Light(1)
+    s.stage.at[:2] = a, b
+    q = s.ask()
+    (x, y), (u, v) = q.snapshot["places"]
+    assert not q.snapshot["real"] and math.dist((x, y), (u, v)) > 2 * li.FAR
+    for px, py in q.snapshot["places"]:
+        assert li.FAR <= px <= ASPECT - li.FAR and 0.17 < py - li.FAR and py + li.FAR < 0.845
+    if a[0] != b[0]:
+        assert (a[0] < b[0]) == (x < u)
+
+
+def test_the_class_is_asked_about_a_pair_it_has_not_seen():
+    s = li.Light(1)
+    s.stage.at[:] = (0.6, 0.5), (0.75, 0.5), (1.5, 0.7)
+    for _ in range(80):
+        s.step(NOTHING)
+    names = []
+    for _ in range(4):
+        q = s.ask()
+        names.append((q.snapshot["pair"], q.options[q.right].text))
+        s.resume()
+    assert names == [((0, 2), "Hồng tím"), ((1, 2), "Xanh lơ"), ((0, 1), "Vàng"), ((0, 1), "Vàng")]
+
+
+def look_at(s, page, seconds=2.5):
+    words = s.explain(page)
+    for _ in range(round(seconds * 120)):
+        s.explain_step(NOTHING)
+    return words, li.lights(li.GROUP, s.lesson["stage"].lamps())
+
+
+@pytest.mark.parametrize("pair, names", [((0, 1), ("vàng", "xanh lơ")), ((0, 2), ("hồng tím", "xanh lơ")),
+                                         ((1, 2), ("xanh lơ", "hồng tím"))])
+def test_every_page_changes_one_lamp_and_says_what_comes_out(pair, names):
+    """The words are checked against the display, not against the model."""
+    s = li.Light(1)
+    s.met = {p: 1.0 for p in li.PAIRS if li.PAIRS.index(p) < li.PAIRS.index(pair)}
+    q = s.ask()
+    assert q.snapshot["pair"] == pair
+    rgb = {"vàng": (1, 1, 0), "hồng tím": (1, 0, 1), "xanh lơ": (0, 1, 1), "trắng": (1, 1, 1)}
+    before = None
+    for page, name in ((0, names[0]), (1, "trắng"), (2, names[1])):
+        words, here = look_at(s, page)
+        assert words.rstrip(".").split(". ")[0 if page == 0 else -1].endswith(name), words
+        assert here == pytest.approx(rgb[name], abs=1e-6)
+        stage = s.lesson["stage"]
+        if before is not None:
+            level, places = before
+            assert np.count_nonzero(stage.level != level) == 1 and np.abs(stage.at - places).max() < 1e-3
+        before = stage.level.copy(), stage.at.copy()
+        got = pixel(picture(stage.level, stage.at), li.GROUP)
+        assert ((got > 150) == np.array(rgb[name], bool)).all()
+    if pair == (0, 1):
+        assert q.snapshot["sum"] == pytest.approx([1, 1, 0])
+
+
+def test_paint_gets_darker_where_light_gets_brighter():
+    s = li.Light(1)
+    s.ask()
+    for page in range(4):
+        look_at(s, page, 1.5)
+    f = Frame()
+    s.draw(f)
+    card, on = f.art[0].maps["card"], f.art[0].values["card_on"]
+    assert on == 1
+    luminance = lambda rgb: float(np.asarray(rgb, float)[..., :3] @ (0.2126, 0.7152, 0.0722))
+    one, both, two = (card[128 - 12:128 + 12, x - 8:x + 8].mean((0, 1)) for x in (56, 128, 200))
+    assert luminance(both) < 0.5 * min(luminance(one), luminance(two))
+    lamps = s.lesson["stage"].lamps()
+    left, right = lamps[0, :2], lamps[1, :2]
+    solo, shared = li.lights(left - (0.10, 0), lamps), li.lights((left + right) / 2, lamps)
+    assert luminance(shared) > luminance(solo)
+
+
+def test_the_class_makes_white_and_the_scene_goes_on_from_there():
+    s = li.Light(1)
+    s.ask()
+    s.explain(4)
+    for _ in range(240):
+        s.explain_step(NOTHING)
+    stage = s.lesson["stage"]
+    assert li.lights(li.GROUP, stage.lamps()).max() < 0.05    # nothing is given away: the ring is dark
+    n = 0
+    for k in (li.RED, li.GREEN, li.BLUE):
+        n += 1
+        start = tuple(stage.at[k])
+        s.explain_step(Controls((at(n, start),), began=frozenset({n})))
+        for _ in range(90):
+            s.explain_step(Controls((at(n, tuple(li.GROUP)),)))
+        s.explain_step(Controls((at(n, tuple(li.GROUP), True),), pressed=frozenset({n})))
+        s.explain_step(Controls(lost=frozenset({n})))
+    here = li.lights(li.GROUP, stage.lamps())
+    assert here == pytest.approx([1, 1, 1]) and li.colour_name(here) == "trắng"
+    places = stage.at.copy()
+    s.resume()
+    s.step(NOTHING)
+    assert np.abs(s.stage.at - places).max() < 1e-3 and s.lesson is None                   # no jump
+
+
+def test_the_column_shows_the_light_in_the_ring():
+    """The big patch under the line is the display colour of the sum, and the three percentages are its parts."""
+    s = li.Light(1)
+    s.ask()
+    s.explain(0)
+    for _ in range(45):                                       # on the way: the discs overlap a little
+        s.explain_step(NOTHING)
+    here = li.lights(li.GROUP, s.lesson["stage"].lamps())
+    f = Frame()
+    s.draw_page(f, 0, 0.4)
+    sums = [o for o in f.over if isinstance(o, Mesh) and np.ptp(o.xy[:, 0]) == pytest.approx(0.12, abs=1e-3)]
+    want = 0.82 * here
+    assert decode(255 * sums[0].rgba[0][:3]) == pytest.approx(want, abs=1e-6)
+    percents = [o.text for o in f.over if isinstance(o, Text) and o.text.endswith("%")]
+    assert percents[0] == f"{100 * here[0]:.0f}%"
+
+
+def test_calm_and_few_change_no_number():
+    snaps = []
+    for look in (Look(), Look(amount=0.17, calm=True)):
+        s = Session("light", 1, look)
+        script = s.scene.rehearsal()
+        while s.state != PREDICT:
+            s.advance(script, 1 / 60, 0.0)
+        snaps.append(s.question.snapshot)
+        f = s.frame()
+        assert len(f.art[1].xy) <= round(220 * look.amount)
+    assert snaps[0] == snaps[1]
+
+
+def test_the_trace_goes_through_the_whole_lesson():
+    s, seen = Session("light", 1), []
+    script = s.scene.rehearsal()
+    assert 15 <= script.length <= 20
+    while not script.over(s.time):
+        s.advance(script, 1 / 30, 0.0)
+        if (s.state, s.page) not in seen:
+            if s.state == PREDICT:
+                assert (li.RED, li.BLUE) in s.scene.met and (li.RED, li.GREEN) == s.question.snapshot["pair"]
+            seen.append((s.state, s.page))
+    assert seen == [(EXPLORE, 0), (PREDICT, 0), (EXPLAIN, 0), (EXPLAIN, 1)]
+    assert li.lights(li.GROUP, s.scene.lesson["stage"].lamps()) == pytest.approx([1, 1, 1])
+
+
+# ------------------------------------------------ words
+def test_every_word_can_be_written_and_has_room():
+    words, shown = [], []
+    for skip in range(3):
+        s = li.Light(1)
+        s.met = {p: 1.0 for p in li.PAIRS[:skip]}
+        words += [s.title, s.invite, *(a.label for a in s.actions), *(s.act(k) for k in "adfaaaddddffffn")]
+        f = Frame()
+        s.draw(f)
+        q = s.ask()
+        words += [q.text, q.because, *(o.text for o in q.options)]
+        s.draw_question(f)
+        for page in range(s.pages):
+            words += [look_at(s, page, 1.0)[0], s.act("a")]
+            s.draw_page(f, page, 2.0)
+        shown += [o for o in f.over if isinstance(o, Text)]
+        boxes = lesson.plates(q)
+        assert all(b[0] - a[0] - a[2] > 0.02 for a, b in zip(boxes, boxes[1:])) and boxes[0][0] > 0.04
+        assert len({o.text for o in q.options}) == 3
+    words += [li.colour_name(np.array(c) / 5) for c in np.ndindex(6, 6, 6)]
+    assert not {c for t in (*words, *(o.text for o in shown)) if t for c in text.missing(t)}
+    assert min(o.cap for o in shown) >= 0.026
+    for o in shown:
+        wide = text.width(o.text, o.cap)
+        x = o.at[0] - {"start": 0, "middle": wide / 2, "end": wide}[o.align]
+        assert 0.04 < x and x + wide < ASPECT - 0.04 and o.at[1] < 0.96, o.text
+    longest = max((li.colour_name(np.array(c) / 5) for c in np.ndindex(6, 6, 6)), key=lambda t: text.width(t, 1.0))
+    assert 1.27 + 0.088 + text.width(longest, 0.030) < 1.71, longest                       # inside the plate of the column
+    assert all(map(math.isfinite, np.ravel(s.facts()["lamps"])))

@@ -1,0 +1,196 @@
+# LiveWall Studio: đưa tay lên, ánh sáng đi theo
+
+Bài học khoa học chơi bằng tay trên một bức tường chiếu. Không cần bóng, không cần hiệu chuẩn phòng, không cần mạng khi chạy. **Đây là phần riêng, không phải phép đo:** Studio không đọc và không ghi hiệu chuẩn, nhật ký hay kết quả nào của các buổi đo.
+
+**Đã thử tới đâu:** chuột, chuyển động mẫu, hai màn hình ảo, và phần nhận dạng bàn tay thật trên ảnh tĩnh, tất cả trên Linux. **Chưa thử:** Windows, webcam thật, máy chiếu thật, lớp học thật. Chi tiết ở mục 8.
+
+## 1. Bắt đầu trong 5 phút, chỉ với laptop
+
+Cần: Windows 64 bit, [Python 3.11 bản 64 bit](https://www.python.org/downloads/), thư mục dự án này. Lần cài đầu cần mạng (tải khoảng 140 MB).
+
+**Cách dễ nhất:** bấm đúp `Studio.cmd` trong thư mục dự án. Lần đầu nó hỏi rồi cài; những lần sau nó mở ngay. Chọn `1` để chơi bằng chuột.
+
+**Hoặc trong PowerShell**, tại thư mục dự án:
+```powershell
+py -3.11 scripts\setup_studio.py
+$py = ".\.venv-studio\Scripts\python.exe"
+& $py -m livewall studio --scene field --input mouse
+```
+Di chuột: đó là bàn tay. Giữ nút trái: chụm tay. Nút phải: ghim tay lại một chỗ, để chuột làm tay thứ hai. Bấm **E** để đặt câu hỏi cho lớp.
+
+Xem máy tự chơi mẫu (góc hình ghi rõ "Chuyển động mẫu"):
+```powershell
+& $py -m livewall studio --scene all --input script --tour
+```
+
+**Đang giữ một bản LiveWall để đo?** Đừng cập nhật thư mục đó. Đặt Studio ở một thư mục khác, ví dụ tải tệp ZIP từ GitHub và giải nén ở chỗ mới, hoặc:
+```powershell
+git clone https://github.com/vansyson1308/live-wall.git live-wall-studio
+```
+Studio dùng môi trường riêng `.venv-studio`, không đụng tới `.venv-desktop`.
+
+## 2. Chơi bằng bàn tay thật
+
+Bấm đúp `Studio.cmd`, chọn `3`: lần đầu nó hỏi rồi tải model (14 MB; từ đó về sau không cần mạng).
+
+**Hoặc trong PowerShell**, ở thư mục dự án. Mỗi lần mở cửa sổ mới, gõ dòng `$py` trước. Tải model một lần:
+```powershell
+$py = ".\.venv-studio\Scripts\python.exe"
+& $py -m livewall studio --prepare-models
+```
+Rồi:
+```powershell
+& $py -m livewall studio --scene field --input hands --webcam 0
+```
+1. Webcam nhìn **về phía người chơi**, không nhìn vào tường.
+2. Trong khoảng 20 giây đầu, vươn tay thoải mái ra bốn phía. Đứng, ngồi hay chỉ dùng một tay đều được. **E**: xong. **S**: bỏ qua. **R**: làm lại.
+3. Đưa tay sang phải. Vòng sáng phải đi sang phải. Nếu đi ngược thì bấm **M** một lần.
+
+Hình của webcam chỉ hiện nhỏ trên laptop để căn chỗ đứng. Nó không lên tường, không được lưu, không được gửi đi đâu.
+
+## 3. Thêm máy chiếu
+
+1. **Đóng mọi lệnh đo của LiveWall trước.** Cắm máy chiếu, bấm Windows + P, chọn **Extend (Mở rộng)**.
+2. Chạy `& $py -m livewall studio --doctor` để xem số của màn hình.
+3. Thêm `--display 1` vào lệnh ở trên (hoặc bấm đúp `Studio.cmd` rồi chọn màn hình):
+```powershell
+$py = ".\.venv-studio\Scripts\python.exe"
+& $py -m livewall studio --scene field --input hands --webcam 0 --display 1
+```
+4. Đọc câu hỏi trong cửa sổ lệnh. Đúng là máy chiếu thì gõ `c` rồi Enter.
+
+Tường chỉ có hình và câu ngắn. Nút bấm, trạng thái camera và cảnh báo ở trên laptop. **B** tắt sáng tường ngay lập tức và giữ tắt cho tới khi bấm lại, kể cả khi đổi cảnh.
+
+### Hai cách đặt camera: đừng nhầm
+```
+STUDIO (chơi)                                 BUỔI ĐO (R4)
+Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
+
+=========== tường chiếu ===========           =========== tường chiếu ===========
+                                                  +                        +
+        [webcam trên giá thấp,                          bốn dấu băng dính
+         sát tường, dưới hình,                    +                        +
+         nhìn ra người chơi]
+                 |                                             ^
+                 v                                             |
+           NGƯỜI CHƠI                                    [webcam trên chân,
+     khoảng 2 m từ webcam,                           phía sau, nhìn vào tường]
+     mặt quay về tường
+                                                        người và quả bóng
+  máy chiếu treo cao hoặc đặt lệch                      ở trước mặt tường
+  một bên, để người chơi không
+  đứng trong luồng sáng
+     [laptop và giáo viên: một bên]              cần hiệu chuẩn, không được xê dịch
+```
+- Không để dây cáp cắt ngang chỗ người chơi bước. Không để ai nhìn thẳng vào ống kính máy chiếu.
+- Laptop đặt trước mặt, dùng webcam có sẵn: vẫn chơi được khi ngồi.
+- **Đang dùng một webcam để đo thì đừng dời nó.** Dùng webcam thứ hai (`--webcam 1`), hoặc chơi bằng chuột. Webcam hay máy chiếu đã bị dời thì phải hiệu chuẩn lại từ đầu trước khi đo tiếp (`docs/BUOI_DO.md`, bước 2).
+- Camera nhìn vào tường để chơi Studio: **không hỗ trợ**. Ánh sáng do chính chương trình chiếu lên có thể bị nhận nhầm là tay, và việc này chưa được chứng minh là tránh được.
+
+## 4. Một lượt chơi với lớp
+
+| Bước | Trên tường | Giáo viên |
+|---|---|---|
+| Khám phá | Hình đáp lại bàn tay, một câu mời ngắn | Để học sinh chơi 1 phút |
+| Dự đoán | Hình đứng yên, một câu hỏi, các lựa chọn có hình tam giác, tròn, vuông | Bấm **E**. Học sinh giơ tay vào lựa chọn, hoặc giáo viên chọn hộ trên laptop |
+| Giải thích | Quy luật vẽ ngay trên khoảnh khắc vừa đóng băng, rồi đổi **đúng một** điều | Bấm **E** để sang từng bước, hỏi "vì sao?" trước khi bấm |
+
+Mỗi cảnh có một thẻ một trang cho giáo viên:
+
+| Phím | Cảnh | Thẻ | Bằng tay | Phím riêng của cảnh |
+|---|---|---|---|---|
+| 1 | Vũ điệu lực hút | [docs/studio/field.md](studio/field.md) | một hoặc hai bàn tay | V: đổi nguồn mạnh gấp đôi |
+| 2 | Mặt hồ biết hát | [docs/studio/waves.md](studio/waves.md) | đầu ngón trỏ, một hoặc hai tay | N: đặt tường, mở khe, bỏ. D: dời tường. V: nguồn 2 lệch nửa nhịp |
+| 3 | Xưởng pha ánh sáng | [docs/studio/light.md](studio/light.md) | một hoặc hai bàn tay | A, D, F: độ sáng đèn đỏ, xanh lá, xanh dương. N: hiện tên màu |
+
+**Phím dùng cho mọi cảnh** (mỗi phím đều có nút trên laptop, dùng khi bộ gõ tiếng Việt chặn phím):
+
+| Phím | Việc |
+|---|---|
+| số | đổi cảnh |
+| E | đặt câu hỏi, giải thích, bước tiếp, về Khám phá |
+| S | bỏ qua phần đoán |
+| Space | tạm dừng, chạy tiếp |
+| R | làm lại cảnh này |
+| **B** | **tắt sáng tường ngay, bấm lại để mở** |
+| P, C | ghim tay; chụm tay (chỉ khi dùng chuột) |
+| M, K | đổi gương trái phải của camera; chỉnh lại tầm tay |
+| O, U | thử lại camera; chuyển sang chuột |
+| W | mở lại cửa sổ tường sau khi cáp bị rút |
+| L, -, + | chuyển động nhẹ (chậm và êm hơn, bài học không đổi); tối hơn; sáng hơn |
+| T | đang xem chuyển động mẫu: tự chơi bằng chuột |
+| H | trợ giúp (chỉ trên laptop) |
+| Q, Esc | thoát, trả lại camera và máy chiếu |
+
+## 5. Khi có trục trặc
+
+| Thấy gì | Làm gì |
+|---|---|
+| Hình hiện nhầm màn hình | **B**, rồi **Q**. Chạy `--doctor`, xem lại số màn hình, chạy lại với số đúng. Studio không bao giờ phủ kín màn hình chính |
+| Tường đen | Bấm **B** một lần: có thể đang tắt sáng. Nút trên laptop ghi "ĐANG TẮT" nếu đúng là vậy. Không phải thì xem dây HDMI, nguồn và nút Blank của máy chiếu |
+| Cửa sổ tường biến mất | Cáp bị rút. Hình **không** tự nhảy sang laptop. Cắm lại, đợi vài giây, bấm **W** |
+| Tay sang phải, vòng sáng sang trái | **M** một lần |
+| "Một lệnh LiveWall khác đang giữ máy chiếu" | Đóng cửa sổ lệnh đó. Nếu nó đã tắt hẳn thì khóa tự hết, chỉ cần chạy lại. Không cần xóa tệp nào |
+| Giật, dưới 30 hình/giây | Chương trình tự giảm số hạt sáng, bài học không đổi. Cắm sạc, đóng chương trình khác. Vẫn giật: thêm `--quality 4` (mức nhẹ nhất, giữ cố định). Laptop có hai card: Settings, System, Display, Graphics, thêm `python.exe` của `.venv-studio`, chọn High performance |
+| "Model bàn tay: chưa tải" | Có mạng, chạy `--prepare-models` một lần. Trong lúc chờ: chơi bằng chuột |
+| Không thấy tay | Thêm đèn chiếu vào người, đứng gần hơn, tránh cửa sổ sáng sau lưng. Ống tay cùng màu với nền thì xắn lên |
+| "Không mở được camera", "Camera không trả lời" | Đóng Zoom, Teams, Camera, rút dây cắm lại. Rồi **O** để thử lại, hoặc **U** để chơi tiếp bằng chuột (sau đó **O** để về lại camera) |
+| "Máy chỉ kịp nhìn … lần mỗi giây" | Máy quá chậm cho bàn tay: cắm sạc, đóng bớt chương trình, hoặc **U** để dùng chuột |
+| Tay với không tới mép tường, hoặc đổi người chơi | **K** để chỉnh lại tầm tay trong 20 giây |
+| Chương trình đứng hình, tường vẫn sáng | Dùng nút Blank hoặc AV mute của máy chiếu, rồi đóng cửa sổ lệnh. Một chương trình đã treo không thể tự tắt sáng tường |
+| Không cài được, hoặc đang cài thì mất mạng | Đọc dòng cuối trong cửa sổ lệnh, rồi bấm đúp `Studio.cmd` lần nữa: nó cài tiếp. Vẫn không được: làm lại từ đầu: xóa thư mục `.venv-studio` rồi chạy lại `setup_studio.py` |
+
+Không phải đổi chính sách bảo mật của PowerShell, không phải sửa tệp cấu hình nào.
+
+## 6. Quay lại buổi đo (R4)
+
+1. **Q** để thoát. Nếu đang dùng máy chiếu, cửa sổ lệnh phải ghi "Đã trả lại màn hình tường".
+2. Mở PowerShell **ở thư mục cũ** của buổi đo, dùng `.venv-desktop` như trước. Studio chưa đổi gì ở đó.
+3. Webcam hoặc máy chiếu có bị dời, dù chỉ một chút? Có: hiệu chuẩn lại và kiểm tra lại từ bước 2 của `docs/BUOI_DO.md`. Không: chạy `dot-check` một lần cho chắc.
+4. Muốn gỡ Studio: xóa thư mục `.venv-studio`, và `%LOCALAPPDATA%\livewall\studio` (hai model). Các lệnh đo không cần chúng.
+
+Bản trước khi có Studio, đã qua đủ các kiểm tra của vòng 4, là `0ce45fb3`. Lấy nó ra một thư mục riêng, không đụng thư mục đang dùng:
+```powershell
+git clone https://github.com/vansyson1308/live-wall.git live-wall-r4
+git -C live-wall-r4 checkout 0ce45fb3
+```
+
+## 7. Máy không có mạng
+
+Trên một máy có mạng, **cùng Windows 64 bit và Python 3.11**:
+```powershell
+py -3.11 scripts\setup_studio.py --pack studio-offline
+```
+Chép cả thư mục dự án và thư mục `studio-offline` (khoảng 190 MB) sang máy kia, rồi ở đó:
+```powershell
+py -3.11 scripts\setup_studio.py --from studio-offline
+```
+Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác một byte là bị từ chối.
+
+## 8. Đã kiểm chứng tới đâu
+
+| Phần | Mức | Bằng chứng |
+|---|---|---|
+| Chuột, bài học, câu trả lời | đã chạy trên Linux | `python -m livewall studio --self-test --headless`, `tests/test_studio_*.py` |
+| Hai màn hình, tắt sáng, rút cáp | đã chạy trên Linux với hai màn hình **ảo** | rút màn hình thứ hai: cửa sổ tường đóng, không nhảy sang laptop, bấm W để mở lại |
+| Nhận dạng bàn tay và dáng người | model thật, trên **ảnh tĩnh** có giấy phép | hai tay ở 0,96 và 0,94; 6 trên 13 khớp của một ảnh chân dung nửa người, các khớp ngoài hình được báo là thiếu; `tools/check_landmarks.py` lặp lại phép thử với ảnh của anh |
+| Camera tới hình | model thật, camera **giả** 30 hình/giây, máy ảo không có card đồ họa | xem "Tốc độ" bên dưới |
+| Webcam thật, Windows, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
+
+**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt**: khoảng 30 hình/giây khi chơi bằng chuột, 9 hình/giây và 297 ms khi chạy cả nhận dạng bàn tay. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
+
+**Đo độ trễ thật từ tay tới ánh sáng** (tùy chọn): không phần mềm nào tự biết được số này.
+1. Điện thoại quay 240 hình/giây, đặt sao cho **bàn tay thật và vòng sáng trên tường cùng ở trong hình**.
+2. Giữ tay yên 2 giây, rồi giật nhanh sang ngang. Làm 10 lần.
+3. Mở phim, xem từng hình. Mốc 1: hình đầu tiên tay rời chỗ đứng yên. Mốc 2: hình đầu tiên vòng sáng rời chỗ đứng yên.
+4. Độ trễ = số hình giữa hai mốc chia 240. Ghi trung vị, nhỏ nhất, lớn nhất của 10 lần. Mỗi lần có sai số khoảng ± 8 ms do phim, thêm tới 17 ms do máy chiếu 60 Hz.
+
+Số này không liên quan tới độ trễ đo bằng đèn LED của buổi đo, và không thay cho nó. Có người khác trong phim thì xóa phim sau khi đếm xong.
+
+## 9. Phần mềm bên trong và quyền riêng tư
+
+- **MediaPipe 0.10.32** (Google, Apache 2.0) nhận dạng bàn tay ngay trên máy. Bản được khóa ở 0.10.32 vì trong tệp cài đặt của các bản mới hơn (từ 0.10.33 trên Windows) có mã gửi thống kê sử dụng. Khi chạy bản này trên Linux với lời gọi hệ thống được theo dõi, không có kết nối mạng nào.
+- **Model** (Google, Apache 2.0, tải từ `storage.googleapis.com/mediapipe-models`): `hand_landmarker.task` 7,8 MB, SHA-256 `fbc2a300…3607cde1`; `pose_landmarker_lite.task` 5,8 MB, SHA-256 `59929e1d…690d574a`. Mã đầy đủ nằm trong `livewall/studio/models.py`. Chúng không nằm trong kho mã. Theo tài liệu của Google, chúng dành cho giải trí và nghiên cứu, **không dùng để giám sát hay nhận ra ai là ai**, và model dáng người chỉ dành cho một người trong hình.
+- Studio không ghi hình, không lưu hình, không nhận diện khuôn mặt, không có tài khoản hay hồ sơ người chơi.
+- OpenCV, NumPy, SciPy, ModernGL, GLFW: xem `scripts/studio.lock`. Phông chữ Be Vietnam Pro (OFL 1.1).
+- Studio chưa được nghiên cứu xem có giúp học tốt hơn hay không. Đừng giới thiệu nó như vậy.
