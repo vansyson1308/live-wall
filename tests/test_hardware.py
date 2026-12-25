@@ -2053,12 +2053,14 @@ def test_a_mistake_in_the_command_leaves_no_empty_visit(visit, room_file, capsys
     assert "outside the camera's picture" in capsys.readouterr().err
     with pytest.MonkeyPatch.context() as m:
         m.setattr(Room, "isOpened", lambda self: False)
-        for args in (["calibrate", *px], ["app", "--g2g", "--led-roi", "1,1,9,9"], ["scale-check", "--calib", room]):
+        for args in (["calibrate", *px], ["app", "--g2g", "--led-roi", "1,1,9,9"], ["scale-check", "--calib", room],
+                     ["dot-check", "--calib", room]):
             assert _run(*args, "--run", "new") == 2 and "cannot open webcam" in capsys.readouterr().err, args
     with pytest.MonkeyPatch.context() as m:
         m.setattr(app, "gui_problem", lambda *a, **k: "no windows here")
         for args in (["calibrate", *px], ["app", "--g2g"], ["g2g", "--video", str(taken)],
-                     ["scale-check", "--calib", room, "--image", str(visit.root / "wall.png")]):
+                     ["scale-check", "--calib", room, "--image", str(visit.root / "wall.png")],
+                     ["dot-check", "--calib", room]):
             assert _run(*args, "--run", "new") == 2 and "no windows here" in capsys.readouterr().err, args
     with projector_lock.hold("replay"):
         assert visit.calibrate("new") == visit.g2g("--run", "new") == 2

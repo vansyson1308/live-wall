@@ -43,14 +43,14 @@ def _shift(dx, dy):
     return np.array([[1, 0, dx], [0, 1, dy], [0, 0, 1.0]])
 
 
-def _late(cam, *n):
-    """The camera shows picture n - 1 again for each n: the projector was not ready."""
-    count, old = iter(range(1000)), [np.full((H, W, 3), 40, np.uint8)]
+def _late(cam, *n, by=1):
+    """For each n the camera shows picture n - by: the projector was not ready."""
+    old = [np.full((H, W, 3), 40, np.uint8)] * by
 
     def capture(pattern):
-        now, last = cam(pattern), old[0]
-        old[0] = now
-        return last if next(count) in n else now
+        old.append(cam(pattern))
+        i = len(old) - 1 - by
+        return old[-1 - by if i in n else -1]
     return capture
 
 
@@ -153,6 +153,7 @@ def test_every_quarter_of_the_picture_counts():
 
 @pytest.mark.parametrize("what, why", [
     ("reflection", "more than one spot"), ("lamp", "room light changed"), ("half", "partly covered"),
+    ("shirt before a black socket", "somebody is in the picture"),
     ("edge", "cut off"), ("nothing", "no new light")])
 @pytest.mark.parametrize("room_light", [40, 8])
 def test_a_spot_that_is_not_the_dot_alone_is_not_scored(what, why, room_light):
@@ -166,6 +167,9 @@ def test_a_spot_that_is_not_the_dot_alone_is_not_scored(what, why, room_light):
         cv2.circle(img, (700, 300), 5, room_light + 120, -1)
     elif what == "lamp":
         img += 110 * np.exp(-((np.arange(W) - 860) / 160.0) ** 2).astype(np.float32)
+    elif what == "shirt before a black socket":
+        img[150:300, 400:500] += 90
+        white[200:210, 440:450] = room_light + 30
     elif what == "half":
         img[:, 299:] = room_light
     elif what == "edge":
@@ -197,11 +201,11 @@ def test_other_light_is_never_scored_as_a_dot(change):
     assert res["of_seen_camera_err_px"]["max"] < 0.35 and res["seen"] < 24
 
 
-@pytest.mark.parametrize("n, dx", [((2,), 0), ((5,), 60), ((3, 11, 20), 0), ((6, 7, 8), 60)])
-def test_a_late_picture_is_no_large_error(n, dx):
+@pytest.mark.parametrize("n, dx, by", [((2,), 0, 1), ((5,), 60, 1), ((3, 11, 20), 0, 1), ((5, 11, 17), 60, 3)])
+def test_a_late_picture_is_no_large_error(n, dx, by):
     """It shows a dot from before, which was somewhere else: also with a camera that was moved."""
     true = _shift(dx, 0) @ KEYSTONE
-    res = dc.check(_late(_camera(true), *n), _room(), "--settle-ms 500")
+    res = dc.check(_late(_camera(true), *n, by=by), _room(), "--settle-ms 500")
     assert _wrong(res, true) == [] and res["seen"] == 24 - len(n) and res["reason"] is None
     assert res["mean_camera_err_px"] == pytest.approx(dx, abs=0.2)
     why = [res["each"][i - 2]["reason"] for i in n]
@@ -264,6 +268,16 @@ def test_a_poster_edge_does_not_pull_the_dot_aside():
     assert res["seen"] == 24 and res["of_seen_camera_err_px"]["max"] < 0.35
 
 
+def test_a_dot_that_a_strip_of_tape_cuts_in_two_is_one_dot():
+    x, y = np.round(cv2.perspectiveTransform(dc.places()[None, 6:7], KEYSTONE)[0, 0]).astype(int)
+
+    def change(img, n):
+        img[:, x - 1:x + 2] = 40 + (img[:, x - 1:x + 2] - 40) * 0.15
+        return img
+    res = dc.check(_camera(change=change), _room())
+    assert res["seen"] == 24 and res["of_seen_camera_err_px"]["max"] < 0.35
+
+
 def test_other_pixels_than_those_of_the_calibration_are_refused():
     with pytest.raises(ValueError, match="1280x720, the calibration was made at 960x540"):
         dc.check(_camera(size=(1280, 720)), _room())
@@ -316,12 +330,14 @@ def test_a_projector_that_is_late_once_is_said_with_the_option(sim, room_file, m
     assert "nearer to a dot shown before it: the picture came late, try --settle-ms 500" in said
 
 
-def test_another_webcam_than_the_calibrations_is_said(sim, room_file, monkeypatch, capsys):  # noqa: F811
+def test_a_new_visit_and_another_webcam_than_the_calibrations(sim, room_file, monkeypatch, tmp_path, capsys):  # noqa
+    monkeypatch.chdir(tmp_path)
     for more, said in (((), False), (("--webcam", "2"), True)):
         room = Room(monkeypatch, _patterns(sim))
-        assert _run("dot-check", "--calib", str(room_file), "--display", "1", *more) == 0
+        assert _run("dot-check", "--calib", str(room_file), "--display", "1", "--run", "new", *more) == 0
         assert ("WARNING: webcam 2 is not the one of the calibration" in capsys.readouterr().out) == said
         assert ("camera", 2 if said else 0) in room.events
+    assert len(list((tmp_path / "runs").glob("*/dots1.json"))) == 2
 
 
 def test_a_bug_is_not_called_a_refusal(sim, room_file, monkeypatch):  # noqa: F811

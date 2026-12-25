@@ -26,7 +26,7 @@ does not pull it aside. A dot that was not seen has no distance, and a reason. W
 than MIN_PART in one of the 4 parts of the picture, there is no mean but the reason.
 
 What still gets a wrong place: a foreign light as small and as bright as a dot; a dot of which less than 30 % is covered
-(up to 1.5 camera px off in simulated pictures); an overexposed dot across the edge of a poster (up to 1.8). The text
+(up to 1.5 camera px off in simulated pictures); an overexposed dot across the edge of a poster (up to 2.1). The text
 names the dots that are far off from what the others say.
 
 The centre of a round dot is not quite the centre of its image, because the camera looks at an angle. For a dot of
