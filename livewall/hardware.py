@@ -45,7 +45,8 @@ for. While the app was busy for longer, the driver may have kept pictures: until
 than their time says, by up to some camera intervals. No status shows that, but waited_for_picture_ms is then as small
 as it gets. For a comparison with a film make the computer very busy once, for a second, while the app runs. If the
 smallest wait in the column is then below a quarter of its median, leave out the rows in which it is empty or below
-half of the median. If it is not, late rows cannot be told from good ones: take a smaller picture and repeat.
+half of the median. If it is not, late rows cannot be told from good ones: take a smaller picture and repeat. The last
+line of the command says which of the two it is (compare/beforehand.py), while the ball can still be thrown again.
 A gap in picture_time_s with a long wait: the camera sent nothing, or the whole computer stood still and this row is
 late. A picture sent twice gives two rows with two times.
 marker_time_s = picture_time_s + motion-to-photon is the moment the marker is for: compare marker_x_m with the ball at
@@ -1042,6 +1043,16 @@ def session(frames, view, headless: bool, max_frames=None, live: bool = True, ra
             + (" | this computer was slower than the camera" if slow else "")), early
 
 
+def say_for_compare(log) -> None:
+    """The last line of `app --projector`: is this log any good for `compare`? The log and its manifest are finished, and
+    whatever goes wrong here costs only this line."""
+    try:
+        from livewall.compare import beforehand               # it needs this module
+        print(beforehand.line(log))
+    except Exception as e:
+        print(f"for compare: this log was not checked: {type(e).__name__}: {e}")
+
+
 def app_main(a, lesson=None) -> int:
     """`app --projector FILE` and `app --g2g`. lesson: the Visit of a lesson, whose trial this is. The lesson has the
     projector already, before and after the throw too. Nothing else differs."""
@@ -1134,6 +1145,8 @@ def app_main(a, lesson=None) -> int:
                     **settings, "picture": seen.get("size"), "camera": app.camera_line(seen),
                     "loop_software_only_not_the_latency": times.data()})
         print(f"{timing} | {view.summary()} | no video kept\n{times.line()}")
+        if a.projector and live and not lesson and view.made():
+            say_for_compare(view.log.path)
         if early or view.lost:
             raise Refused("; ".join(filter(None, (early, view.lost))))
     return _exit("app", run, projector=None if a.headless or lesson else "app --g2g" if a.g2g else "app --projector",

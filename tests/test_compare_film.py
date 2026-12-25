@@ -17,7 +17,7 @@ import pytest
 
 from livewall import app, evidence, poslog
 from livewall.__main__ import build_parser, main
-from livewall.compare import align, clicks, film, selection, window
+from livewall.compare import align, beforehand, clicks, film, selection, window
 from livewall.geometry import apply_h, estimate_homography
 from livewall.hardware import Refused
 
@@ -548,6 +548,25 @@ def test_marks_that_are_wrong_are_not_taken(scene, original, monkeypatch):
     said = [s for s in dict.fromkeys(said) if s and "Press y" not in s]
     assert len(said) == 2 and "another order" in said[0] and "the phone has moved" in said[1]
     assert json.loads((scene / "film.clicks.json").read_text())["film_to_wall"]["marks_moved_cm"] < 0.5
+
+
+REFUSED = "for compare: this log will be refused: "
+
+
+def test_what_the_app_says_at_its_end_is_what_compare_says_after_the_clicks(clicked):
+    """Four logs: without a busy second, busy in every third row, without a ball, and in order."""
+    def both(name, code, late, lost=()):
+        make_log(clicked / name, late=late, lost=lost)
+        return beforehand.line(clicked / name), compare(clicked, log=name, code=code)
+    said, r = both("no.csv", 1, ())
+    assert "the smallest wait for a picture is 8.3 ms" in said and said == f"{REFUSED}{r['reason']}. Record again now"
+    said, r = both("busy.csv", 1, [(k / 20 + 0.001, 1) for k in range(120)])
+    assert "clicks lie beside late rows of the log: this computer was too busy" in r["reason"]
+    assert "will probably be refused: 67 % of the time" in said and 0.6 < r["score"]["beside_a_late_row"] / 200 < 0.73
+    said, r = both("empty.csv", 1, ((0.1, 5),), lost=[(-2, 1000)])
+    assert r["result"] == "refused" and said == REFUSED + "the ball was never measured in it. Record again now"
+    said, r = both("good.csv", 0, ((0.1, 5),))
+    assert r["result"] == "measured" and "for compare: usable as far as its times go, 2 % beside late rows" in said
 
 
 def test_a_ball_that_was_lost_makes_the_median_infinite_and_the_json_still_works(clicked, capsys):

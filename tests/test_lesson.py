@@ -769,6 +769,7 @@ def test_the_recording_is_that_of_app_projector_unchanged(visit, film, monkeypat
             for t in text]
     text = [t[i:j + 1] for t, (i, j) in zip(text, ends)]
     assert text[0] == text[1] and len(text[0]) > 5
+    assert "for compare: " in said and "for compare: " not in out            # no film is made of a lesson
     x, y = _json(visit / "x.csv.manifest.json"), _json(visit / "positions1.csv.manifest.json")
     for m in (x, y):
         for k in ("session", "trial", "started_utc", "written_utc", "file"):
