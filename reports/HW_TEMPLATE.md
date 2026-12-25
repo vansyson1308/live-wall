@@ -21,7 +21,7 @@ Every field below is empty on purpose. A value that was not measured stays empty
 
 | Gate | Command | Result | Limit | Complete? If not, why |
 |---|---|---|---|---|
-| AC-6.1 | `dot-check` (DIAGNOSTIC until you decide Q-26) | mean … camera px, … projector px, dots found … of 24 | ≤ 3 px | |
+| AC-6.1 | `dot-check`, line `FOR AC-6.1` | mean … camera px of a picture 1280 px wide, dots found … of 24 | ≤ 3 px | |
 | none | `calibrate`, fit of the lines (RMS), not AC-6.1 | … projector px | | |
 | AC-6.2 | `g2g`, game mode on | p95 … ms, median … ms, n … | p95 ≤ 60 ms | |
 | AC-6.3 | the same film | SD … ms | ≤ 8 ms | |

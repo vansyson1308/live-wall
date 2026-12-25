@@ -1,6 +1,6 @@
 # QUESTIONS — for the owner's QC
 
-**Q-1…Q-14 answered by the owner's QC on 2026-12-20: see DECISIONS.md D-020; Q-15…Q-18 on 2026-12-22: D-022; Q-19…Q-24 on 2026-12-25: D-023.** Q-25 answered by the owner on 2026-12-23, see there. New questions go below.
+**Q-1…Q-14 answered by the owner's QC on 2026-12-20: see DECISIONS.md D-020; Q-15…Q-18 on 2026-12-22: D-022; Q-19…Q-24 on 2026-12-25: D-023.** Q-25 answered by the owner on 2026-12-23, Q-26…Q-29 on 2026-12-25, see there. New questions go below.
 
 When a gate looks wrong or blocked: gate id, what was tried (PRs), numbers on seeds 0 and 2000, why
 you think the gate or the referee is wrong. Never change a protected file instead.
@@ -330,19 +330,27 @@ you think the gate or the referee is wrong. Never change a protected file instea
   count as a failure instead of being listed?
 - Until you answer, `dot-check` calls itself a diagnostic and no command claims AC-6.1. `docs/HARDWARE_RUNBOOK.md` (your file), section 2, step 1, still gives the number of `calibrate` as its check: the words I
   propose instead are in `docs/HANDOFF.md`.
+- **Answer (owner, 2026-12-25): "Đồng ý cả bốn" (agreed to all four proposals, Q-26 to Q-29).** Put to the owner here: camera px, the mean over the 24 dots of `dot-check`; the scaling to a picture 1280 px wide
+  stood in the proposal above and in `docs/HANDOFF.md`.
+- Done with it: `dot-check` prints this number with the limit of 3 ("FOR AC-6.1: …") and writes it as `ac_6_1`. Gate, threshold and status in `acceptance.yaml` are unchanged.
+- Note by the lead, not part of the question that was answered: (3) one calibration or one per classroom, (4) what a dot that was not seen is worth. Until the owner says otherwise the command stays as it was: such a dot is
+  listed with its reason and is not in the mean, and with fewer than 20 of 24, or fewer than 4 in a quarter of the picture, there is no number.
 
 ## Q-27 (2026-12-25) Weaker gravity: from the highest point or from the throw?
 - Your text for the lesson: "Keep the same estimated initial state and starting time." `g` in `lesson` (#55) begins the model at the **highest measured point** and offers the throw with key `t`.
 - Why: the velocity at the top is known better. Simulated throws, distance of the curve from the true one at its end, median / 95 %: 1.2 / 2.7 cm from the top, 5.6 / 14.0 cm from the throw; for whole throws down
   to the floor 2.6 / 5.8 against 15 / 21 cm. From the throw the curve also leaves the diagram often.
 - Ask: keep the top as the beginning, or turn it round? Both are there, only the default differs.
+- **Answer (owner, 2026-12-25, see Q-26): from the highest point, as it is now.** Nothing to change.
 
 ## Q-28 (2026-12-25) The base install brings an OpenCV that cannot open windows
 - `pyproject.toml` asks for `opencv-python-headless` (right for CI). A visit needs `opencv-python`, and the two write over each other's files. So every `pip install -e .` breaks the windows again.
 - Without touching the packaging: `py -3.11 scripts\setup_desktop.py` (#48) makes `.venv-desktop` with one OpenCV that has windows, and `doctor` says when two are there. An extra (`[gui]`) would
   not help, because it installs the headless one too.
 - Ask: is that enough, or should OpenCV leave the base dependencies (then CI and everybody else has to name the one they want)? My proposal: enough.
+- **Answer (owner, 2026-12-25, see Q-26): enough, `pyproject.toml` stays.** Nothing to change.
 
 ## Q-29 (2026-12-25) Penumbra on the laptop
 - `replay --renderer penumbra` (#47, #58) was tried with Penumbra 0.12.0 on Linux, headless, with software rendering. Windows, a graphics card and a projector were not.
 - Ask: when the measurements are done, run the test of `integrations/penumbra/README.md`, step 2, once on the laptop (five to ten minutes, no window). Until it passes there, do not use it for a class.
+- **Answer (owner, 2026-12-25, see Q-26): yes, once, after the measurements.** Until then Penumbra stays an experiment.

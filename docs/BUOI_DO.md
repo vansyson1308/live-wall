@@ -50,7 +50,7 @@ Bấm 4 dấu: dưới trái, dưới phải, trên phải, trên trái. `--run 
 ```powershell
 python -m livewall dot-check --run last --display 1
 ```
-Tốt là khi lệnh ra kết quả (**không** có `NO RESULT`) và **không** có dòng `MOVED` hoặc `NOT IN PLACE`.
+Tốt là khi lệnh ra kết quả (**không** có `NO RESULT`) và **không** có dòng `MOVED` hoặc `NOT IN PLACE`. Dòng `FOR AC-6.1` là số của AC-6.1: chép vào báo cáo, kể cả khi ghi `OVER THE LIMIT`. "Within the limit" mà vẫn có `MOVED` thì vẫn hiệu chuẩn lại.
 
 **b. Mét có đúng không** (4 tờ A4 dán phẳng gần 4 dấu, hai tờ nằm, hai tờ đứng):
 ```powershell
