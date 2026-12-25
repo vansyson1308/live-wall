@@ -174,7 +174,8 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--out", default=None, metavar="JSON", help="new file for the report (default: FILM.CSV.compare.json)")
     v.add_argument("--capture-fps", type=float, default=None,
                    help="rate the phone filmed at, if the file is slowed down and does not say it")
-    r = sub.add_parser("replay", help="show a recorded throw again, slowly, as a diagram: no camera, no network")
+    r = sub.add_parser("replay", help="show a recorded throw again, slowly, as a diagram: no camera. Only --renderer "
+                                       "penumbra sends anything, and only to this computer (127.0.0.1)")
     r.add_argument("--log", default=None, metavar="CSV", help="file of `app --projector --log-positions`")
     r.add_argument("--calib", default=None, metavar="ROOM.JSON", help="the calibration that the log was made with")
     r.add_argument("--example", action="store_true", help="instead of --log and --calib: a synthetic throw")

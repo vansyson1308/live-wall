@@ -15,10 +15,11 @@ that does not take that lock is not noticed: so the operator is asked whether an
 the picture only. Its window is closed and the projector is free again when the command ends, however it ends.
 
 --png writes pictures at chosen times of the log into a folder, a new one if need be, and opens no window. No camera, in
-any mode, and no network.
+any mode, and nothing leaves this computer.
 
 --renderer penumbra also sends every state to a Penumbra project on this computer (integrations/penumbra, udp.py). The
 window here keeps the keys and shows the same throw. Penumbra has its own choice of the screen, so --display is refused.
+That may be the projector: so no other command gets it meanwhile, as with --display.
 
 If the log cannot be shown, the terminal says why, the picture says "Chưa đủ dữ liệu" with the reason in Vietnamese, and
 the exit code is 1. It is 2 if the log or its manifest was changed or is damaged.
@@ -175,20 +176,23 @@ def projector(a):
 
 @contextmanager
 def penumbra(port: int | None, trial):
-    """Gives the hook for `windows` that sends every state to Penumbra."""
+    """Gives the hook for `windows` that sends every state to Penumbra. It has the projector meanwhile: Penumbra may show
+    the picture there, and light on the wall misleads a measurement."""
     from livewall.replay import udp
-    say, sender, told = udp.teller(trial), udp.Sender(udp.PORT if port is None else port, clock), []
+    with projector_lock.hold("replay --renderer penumbra"):
+        say, sender, told = udp.teller(trial), udp.Sender(udp.PORT if port is None else port, clock), []
 
-    def each(*now):
-        sender.show(**say(*now))
-        if sender.seq >= 50 and not told:                             # after a second: does anybody listen at all?
-            told.append(print(sender.report()))
-    print("the picture for the class is Penumbra's. It must run already, with a new copy of integrations/penumbra/project")
-    try:
-        with sender:
-            yield each
-    finally:
-        print(sender.report())
+        def each(*now):
+            sender.show(**say(*now))
+            if sender.seq >= 50 and not told:                         # after a second: does anybody listen at all?
+                told.append(print(sender.report()))
+        print("the picture for the class is Penumbra's. It must run already, with a new copy of "
+              "integrations/penumbra/project")
+        try:
+            with sender:
+                yield each
+        finally:
+            print(sender.report())
 
 
 def windows(trial, no, options, speed: float, name: str, size, on_wall: bool, each=None) -> None:

@@ -7,5 +7,5 @@
     spatial.py    wall point <-> projector pixel, for later: no command draws on the wall itself yet
     main.py       `python -m livewall replay`: windows, keys, PNG files
 
-No camera, no tracker, no network. No other command imports this package.
+No camera, no tracker. Only udp.py sends anything, to Penumbra on this computer. No other command imports this package.
 """

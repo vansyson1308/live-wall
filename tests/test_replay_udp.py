@@ -1,4 +1,5 @@
 """livewall/replay/udp.py: what is not known never looks like data, and the format is the one in integrations/penumbra."""
+import itertools
 import json
 import socket
 import struct
@@ -7,8 +8,9 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_replay import Desk, _run, _trial
+from test_replay import Desk, _log, _run, _trial
 
+from livewall import hardware, projector_lock
 from livewall.replay import main as command
 from livewall.replay import playback, timeline, udp
 
@@ -245,6 +247,16 @@ def test_the_farewell_has_no_position_and_a_later_call_sends_nothing(ear):
     assert all((p["end"], p["valid"], p["speed_valid"]) == (1, 0, 0) and not MEASURED & set(p) for p in rest)
 
 
+def test_a_state_that_is_no_packet_does_not_take_the_goodbye_with_it(ear):
+    clock = Clock()
+    with pytest.raises(ValueError, match="no size"):
+        with sender(ear, clock) as s:
+            s.show(**STATE)
+            clock.now += 1
+            s.show(**(STATE | {"rect": (0, 0, 0, 1)}))
+    assert [json.loads(d)["end"] for d in heard(ear)] == [0] + [1] * udp.FAREWELL
+
+
 def test_a_sender_that_never_showed_anything_says_nothing(ear):
     sender(ear).close()
     assert heard(ear) == []
@@ -286,9 +298,9 @@ def throw():
 
 
 def said(trial, t, epoch=0, **more):
-    """The packet at source time t."""
+    """The packet at source time t, as it would leave."""
     p = playback.begin(trial.start_s, trial.end_s, 0.25).seek(t, 0.0)
-    return udp.packet(session=1, seq=1, **(udp.teller(trial)(p, 0.0) | more))
+    return json.loads(udp.encode(udp.packet(session=1, seq=1, **(udp.teller(trial)(p, 0.0) | more))))
 
 
 def test_a_packet_says_what_the_trial_knows_and_nothing_else(throw):
@@ -315,24 +327,88 @@ def test_a_way_outside_the_diagram_ends_the_run_also_when_no_packet_was_sent_the
     assert after["run"] == before["run"] + 1
 
 
+def checked(ear):
+    """Every packet that came. None is missing, each fits the format, and what is counted is a whole number in the text."""
+    got = [json.loads(d) for d in heard(ear)]
+    assert [wrong(p, SCHEMA) for p in got] == [[]] * len(got) and [p["seq"] for p in got] == list(range(1, len(got) + 1))
+    parts = {"width_m", "height_m", "t_s"} | MEASURED | SPEED
+    assert not [(k, x) for p in got for k, x in p.items() if type(x) is not (float if k in parts else int)]
+    return got
+
+
+def high(k):
+    """A fall whose top, in picture 21, is at 1.9 m: 2.5 cm above the diagram."""
+    return 0.5 + 0.02 * k, 1.9 - 4.905 * (k / 60 - 0.35) ** 2
+
+
+RIGHT, PLAY = 0x270000, {0.1: " ", 1.3: "q"}
+FLIGHTS = {"over the top": (high, PLAY, ["ball", "outside", "ball", "none"]),
+           "in from one side and out at the other": (lambda k: (0.1 * k - 0.6, 1.0), PLAY, ["outside", "ball", "outside", "none"]),
+           "outside all the time": (lambda k: (0.5 + 0.02 * k, 1.9), PLAY, ["outside", "none"]),
+           "a jump to the top while it stands": (high, {0.1: RIGHT, 0.2: RIGHT, 0.3: RIGHT, 0.4: RIGHT, 0.5: RIGHT, 0.7: "q"},
+                                                 ["ball", "outside", "ball"])}
+
+
+@pytest.mark.parametrize("waited", [0.006, None], ids=["camera", "film"])
+@pytest.mark.parametrize("flight", FLIGHTS)
+def test_a_ball_that_leaves_the_diagram_is_sent_to_the_end_and_its_line_is_broken(ear, monkeypatch, tmp_path, flight, waited):
+    way, keys, course = FLIGHTS[flight]
+    log = _log(tmp_path / "p.csv", [(k, way(k)) for k in range(42)], waited=waited)
+    real = socket.socket
+    Desk(monkeypatch, tmp_path, keys)
+    monkeypatch.setattr("socket.socket", real)
+    assert _run("--log", log, "--calib", command.EXAMPLE[1], "--speed", 1, "--renderer", "penumbra", "--port",
+                ear.getsockname()[1]) == 0
+    seen = [(name, list(p)) for name, p in itertools.groupby(checked(ear), lambda p: "end" if p["end"] else "ball" if p["valid"]
+                                                             else "outside" if p["outside"] else "none")]
+    assert [name for name, _ in seen] == [*course, "end"] and len(seen[-1][1]) == udp.FAREWELL
+    runs = [{p["run"] for p in packets} for name, packets in seen if name == "ball"]
+    assert runs == [{i + 1} for i in range(len(runs))], "a line would go over the way outside"
+    assert {p["video"] for _, packets in seen for p in packets} == {int(waited is None)}
+
+
 def test_the_command_sends_what_its_own_window_shows(ear, monkeypatch, tmp_path, capsys):
     real = socket.socket
     Desk(monkeypatch, tmp_path, {0.2: " ", 0.5: "b", 0.7: "b", 0.9: "r", 1.1: " ", 1.4: "q"})
     monkeypatch.setattr("socket.socket", real)
     assert _run("--example", "--renderer", "penumbra", "--port", ear.getsockname()[1]) == 0
-    got = [json.loads(d) for d in heard(ear)]
-    assert [wrong(p, SCHEMA) for p in got] == [[]] * len(got) and [p["seq"] for p in got] == list(range(1, len(got) + 1))
+    got = checked(ear)
     changes = [(p["playing"], p["dark"], p["epoch"], p["end"]) for p in got]
     assert [c for i, c in enumerate(changes) if c != changes[max(i - 1, 0)] or not i] == \
         [(0, 0, 0, 0), (1, 0, 0, 0), (1, 1, 0, 0), (1, 0, 0, 0), (1, 0, 1, 0), (0, 0, 1, 0), (0, 0, 1, 1)]
     assert "no proof of a picture" in capsys.readouterr().out
 
 
-def test_a_log_that_cannot_be_shown_is_not_sent(monkeypatch, tmp_path):
+@pytest.mark.parametrize("pictures", [0, 50])
+def test_a_log_that_cannot_be_shown_is_not_sent(monkeypatch, tmp_path, pictures):
     Desk(monkeypatch, tmp_path, {1: "q"})                                                  # a socket is an error there
-    log = tmp_path / "p.csv"
-    log.write_text(",".join(command.hardware.LOG_COLUMNS) + "\n")
+    log = _log(tmp_path / "p.csv", [(k, "no ball") for k in range(pictures)])
+    if not pictures:
+        log.write_text(",".join(hardware.LOG_COLUMNS) + "\n")
     assert _run("--log", log, "--calib", command.EXAMPLE[1], "--renderer", "penumbra") == 1
+    assert not projector_lock.path().exists()
+
+
+def test_it_is_refused_while_another_command_has_the_projector(monkeypatch, tmp_path, capsys):
+    """Penumbra may show the picture on the wall, and the other command may measure there. (A socket is an error here.)"""
+    d = Desk(monkeypatch, tmp_path, {1: "q"})
+    with projector_lock.hold("calibrate"):
+        assert _run("--example", "--renderer", "penumbra") == 2
+        assert "in use by `livewall calibrate`" in capsys.readouterr().err and not d.shown
+        assert _run("--example") == 0                                                # a window on this screen is no harm
+
+
+def test_no_other_command_gets_the_projector_while_it_sends(ear, monkeypatch, tmp_path, capsys):
+    real, codes = socket.socket, []
+    d = Desk(monkeypatch, tmp_path, {1: "q"})
+    monkeypatch.setattr("socket.socket", real)
+
+    def measure():
+        return hardware._exit("latency", lambda: None, projector="latency")
+    monkeypatch.setattr("cv2.imshow", lambda *a: (d._show(*a), codes.append(measure())))
+    assert _run("--example", "--renderer", "penumbra", "--port", ear.getsockname()[1]) == 0
+    assert codes and set(codes) == {2} and "in use by `livewall replay --renderer penumbra`" in capsys.readouterr().err
+    assert measure() == 0 and checked(ear)[-1]["end"] == 1
 
 
 @pytest.mark.parametrize("args, why", [("--renderer penumbra --display 1", "chosen in Penumbra"), ("--port 7000", "--renderer"),

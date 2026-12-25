@@ -98,7 +98,7 @@ def teller(trial):
     """What to show of this trial (timeline.Trial): (playback, now, dark) -> the arguments of Sender.show. A run of the
     trial that leaves the diagram and comes back counts as two: the way between was not shown."""
     starts, run, before, runs = {a for a, _ in trial.runs}, 0, False, []
-    for i, xy in enumerate(trial.xy):
+    for i, xy in enumerate(trial.xy.tolist()):               # numpy's False would make `run` a number of numpy: no JSON
         here = _known(xy) is not None and in_diagram(xy, trial.rect)
         run += here and (not before or i in starts)
         before = here
@@ -131,8 +131,9 @@ class Sender:
         now = self._clock()
         if self._socket is None or self._last is not None and now - self._last < 1 / MAX_HZ:
             return False
-        self._last, self._state = now, dict(state, epoch=epoch)
-        gone = self._send(reset=epoch != self._epoch)
+        self._last, state = now, dict(state, epoch=epoch)
+        gone = self._send(state, reset=epoch != self._epoch)
+        self._state = state                                  # it was a packet, so `close` can say goodbye with it
         if gone:
             self._epoch = epoch
         return gone
@@ -143,7 +144,7 @@ class Sender:
             return
         if self._state is not None:
             for _ in range(FAREWELL):
-                self._send(end=True, xy=None, velocity=None, playing=False)
+                self._send(self._state, end=True, xy=None, velocity=None, playing=False)
         self._socket.close()
         self._socket = None
 
@@ -153,9 +154,9 @@ class Sender:
     def __exit__(self, *exc) -> None:
         self.close()
 
-    def _send(self, **more) -> bool:
+    def _send(self, state: dict, **more) -> bool:
         self.seq += 1
-        data = encode(packet(session=self.session, seq=self.seq, **(self._state | more)))
+        data = encode(packet(session=self.session, seq=self.seq, **(state | more)))
         try:
             self._socket.send(data)
         except OSError as e:
