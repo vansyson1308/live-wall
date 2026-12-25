@@ -199,9 +199,8 @@ class Session:
         t = self.time - self.since
         self.scene.draw(f, self.clock.part if self.state == EXPLORE else 1.0)
         if self.state == EXPLORE:
-            if self.busy < 0.6:
-                come = min(max(self.time - self.shown - 0.6, 0) / 1.2, 1)
-                lesson.invitation(f, self.scene.invite, come * lesson.pulse(self.time) * (1 - self.busy / 0.6))
+            if self.inviting():
+                lesson.invitation(f, self.scene.invite, self.inviting())
         elif self.state == PREDICT:
             self.scene.draw_question(f)
             lesson.sentence(f, self.text, min(t / 0.4, 1))
@@ -217,7 +216,20 @@ class Session:
             self.scene.draw_page(f, self.page, t)
             lesson.sentence(f, self.text, min(t / 0.4, 1))
             if self.page == 0:
-                lesson.guessed(f, self.question, self.answer, min(max(t - 1.2, 0) / 0.5, 1))
-        dawn = min((self.time - self.shown) / 0.5, 1.0)
-        f.exposure = self.look.bright * dawn
+                lesson.guessed(f, self.question, self.answer, self.guessing())
+        f.exposure = self.exposure()
         return f
+
+    def inviting(self) -> float:
+        """How visible the invitation is, 0..1."""
+        if self.busy >= 0.6:
+            return 0.0
+        return min(max(self.time - self.shown - 0.6, 0) / 1.2, 1) * lesson.pulse(self.time) * (1 - self.busy / 0.6)
+
+    def guessing(self) -> float:
+        """How visible the class's own answer is under the explanation, 0..1."""
+        return min(max(self.time - self.since - 1.2, 0) / 0.5, 1)
+
+    def exposure(self) -> float:
+        """The operator's brightness; a scene comes out of the dark in half a second."""
+        return self.look.bright * min((self.time - self.shown) / 0.5, 1.0)

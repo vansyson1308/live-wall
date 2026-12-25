@@ -31,7 +31,10 @@ def add_arguments(p) -> None:
                                                                          "question (default: only a window on this computer)")
     p.add_argument("--display-pos", type=_place, default=None, metavar="X,Y",
                    help="instead of --display: top-left corner of that screen on the desktop")
-    p.add_argument("--renderer", choices=("auto", "gl", "cpu"), default="auto", help="auto: the graphics card, else the processor")
+    p.add_argument("--renderer", choices=("auto", "gl", "cpu", "penumbra"), default="auto",
+                   help="auto: the graphics card, else the processor. penumbra: also send the scene `field` to Penumbra on this "
+                        "computer, which draws it for the class (integrations/penumbra/studio)")
+    p.add_argument("--port", type=int, default=None, metavar="N", help="--renderer penumbra: its port on this computer (default 7015)")
     p.add_argument("--quality", type=int, choices=(1, 2, 3, 4), default=None, help="1: most lights, 4: fewest. Default: as many as the "
                                                                                   "computer can")
     p.add_argument("--calm", action="store_true", help="less motion")
@@ -86,18 +89,43 @@ def _main(a) -> int:
         raise ValueError("--tour chỉ chạy chuyển động mẫu: thêm --input script")
     if a.webcam is not None and a.input not in ("hands", "pose"):
         raise ValueError("--webcam cần --input hands hoặc --input pose. Studio không tự mở camera")
+    if a.port is not None and a.renderer != "penumbra":
+        raise ValueError("--port chỉ đi cùng --renderer penumbra")
     return _show(a)
 
 
 def _show(a) -> int:
     from livewall.studio import wall
+    if a.renderer == "penumbra":
+        return _through_penumbra(a)
     if a.display is None and a.display_pos is None:
         return _windows(a, None)
     with wall.taken(a.display, a.display_pos) as box:
         return _windows(a, box)
 
 
-def _windows(a, box) -> int:
+def _through_penumbra(a) -> int:
+    """The lesson and the keys stay here, in a small window. One program covers the wall, never two: so no --display."""
+    from livewall.studio import penumbra, wall
+    if a.display is not None or a.display_pos is not None:
+        raise ValueError("--renderer penumbra: bỏ --display. Chỉ một chương trình phủ kín tường, và lúc này là Penumbra: chọn màn "
+                         "hình ở ô `projector` của nó. Muốn Studio tự chiếu thì bỏ --renderer penumbra")
+    if a.scene not in (penumbra.SCENE, "all") or a.tour or a.input == "pose":
+        raise ValueError("Penumbra chỉ vẽ cảnh Vũ điệu lực hút: dùng --scene field, bỏ --tour và --input pose. Các cảnh khác Studio "
+                         "tự vẽ")
+    port = penumbra.PORT if a.port is None else a.port
+    if not 1024 <= port <= 65535:
+        raise ValueError(f"--port {port}: cần một số từ 1024 đến 65535")
+    a.scene, a.renderer, a.quality = penumbra.SCENE, "auto", a.quality or 4
+    with wall.lent():
+        print(f"Studio gửi sang Penumbra, cổng {port}. Penumbra phải đang mở một bản sao của integrations/penumbra/studio/project")
+        with penumbra.Sender(port) as sender:
+            code = _windows(a, None, sender)
+        print(sender.words())
+        return code
+
+
+def _windows(a, box, sender=None) -> int:
     from livewall.studio.app import Studio
     from livewall.studio.engine import Look, Session
     from livewall.studio.inputs.mouse import Mouse
@@ -124,7 +152,8 @@ def _windows(a, box) -> int:
         session = Session(first, a.seed, Look(tier.amount, look.calm, look.bright))
         if source is None:
             source = Mouse()
-        studio = Studio(session, source, windows, tour=a.tour, setup=not a.skip_setup, reopen=camera, governor=governor)
+        studio = Studio(session, source, windows, tour=a.tour, setup=not a.skip_setup, reopen=camera, governor=governor,
+                        sender=sender)
         if a.input == "script" and not a.tour:
             studio.tour = Loop(session)
         source = None                                         # the studio closes it from now on

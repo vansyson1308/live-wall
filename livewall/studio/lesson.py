@@ -15,6 +15,12 @@ SAFE = 0.055                                                  # nothing is writt
 DARK = (0.012, 0.018, 0.045)
 DWELL = 0.9                                                   # seconds a hand rests on a choice
 PLATE_H, PLATE_Y = 0.094, 0.845
+GUESS_CAP = 0.028
+
+
+def lines(words: str) -> list[str]:
+    """A sentence as `sentence` writes it."""
+    return wrap(words, CAP, ASPECT - 2 * SAFE - 0.10)
 
 
 def wrap(words: str, cap: float, room: float) -> list[str]:
@@ -41,12 +47,12 @@ def wrap(words: str, cap: float, room: float) -> list[str]:
 
 def sentence(f: Frame, words: str, alpha: float = 1.0, cap: float = CAP) -> None:
     """At the top, on a soft dark band, so that it can be read over any scene."""
-    lines = wrap(words, cap, ASPECT - 2 * SAFE - 0.10)
-    foot = SAFE + cap + (len(lines) - 1) * cap * 1.9
+    rows = wrap(words, cap, ASPECT - 2 * SAFE - 0.10)
+    foot = SAFE + cap + (len(rows) - 1) * cap * 1.9
     low = foot + 0.10
     f.mesh([(0, 0), (ASPECT, 0), (0, foot + 0.02), (ASPECT, foot + 0.02), (0, low), (ASPECT, low)],
            [(*DARK, 0.80 * alpha)] * 4 + [(*DARK, 0.0)] * 2, [(0, 1, 2), (1, 3, 2), (2, 3, 4), (3, 5, 4)], over=True)
-    for i, line in enumerate(lines):
+    for i, line in enumerate(rows):
         f.text(line, (ASPECT / 2, SAFE + cap + i * cap * 1.9), cap, IVORY, alpha)
 
 
@@ -103,14 +109,20 @@ def cursor(f: Frame, hand: Hand) -> None:
     f.ring(hand.point, 0.013, 0.0022, IVORY, 0.9, over=True)
 
 
+def guess(option: str) -> str:
+    return f"Lớp đoán: {option}"
+
+
+def guess_width(option: str) -> float:
+    return text.width(guess(option), 1.0) * GUESS_CAP + 0.11
+
+
 def guessed(f: Frame, q: Question, answer: Answer | None, alpha: float) -> None:
     """Under the explanation: what the class chose, next to what came out. No points, no colours for right and wrong."""
     if answer is None or answer.skipped or answer.choice is None or alpha <= 0:
         return
     o = q.options[answer.choice]
-    words = f"Lớp đoán: {o.text}"
-    cap = 0.028
-    w = text.width(words, 1.0) * cap + 0.11
+    words, cap, w = guess(o.text), GUESS_CAP, guess_width(o.text)
     x, y = (ASPECT - w) / 2, 0.880
     f.plate((x, y, w, 0.068), DARK, 0.75 * alpha, corner=0.02)
     f.shape(o.shape, (x + 0.036, y + 0.034), 0.0125, TURQUOISE, alpha)

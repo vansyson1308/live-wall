@@ -50,25 +50,46 @@ def choose(display: int | None, pos=None) -> tuple[int, int, int, int]:
     return box
 
 
+def _lock(what: str, last: ExitStack) -> None:
+    try:
+        last.enter_context(projector_lock.hold(what))
+    except projector_lock.Busy as e:
+        raise Refused(f"Một lệnh LiveWall khác đang giữ máy chiếu. Đóng lệnh đó trước. Studio chưa đổi gì ({e})") from e
+
+
+def _agreed(question: str, ask) -> None:
+    if sys.stdin is None or not sys.stdin.isatty():
+        raise Refused("Chỉ phủ kín màn hình tường sau khi có người gõ đồng ý ở cửa sổ lệnh")
+    try:
+        reply = ask(f"{question} (c/K) ")
+    except EOFError:
+        reply = ""
+    if reply.strip().lower() not in ("c", "co", "có", "y", "yes"):
+        raise Refused("Chưa lấy màn hình tường")
+
+
 @contextmanager
 def taken(display: int | None, pos=None, ask=input):
     """The wall for the time of the block. Refused if it cannot be had."""
     with ExitStack() as last:
-        try:
-            last.enter_context(projector_lock.hold("studio"))
-        except projector_lock.Busy as e:
-            raise Refused(f"Một lệnh LiveWall khác đang giữ máy chiếu. Đóng lệnh đó trước. Studio chưa đổi gì ({e})") from e
+        _lock("studio", last)
         x, y, w, h = box = choose(display, pos)
-        if sys.stdin is None or not sys.stdin.isatty():
-            raise Refused("Chỉ phủ kín màn hình tường sau khi có người gõ đồng ý ở cửa sổ lệnh")
-        try:
-            reply = ask(f"Phủ kín màn hình {w}×{h} tại {x},{y}? Đó có đúng là máy chiếu, và không chương trình nào khác đang "
-                        "cần nó? (c/K) ")
-        except EOFError:
-            reply = ""
-        if reply.strip().lower() not in ("c", "co", "có", "y", "yes"):
-            raise Refused("Chưa lấy màn hình tường")
+        _agreed(f"Phủ kín màn hình {w}×{h} tại {x},{y}? Đó có đúng là máy chiếu, và không chương trình nào khác đang cần nó?", ask)
         try:
             yield box
         finally:
             print("Đã trả lại màn hình tường")
+
+
+@contextmanager
+def lent(ask=input):
+    """Penumbra shows the picture, perhaps on the wall: no other LiveWall command gets the projector for the time of the
+    block. Which screen it covers is chosen in Penumbra, and nobody here can see it or take it back."""
+    with ExitStack() as last:
+        _lock("studio --renderer penumbra", last)
+        _agreed("Penumbra sẽ vẽ hình cho lớp, có thể ở máy chiếu. Không chương trình nào khác đang cần máy chiếu?", ask)
+        try:
+            yield
+        finally:
+            print("Penumbra vẫn đang mở. Tắt `active` của ô `projector` trong Penumbra, hoặc thoát Penumbra, trước khi lệnh khác "
+                  "dùng máy chiếu")

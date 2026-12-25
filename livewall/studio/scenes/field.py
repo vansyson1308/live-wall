@@ -245,6 +245,10 @@ class Field(Scene):
         (ax, ay), (bx, by), (sa, sb) = self.lesson["a"], self.lesson["b"], self.lesson["s"]
         return (ax, ay, sa), (bx, by, sb)
 
+    def strengths(self):
+        """The two sources of the lesson: x, y, how many times the usual strength."""
+        return tuple((x, y, s / PULL) for x, y, s in self._pair())
+
     def _sum(self, at) -> np.ndarray:
         return pull(at, self._pair()).sum(0)[0]
 
@@ -371,43 +375,53 @@ class Field(Scene):
         one, two = pull(w["probe"], self._pair())[:, 0]
         return {"a": tuple(one), "b": tuple(two), "sum": tuple(one + two), "at": tuple(w["probe"])}
 
-    def draw_page(self, f: Frame, page: int, seconds: float) -> None:
+    def marks(self, page: int | None, seconds: float) -> dict:
+        """What question (page None) and explanation draw over the frozen sky, as places: for `draw_page`, and for a picture
+        that another program makes (livewall/studio/penumbra.py). way: from where to where the grain has moved.
+        a, b, sum: (start, tip) of the arrows. still: there is no sum to draw."""
         w = self.lesson
-        self._marks(f, 0.8)
-        for (x, y, s), name in zip(self._pair(), ("a", "b")):
-            if abs(s / PULL - 1) > 1e-9:
-                f.text(f"×{s / PULL:.0f}", (x, y + 0.013), 0.026, IVORY)
-        at = w["probe"]
+        out = {"grain": tuple(w["probe"]), "way": None, "a": None, "b": None, "sum": None, "still": False}
+        if page is None:
+            return out
         if page in (1, 2):
-            way = w["path"]
-            here = min(int(max(w["t"] - 1.6, 0) * 480), len(way) - 1)
-            if here > 2:
-                f.line(way[:here:6], 0.0022, IVORY, 0.75, over=True)
-            at = tuple(way[here])
-            self._grain(f, way[0]) if page == 1 else None
+            here = min(int(max(w["t"] - 1.6, 0) * 480), len(w["path"]) - 1)
+            out |= {"grain": tuple(w["path"][here]), "way": w["path"][:here + 1]}
         show = {k: np.array(v) for k, v in self.arrows().items()}
-        grow = _ease(seconds / 0.7)
-        scale = _arrow_scale(show, w)
-        for name, colour, off in (("a", TURQUOISE, 1), ("b", CORAL, -1)):
-            v = show[name] * scale * grow
+        scale, probe = _arrow_scale(show, w), np.array(w["probe"])
+        for name, off in (("a", 1), ("b", -1)):
+            v = show[name] * scale * _ease(seconds / 0.7)
             u = v / (np.hypot(*v) or 1)
-            side = np.array([-u[1], u[0]]) * 0.020 * off
-            start = np.array(w["probe"]) + u * 0.022 + side * (1 if page != 3 else 0)
-            f.arrow(start, start + v, 0.0042, colour)
-        total = show["sum"] * scale
+            start = probe + u * 0.022 + np.array([-u[1], u[0]]) * 0.020 * off * (page != 3)
+            out[name] = tuple(start), tuple(start + v)
         if seconds > 0.9:
-            far = np.hypot(*total) * _ease((seconds - 0.9) / 0.5)
-            if far > 0.012:
-                u = total / np.hypot(*total)
-                p = np.array(w["probe"]) + u * 0.022
-                f.arrow(p, p + u * far, 0.0072, IVORY)
-            else:
-                f.ring(w["probe"], 0.030 + 0.003 * math.sin(3 * seconds), 0.0026, IVORY, over=True)
-        self._grain(f, at)
+            total = show["sum"] * scale
+            long = np.hypot(*total)
+            far = long * _ease((seconds - 0.9) / 0.5)
+            out["still"] = bool(far <= 0.012)
+            if not out["still"]:
+                out["sum"] = tuple(probe + total / long * 0.022), tuple(probe + total / long * (0.022 + far))
+        return out
+
+    def draw_page(self, f: Frame, page: int, seconds: float) -> None:
+        w, show = self.lesson, self.marks(page, seconds)
+        self._marks(f, 0.8)
+        for x, y, s in self.strengths():
+            if abs(s - 1) > 1e-9:
+                f.text(f"×{s:.0f}", (x, y + 0.013), 0.026, IVORY)
+        if show["way"] is not None and len(show["way"]) > 3:
+            f.line(show["way"][::6], 0.0022, IVORY, 0.75, over=True)
+        if page == 1:
+            self._grain(f, w["probe"])
+        for name, colour, r in (("a", TURQUOISE, 0.0042), ("b", CORAL, 0.0042), ("sum", IVORY, 0.0072)):
+            if show[name]:
+                f.arrow(*show[name], r, colour)
+        if show["still"]:
+            f.ring(w["probe"], 0.030 + 0.003 * math.sin(3 * seconds), 0.0026, IVORY, over=True)
+        self._grain(f, show["grain"])
         if page == 0 and seconds > 1.0:
             x, y = w["probe"]
-            f.text("tổng = 0", (x, y + 0.105 if not w["upright"] else y + 0.012), 0.026,
-                   align="middle" if not w["upright"] else "start")
+            beside = w["upright"]                             # the arrows go up and down then
+            f.text("tổng = 0", (x + 0.105, y + 0.012) if beside else (x, y + 0.105), 0.026, align="start" if beside else "middle")
 
     @staticmethod
     def rehearsal() -> Script:
