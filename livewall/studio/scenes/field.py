@@ -24,7 +24,10 @@ PULL = 0.085                     # strength 1, canvas units^3 / s^2
 STARS = 12000
 CORE = 0.050                     # radius of the dark middle
 LONGEST = 0.30                   # no arrow is drawn longer; one that was cut has two strokes across it
-ROOM = np.array([[0.10, 0.22], [ASPECT - 0.10, 0.78]])       # of the two sources of a question: clear of the words
+ROOM = np.array([[0.10, 0.22], [ASPECT - 0.10, 0.79]])       # of the two sources of a question: clear of the words
+MIDDLE = np.array([[0.33, 0.29], [ASPECT - 0.33, 0.76]])     # of the place between them: room for "tổng = 0" and the flight
+MOVED = 0.01                                                  # a source that the question puts further from its hand is told
+SETTLE, WAY = 1.5, 0.5           # seconds that the lights still move in a question whose sources are not where they were
 FLY, PAUSE = 1.2, 0.9            # seconds until the grain of page 2 comes in, and between two flights
 LEFT, STAY, RIGHT = 0, 1, 2
 
@@ -77,7 +80,7 @@ class Source:
 class Field(Scene):
     key, title, invite = "field", "Vũ điệu lực hút", "Giơ tay để gọi ánh sáng"
     pages = 4
-    actions = (Action("v", "Đổi nguồn mạnh gấp đôi"),)
+    actions = (Action("v", "Đổi nguồn mạnh gấp đôi", (1,)),)
 
     # ------------------------------------------------ the sky
     def reset(self) -> None:
@@ -97,7 +100,7 @@ class Field(Scene):
         self.time, self.quiet, self.last = 0.0, 9.0, []
         self.fresh, self.stood = True, 0.0
         self.double = RIGHT
-        self.lesson = None
+        self.lesson, self.move, self.ways = None, 0.0, {}
         self.set_amount(self.amount)
 
     def set_amount(self, amount: float) -> None:
@@ -225,13 +228,16 @@ class Field(Scene):
         if key != "v":
             return None
         self.double = LEFT if self.double == RIGHT else RIGHT
-        return f"Nguồn mạnh gấp đôi: {self._names()[0 if self.double == LEFT else 1]}"
+        name = self._names()[0 if self.double == LEFT else 1]
+        return f"Nguồn mạnh gấp đôi: {name}" if self.lesson and self.lesson["page"] == 1 else \
+            f"Ở trang 2 của phần giải thích, nguồn {name} sẽ mạnh gấp đôi"
 
     # ------------------------------------------------ the lesson
     def ask(self) -> Question:
         """Two equal sources where the hands are, or were until a moment ago. A missing one is put opposite, and the
-        snapshot says so."""
+        snapshot says so. If they are not what the lights have moved by, the lights move by them first (`question_step`)."""
         places, added = list(self.last), 2 - len(self.last)
+        live = [s for s in self.sources.values() if s.held][:2]
         if not places:
             places = [(0.55, 0.5), (ASPECT - 0.55, 0.5)]
         elif len(places) == 1:
@@ -244,9 +250,11 @@ class Field(Scene):
         if math.hypot(*(b - a)) < 0.45:                       # so close that nothing can be drawn between them: apart
             u = (b - a) / (math.hypot(*(b - a)) or 1.0) if (a != b).any() else np.array([1.0, 0.0])
             a, b = middle - u * 0.225, middle + u * 0.225
-        shift = np.clip(middle, (0.33, 0.33), (ASPECT - 0.33, 0.70)) - middle             # room for the flight through the middle
+        shift = np.clip(middle, *MIDDLE) - middle
         a, b = a + shift, b + shift
-        moved = not added and max(math.dist(p, q) for p, q in zip((a, b), there)) > 0.08
+        moved = max((math.dist(p, q) for p, q in zip((a, b), there[:2 - added])), default=0.0) > MOVED
+        if moved or len(live) < 2 or any(abs(s.strength - 1) > 0.15 for s in live):
+            self._settle(live, there, (a, b))
         a, b = sorted((tuple(a), tuple(b)), key=lambda p: p[0] if abs(a[0] - b[0]) >= abs(a[1] - b[1])
                       else p[1])
         half = math.dist(a, b) / 2
@@ -262,8 +270,35 @@ class Field(Scene):
                          Option(f"Về nguồn {names[1]}", b, "square")), right, None,
                         "Hai lực bằng nhau, ngược chiều: chúng triệt tiêu.", dict(self.lesson),
                         ("Hai tay quá gần nhau hoặc quá sát mép: Studio dời hai nguồn vào chỗ thấy rõ" if moved else "",
-                         "Mới có một tay: Studio tự đặt nguồn thứ hai ở phía đối diện",
+                         "Mới có một tay: Studio tự đặt nguồn thứ hai" + (", và dời nguồn kia vào chỗ thấy rõ" if moved else
+                                                                          " ở phía đối diện"),
                          "Chưa có tay nào: Studio tự đặt cả hai nguồn")[added])
+
+    def _settle(self, live: list[Source], there, places) -> None:
+        """The two sources of the question take over: from the hands to their places, or new there."""
+        self.sources, self.ways, self.move = {}, {}, SETTLE / self._slow()
+        for i, to in enumerate(places):
+            old = live[i] if i < len(live) else None
+            turn = old.turn if old else -next(iter(self.sources.values())).turn if self.sources else 1
+            s = self.sources[-1 - i] = Source(-1 - i, there[i] if old else to, turn)
+            if old:
+                s.strength, s.age, s.begun = old.strength, old.age, old.begun
+            self.ways[s.id] = np.array(s.xy), np.array(to)
+
+    def question_step(self) -> None:
+        """What is seen stands still only when the lights have moved by the two sources that the question is about."""
+        if self.move <= 0:
+            return
+        self.move -= DT
+        self.time += DT
+        k = _ease((SETTLE / self._slow() - self.move) / WAY)
+        for s in self.sources.values():
+            p, q = self.ways[s.id]
+            at = p + (q - p) * k
+            s.v, s.xy = tuple((at - s.xy) / DT), tuple(at)
+            s.strength += (1 - s.strength) * (1 - math.exp(-DT / 0.18))
+            s.age += DT
+        self._art_step(list(self.sources.values()))
 
     def _names(self) -> tuple[str, str]:
         return ("bên trên", "bên dưới") if self.lesson and self.lesson["upright"] else ("bên trái", "bên phải")
@@ -302,6 +337,7 @@ class Field(Scene):
         return text
 
     def explain_step(self, c: Controls) -> None:
+        self.question_step()                                  # the operator may be quicker
         w = self.lesson
         w["t"] += DT
         if w["page"] == 3 and c.hands:
@@ -309,13 +345,14 @@ class Field(Scene):
             w["probe"] = tuple(at + (np.clip(c.hands[0].point, (0.05, 0.16), (ASPECT - 0.05, 0.84)) - at) * k)
 
     def resume(self) -> None:
-        self.lesson = None
+        self.lesson, self.move = None, 0.0
         self.stood = 0.0
 
     # ------------------------------------------------ the picture
     def draw(self, f: Frame, part: float = 1.0) -> None:
         n, dim = self._n, 0.30 if self.lesson else 1.0
-        elapsed = 0.0 if self.lesson else self.time - self.stood
+        frozen = self.lesson is not None and self.stood == self.time
+        elapsed = 0.0 if frozen else self.time - self.stood
         f.art.append(Backdrop("field", _night, 1.0 if not self.lesson else 0.6))
         now = self.x[:n] - self.v[:n] * F((1 - part) * DT * self._slow())
         quick = np.sqrt((self.v[:n] ** 2).sum(1))
@@ -335,16 +372,16 @@ class Field(Scene):
         jump = np.abs(now - self.drawn[:n]).max(1) > 0.15
         a = np.where(jump[:, None], now, self.drawn[:n])
         glow = (0.25 + 0.75 * heat[:, 0]) * alive * np.clip((quick - 0.02) / 0.15, 0, 1) * fill * 0.055
-        some = 0 if self.lesson else n                        # frozen: the light that is there stays, none is added
+        some = 0 if frozen else n                             # frozen: the light that is there stays, none is added
         f.art.append(Trails("field", a[:some], now[:some], rgb[:some] * glow[:some, None], 0.0011,
                             1.0 if self.calm else 0.55, max(elapsed, 0.0), self.fresh, 0.45 if self.lesson else 1.0))
-        if not self.lesson:
+        if not frozen:
             self.drawn[:n], self.stood, self.fresh = now, self.time, False
         self._draw_threads(f, dim)
         f.dots(now, (0.0009 + 0.0024 * self.mass[:n] ** 9) * F(fill ** 0.5), rgb * (light * dim * 1.9)[:, None])
-        for s in self.sources.values() if not self.lesson else ():
+        for s in self.sources.values() if not self.lesson or self.move > 0 else ():
             self._draw_source(f, s)
-        if self.lesson:
+        if self.lesson and self.move <= 0:
             for (x, y, s) in self._pair():
                 self._rim(f, (x, y), (s / PULL) ** 0.5, 1.0)
 

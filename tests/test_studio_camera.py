@@ -304,11 +304,29 @@ def test_a_camera_that_hangs_leaves_every_way_out_and_nothing_waits_for_it(cam, 
     assert turns(s, lambda: "nhả ra" in s._view.trouble)
     quickly("mouse")
     assert s.source.kind == "mouse" and s._wanted is None
+    quickly("retry")
+    assert "Đang mở lại" in s.session.said
+    assert turns(s, lambda: "nhả ra" in s.session.said), "also with the mouse one is told why it does not come"
     quickly("quit")
     assert s.done and not made
     shot.go.set()
     s.close()
     assert not c.alive
+
+
+def test_what_is_said_about_an_opening_camera_goes_when_it_is_open(cam):
+    s = app.Studio(Session("field", 1, Look(0.17)), cam(lambda p, t: [hand()]), Windows(), setup=False,
+                   reopen=lambda what: cam(lambda p, t: [hand()]))
+    s.do("retry")
+    assert "Đang mở lại" in s.session.said
+    assert turns(s, lambda: s.session.said == "Camera đang chạy")
+
+
+def test_a_wall_that_does_not_open_at_the_start_says_why():
+    w = Windows()
+    w.lost_wall, w.why = True, "Cửa sổ tường ra 960×540 thay vì 1280×720"
+    from livewall.studio.inputs.mouse import Mouse
+    assert app.Studio(Session("field", 1, Look(0.17)), Mouse(), w).session.said == w.why
 
 
 def test_a_computer_that_is_too_slow_for_hands_says_so(cam):
