@@ -14,7 +14,7 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     let old = textureLoad(in0, pixel, 0);
     var light = select(vec3f(0.0), old.rgb, old.a == name);
     if (dt > 0.0) {
-        light = light * exp2(-dt / (params.half_life * select(1.0, 0.45, calm == 1.0))) + textureLoad(in1, pixel, 0).rgb;
+        light = light * exp2(-dt / (params.half_life * select(1.0, 1.8, calm == 1.0))) + textureLoad(in1, pixel, 0).rgb;
     }
     return vec4f(light, name);
 }

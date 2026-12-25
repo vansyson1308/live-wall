@@ -110,7 +110,7 @@ def test_the_schema_the_sender_and_the_project_name_the_same_fields():
     assert used <= penumbra.FIELDS.keys()
     params = re.findall(r"^// @param (\w+)", (KIT / "project" / "receiver.wgsl").read_text(encoding="utf-8"), re.M)
     bound = {name.split(".")[0] for name in re.findall(r'"([\w.]+)": "packets:', project)}
-    assert set(params) - bound == {"hold", "max_lag", "max_hz"} and bound <= set(params)
+    assert set(params) - bound == {"stale", "hold", "max_lag", "max_hz"} and bound <= set(params)
 
 
 def test_the_packets_of_a_lesson_are_the_ones_in_the_fixtures(told):
@@ -224,10 +224,10 @@ def test_the_age_of_the_hands_is_the_age_of_the_answer():
     s.hub.take(Observation(1, 50.0, 50.03, CAMERA, (Hand(1, (0.5, 0.5)),)))
     s.advance(None, 1 / 60, 50.1)
     p = penumbra.tell(s, 50.1)
-    assert p["fresh"] and p["fresh_ms"] == pytest.approx(100) and p["a_on"] and not p["sample"]
+    assert p["fresh"] and p["fresh_ms"] == pytest.approx(70) and p["a_on"] and not p["sample"]
     s.advance(None, 1 / 60, 50.4)
     p = penumbra.tell(s, 50.4)
-    assert not p["fresh"] and p["fresh_ms"] == pytest.approx(400) and not p["a_on"] and p["a_gone"] > 0 and p["hands"] == 0
+    assert not p["fresh"] and p["fresh_ms"] == pytest.approx(370) and not p["a_on"] and p["a_gone"] > 0 and p["hands"] == 0
 
 
 def test_a_pinned_source_says_so():
@@ -268,7 +268,6 @@ def test_the_sizes_in_the_shaders_are_those_of_the_studio():
     for name, phrase in (("SAMPLE", "Chuyển động mẫu"), ("ZERO", "tổng = 0"), ("TWICE", "×2"), ("INVITE", field.Field.invite)):
         assert penumbra.find(phrase) == (w[name], 1)
     assert w["SAMPLE_W"] == pytest.approx(text.width("Chuyển động mẫu", 1), abs=0.01)
-    assert w["ZERO_W"] == pytest.approx(text.width("tổng = 0", 1), abs=0.01)
     assert consts("preview.wgsl") == {"ROW_PX": sheet.ROW, "ROW": penumbra.find("Chưa nhận được Studio")[0]}
     stars = consts("stars.wgsl")
     assert (stars["EPS"], stars["PULL"], stars["CORE"]) == (field.EPS, field.PULL, field.CORE), "one law of attraction"

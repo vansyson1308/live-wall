@@ -22,7 +22,6 @@ const ZERO = 3.0;
 const TWICE = 4.0;
 const INVITE = 5.0;
 const SAMPLE_W = 12.099;                    // widths in heights of an H
-const ZERO_W = 5.718;
 const CIRCLE = 0;
 const SQUARE = 1;
 const TRIANGLE = 2;
@@ -80,6 +79,19 @@ fn arrow(way: vec4f, r: f32, pen: Pen) -> f32 {
     return inside(min(tip, shaft), pen);
 }
 
+// Two strokes with a gap between them across an arrow that is longer in truth, as in a cut axis
+fn cut(c: vec3f, way: vec4f, r: f32, colour: vec3f, pen: Pen) -> vec3f {
+    let long = distance(way.xy, way.zw);
+    if (long < 0.10) { return c; }                                         // it is still growing
+    let u = (way.zw - way.xy) / long;
+    let slant = (0.8 * vec2f(-u.y, u.x) + 0.6 * u) * (r + 0.012);
+    let a = way.xy + u * (long * 0.55 - 0.007);
+    let b = way.xy + u * (long * 0.55 + 0.007);
+    var out = mix(c, vec3f(0.004, 0.006, 0.016), inside(from_line(pen.p, a, b) - 1.3 * r, pen));
+    out = mix(out, colour, inside(from_line(pen.p, a - slant, a + slant) - 0.0022, pen));
+    return mix(out, colour, inside(from_line(pen.p, b - slant, b + slant) - 0.0022, pen));
+}
+
 fn plate(box: vec4f, corner: f32, pen: Pen) -> f32 {
     let q = abs(pen.p - box.xy - box.zw / 2.0) - box.zw / 2.0 + corner;
     return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - corner;
@@ -107,7 +119,8 @@ fn sentence(c: vec3f, seconds: f32, pen: Pen) -> vec3f {
     let say = told(21);
     let alpha = min(seconds / 0.4, 1.0) * select(0.0, 1.0, say.y >= 1.0);
     let foot = SAFE + CAP + (say.y - 1.0) * CAP * 1.9;
-    var out = mix(c, DARK, 0.80 * alpha * (1.0 - clamp((pen.p.y - foot - 0.02) / 0.08, 0.0, 1.0)));
+    let edge = clamp((pen.p.y - foot - 0.02) / 0.10, 0.0, 1.0);
+    var out = mix(c, DARK, 0.80 * alpha * (0.5 + 0.5 * cos(3.14159265 * edge)));
     for (var i = 0; i < 3; i++) {
         if (f32(i) < say.y) {
             out = mix(out, IVORY, alpha * word(say.x + f32(i), vec2f(ASPECT / 2.0, SAFE + CAP + f32(i) * CAP * 1.9), CAP, pen));
@@ -151,17 +164,18 @@ fn explanation(c: vec3f, seconds: f32, pen: Pen) -> vec3f {
     }
     if (on.x == 1.0) { out = mix(out, IVORY, 0.75 * inside(from_line(pen.p, told(16).xy, told(16).zw) - 0.0022, pen)); }
     if (page == 1.0) { out = grain(out, probe, pen); }
-    if (on.y == 1.0) { out = mix(out, TURQUOISE, arrow(told(17), 0.0042, pen)); }
-    if (on.z == 1.0) { out = mix(out, CORAL, arrow(told(18), 0.0042, pen)); }
-    if (on.w == 1.0) { out = mix(out, IVORY, arrow(told(19), 0.0072, pen)); }
+    for (var k = 0; k < 3; k++) {
+        if (on[k + 1] < 1.0) { continue; }
+        let colour = select(select(CORAL, TURQUOISE, k == 0), IVORY, k == 2);
+        let r = select(0.0042, 0.0072, k == 2);
+        out = mix(out, colour, arrow(told(17 + k), r, pen));
+        if (on[k + 1] == 2.0) { out = cut(out, told(17 + k), r, colour, pen); }
+    }
     if (told(14).w == 1.0) {
         out = mix(out, IVORY, inside(abs(distance(pen.p, probe) - 0.030 - 0.003 * sin(3.0 * seconds)) - 0.0026, pen));
     }
-    out = grain(out, told(15).zw, pen);
-    if (page == 0.0 && seconds > 1.0) {
-        let at = select(vec2f(0.0, 0.105), vec2f(0.105 + 0.026 * ZERO_W / 2.0, 0.012), told(13).w == 1.0);
-        out = mix(out, IVORY, word(ZERO, probe + at, 0.026, pen));
-    }
+    if (told(13).w == 1.0) { out = grain(out, told(15).zw, pen); }
+    if (told(28).z == 1.0) { out = mix(out, IVORY, word(ZERO, told(28).xy, 0.026, pen)); }
     return out;
 }
 

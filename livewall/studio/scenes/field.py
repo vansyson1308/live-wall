@@ -23,6 +23,9 @@ EPS = 0.075                      # canvas units: how soft a source is
 PULL = 0.085                     # strength 1, canvas units^3 / s^2
 STARS = 12000
 CORE = 0.050                     # radius of the dark middle
+LONGEST = 0.30                   # no arrow is drawn longer; one that was cut has two strokes across it
+ROOM = np.array([[0.10, 0.22], [ASPECT - 0.10, 0.78]])       # of the two sources of a question: clear of the words
+FLY, PAUSE = 1.2, 0.9            # seconds until the grain of page 2 comes in, and between two flights
 LEFT, STAY, RIGHT = 0, 1, 2
 
 
@@ -34,6 +37,18 @@ def pull(at: np.ndarray, sources) -> np.ndarray:
         d = (x, y) - at
         out[k] = s * d / ((d * d).sum(1) + EPS * EPS)[:, None] ** 1.5
     return out
+
+
+def way_through(at, along, sources, reach: float, slow: float = 0.14, dt: float = 1 / 480) -> np.ndarray:
+    """Places of a grain that comes from outside, flies through `at`, the middle of two equal sources, and leaves on the
+    other side: from `reach` before it to `reach` behind it, where it still has the speed `slow`."""
+    def depth(p):                                             # the potential whose slope is `pull`
+        return -sum(s / math.sqrt((x - p[0]) ** 2 + (y - p[1]) ** 2 + EPS * EPS) for x, y, s in sources)
+    at, along = np.array(at, float), np.array(along, float)
+    v = math.sqrt(slow ** 2 + 2 * max(depth(at + along * reach) - depth(at), 0.0))
+    out = path(at, v * along, sources, 2 * reach / slow, dt)
+    out = out[:max(int(np.argmax((out - at) @ along >= reach)), 2)]
+    return np.concatenate([2 * at - out[:0:-1], out])         # the way in is the way out, turned round the middle
 
 
 def path(at, v, sources, seconds: float, dt: float = 1 / 480) -> np.ndarray:
@@ -102,23 +117,28 @@ class Field(Scene):
         self._art_step(live)
 
     def _hands(self, c: Controls) -> None:
+        now = {h.id for h in c.hands}
+        for s in self.sources.values():                       # first who is gone, so that a new one gets the free turn
+            s.held = s.held and s.id in now
         for h in c.hands:
             s = self.sources.get(h.id)
-            if s is None:
+            if s is None or not s.held:
                 turns = {o.turn for o in self.sources.values() if o.held}
                 s = self.sources[h.id] = Source(h.id, h.xy, -1 if 1 in turns else 1)
             s.xy, s.v, s.pinned = h.xy, h.v, h.pinned
             s.strength += ((2.2 if h.pinch else 1.0) - s.strength) * (1 - math.exp(-DT / 0.18))
-        now = {h.id for h in c.hands}
         for s in list(self.sources.values()):
             s.age += DT
-            if s.id not in now:
-                s.held, s.gone = False, s.gone + DT
+            if not s.held:
+                s.gone += DT
                 if s.gone > 1.6:
                     del self.sources[s.id]
 
+    def _slow(self) -> float:
+        return 0.5 if self.calm else 1.0
+
     def _art_step(self, live: list[Source]) -> None:
-        n = self._n
+        n, dt = self._n, DT * self._slow()                    # calm: the same ways at half the speed
         x, v, home = self.x[:n], self.v[:n], self.home[:n]
         a = np.zeros_like(x)
         lazy, older = 0.65 + 0.7 * self.mass[:n], np.ones(n, F)
@@ -154,13 +174,12 @@ class Field(Scene):
         a += (to + swell * (home - (ASPECT / 2, 0.5))) * (2.2 * near)[:, None] - v * (0.10 + 1.1 * free + 1.4 * near)[:, None]
         if not live:                                                            # one that is lost far away fades there
             older += 6.0 * np.clip(self.quiet / 1.5, 0, 1) * (1 - np.exp(-far / 0.05 ** 2))
-        v += a * (F(DT) / lazy)[:, None]
+        v += a * (F(dt) / lazy)[:, None]
         quick = np.sqrt((v * v).sum(1))
-        top = F(1.1 if self.calm else 2.2)
-        v *= np.minimum(1, top / np.maximum(quick, F(1e-6)))[:, None]
-        x += v * F(DT)
-        self.kick[:n] *= F(math.exp(-DT / 0.35))
-        self.age[:n] += F(DT) * older
+        v *= np.minimum(1, F(2.2) / np.maximum(quick, F(1e-6)))[:, None]
+        x += v * F(dt)
+        self.kick[:n] *= F(math.exp(-dt / 0.35))
+        self.age[:n] += F(dt) * older
         old = np.flatnonzero(self.age[:n] > self.life[:n])
         if len(old):                                                            # begins again at its place in the sky
             self.age[old] = 0
@@ -186,9 +205,10 @@ class Field(Scene):
         a[who[there]] = (flow[there] - v[who[there]]) * F(9)
         new = who[~there & (self.age[who] > 0.35 * self.life[who])]             # begins again at the first rim
         turn = self.phase[new] * 0.12 - 0.38
+        away = (self.mass[new] * 120 + F(self.time) * 0.37) % 1                 # not all on one line: it would show
         out = np.stack([u[0] * np.cos(turn) - u[1] * np.sin(turn), u[1] * np.cos(turn) + u[0] * np.sin(turn)], 1)
-        x[new] = self.drawn[new] = p + out * F(CORE * 1.5 + 0.11 * long)
-        v[new], self.age[new] = F(0.3) * u, 0.2 * self.phase[new] / 6.3 * self.life[new]
+        x[new] = self.drawn[new] = p + out * (CORE * 1.4 + 0.30 * long * away)[:, None]
+        v[new], self.age[new] = F(0.3) * u, 0.05 * self.phase[new] / 6.3 * self.life[new]
 
     def _bend(self, live: list[Source]) -> None:
         """The long threads: every knot hangs on its place and leans to the hands."""
@@ -205,8 +225,6 @@ class Field(Scene):
         if key != "v":
             return None
         self.double = LEFT if self.double == RIGHT else RIGHT
-        if self.lesson and self.lesson.get("page") == 1:
-            self.explain(1)
         return f"Nguồn mạnh gấp đôi: {self._names()[0 if self.double == LEFT else 1]}"
 
     # ------------------------------------------------ the lesson
@@ -220,23 +238,32 @@ class Field(Scene):
             x, y = places[0]
             far = max(abs(ASPECT - 2 * x), 0.7)
             places.append((x + far if x < ASPECT / 2 else x - far, y))
-        a, b = (np.array(p, float) for p in places)
+        there = [np.array(p, float) for p in places]
+        a, b = (np.clip(p, *ROOM) for p in there)
         middle = (a + b) / 2
         if math.hypot(*(b - a)) < 0.45:                       # so close that nothing can be drawn between them: apart
             u = (b - a) / (math.hypot(*(b - a)) or 1.0) if (a != b).any() else np.array([1.0, 0.0])
             a, b = middle - u * 0.225, middle + u * 0.225
-        shift = np.clip(middle, (0.30, 0.24), (ASPECT - 0.30, 0.78)) - middle
-        a, b = sorted((tuple(a + shift), tuple(b + shift)), key=lambda p: p[0] if abs(a[0] - b[0]) >= abs(a[1] - b[1])
+        shift = np.clip(middle, (0.33, 0.33), (ASPECT - 0.33, 0.70)) - middle             # room for the flight through the middle
+        a, b = a + shift, b + shift
+        moved = not added and max(math.dist(p, q) for p, q in zip((a, b), there)) > 0.08
+        a, b = sorted((tuple(a), tuple(b)), key=lambda p: p[0] if abs(a[0] - b[0]) >= abs(a[1] - b[1])
                       else p[1])
+        half = math.dist(a, b) / 2
         self.lesson = {"a": a, "b": b, "s": (PULL, PULL), "probe": tuple((np.array(a) + b) / 2), "added": added,
-                       "page": None, "upright": abs(a[0] - b[0]) < abs(a[1] - b[1]), "t": 0.0}
+                       "page": None, "upright": abs(a[0] - b[0]) < abs(a[1] - b[1]), "t": 0.0,
+                       # one length scale for all arrows of this question: twice the pull at the middle just has room
+                       "scale": min(max(half - CORE - 0.03, 0.15), 0.28) / (2 * float(pull((half, 0), [(0, 0, PULL)])[0, 0, 0] * -1))}
         names, probe = self._names(), self.lesson["probe"]
         force = self._sum(probe)
         right = STAY if np.hypot(*force) < 1e-9 else LEFT if force @ (np.array(a) - probe) > 0 else RIGHT
         return Question("Hai nguồn mạnh bằng nhau. Ở giữa, một hạt đang đứng yên sẽ bắt đầu đi về đâu?",
                         (Option(f"Về nguồn {names[0]}", a, "triangle"), Option("Vẫn đứng yên", probe, "circle"),
                          Option(f"Về nguồn {names[1]}", b, "square")), right, None,
-                        "Hai lực bằng nhau, ngược chiều: chúng triệt tiêu.", dict(self.lesson))
+                        "Hai lực bằng nhau, ngược chiều: chúng triệt tiêu.", dict(self.lesson),
+                        ("Hai tay quá gần nhau hoặc quá sát mép: Studio dời hai nguồn vào chỗ thấy rõ" if moved else "",
+                         "Mới có một tay: Studio tự đặt nguồn thứ hai ở phía đối diện",
+                         "Chưa có tay nào: Studio tự đặt cả hai nguồn")[added])
 
     def _names(self) -> tuple[str, str]:
         return ("bên trên", "bên dưới") if self.lesson and self.lesson["upright"] else ("bên trái", "bên phải")
@@ -255,7 +282,7 @@ class Field(Scene):
     def explain(self, page: int) -> str:
         w = self.lesson
         middle = tuple((np.array(w["a"]) + w["b"]) / 2)
-        w.update(page=page, t=0.0, probe=middle, s=(PULL, PULL), go=(0.0, 0.0))
+        w.update(page=page, t=0.0, probe=middle, s=(PULL, PULL), path=np.array([middle]))
         across = np.array([-(w["b"][1] - w["a"][1]), w["b"][0] - w["a"][0]])
         across = across / np.hypot(*across)
         across = across if across[1] < 0 else -across
@@ -263,14 +290,15 @@ class Field(Scene):
         if page == 1:
             w["s"] = (2 * PULL, PULL) if self.double == LEFT else (PULL, 2 * PULL)
             text = f"Chỉ đổi một điều: nguồn {self._names()[0 if self.double == LEFT else 1]} mạnh gấp đôi. Hạt đi về phía đó."
+            way = path(middle, (0.0, 0.0), self._pair(), 2.6)
+            there = np.flatnonzero(np.minimum(*(np.hypot(*(way - p).T) for p in (w["a"], w["b"]))) < CORE)
+            w["path"] = way[:there[0]] if len(there) else way                   # it ends where the grain reaches a source
         elif page == 2:
-            w["go"] = tuple(0.34 * across)
-            text = "Vẫn hai nguồn bằng nhau, nhưng hạt đang bay: lực bằng 0 không làm nó dừng lại."
+            room = min(middle[1] - 0.17, 0.95 - middle[1]) / max(abs(across[1]), 0.05)
+            w["path"] = way_through(middle, across, self._pair(), min(max(room, 0.10), 0.20))
+            text = "Vẫn hai nguồn bằng nhau, nhưng hạt đang bay. Ở giữa lực bằng 0, hạt vẫn không dừng lại."
         elif page == 3:
             text = "Đưa tay dời hạt thử. Ở đâu hai lực triệt tiêu?"
-        way = path(middle, w["go"], self._pair(), 2.6) if page in (1, 2) else np.array([middle])
-        there = np.flatnonzero(np.minimum(*(np.hypot(*(way - p).T) for p in (w["a"], w["b"]))) < CORE)
-        w["path"] = way[:there[0]] if len(there) else way     # the picture ends where the grain reaches a source
         return text
 
     def explain_step(self, c: Controls) -> None:
@@ -289,7 +317,7 @@ class Field(Scene):
         n, dim = self._n, 0.30 if self.lesson else 1.0
         elapsed = 0.0 if self.lesson else self.time - self.stood
         f.art.append(Backdrop("field", _night, 1.0 if not self.lesson else 0.6))
-        now = self.x[:n] - self.v[:n] * F((1 - part) * DT)
+        now = self.x[:n] - self.v[:n] * F((1 - part) * DT * self._slow())
         quick = np.sqrt((self.v[:n] ** 2).sum(1))
         t = self.age[:n]
         alive = np.clip(t / 0.8, 0, 1) * np.clip((self.life[:n] - t) / 1.2, 0, 1)
@@ -302,12 +330,14 @@ class Field(Scene):
         # so that a smaller number of lights makes a sky of the same brightness
         fill = min((STARS / n) ** 0.5, 2.2)
         light = alive * (0.13 + 1.1 * self.mass[:n] ** 9 + 0.10 * heat[:, 0] + 1.3 * self.kick[:n]) * twinkle * fill
+        if self.calm:                                         # one sees where the light goes, not each point that races by
+            light *= 1 - np.clip(quick / 0.35, 0, 0.8)
         jump = np.abs(now - self.drawn[:n]).max(1) > 0.15
         a = np.where(jump[:, None], now, self.drawn[:n])
         glow = (0.25 + 0.75 * heat[:, 0]) * alive * np.clip((quick - 0.02) / 0.15, 0, 1) * fill * 0.055
         some = 0 if self.lesson else n                        # frozen: the light that is there stays, none is added
         f.art.append(Trails("field", a[:some], now[:some], rgb[:some] * glow[:some, None], 0.0011,
-                            0.25 if self.calm else 0.55, max(elapsed, 0.0), self.fresh, 0.45 if self.lesson else 1.0))
+                            1.0 if self.calm else 0.55, max(elapsed, 0.0), self.fresh, 0.45 if self.lesson else 1.0))
         if not self.lesson:
             self.drawn[:n], self.stood, self.fresh = now, self.time, False
         self._draw_threads(f, dim)
@@ -331,7 +361,7 @@ class Field(Scene):
         shine = min(s.age / 0.25, 1.0) if s.held else max(1 - s.gone / 0.5, 0.0)
         front = 1.15 * s.age
         if front < 1.6:
-            f.ring(s.begun, 0.02 + front, 0.0016, (0.5, 1.0, 0.95), 0.32 * math.exp(-2.0 * s.age), add=True)
+            f.ring(s.begun, 0.02 + front, 0.0016, (0.5, 1.0, 0.95), (0.15 if self.calm else 0.32) * math.exp(-2.0 * s.age), add=True)
         if shine > 0:
             self._rim(f, s.xy, s.strength ** 0.5, shine)
 
@@ -377,26 +407,38 @@ class Field(Scene):
 
     def marks(self, page: int | None, seconds: float) -> dict:
         """What question (page None) and explanation draw over the frozen sky, as places: for `draw_page`, and for a picture
-        that another program makes (livewall/studio/penumbra.py). way: from where to where the grain has moved.
-        a, b, sum: (start, tip) of the arrows. still: there is no sum to draw."""
+        that another program makes. way: from where to where the grain has moved. a, b, sum: (start, tip) of the arrows,
+        cut: those that would be longer than LONGEST. still: there is no sum to draw. grain: None between two flights.
+        zero: the middle of the foot of the words "tổng = 0"."""
         w = self.lesson
-        out = {"grain": tuple(w["probe"]), "way": None, "a": None, "b": None, "sum": None, "still": False}
+        out = {"grain": tuple(w["probe"]), "way": None, "a": None, "b": None, "sum": None, "still": False, "cut": (), "zero": None}
         if page is None:
             return out
-        if page in (1, 2):
-            here = min(int(max(w["t"] - 1.6, 0) * 480), len(w["path"]) - 1)
-            out |= {"grain": tuple(w["path"][here]), "way": w["path"][:here + 1]}
-        show = {k: np.array(v) for k, v in self.arrows().items()}
-        scale, probe = _arrow_scale(show, w), np.array(w["probe"])
+        way = w["path"]
+        if page == 1:
+            here = min(int(max(w["t"] - 1.6, 0) * 480), len(way) - 1)
+            out |= {"grain": tuple(way[here]), "way": way[:here + 1]}
+        elif page == 2:                                       # again and again: one that has flown away has not stopped
+            here = int((max(w["t"] - FLY, 0) % (len(way) / 480 + PAUSE)) * 480) if w["t"] > FLY else len(way)
+            out |= {"grain": tuple(way[here]) if here < len(way) else None, "way": way[:here + 1] if w["t"] > FLY else way[:1]}
+        show, probe = {k: np.array(v) * w["scale"] for k, v in self.arrows().items() if k != "at"}, np.array(w["probe"])
+        long = {k: float(np.hypot(*v)) for k, v in show.items()}
+        out["cut"] = tuple(k for k, v in long.items() if v > LONGEST)
+        same = abs(float(show["a"] @ show["b"])) / max(long["a"] * long["b"], 1e-12)             # on one line: side by side
         for name, off in (("a", 1), ("b", -1)):
-            v = show[name] * scale * _ease(seconds / 0.7)
-            u = v / (np.hypot(*v) or 1)
-            start = probe + u * 0.022 + np.array([-u[1], u[0]]) * 0.020 * off * (page != 3)
-            out[name] = tuple(start), tuple(start + v)
+            u = show[name] / max(long[name], 1e-9)
+            start = probe + u * 0.022 + np.array([-u[1], u[0]]) * 0.020 * off * (same if page == 3 else 1)
+            out[name] = tuple(start), tuple(start + u * min(long[name], LONGEST) * _ease(seconds / 0.7))
+        if page in (0, 2) and seconds > 1.0:
+            off = np.array((0.180, 0.0) if w["upright"] else (0.0, 0.092))
+            if page == 2:                                     # half-way between the arrows and the flight, below them
+                u = (np.array(w["b"]) - w["a"]) / math.dist(w["a"], w["b"])
+                off = 0.150 * max(((i * u + j * np.array([-u[1], u[0]])) / 2 ** 0.5 for i in (1, -1) for j in (1, -1)),
+                                  key=lambda p: round(p[1], 6) + 1e-3 * p[0])
+            out["zero"] = float(w["probe"][0] + off[0]), float(w["probe"][1] + off[1] + 0.013)
         if seconds > 0.9:
-            total = show["sum"] * scale
-            long = np.hypot(*total)
-            far = long * _ease((seconds - 0.9) / 0.5)
+            total, long = show["sum"], long["sum"]
+            far = min(long, LONGEST) * _ease((seconds - 0.9) / 0.5)
             out["still"] = bool(far <= 0.012)
             if not out["still"]:
                 out["sum"] = tuple(probe + total / long * 0.022), tuple(probe + total / long * (0.022 + far))
@@ -415,13 +457,14 @@ class Field(Scene):
         for name, colour, r in (("a", TURQUOISE, 0.0042), ("b", CORAL, 0.0042), ("sum", IVORY, 0.0072)):
             if show[name]:
                 f.arrow(*show[name], r, colour)
+                if name in show["cut"]:
+                    _strokes(f, *show[name], r, colour)
         if show["still"]:
             f.ring(w["probe"], 0.030 + 0.003 * math.sin(3 * seconds), 0.0026, IVORY, over=True)
-        self._grain(f, show["grain"])
-        if page == 0 and seconds > 1.0:
-            x, y = w["probe"]
-            beside = w["upright"]                             # the arrows go up and down then
-            f.text("tổng = 0", (x + 0.105, y + 0.012) if beside else (x, y + 0.105), 0.026, align="start" if beside else "middle")
+        if show["grain"]:
+            self._grain(f, show["grain"])
+        if show["zero"]:
+            f.text("tổng = 0", show["zero"], 0.026)
 
     @staticmethod
     def rehearsal() -> Script:
@@ -435,7 +478,7 @@ class Field(Scene):
         live = [s for s in self.sources.values() if s.held]
         near = {s.id: int((np.hypot(*(self.x[:n] - s.xy).T) < 0.15).sum()) for s in live}
         return {"stars": n, "sources": {s.id: (s.xy, s.strength) for s in live}, "near": near,
-                "speed": float(np.sqrt((self.v[:n] ** 2).sum(1)).mean()),
+                "speed": float(np.sqrt((self.v[:n] ** 2).sum(1)).mean()) * self._slow(),
                 "bent": float(np.abs(self.bent - self.threads).max())}
 
 
@@ -447,11 +490,18 @@ def _ease(t: float) -> float:
     return t * t * (3 - 2 * t)
 
 
-def _arrow_scale(show: dict, w: dict) -> float:
-    """One length scale for the three arrows of a picture, so that they can be compared."""
-    longest = max(np.hypot(*show["a"]), np.hypot(*show["b"]), np.hypot(*show["sum"]), 1e-9)
-    room = 0.5 * math.dist(w["a"], w["b"]) - CORE - 0.05
-    return min(max(room, 0.09), 0.26) / longest
+def _strokes(f: Frame, start, tip, r: float, colour) -> None:
+    """A gap between two strokes across an arrow, as in a cut axis: in truth it is longer."""
+    p, v = np.array(start), np.array(tip) - start
+    long = float(np.hypot(*v))
+    if long < 0.10:                                           # it is still growing
+        return
+    u = v / long
+    lean = (0.8 * np.array([-u[1], u[0]]) + 0.6 * u) * (r + 0.012)
+    a, b = p + u * (long * 0.55 - 0.007), p + u * (long * 0.55 + 0.007)
+    f.line([a, b], 1.3 * r, (0.004, 0.006, 0.016), over=True)
+    for q in (a, b):
+        f.line([q - lean, q + lean], 0.0022, colour, over=True)
 
 
 def _constellation(rng, n: int, threads: np.ndarray) -> np.ndarray:

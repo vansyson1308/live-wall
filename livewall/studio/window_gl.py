@@ -6,6 +6,8 @@ once, so that the picture never lands on the teacher's screen by itself.
 """
 from __future__ import annotations
 
+import time
+
 import moderngl
 import numpy as np
 
@@ -65,7 +67,7 @@ class Windows:
             raise NoGraphics("glfw cannot start: there is no screen")
         self.keys, self.mouse, self.buttons, self.gone = [], None, [], False
         self.wall = self.wall_show = self.wall_ctx = None
-        self.lost_wall = False
+        self.lost_wall, self.why = False, ""
         self.wall_box = wall
         try:
             for hint, value in ((glfw.CONTEXT_VERSION_MAJOR, 3), (glfw.CONTEXT_VERSION_MINOR, 3),
@@ -123,12 +125,13 @@ class Windows:
             return False
         x, y, w, h = self.wall_box
         for hint, value in ((g.DECORATED, False), (g.AUTO_ICONIFY, False), (g.FOCUSED, False), (g.FOCUS_ON_SHOW, False),
-                            (g.FLOATING, True), (g.VISIBLE, False)):
+                            (g.FLOATING, True), (g.VISIBLE, False), (g.SCALE_TO_MONITOR, False)):    # pixels, not points
             g.window_hint(hint, value)
         self.wall = g.create_window(w, h, "LiveWall Studio: tường", None, self.laptop)
         if not self.wall:
             raise NoGraphics("the wall's window cannot be opened")
         g.set_window_pos(self.wall, x, y)
+        g.set_window_size(self.wall, w, h)                    # moving it to a screen with another scale may change it
         g.make_context_current(self.wall)
         g.swap_interval(1)                                    # the wall sets the pace, the laptop only follows
         self.wall_ctx = moderngl.create_context(require=330)
@@ -140,7 +143,15 @@ class Windows:
         self._listen(self.wall, False)
         g.make_context_current(self.laptop)
         g.swap_interval(0)
-        self.lost_wall = False
+        end = time.monotonic() + 1                            # a window manager needs a moment
+        while (real := (*g.get_window_pos(self.wall), *g.get_framebuffer_size(self.wall))) != (x, y, w, h) and time.monotonic() < end:
+            g.wait_events_timeout(0.02)
+        if real != (x, y, w, h):                              # it would lie over the laptop too, or show a part
+            self.close_wall()
+            self.lost_wall, self.why = True, (f"Cửa sổ tường ra {real[2]}×{real[3]} thay vì {w}×{h}. Đặt Scale của màn hình đó "
+                                              "là 100 % trong Windows, rồi mở lại")
+            return False
+        self.lost_wall, self.why = False, ""
         return True
 
     def close_wall(self) -> None:
@@ -152,6 +163,13 @@ class Windows:
             g.destroy_window(self.wall)
             g.swap_interval(1)
         self.wall = self.wall_show = self.wall_ctx = None
+
+    @property
+    def hertz(self) -> float:
+        """Pictures a second of the screen that sets the pace."""
+        g = self.glfw
+        monitor = (self.wall and self._screen()) or g.get_primary_monitor()
+        return (monitor and g.get_video_mode(monitor).refresh_rate) or 60.0
 
     # ------------------------------------------------ keys and mouse
     def _listen(self, window, laptop: bool) -> None:

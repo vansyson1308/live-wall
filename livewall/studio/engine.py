@@ -46,7 +46,8 @@ class Session:
         self.pinch = False                                    # the key that stands for a pinch
         self.last_controls = NOTHING
         self.said = ""                                        # one line for the operator
-        self.effect = 0
+        self.away = False                                     # the pointer is not on the picture: it chooses nothing there
+        self.hushed = False                                   # something else is written where the invitation would be
         self.switch(key)
 
     # ------------------------------------------------ scenes
@@ -66,7 +67,8 @@ class Session:
         self.since = self.time                                # when this state or page began
         self.shown = self.time                                # when this scene began: it comes out of the dark
         self.alone, self.busy = INVITE_AGAIN, 0.0
-        self.paused = False
+        self.paused = self.pinch = False
+        self.said = ""
         self.clock.paused, self.clock.left = False, 0.0
         self.hub.forget()
 
@@ -95,12 +97,15 @@ class Session:
             self._next(name == "skip")
         elif name == "choose" and self.state == PREDICT and int(arg) < len(self.question.options):
             self.answer = Answer(int(arg))
+            self.rest = -math.inf                             # a hand that lies on a choice does not change it back
         elif name == "pin":
             self._pin()
         elif name == "pinch":
             self.pinch = not self.pinch
         elif name == "act":
             self.said = self.scene.act(arg) or self.said
+            if self.state == EXPLAIN:                         # the page begins again: words and picture say the same
+                self.text, self.since = self.scene.explain(self.page), self.time
 
     def _pin(self) -> None:
         if self.hub.pins:
@@ -117,6 +122,7 @@ class Session:
             self.question, self.answer = self.scene.ask(), None
             self.text = self.question.text
             self._enter(PREDICT)
+            self.said = self.question.note
         elif self.state == PREDICT:
             if self.answer is None and not skip:
                 self.said = "Lớp chưa chọn. Chọn hộ lớp ở đây, hoặc bấm S để bỏ qua"
@@ -172,7 +178,7 @@ class Session:
 
     def _choose(self, c: Controls) -> None:
         q = self.question
-        hands = [h for h in c.hands if not h.pinned]
+        hands = [h for h in c.hands if not h.pinned and not self.away]
         if q.options:
             hit = next(((lesson.pointed(q, h), h) for h in hands if lesson.pointed(q, h) is not None), None)
             over = hit[0] if hit else None
@@ -210,7 +216,7 @@ class Session:
             elif self.answer is not None and self.answer.place:
                 lesson.place(f, self.answer.place, 0, True)
             for h in self.last_controls.hands:
-                if not h.pinned:
+                if not h.pinned and not self.away:
                     lesson.cursor(f, h)
         else:
             self.scene.draw_page(f, self.page, t)
@@ -222,7 +228,7 @@ class Session:
 
     def inviting(self) -> float:
         """How visible the invitation is, 0..1."""
-        if self.busy >= 0.6:
+        if self.busy >= 0.6 or self.hushed:
             return 0.0
         return min(max(self.time - self.shown - 0.6, 0) / 1.2, 1) * lesson.pulse(self.time) * (1 - self.busy / 0.6)
 

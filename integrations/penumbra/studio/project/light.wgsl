@@ -82,7 +82,7 @@ fn main(v: PnVertex) -> @location(0) vec4f {
                 let from_ = select(told(12).xy, told(12).zw, k == 1);
                 let front = 1.15 * m.z;
                 if (front < 1.6) {
-                    c += vec3f(0.5, 1.0, 0.95) * 0.32 * exp(-2.0 * m.z) * stroke(abs(distance(p, from_) - 0.02 - front), 0.0016, px);
+                    c += vec3f(0.5, 1.0, 0.95) * select(0.32, 0.15, told(6).w == 1.0) * exp(-2.0 * m.z) * stroke(abs(distance(p, from_) - 0.02 - front), 0.0016, px);
                 }
                 c = rim(c, p, s.xy, m.y, select(max(1.0 - m.w / 0.5, 0.0), min(m.z / 0.25, 1.0), m.x == 1.0), px);
             }

@@ -11,13 +11,15 @@ import time
 
 from livewall.studio import keys, lesson, panel, tours
 from livewall.studio.contract import CAMERA, MOUSE, SCRIPT
-from livewall.studio.engine import Session
+from livewall.studio.engine import EXPLORE, Session
+from livewall.studio.hub import STALE
 from livewall.studio.inputs.mouse import Mouse
 from livewall.studio.pace import TIERS, Governor, Pace
 from livewall.studio.reach import Reach, Setup
 
 SETUP = "Vươn tay thoải mái ra bốn phía. Đưa tay sang phải mà vòng tròn đi sang trái thì bấm M"
 PANEL_S = 0.20                                                # how often the panel is drawn anew without a reason
+QUIET, OPENING, HELD = 2.0, 8.0, 3.0                          # seconds: a camera without an answer, one that opens, one that has to let go
 
 
 class Studio:
@@ -26,8 +28,12 @@ class Studio:
         self.session, self.source, self.windows, self.clock = session, source, windows, clock
         self.reopen, self.sender = reopen, sender             # reopen(): a new camera source of the same kind
         self.pace, self.governor = Pace(), governor or Governor()
+        self.governor.pace(getattr(windows, "hertz", 60.0))
         self.done, self.hidden, self.help, self.trouble = False, False, False, ""
         self.tour = tours.Tour(session) if tour else None
+        self._old = []                                        # cameras that were told to stop and may not have yet
+        self._wanted = None                                   # (hands or pose, since when, said): opened when they have
+        self._camera = None                                   # the last camera, for a way back from the mouse
         self.setup = Setup() if setup and source.kind == CAMERA and source.what == "hands" else None
         self._watch()
         self.buttons, self.boxes = panel.Buttons(), None
@@ -57,11 +63,14 @@ class Studio:
             return
         if self.tour:
             self.source = self.tour.source(self.source)
-        if self.setup and not self.session.paused:
+        self._arrive()
+        if self.setup and not self.session.paused and self.source.reason is None:                 # not while it still opens
+            self.setup.shape = self.source.shape
             self.setup.step(elapsed)
             if self.setup.done():
                 self._finish_setup(True)
         s = self.session
+        s.hushed = self.setup is not None
         s.advance(None if self.setup else self.source, elapsed, now)
         frame = s.frame()
         if self.setup and not s.black:
@@ -81,16 +90,23 @@ class Studio:
         self.windows.present(frame, image, boxes.art, panel.help_sheet(w, h) if self.help else None)
         end = self.clock()
         self.pace.picture(end, end - now, s.hub.seen if self.source.kind == CAMERA else None)
-        if self.governor.picture(elapsed, end - now):
-            self._tier()
+        before = self.governor.tier                           # never in a frozen picture: its trails would be gone for good
+        if s.state == EXPLORE and not s.paused and not s.black and self.governor.picture(elapsed):
+            self._tier(before)
         if self.windows.gone:
             self.done = True
 
-    def _tier(self) -> None:
+    def close(self) -> None:
+        """Every camera. After the windows: one that hangs must not keep the wall lit."""
+        for c in (self.source, *self._old):
+            c.close()
+
+    def _tier(self, before: int) -> None:
         tier = TIERS[self.governor.tier]
         self.windows.set_tier(tier)
         self.session.set_look(amount=tier.amount)
-        self.session.said = f"Máy chậm lại nên hình đơn giản hơn (mức {tier.name}). Bài học không đổi"
+        self.session.said = (f"Máy chậm lại nên hình đơn giản hơn (mức {tier.name}). Bài học không đổi" if self.governor.tier > before
+                             else f"Máy đã nhanh trở lại: hình đầy đủ hơn (mức {tier.name})")
 
     # ------------------------------------------------ keys, buttons, pointer
     def _events(self, struck, pointer, buttons) -> None:
@@ -111,6 +127,7 @@ class Studio:
                 mouse.button(down and self._inside(pointer))
         if mouse:
             mouse.held = self.session.pinch
+        self.session.away = mouse is not None and not self._inside(pointer)
 
     def _canvas(self, p) -> tuple[float, float]:
         x, y, _, h = self.boxes.art
@@ -133,6 +150,12 @@ class Studio:
             self._use(Mouse(), "Bây giờ chuột đóng vai bàn tay")
         elif what == "retry":
             self._retry()
+        elif what == "reach":
+            if self.source.kind == CAMERA and self.source.what == "hands":
+                self.setup = Setup(self.source.shape)
+                self._watch()
+        elif what == "pinch" and self.source.kind != MOUSE:
+            s.said = "C chỉ thay cho nút chuột. Với camera thì chụm ngón cái và ngón trỏ"
         elif what == "mirror":
             self._mirror()
         elif what in ("darker", "brighter"):
@@ -143,7 +166,9 @@ class Studio:
             s.set_look(calm=not s.look.calm)
         elif what == "wall":
             if self.windows.wall_box:
-                s.said = "Tường đã mở lại" if self.windows.open_wall() else "Chưa thấy màn hình tường. Cắm lại dây, đợi vài giây"
+                s.said = "Tường đã mở lại" if self.windows.open_wall() else (
+                    self.windows.why or "Chưa thấy màn hình tường. Cắm lại dây, đợi vài giây")
+                self.governor.pace(self.windows.hertz)
         elif self.setup and what in ("next", "skip"):
             self._finish_setup(what == "next")
         elif self.setup and what == "reset":
@@ -154,54 +179,80 @@ class Studio:
             if what.startswith("scene:") and self.sender:
                 s.said = "Đang vẽ qua Penumbra: chỉ có cảnh Vũ điệu lực hút. Muốn cảnh khác thì thoát và chạy lại không có Penumbra"
                 return
+            s.do(what)
             if what.startswith("scene:") and self.tour:
                 self.tour.stop()
                 self.tour = None
                 self._use(Mouse(), "Chuyển động mẫu đã dừng. Bây giờ chuột đóng vai bàn tay")
-            s.do(what)
             if what.startswith("scene:"):
                 self._provider()
 
     def _use(self, source, said: str) -> None:
-        old, self.source, self.tour, self.setup = self.source, source, None, None
+        old, self.source, self.tour = self.source, source, None
+        if source.kind != CAMERA:
+            self.setup = self._wanted = None
         if old is not source:
-            old.close()
+            self._leave(old)
         self.session.hub.new_source()
         self.session.said, self.trouble = said, ""
         self.pace.rest()
 
+    def _leave(self, source) -> None:
+        """Never waits: a camera that hangs must not stop the keys and the black wall."""
+        if source.kind != CAMERA:
+            source.close()
+        elif source not in self._old:
+            source.stop()
+            self._camera = source
+            self._old.append(source)
+
     def _retry(self) -> None:
-        """The camera again: the old one is closed first, so it is never opened twice."""
-        if self.source.kind != CAMERA or not self.reopen:
-            return
-        reach = self.source.reach
-        mirror, what = self.source.mirror, self.source.what
-        self.source.close()
-        try:
-            new = self.reopen(what)
-        except RuntimeError as e:
-            self.session.said = str(e)
-            return
-        new.reach, new.mirror = reach, mirror
-        setup = self.setup
-        self._use(new, "Đang mở lại camera…")
-        self.setup = setup
-        self._watch()
+        if self.source.kind == CAMERA:
+            self._want(self.source.what, "Đang mở lại camera…")
+        elif self._camera:
+            self._want(self.session.scene.needs, "Đang mở lại camera…")
 
     def _provider(self) -> None:
         """A scene that needs the body, or no longer: the same camera with another detector. One of them runs, never two."""
-        if self.source.kind != CAMERA or not self.reopen or self.session.scene.needs == self.source.what:
+        if self.source.kind == CAMERA and self.session.scene.needs != self.source.what:
+            self._want(self.session.scene.needs, "Đổi phần nhận dạng, đợi vài giây")
+
+    def _want(self, what: str, said: str) -> None:
+        if not self.reopen:
             return
-        self.source.close()
+        if self.source.kind == CAMERA:
+            self._leave(self.source)
+            self.source.reason, self.source.lost = said, False
+            self.session.hub.new_source()
+        self._wanted = what, self.clock(), said
+        self.session.said = said
+        self._arrive()
+
+    def _arrive(self) -> None:
+        """Open the camera that is wanted, once the old one has let go of it: it is never opened twice."""
+        self._old = [c for c in self._old if c.alive]
+        if self._wanted is None or self._old:
+            return
+        (what, _, said), self._wanted, old = self._wanted, None, self._camera
         try:
-            self._use(self.reopen(self.session.scene.needs), "Đổi phần nhận dạng, đợi vài giây")
-            self._watch()
+            new = self.reopen(what)
         except RuntimeError as e:
-            self._use(Mouse(), f"{e}. Tạm dùng chuột")
+            if self.source.kind == CAMERA:
+                self.source.reason, self.source.lost = str(e), True                               # retry and mouse are offered
+            else:
+                self.session.said = str(e)
+            return
+        new.reach, new.mirror = old.reach, old.mirror
+        self._use(new, said)
+        if what != "hands":
+            self.setup = None
+        self._watch()
 
     def _mirror(self) -> None:
         if self.source.kind == CAMERA:
             self.source.mirror = not self.source.mirror
+            if self.setup:
+                self.setup.mirror()
             self.source.reach = Reach(1 - self.source.reach.x, self.source.reach.y, self.source.reach.half, self.source.reach.shape)
             self.session.hub.forget(pins=False)
             self.session.said = "Đã đổi gương: đưa tay sang phải, ánh sáng phải đi sang phải"
@@ -209,11 +260,13 @@ class Studio:
             self.session.said = "Đổi gương chỉ có khi dùng camera"
 
     def _finish_setup(self, use: bool) -> None:
-        if use:
+        if use and len(self.setup.places) >= 15:
             self.source.reach = self.setup.result()
             lack = self.setup.missing()
             self.session.said = ("Với tới cả bức tường" if not lack else
                                  f"Tay chưa đưa đủ về phía: {', '.join(lack)}. Vẫn chơi được, bức tường đã thu theo tầm tay")
+        elif use:
+            self.session.said = "Chưa thấy tay lúc chỉnh: dùng tầm tay mặc định. Bấm K để chỉnh lại"
         else:
             self.session.said = "Dùng tầm tay mặc định"
         self.setup = None
@@ -225,11 +278,20 @@ class Studio:
         good, status, trouble, guide, box = True, "", "", None, None
         if src.kind == CAMERA:
             o = s.hub.seen if not self.setup else src.poll(now)
-            fresh = o is not None and o.valid and now - o.captured < 0.25
+            fresh = o is not None and o.valid and now - o.result <= STALE
             hands = o.hands if fresh else ()
-            good = fresh
+            good, slow, silent = fresh, src.slow(), src.silent(now)
+            if self._wanted:
+                if now - self._wanted[1] > HELD:
+                    trouble = "Camera cũ chưa nhả ra. Rút dây camera ra rồi cắm lại, hoặc dùng chuột"
+            elif src.lost:
+                trouble = src.reason
+            elif silent > (OPENING if src.reason else QUIET):
+                trouble = f"Camera không trả lời {silent:.0f} giây rồi. Rút dây cắm lại rồi bấm Thử lại camera, hoặc dùng chuột"
+            elif slow:
+                trouble = f"Máy chỉ kịp nhìn {slow:.1f} lần mỗi giây, quá chậm cho bàn tay. Cắm sạc, đóng bớt chương trình, hoặc dùng chuột"
             if src.reason:
-                status, trouble = "chưa có hình", src.reason if src.lost else ""
+                status = "chưa có hình"
             elif not fresh:
                 status = "không có tin mới từ phần nhận dạng"
             elif src.what == "pose" and o.body:
@@ -254,5 +316,8 @@ class Studio:
             actions=s.scene.actions, paused=s.paused, black=s.black, calm=s.look.calm, pinned=bool(s.hub.pins), pinch=s.pinch,
             mirror=src.mirror if src.kind == CAMERA else None, playing=src.kind == SCRIPT, source=src.name, good=good,
             status=status, trouble=trouble, camera=src.kind == CAMERA, said=s.said, pace=" · ".join(x for x in words if x),
-            wall=self.sender.status() if self.sender else "Tường: đang chiếu" if w.wall else "Tường: mất màn hình" if w.lost_wall else "Chỉ trên laptop",
+            retry=("Thử lại camera" if trouble else "") if src.kind == CAMERA else "Dùng lại camera" if self._camera else "",
+            reach=src.kind == CAMERA and src.what == "hands" and not self.setup and not trouble,
+            wall=(self.sender.status() if self.sender else "Tường: đang chiếu" if w.wall else
+                  "Tường: mất màn hình" if w.lost_wall else "Chỉ trên laptop"),
             lost_wall=w.lost_wall, setup=SETUP if self.setup else "", guide=guide, guide_box=box, help=self.help, over=self._over)

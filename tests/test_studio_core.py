@@ -11,7 +11,7 @@ import pytest
 
 from livewall.studio import engine, keys, lesson, panel, tours
 from livewall.studio.clock import Steps
-from livewall.studio.contract import ASPECT, CAMERA, MOUSE, SCRIPT, Hand, Observation, Option, Question
+from livewall.studio.contract import ASPECT, CAMERA, MOUSE, SCRIPT, Controls, Hand, Observation, Option, Question
 from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
 from livewall.studio.hub import STALE, Hub
 from livewall.studio.inputs.mouse import Mouse
@@ -19,6 +19,7 @@ from livewall.studio.inputs.script import Move, Script
 from livewall.studio.pace import TIERS, Governor, Pace
 from livewall.studio.reach import Reach, Setup
 from livewall.studio.scenes import ORDER
+from livewall.studio.scenes.base import DT
 from livewall.studio.tracking import BRIDGE, Raw, Tracker
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,6 +101,48 @@ def test_steps_are_the_same_at_every_frame_rate_and_a_stall_is_not_made_up_for()
 
 
 # ------------------------------------------------ hub
+def test_a_slow_detector_is_not_a_silent_one():
+    """Answers that take 0.14 s and come every 0.14 s are old when they come and older when the next one does. The hand is
+    held through all of them, by one id; an answer about something long ago is not used."""
+    hub, ids, seq = Hub(), set(), 0
+    for i in range(240):
+        now = i / 60
+        if i % 9 == 8:
+            seq += 1
+            hub.take(Observation(seq, now - 0.14, now, CAMERA, (Hand(4, (0.5, 0.5)),)))
+        c = hub.step(now, 1 / 60)
+        if i > 8:
+            assert len(c.hands) == 1 and not c.lost, i
+            ids.add(c.hands[0].id)
+    assert len(ids) == 1
+    assert hub.take(Observation(seq + 1, now, now + 1.0, CAMERA, (Hand(4, (0.5, 0.5)),)))
+    assert hub.step(now + 1.0, 1 / 60).hands == ()
+
+
+def test_a_hand_that_was_lost_comes_back_as_another_one_also_if_its_source_does_not_say_so():
+    hub = Hub()
+    hub.take(told(1, (Hand(5, (0.5, 0.5)), Hand(6, (1.0, 0.5))), 0.0))
+    first = hub.step(0.0, 0.01)
+    assert {h.id for h in first.hands} == {5, 6}
+    assert hub.step(0.3, 0.01).lost == {5, 6}
+    hub.take(told(2, (Hand(5, (0.5, 0.5)), Hand(6, (1.0, 0.5))), 0.31))
+    c = hub.step(0.31, 0.01)
+    assert len(c.began) == 2 and not c.began & {5, 6} and {h.xy for h in c.hands} == {(0.5, 0.5), (1.0, 0.5)}
+    hub.take(told(3, (Hand(6, (1.0, 0.5)),), 0.32))
+    assert len(hub.step(0.32, 0.01).lost) == 1
+    hub.take(told(4, (Hand(5, (0.5, 0.5)), Hand(6, (1.0, 0.5))), 0.33))
+    again = hub.step(0.33, 0.01)
+    assert len(again.began) == 1 and again.began.isdisjoint(c.began | {5, 6})
+
+
+def test_a_hand_that_is_missing_in_one_picture_has_not_let_go():
+    hub = Hub()
+    for seq, pinch, seen in ((1, False, True), (2, True, True), (3, False, False), (4, True, True), (5, False, True)):
+        hub.take(told(seq, (Hand(1, (0.5, 0.5), pinch=pinch, seen=seen),), seq / 30))
+        c = hub.step(seq / 30, 1 / 30)
+        assert (bool(c.pressed), bool(c.released), c.hands[0].pinch) == (seq == 2, seq == 5, seq in (2, 3, 4)), seq
+
+
 def test_an_old_answer_is_refused_and_a_silent_source_is_dropped_in_a_quarter_of_a_second():
     hub, h = Hub(), Hand(1, (0.5, 0.5))
     assert hub.take(told(2, [h], 1.0)) and not hub.take(told(1, [], 1.1)) and not hub.take(told(3, [], 0.9))
@@ -143,6 +186,20 @@ def test_a_pinned_hand_stays_and_leaves_room_for_one_more():
     late = hub.step(9.0, 1 / 120)
     assert [h.pinned for h in late.hands] == [True]           # the operator put it there, no camera has to see it
     assert hub.unpin() and not hub.step(9.1, 1 / 120).hands
+
+
+def test_the_other_hand_has_room_beside_a_pin_and_the_pinning_one_does_not_count_twice():
+    hub, a, b = Hub(), Hand(1, (0.4, 0.5)), Hand(2, (1.3, 0.5))
+    hub.take(told(1, (a, b), 0.0))
+    hub.step(0.0, 0.01)
+    pin = hub.pin()
+    assert {h.xy for h in hub.step(0.01, 0.01).hands} == {(0.4, 0.5), (1.3, 0.5)}
+    hub.take(told(2, (a,), 0.02))
+    assert [h.id for h in hub.step(0.02, 0.01).hands] == [pin], "one source in one place"
+    hub.take(told(3, (replace(a, xy=(0.6, 0.5)),), 0.03))
+    assert {h.xy for h in hub.step(0.03, 0.01).hands} == {(0.4, 0.5), (0.6, 0.5)}, "it moved away: a hand like any other"
+    hub.take(told(4, (replace(a, xy=(0.6, 0.5)), b), 0.04))
+    assert (1.3, 0.5) not in {h.xy for h in hub.step(0.04, 0.01).hands}, "who came first goes on"
 
 
 def test_a_camera_hand_glides_and_a_mouse_hand_is_where_the_mouse_is():
@@ -254,6 +311,18 @@ def test_setup_fits_the_wall_to_a_seated_person_and_says_what_is_missing():
     assert s.missing() == ("cao", "thấp") and not s.done()
     s.step(20.0)
     assert s.done() and s.result().half >= 0.1                 # it always ends
+    s.mirror()
+    assert s.result().x == pytest.approx(0.5, abs=0.02)
+    s.redo()
+    for u in np.linspace(0.6, 0.9, 40):
+        s.take(u, 0.5)
+    s.mirror()
+    assert s.result().x == pytest.approx(0.25, abs=0.01)
+    narrow = Setup(4 / 3)
+    for a in np.linspace(0, 6 * math.pi, 300):
+        narrow.take(0.5 + 0.13 * math.cos(a), 0.5 + 0.13 * math.sin(a))
+    r = narrow.result()
+    assert r.shape == 4 / 3 and r(0.5 + 0.12, 0.5)[0] > ASPECT - 0.12
 
 
 # ------------------------------------------------ the mouse
@@ -403,7 +472,7 @@ def test_every_rehearsal_is_a_lesson_of_15_to_20_seconds():
 def test_every_key_has_a_button_with_the_same_command():
     v = panel.View(**look())
     seen = set()
-    for change in ({}, {"state": PREDICT, "options": ("a", "b")}, {"camera": True, "good": False, "trouble": "x"},
+    for change in ({}, {"state": PREDICT, "options": ("a", "b")}, {"camera": True, "good": False, "trouble": "x", "retry": "Thử lại camera"}, {"camera": True, "reach": True},
                    {"playing": True, "source": "Chuyển động mẫu"}, {"lost_wall": True}, {"setup": "vươn tay"}):
         _, buttons = panel.draw(panel.layout(1240, 680), replace(v, **change))
         seen |= {r[4] for r in buttons.rects}
@@ -413,7 +482,7 @@ def test_every_key_has_a_button_with_the_same_command():
 def look(**k):
     return {**dict(scene="field", state=EXPLORE, page=0, pages=4, answered=False, options=(), chosen=None,
                    actions=Session("field", 1, LOW).scene.actions, paused=False, black=False, calm=False, pinned=False, pinch=False,
-                   mirror=True, playing=False, source="Chuột", good=True, status="đang ở trên hình", trouble="", camera=False,
+                   mirror=True, playing=False, source="Chuột", good=True, status="đang ở trên hình", trouble="", camera=False, retry="", reach=False,
                    said="", pace="", wall="", lost_wall=False, setup="", guide=None, guide_box=None, help=False, over=None), **k}
 
 
@@ -421,7 +490,8 @@ def look(**k):
 def test_buttons_do_not_cover_each_other_or_leave_the_window(size):
     boxes = panel.layout(*size)
     _, buttons = panel.draw(boxes, panel.View(**look(state=PREDICT, options=("Về nguồn bên trái", "Vẫn đứng yên", "Phải"),
-                                                     camera=True, good=False, trouble="Mất camera", lost_wall=True)))
+                                                     camera=True, good=False, trouble="Mất camera", lost_wall=True, playing=True,
+                                                     retry="Thử lại camera", reach=True, guide=np.zeros((180, 240, 3), np.uint8))))
     art = boxes.art
     assert art[2] / art[3] == pytest.approx(16 / 9, rel=0.01)
     rects = [r[:4] for r in buttons.rects]
@@ -457,13 +527,20 @@ def test_pace_tells_a_stall_from_a_steady_slowness_and_leaves_out_a_pause():
 
 def test_quality_goes_down_when_it_must_and_not_up_and_down():
     g = Governor()
-    assert not any(g.picture(1 / 60, 0.004) for _ in range(600)) and g.tier == 0
-    changes = [i for i in range(400) if g.picture(0.045, 0.040)]
+    assert not any(g.picture(1 / 60) for _ in range(600)) and g.tier == 0
+    changes = [i for i in range(400) if g.picture(0.045)]
     assert g.tier == len(TIERS) - 1 and changes[0] < 100
-    ups = [i for i in range(20000) if g.picture(1 / 60, 0.002)]
+    ups = [i for i in range(20000) if g.picture(1 / 60)]
     assert len(ups) == 2 and ups[0] > 300
-    assert not Governor(1, fixed=True).picture(0.1, 0.1)
-    assert not any(Governor().picture(3.0, 0.1) for _ in range(200))                              # a dragged window
+    assert not Governor(1, fixed=True).picture(0.1)
+    assert not any(Governor().picture(3.0) for _ in range(200))                                   # a dragged window
+
+
+@pytest.mark.parametrize("hertz", [24, 30, 50, 60, 144])
+def test_a_slow_screen_is_not_a_slow_computer(hertz):
+    g = Governor(hertz=hertz)
+    assert not any(g.picture(1 / hertz * (1 + 0.1 * (i % 3 - 1))) for i in range(1200)) and g.tier == 0
+    assert any(g.picture(2 / min(hertz, 60)) for i in range(120)) and g.tier == 1, "every second picture is late"
 
 
 def test_every_tier_has_enough_lights_for_the_lesson():
@@ -480,3 +557,62 @@ def test_the_plates_of_a_question_fit_on_the_wall():
 
 def test_states_have_vietnamese_names():
     assert list(engine.STATE_VI.values()) == ["Khám phá", "Dự đoán", "Giải thích"]
+
+
+# ------------------------------------------------ what the independent check of the first version found
+def test_a_choice_made_by_the_teacher_is_not_changed_back_by_a_hand_that_lies_there():
+    from livewall.studio import lesson
+    s = Session("field", 1, Look(0.17))
+    s.do("next")
+    plates = [(x + w / 2, y + h / 2) for x, y, w, h in lesson.plates(s.question)]
+    s.hub.step = lambda now, dt: Controls((Hand(1, plates[at], tip=plates[at]),))
+    at = 0
+
+    def rest(seconds):
+        for _ in range(round(seconds / DT)):
+            s._step(0.0)
+    rest(1.2)
+    assert s.answer.choice == 0
+    s.do("choose:2")
+    rest(3.0)
+    assert s.answer.choice == 2, "the hand has not moved: nobody has chosen anew"
+    at = 1
+    rest(1.2)
+    assert s.answer.choice == 1, "a hand that goes to another choice and rests there means it"
+    at, s.away = 0, True
+    rest(3.0)
+    assert s.answer.choice == 1 and s.over is None, "a pointer beside the picture has only crossed the choice"
+
+
+def test_less_motion_is_less_motion():
+    """In what a scene moves by itself and in how it answers a hand."""
+    def speed(calm, hands):
+        s = Session("field", 2, Look(0.17, calm=calm))
+        s.hub.step = lambda now, dt: Controls(hands)
+        out = []
+        for i in range(360):
+            s._step(0.0)
+            out.append(s.scene.facts()["speed"])
+        return np.mean(out[120:])
+    for hands in ((), (Hand(1, (0.6, 0.5)),), (Hand(1, (0.6, 0.5)), Hand(2, (1.2, 0.5)))):
+        assert speed(True, hands) < 0.7 * speed(False, hands), hands
+
+
+def test_a_message_belongs_to_the_question_it_was_about():
+    s = Session("field", 1, Look(0.17))
+    s.do("next")
+    s.do("next")
+    assert "Lớp chưa chọn" in s.said
+    s.do("reset")
+    assert s.said == ""
+
+
+def test_the_quality_goes_down_soon_even_with_two_pictures_a_second_and_never_in_a_frozen_picture():
+    g = Governor()
+    for _ in range(12):
+        g.picture(0.5)
+    assert g.tier == 1, "6 s, not 45"
+    g = Governor()
+    for i in range(40):
+        g.picture(9.0 if i % 10 == 0 else 1 / 60)
+    assert g.tier == 0, "somebody drags the window"

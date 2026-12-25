@@ -5,6 +5,7 @@ is refused, and the other way round.
 """
 from __future__ import annotations
 
+import re
 import sys
 from contextlib import ExitStack, contextmanager
 
@@ -33,7 +34,11 @@ def names(found) -> list[str]:
 
 def choose(display: int | None, pos=None) -> tuple[int, int, int, int]:
     """(x, y, width, height) of the screen that is meant."""
-    found = screens()
+    try:
+        found = screens()
+    except ValueError as e:
+        raise Refused("Không hỏi được hệ thống đang có những màn hình nào. Chạy lệnh này trên chính laptop, trong màn hình "
+                      "Windows của nó") from e
     text = "; ".join(names(found)) or "không có"
     if pos is not None:
         box = next((d for d in found if d[:2] == tuple(pos)), None)
@@ -54,7 +59,12 @@ def _lock(what: str, last: ExitStack) -> None:
     try:
         last.enter_context(projector_lock.hold(what))
     except projector_lock.Busy as e:
-        raise Refused(f"Một lệnh LiveWall khác đang giữ máy chiếu. Đóng lệnh đó trước. Studio chưa đổi gì ({e})") from e
+        who = re.search(r"`(.+?)`, process (\d+)", str(e))
+        who = f" (lệnh {who[1]}, tiến trình số {who[2]})" if who else ""
+        raise Refused(f"Một lệnh LiveWall khác đang giữ máy chiếu{who}. Đóng lệnh đó trước. Studio chưa đổi gì") from e
+    except ValueError as e:
+        raise Refused("Không kiểm tra được máy chiếu có đang bận không: không ghi được vào thư mục tạm của máy. Khởi động lại "
+                      "máy rồi thử lại. Studio chưa đổi gì") from e
 
 
 def _agreed(question: str, ask) -> None:

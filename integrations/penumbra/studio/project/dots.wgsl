@@ -21,7 +21,8 @@ fn main(v: PnVertex) -> Out {
     let heat = clamp(length(s.zw) / 0.9, 0.0, 1.0);
     let warm = select(vec3f(1.0, 0.86, 0.64), vec3f(1.0, 0.60, 0.24), home.z > 0.72);
     let big = pow(home.z, 9.0);
-    let light = alive * (0.13 + 1.1 * big + 0.10 * heat + 1.3 * more.y) * twinkle * 1.9;
+    let calm = select(1.0, 1.0 - clamp(length(s.zw) / 0.35, 0.0, 0.8), textureLoad(in3, vec2i(6, 0), 0).w == 1.0);
+    let light = alive * (0.13 + 1.1 * big + 0.10 * heat + 1.3 * more.y) * twinkle * 1.9 * calm;
     let r = max(0.0009 + 0.0011 * big, 0.75 / params.high) * params.high;
     let at = s.xy * params.high;                                           // canvas units are heights of the picture
     let pixel = floor(at - 1.5) + 0.5 + vec2f(cell % vec2i(4));

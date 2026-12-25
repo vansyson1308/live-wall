@@ -161,7 +161,9 @@ def _windows(a, box, sender=None) -> int:
         try:
             studio.run(a.seconds)
         finally:
-            studio.source.close()
+            windows.close()                                   # first: a camera that hangs must not keep the wall lit
+            windows = None
+            studio.close()
         print(_words(studio.pace.numbers()))
         return 0
     finally:
@@ -175,12 +177,12 @@ def _open(a, box):
     from livewall.studio.pace import TIERS
     title, tier = "LiveWall Studio", TIERS[(a.quality or 1) - 1]
     if a.renderer != "cpu":
-        from livewall.studio.window_gl import NoGraphics, Windows
         try:
+            from livewall.studio.window_gl import Windows
             return Windows(title, wall=box, tier=tier)
-        except NoGraphics as e:
+        except (ImportError, RuntimeError) as e:              # no moderngl, or no OpenGL 3.3
             if a.renderer == "gl":
-                raise
+                raise ValueError(f"Card đồ họa không dùng được: {e}. Bỏ --renderer gl để vẽ bằng CPU") from e
             print(f"Card đồ họa không dùng được ({e}). Vẽ bằng CPU: thô hơn, bài học không đổi")
     from livewall.studio.window_cv import Windows
     return Windows(title, wall=box)

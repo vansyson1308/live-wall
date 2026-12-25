@@ -155,7 +155,7 @@ class GL:
         self._band = _Stream(ctx, band, "2f 4f 1f", ("at", "rgba", "side"))
         self._programs = [self._film, self._copy, self._back, self._bright, self._blur, self._word, dot, trail, band]
         self._empty = {q: ctx.vertex_array(q, []) for q in self._programs[:6]}
-        self._shades, self._backs, self._words, self._maps = {}, {}, {}, {}
+        self._shades, self._backs, self._words, self._maps, self._sent = {}, {}, {}, {}, {}
         self._layers: dict[str, list] = {}
         self._targets: list = []
         self.resize(size, scale)
@@ -204,7 +204,7 @@ class GL:
                   *self._maps.values(), *(y for pair in self._shades.values() for y in pair)]:
             x.release()
         self._empty, self._programs = {}, []
-        self._words, self._backs, self._maps, self._shades = {}, {}, {}, {}
+        self._words, self._backs, self._maps, self._shades, self._sent = {}, {}, {}, {}, {}
 
     # ------------------------------------------------ one picture
     def draw(self, frame: paint.Frame) -> None:
@@ -344,7 +344,8 @@ class GL:
         q, vao = self._shades[op.key]
         for i, (name, a) in enumerate(op.maps.items()):
             key = op.key, name
-            self._maps[key] = self._texture(a, self._maps.get(key))
+            if key not in self._maps or a.flags.writeable or self._sent.get(key) is not a:    # a map that never changes goes once
+                self._maps[key], self._sent[key] = self._texture(a, self._maps.get(key)), a
             self._maps[key].use(i)
             if name in q:
                 q[name] = i

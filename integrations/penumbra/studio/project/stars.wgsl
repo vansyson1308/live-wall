@@ -30,9 +30,8 @@ fn main(v: PnVertex) -> Out {
     if (any(more.zw != first) || all(first == vec2f(0.0))) {                         // another beginning: everything at its place
         return Out(vec4f(home.xy, 0.0, 0.0), vec4f(fract(home.w * 3.17 + home.z) * life, 0.0, first));
     }
-    let dt = told(2).w / f32(pn.iterations);
+    let dt = told(2).w / f32(pn.iterations) * select(1.0, 0.5, told(6).w == 1.0);          // calm: the same ways at half the speed
     if (dt <= 0.0) { return Out(state, more); }
-    let top = select(2.2, 1.1, told(6).w == 1.0);
     var x = state.xy;
     var speed = state.zw;
     var pull = vec2f(0.0);
@@ -78,9 +77,10 @@ fn main(v: PnVertex) -> Out {
                 pull = (0.42 * u + across_u * (bow - across) * 7.0 - speed) * 9.0;
             } else if (more.x > 0.35 * life) {                             // begins again at the first rim
                 let turn = phase * 0.12 - 0.38;
-                x = p + vec2f(u.x * cos(turn) - u.y * sin(turn), u.y * cos(turn) + u.x * sin(turn)) * (CORE * 1.5 + 0.11 * long);
+                let away = fract(home.z * 120.0 + pn_time.seconds * 0.37);         // not all on one line: it would show
+                x = p + vec2f(u.x * cos(turn) - u.y * sin(turn), u.y * cos(turn) + u.x * sin(turn)) * (CORE * 1.4 + 0.30 * long * away);
                 speed = 0.3 * u;
-                more.x = 0.2 * home.w * life;
+                more.x = 0.05 * home.w * life;
             }
         }
     }
@@ -92,7 +92,7 @@ fn main(v: PnVertex) -> Out {
     pull += (to + swell * (home.xy - vec2f(ASPECT / 2.0, 0.5))) * 2.2 * near - speed * (0.10 + 1.1 * free + 1.4 * near);
     if (held == 0) { older += 6.0 * (1.0 - exp(-far / 0.0025)); }          // one that is lost far away fades there
     speed += pull * dt / (0.65 + 0.7 * home.z);
-    speed *= min(1.0, top / max(length(speed), 1e-6));
+    speed *= min(1.0, 2.2 / max(length(speed), 1e-6));
     x += speed * dt;
     more.y *= exp(-dt / 0.35);
     more.x += dt * older;

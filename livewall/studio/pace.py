@@ -62,25 +62,32 @@ class Pace:
 
 
 class Governor:
-    """Chooses the tier. Down at once when it is needed, up again only after a long quiet time, and at most twice."""
+    """Chooses the tier. Down when one picture in four takes half as long again as the screen gives it, up again only after
+    a long time without a late one, and at most twice. hertz: of the screen. One with 30 pictures a second is no slow
+    computer, and one with 144 does not ask for more than 60."""
 
-    WINDOW, DOWN, UP = 90, 0.0245, 0.0125                     # pictures; seconds: p75 of their gaps; p95 of the work
+    WINDOW, LONG = 90, 540                                    # pictures
+    FEW, SECONDS = 12, 3.0                                    # on a very slow computer: so many, if they took so long
 
-    def __init__(self, tier: int = 0, fixed: bool = False):
+    def __init__(self, tier: int = 0, fixed: bool = False, hertz: float = 60.0):
         self.tier, self.fixed, self.first = tier, fixed, tier
-        self.gaps, self.work = deque(maxlen=self.WINDOW), deque(maxlen=self.WINDOW * 6)
+        self.gaps = deque(maxlen=self.LONG)
         self.rises = 0
+        self.pace(hertz)
 
-    def picture(self, gap: float, work: float) -> bool:
-        """True if the tier has just changed."""
-        if self.fixed or gap > 0.5:                           # a dragged window is not a slow computer
+    def pace(self, hertz: float) -> None:
+        self.due = 1 / min(max(hertz, 24.0), 60.0)
+
+    def picture(self, gap: float) -> bool:
+        """True if the tier has just changed. gap: seconds since the last picture."""
+        if self.fixed or gap > 1.5:                           # a dragged window is not a slow computer
             return False
         self.gaps.append(gap)
-        self.work.append(work)
-        if len(self.gaps) == self.WINDOW and self.tier + 1 < len(TIERS) and np.percentile(self.gaps, 75) > self.DOWN:
-            return self._to(self.tier + 1)
-        if (len(self.work) == self.work.maxlen and self.tier > self.first and self.rises < 2
-                and np.percentile(self.work, 95) < self.UP / 2):
+        n = len(self.gaps)
+        if (n >= self.WINDOW or n >= self.FEW and sum(self.gaps) >= self.SECONDS) and self.tier + 1 < len(TIERS):
+            if np.percentile(list(self.gaps)[-self.WINDOW:], 75) > 1.47 * self.due:
+                return self._to(self.tier + 1)
+        if n == self.LONG and self.tier > self.first and self.rises < 2 and np.percentile(self.gaps, 95) < 1.15 * self.due:
             self.rises += 1
             return self._to(self.tier - 1)
         return False
@@ -88,5 +95,4 @@ class Governor:
     def _to(self, tier: int) -> bool:
         self.tier = tier
         self.gaps.clear()
-        self.work.clear()
         return True

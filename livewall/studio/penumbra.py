@@ -12,8 +12,8 @@ of a throw (livewall/replay/udp.py, whose socket this uses): neither project und
 Penumbra keeps the last number of every channel until another one comes. So a packet always has all fields of FIELDS, and
 what is absent is 0 with a flag that says so: nothing old is left to be taken for new. `epoch` goes up when the scene begins
 anew, `reset` marks the first packet of it. `t_ms` is the time of the sender since its start and only goes up (it begins
-again at 0 after 4.6 hours, like `seq` at 2**24): the receiver finds packets with it that waited somewhere. `fresh_ms` is the
-age of the last answer about the hands.
+again at 0 after 4.6 hours, like `seq` at 2**24): the receiver finds packets with it that waited somewhere. `fresh_ms`: how
+long ago the last answer about the hands came.
 
 Whole numbers stay below 2**24 and all others are multiples of 1/4096 below 4096: float32 holds both exactly.
 
@@ -49,9 +49,12 @@ for _s in SLOTS:                                              # the sources: hel
                f"{_s}_vy": (-32.0, 32.0), f"{_s}_s": (0.0, 8.0), f"{_s}_age": (0.0, 600.0), f"{_s}_gone": (0.0, 8.0),
                f"{_s}_turn": (-1, 1), f"{_s}_x0": FAR, f"{_s}_y0": FAR}
 FIELDS |= {f"p_{k}": FAR for k in "xy"} | {f"q_{k}": FAR for k in "xy"} | {"p_s": (0.0, 8.0), "q_s": (0.0, 8.0)}
-FIELDS |= {"upright": FLAG, "still": FLAG, "probe_x": FAR, "probe_y": FAR, "grain_x": FAR, "grain_y": FAR}
+FIELDS |= {"still": FLAG, "probe_x": FAR, "probe_y": FAR}
+for _s in ("grain", "zero"):
+    FIELDS |= {f"{_s}_on": FLAG, f"{_s}_x": FAR, f"{_s}_y": FAR}
 for _s in ("way", *ARROWS):
     FIELDS |= {f"{_s}_on": FLAG, f"{_s}_x0": FAR, f"{_s}_y0": FAR, f"{_s}_x1": FAR, f"{_s}_y1": FAR}
+FIELDS |= {f"{_s}_cut": FLAG for _s in ARROWS}                # longer in truth than it is drawn
 FIELDS |= {"say": (0, 99), "lines": (0, 3), "invite": (0.0, 1.0), "guess": (0.0, 1.0), "guess_row": (0, 99),
            "guess_shape": (0, 3), "guess_w": (0.0, 3.0), "opts": (0, 3)}
 for _s in PLATES:
@@ -73,7 +76,8 @@ def packet(*, session: int, seq: int, epoch: int, reset: bool = False, end: bool
 def _number(x, low, high):
     x = float(x)
     x = min(max(x, low), high) if math.isfinite(x) else min(max(0.0, low), high)
-    return round(x) if isinstance(low, int) else round(x * udp.STEP) / udp.STEP + 0.0
+    x = round(x) if isinstance(low, int) else round(x * udp.STEP) / udp.STEP
+    return int(x) if x == int(x) else x                       # "0" and not "0.0": a packet has more than a hundred numbers
 
 
 # ------------------------------------------------ the words
@@ -123,7 +127,7 @@ def tell(s, now: float) -> dict:
     seen = s.hub.seen
     t = s.time - s.since
     clock = s.time if seen is not None and seen.source == SCRIPT else now
-    age = clock - seen.captured if seen is not None else math.inf
+    age = clock - seen.result if seen is not None else math.inf
     out = {"dark": s.black or s.key != SCENE, "paused": s.paused, "calm": s.look.calm, "bright": s.exposure(),
            "sample": seen is not None and seen.source == SCRIPT, "state": STATES.index(s.state), "page": s.page, "state_s": t,
            "hands": min(len(s.last_controls.hands), 2), "fresh": s.hub.fresh(clock),
@@ -145,12 +149,18 @@ def _lesson(s, t: float) -> dict:
     (px, py, ps), (qx, qy, qs) = scene.strengths()
     marks = scene.marks(s.page if s.state == EXPLAIN else None, t)
     say, lines = find(s.text)
-    out = {"p_x": px, "p_y": py, "p_s": ps, "q_x": qx, "q_y": qy, "q_s": qs, "upright": scene.lesson["upright"],
-           "still": marks["still"], "say": say, "lines": lines, **_two("probe", scene.lesson["probe"]), **_two("grain", marks["grain"])}
-    for name, pair in (("way", _ends(marks["way"])), ("one", marks["a"]), ("two", marks["b"]), ("sum", marks["sum"])):
+    out = {"p_x": px, "p_y": py, "p_s": ps, "q_x": qx, "q_y": qy, "q_s": qs, "still": marks["still"], "say": say, "lines": lines,
+           **_two("probe", scene.lesson["probe"])}
+    for name in ("grain", "zero"):
+        if marks[name]:
+            out |= {f"{name}_on": 1, **_two(name, marks[name])}
+    for name, mark, pair in (("way", None, _ends(marks["way"])), ("one", "a", marks["a"]), ("two", "b", marks["b"]),
+                             ("sum", "sum", marks["sum"])):
         if pair:
             out |= {f"{name}_on": 1, f"{name}_x0": pair[0][0], f"{name}_y0": pair[0][1], f"{name}_x1": pair[1][0],
                     f"{name}_y1": pair[1][1]}
+        if pair and mark in marks["cut"]:
+            out[f"{name}_cut"] = 1
     if s.state == PREDICT:
         out |= {"opts": len(q.options), "over": 0 if s.over is None else s.over + 1, "rest": s.rest / lesson.DWELL,
                 "chosen": 0 if s.answer is None or s.answer.choice is None else s.answer.choice + 1}

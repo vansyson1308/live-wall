@@ -4,6 +4,8 @@ The picture comes from render_cpu.py. Slower, coarser light, the same lessons: w
 """
 from __future__ import annotations
 
+import os
+
 import cv2
 import numpy as np
 
@@ -15,13 +17,14 @@ INSTEAD = "without a window: python -m livewall studio --self-test --headless"
 
 
 class Windows:
-    name = "cpu"
+    name, why, hertz = "cpu", "", 60.0
 
     def __init__(self, title: str, size=(1240, 680), wall=None, picture=(1280, 720), tier=None, visible: bool = True):
         self.renderer = CPU(picture, 0.5, True)
         self.size, self.wall_box, self.wall = size, wall, False
         self.mouse, self.buttons, self.gone, self.lost_wall = None, [], False, False
         self.seen, self.panel = set(), None
+        os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")                 # Linux: a window of this size, not of twice as much
         app.open_window(LAPTOP, instead=INSTEAD)
         cv2.resizeWindow(LAPTOP, *size)
         cv2.setMouseCallback(LAPTOP, self._pointer)

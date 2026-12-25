@@ -16,6 +16,7 @@ DARK = (0.012, 0.018, 0.045)
 DWELL = 0.9                                                   # seconds a hand rests on a choice
 PLATE_H, PLATE_Y = 0.094, 0.845
 GUESS_CAP = 0.028
+FADE = 12                                                     # steps of the dark band's soft edge: the processor draws them flat
 
 
 def lines(words: str) -> list[str]:
@@ -49,9 +50,10 @@ def sentence(f: Frame, words: str, alpha: float = 1.0, cap: float = CAP) -> None
     """At the top, on a soft dark band, so that it can be read over any scene."""
     rows = wrap(words, cap, ASPECT - 2 * SAFE - 0.10)
     foot = SAFE + cap + (len(rows) - 1) * cap * 1.9
-    low = foot + 0.10
-    f.mesh([(0, 0), (ASPECT, 0), (0, foot + 0.02), (ASPECT, foot + 0.02), (0, low), (ASPECT, low)],
-           [(*DARK, 0.80 * alpha)] * 4 + [(*DARK, 0.0)] * 2, [(0, 1, 2), (1, 3, 2), (2, 3, 4), (3, 5, 4)], over=True)
+    dark = [(0.0, 0.80)] + [(foot + 0.02 + 0.10 * k / FADE, 0.80 * (0.5 + 0.5 * math.cos(math.pi * k / FADE)))
+                            for k in range(FADE + 1)]
+    f.mesh([(x, y) for y, _ in dark for x in (0, ASPECT)], [(*DARK, a * alpha) for _, a in dark for _ in (0, 1)],
+           [t for i in range(0, 2 * FADE + 1, 2) for t in ((i, i + 1, i + 2), (i + 1, i + 3, i + 2))], over=True)
     for i, line in enumerate(rows):
         f.text(line, (ASPECT / 2, SAFE + cap + i * cap * 1.9), cap, IVORY, alpha)
 
@@ -91,7 +93,7 @@ def choices(f: Frame, q: Question, answer: Answer | None, over: int | None, part
                 r=0.0036 if mine else 0.0026 if i == over else 0.0014, corner=0.03)
         at = x + 0.052, y + h / 2
         f.shape(o.shape, at, 0.0165, TURQUOISE if mine else IVORY, r=None if mine else 0.0028)
-        if i == over and not mine:
+        if i == over and not mine and part > 0:
             f.ring(at, 0.031, 0.0030, TURQUOISE, part=max(part, 0.02), over=True)
         f.text(o.text, (x + 0.094, y + h / 2 + CAP / 2), CAP, IVORY, align="start")
 
@@ -149,9 +151,8 @@ def reaching(f: Frame, setup, camera, seconds: float) -> None:
         a = x + dx * far, y + dy * far
         f.arrow(a, (a[0] + dx * 0.055, a[1] + dy * 0.055), 0.006, IVORY if name in lack else TURQUOISE,
                 0.9 if name in lack else 0.6)
-    if len(setup.u) > 1:
-        u, v = setup.u[-60:], setup.v[-60:]
-        way = [(x + (a - 0.5) * 2 * half * ASPECT, y + (b - 0.5) * 2 * half) for a, b in zip(u, v)]
+    way = [(x + (a - 0.5) * 2 * half * ASPECT, y + (b - 0.5) * 2 * half) for a, b in setup.places[-60:]]
+    if len(way) > 1:
         f.line(way, 0.0020, TURQUOISE, 0.5, over=True)
         f.ring(way[-1], 0.020, 0.0040, IVORY, over=True)
     left = max(setup.LONG - setup.seconds, 0) / setup.LONG

@@ -133,7 +133,12 @@ def test_the_picture_never_leaves_the_camera_and_the_guide_is_small_and_mirrored
     for f in vars(c.poll(0)).values():
         assert not isinstance(f, np.ndarray)
     c.close()
-    assert c.picture() is None
+    assert c.picture() is None and c._newest is None
+    for _ in range(20):                                       # also when it is stopped in the middle of its work
+        c = cam(lambda p, t: [], Shot(every=0.0005))
+        time.sleep(0.01)
+        c.stop()
+        assert wait(lambda: not c.alive) and c.picture() is None and c._newest is None
     text = Path(camera.__file__).read_text(encoding="utf-8")
     assert "imwrite" not in text and "VideoWriter" not in text and "socket" not in text
 
@@ -241,10 +246,94 @@ def test_a_lost_camera_is_answered_with_two_buttons_and_never_with_a_trace(cam):
     commands = {r[4] for r in s.buttons.rects}
     assert {"retry", "mouse"} <= commands and s.source is c and s._view.trouble
     press(s, "retry")
-    assert s.source is made[0] and not c.alive
+    assert turns(s, lambda: made and s.source is made[0]) and not c.alive
     s.turn(s.clock(), 1 / 60)
+    assert "mouse" in {r[4] for r in s.buttons.rects} and "retry" not in {r[4] for r in s.buttons.rects}
     s.do("mouse")
-    assert s.source.kind == "mouse" and not made[0].alive
+    assert s.source.kind == "mouse" and turns(s, lambda: not made[0].alive)
+    made[0].reach = camera.Reach(0.3, 0.5, 0.2)
+    press(s, "retry")                                          # and the way back
+    assert turns(s, lambda: len(made) == 2 and s.source is made[1]) and made[1].reach.x == 0.3
+
+
+def turns(studio, true, seconds=3.0):
+    """Go on with the pictures until it is so."""
+    end = time.monotonic() + seconds
+    while not true() and time.monotonic() < end:
+        studio.turn(studio.clock(), 1 / 60)
+        time.sleep(0.005)
+    return true()
+
+
+class Stuck(Shot):
+    """A camera whose driver hangs in read() after some pictures."""
+
+    def __init__(self, good=5):
+        super().__init__(good, 0.001)
+        self.go = threading.Event()
+
+    def read(self):
+        if self.left <= 1:
+            self.go.wait(20)
+            return False, None
+        return super().read()
+
+
+def test_a_camera_that_hangs_leaves_every_way_out_and_nothing_waits_for_it(cam, monkeypatch):
+    monkeypatch.setattr(app, "QUIET", 0.3)
+    monkeypatch.setattr(app, "HELD", 0.3)
+    shot, made = Stuck(), []
+
+    def again(what):
+        made.append(cam(lambda p, t: [hand()]))
+        return made[-1]
+    c = cam(lambda p, t: [hand()], shot)
+    s = app.Studio(Session("field", 1, Look(0.17)), c, Windows(), setup=False, reopen=again)
+    assert turns(s, lambda: s._view and "không trả lời" in s._view.trouble)
+    assert {"retry", "mouse"} <= {r[4] for r in s.buttons.rects} and not c.lost
+
+    def quickly(command):
+        begin = time.monotonic()
+        s.do(command)
+        s.turn(s.clock(), 1 / 60)
+        assert time.monotonic() - begin < 0.5, command
+    quickly("retry")
+    assert not made and "nhả ra" not in s._view.trouble, "the new one is not opened while the old one is held"
+    quickly("black")
+    assert s.windows.frames[-1].dark
+    assert turns(s, lambda: "nhả ra" in s._view.trouble)
+    quickly("mouse")
+    assert s.source.kind == "mouse" and s._wanted is None
+    quickly("quit")
+    assert s.done and not made
+    shot.go.set()
+    s.close()
+    assert not c.alive
+
+
+def test_a_computer_that_is_too_slow_for_hands_says_so(cam):
+    def slow(p, t):
+        time.sleep(0.22)
+        return [hand()]
+    c = cam(slow)
+    s = app.Studio(Session("field", 1, Look(0.17)), c, Windows(), setup=False)
+    assert turns(s, lambda: s._view and "quá chậm" in s._view.trouble, 6)
+    assert c.slow() < 5 and s.session.hub.hands
+
+
+def test_hands_go_on_pulling_with_a_slow_detector(cam):
+    """0.12 s for every picture, as on an old laptop: the first two seconds are not the only ones."""
+    def slow(p, t):
+        time.sleep(0.12)
+        return [hand()]
+    s = app.Studio(Session("field", 1, Look(0.17)), cam(slow), Windows(), setup=False)
+    assert turns(s, lambda: s.session.scene.facts()["sources"])
+    pulls, end = [], time.monotonic() + 3
+    while time.monotonic() < end:
+        s.turn(s.clock(), 1 / 60)
+        pulls.append(bool(s.session.scene.facts()["sources"]))
+        time.sleep(0.005)
+    assert np.mean(pulls) > 0.97 and all(pulls[-20:])
 
 
 def test_another_scene_keeps_the_camera_and_only_another_kind_of_scene_changes_the_detector(cam):
@@ -259,18 +348,21 @@ def test_another_scene_keeps_the_camera_and_only_another_kind_of_scene_changes_t
     assert s.source is c and not asked
     s.session.scene.needs = "pose"
     s._provider()
-    assert asked == ["pose"] and s.source is not c and not c.alive
+    c.mirror = False
+    assert turns(s, lambda: asked == ["pose"] and s.source is not c) and not c.alive
+    assert not s.source.mirror, "what the operator set goes over"
 
 
 def test_the_reach_setup_can_be_skipped_done_and_done_again(cam):
     c = cam(lambda p, t: [hand(0.5, 0.5)])
     s = app.Studio(Session("field", 1, Look(0.17)), c, Windows())
     assert s.setup
-    assert wait(lambda: len(s.setup.u) > 3)
+    assert wait(lambda: len(s.setup.places) > 3)
     s.turn(s.clock(), 1 / 60)
     assert not s.session.hub.hands                             # the hand plays nothing yet
+    assert s.setup.shape == pytest.approx(16 / 9) and s.setup.seconds > 0
     s.do("reset")
-    assert len(s.setup.u) <= 2
+    assert len(s.setup.places) <= 2
     s.do("skip")
     assert s.setup is None and "mặc định" in s.session.said
     d = app.Studio(Session("field", 1, Look(0.17)), c, Windows())
@@ -279,6 +371,30 @@ def test_the_reach_setup_can_be_skipped_done_and_done_again(cam):
         d.setup.take(0.4 + 0.1 * np.cos(a), 0.6 + 0.15 * np.sin(a))
     d.do("next")
     assert d.setup is None and c.reach != before
+    d.do("reach")
+    assert d.setup and d.setup.seconds == 0                    # for the next person
+
+
+def test_the_reach_setup_waits_for_the_camera_and_does_not_make_up_a_reach(cam):
+    go = threading.Event()
+
+    def late(index, size):
+        go.wait(5)
+        return Shot()
+    c = cam(lambda p, t: [], late)
+    s = app.Studio(Session("field", 1, Look(0.17)), c, Windows())
+    before = c.reach
+    for _ in range(3):
+        s.turn(s.clock(), 30.0)
+    assert s.setup and s.setup.seconds == 0 and "Đang mở camera" in s._view.status
+    go.set()
+    assert turns(s, lambda: c.reason is None)
+    for _ in range(2):
+        s.turn(s.clock(), 30.0)
+    assert s.setup is None and c.reach == before
+    assert "mặc định" in s.session.said and "đã thu theo" not in s.session.said
+    d = app.Studio(Session("field", 1, Look(0.17)), cam(lambda p, t: [], lambda index, size: None), Windows())
+    assert turns(d, lambda: d.source.lost and d._view and d._view.trouble), "why there is no camera is said during the setup too"
 
 
 def test_a_mirror_change_moves_the_reach_too(cam):

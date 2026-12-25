@@ -5,11 +5,12 @@ import numpy as np
 import pytest
 from scipy.integrate import solve_ivp
 
-from livewall.studio.contract import ASPECT
+from livewall.studio.contract import ASPECT, CAMERA, NOTHING, Hand, Observation
 from livewall.studio.engine import EXPLAIN, EXPLORE, Look, Session
 from livewall.studio.inputs.script import Move, Script
+from livewall.studio.paint import Frame
 from livewall.studio.scenes import field
-from livewall.studio.scenes.field import CORE, EPS, LEFT, PULL, RIGHT, STAY, Field, path, pull
+from livewall.studio.scenes.field import CORE, EPS, LEFT, LONGEST, PULL, RIGHT, STAY, Field, path, pull
 
 SMALL = Look(amount=0.17)
 
@@ -120,16 +121,152 @@ def test_the_teacher_chooses_which_source_gets_stronger():
     assert s.scene.lesson["s"] == (2 * PULL, PULL) and s.scene.double == LEFT and "bên trái" in s.text
     s.do("act:v")
     assert s.scene.lesson["s"] == (PULL, 2 * PULL) and s.scene.double == RIGHT
+    assert "bên phải" in s.text and "bên trái" not in s.text, "the wall says what it shows"
+    assert s.scene.lesson["t"] == 0 and s.since == s.time
 
 
-def test_no_force_is_not_no_speed():
+def lengths(s, seconds=3.0):
+    show = s.scene.marks(s.page, seconds)
+    return {k: math.dist(*show[k]) if show[k] else 0.0 for k in ("a", "b", "sum")} | {"cut": set(show["cut"])}
+
+
+@pytest.mark.parametrize("script", [None, Script([Move(0.0, 9.0, ((0.60, 0.5),)), Move(0.0, 9.0, ((1.05, 0.5),))]),
+                                    Script([Move(0.0, 9.0, ((0.9, 0.2),)), Move(0.0, 9.0, ((0.9, 0.8),))])])
+def test_arrows_keep_one_scale_so_only_what_changed_looks_changed(script):
+    s = asked(script)
+    s.do("skip")
+    one = lengths(s)
+    s.do("next")
+    two = lengths(s)
+    assert one["a"] == pytest.approx(one["b"]) and one["sum"] == 0 and not one["cut"] | two["cut"]
+    assert two["a"] == pytest.approx(one["a"]), "the source that did not change"
+    assert two["b"] == pytest.approx(2 * one["b"]) and two["sum"] == pytest.approx(one["b"], abs=1e-6)
+    assert one["a"] >= 0.07, "still an arrow that can be seen from the last row"
+    s.do("next")
+    assert lengths(s)["a"] == pytest.approx(one["a"])
+
+
+def test_on_the_last_page_an_arrow_that_has_no_room_is_cut_and_says_so():
     s = asked()
+    s.do("skip")
+    for _ in range(3):
+        s.do("next")
+    w = s.scene.lesson
+    middle = lengths(s)
+    to_a = np.array(w["a"]) - w["probe"]
+    w["probe"] = tuple(np.array(w["probe"]) + 0.2 * to_a)
+    near = lengths(s)
+    assert near["a"] > middle["a"] and near["b"] < middle["b"] and not near["cut"], "nothing else is rescaled"
+    w["probe"] = tuple(np.array(w["probe"]) + 0.62 * to_a)
+    close = lengths(s)
+    assert close["a"] == pytest.approx(LONGEST) and "a" in close["cut"] and "b" not in close["cut"]
+    f = Frame()
+    s.scene.draw_page(f, 3, 3.0)
+    cut = len(f.over)
+    w["probe"] = middle_of(w)
+    f = Frame()
+    s.scene.draw_page(f, 3, 3.0)
+    assert cut > len(f.over), "with two strokes across it"
+
+
+def test_the_sources_of_a_question_are_clear_of_the_words_and_that_is_said():
+    """Hands at the edge or close together: the sources go where they, the arrows and the flight can be seen."""
+    for places, moved in ((((0.5, 0.5), (1.2, 0.55)), False), (((0.4, 0.03), (1.3, 0.04)), True), (((0.9, 0.05), (0.9, 0.97)), True),
+                          (((0.8, 0.5), (0.9, 0.5)), True), (((0.05, 0.98), (0.3, 0.9)), True)):
+        s = Session("field", 1, Look(0.17))
+        s.scene.last = list(places)
+        s.do("next")
+        assert bool(s.said) == moved, places
+        w = s.scene.lesson
+        for x, y in (w["a"], w["b"]):
+            assert 0.09 < x < ASPECT - 0.09 and 0.21 < y < 0.79, places
+        assert math.dist(w["a"], w["b"]) > 0.449
+        for _ in range(3):
+            s.do("skip" if s.state != "explain" else "next")
+        way = s.scene.lesson["path"]
+        assert way[:, 1].min() > 0.165 and way[:, 1].max() < 0.955 and np.ptp(way, 0).max() > 0.2, "not behind the sentence"
+
+
+def test_the_words_at_the_middle_are_not_on_the_way_of_the_grain():
+    from livewall.studio import text
+    half = text.width("tổng = 0", 1.0) * 0.026 / 2
+    for turn in np.linspace(0, math.pi, 25):
+        s = Session("field", 1, Look(0.17))
+        u = 0.27 * np.array([math.cos(turn), math.sin(turn)])
+        s.scene.last = [tuple((0.9, 0.5) - u), tuple((0.9, 0.5) + u)]
+        s.do("next")
+        for page in range(3):
+            s.do("skip" if s.state != "explain" else "next")
+            show = s.scene.marks(page, 3.0)
+            if page == 1:
+                assert show["zero"] is None
+                continue
+            x, y = show["zero"]
+            lines = [np.linspace(*show[k], 50) for k in ("a", "b")] + ([s.scene.lesson["path"]] if page == 2 else [])
+            for p in np.concatenate(lines):
+                assert not (abs(p[0] - x) < half and y - 0.026 < p[1] < y), (page, math.degrees(turn))
+
+
+def middle_of(w):
+    return tuple((np.array(w["a"]) + w["b"]) / 2)
+
+
+@pytest.mark.parametrize("script", [None, Script([Move(0.0, 9.0, ((0.60, 0.5),)), Move(0.0, 9.0, ((1.05, 0.5),))]),
+                                    Script([Move(0.0, 9.0, ((0.9, 0.2),)), Move(0.0, 9.0, ((0.9, 0.8),))])])
+def test_the_flying_grain_goes_through_the_place_without_force_and_on(script):
+    """It does not stop there, and the picture never ends with a grain that stands still."""
+    s = asked(script)
     s.do("skip")
     s.do("next")
     s.do("next")
-    assert np.hypot(*s.scene.arrows()["sum"]) < 1e-12          # at that moment
-    way = s.scene.lesson["path"]
-    assert np.hypot(*(way[60] - way[0])) == pytest.approx(0.34 * 60 / 480, rel=0.05)              # and it flies on
+    w = s.scene.lesson
+    assert np.hypot(*s.scene.arrows()["sum"]) < 1e-12 and w["probe"] == pytest.approx(middle_of(w))
+    way, middle = w["path"], np.array(middle_of(w))
+    far, speed = np.hypot(*(way - middle).T), np.hypot(*np.diff(way, axis=0).T) * 480
+    assert far.min() < 1e-9 and far[0] == pytest.approx(far[-1], abs=2e-3) and far[0] >= 0.099
+    assert speed.argmax() == pytest.approx(len(way) / 2, abs=2) and speed.max() > 0.3 and speed.min() > 0.12
+    flown = path(way[0], (way[1] - way[0]) * 480, s.scene._pair(), (len(way) - 1) / 480)
+    assert np.abs(flown - way).max() < 2e-3, "the law of the arrows, all the way"
+    seen = []
+    for _ in range(int(8 * 120)):
+        s.scene.explain_step(NOTHING)
+        seen.append(s.scene.marks(2, w["t"])["grain"])
+    there = [g for g in seen if g]
+    assert len(there) < len(seen) and seen.count(None) > 100, "it is gone before it comes again"
+    again = sum(a is None and b is not None for a, b in zip(seen, seen[1:]))
+    assert again >= 2 and all(a != b for a, b in zip(there, there[1:]))
+
+
+def test_a_source_that_nobody_made_is_named_to_the_operator():
+    assert asked().said == ""
+    assert "nguồn thứ hai" in asked(Script([Move(0.0, 9.0, ((0.6, 0.5),))])).said
+    assert "cả hai nguồn" in asked(Script([Move(0.0, 0.1, ((0.6, 0.5),))]), 9.0).said
+
+
+def test_a_hand_that_was_lost_for_a_moment_pulls_again():
+    """One gap in the answers of a camera must not leave a hand that is seen and does nothing."""
+    s = Session("field", 1, SMALL)
+    t, seq = 0.0, 0
+    for i in range(240):
+        t = i / 60
+        if i % 2 == 0 and not 1.0 < t < 1.3:
+            seq += 1
+            s.hub.take(Observation(seq, t, t, CAMERA, (Hand(7, (0.6, 0.5)),)))
+        s.advance(None, 1 / 60, t)
+        if t == 1.5:
+            begun = [x.age for x in s.scene.sources.values() if x.held]
+    live = [x for x in s.scene.sources.values() if x.held]
+    assert len(live) == 1 and len(begun) == 1 and begun[0] < 0.3, "it began anew"
+    assert s.scene.facts()["sources"] and s.scene.quiet == 0
+
+
+def test_two_new_hands_turn_the_lights_both_ways_also_after_a_loss():
+    s = Session("field", 1, SMALL)
+    for seq, t in enumerate((0.0, 0.5), 1):
+        s.hub.take(Observation(seq, t, t, CAMERA, (Hand(1, (0.5, 0.5)), Hand(2, (1.2, 0.5)))))
+        s.advance(None, 1 / 60, t)
+        assert sorted(x.turn for x in s.scene.sources.values() if x.held) == [-1, 1]
+        s.advance(None, 0.05, t + 0.3)
 
 
 def test_the_probe_of_the_last_page_goes_with_the_hand():

@@ -42,6 +42,12 @@ POSE = Model("pose", "pose_landmarker/pose_landmarker_lite/float16/1/pose_landma
 ALL = {m.key: m for m in (HANDS, POSE)}
 
 
+def command() -> str:
+    """What to type for them, with the Python that runs now: after a double click there may be no other."""
+    exe, root = Path(sys.executable), Path(__file__).resolve().parents[2]
+    return f"{exe.relative_to(root) if exe.is_relative_to(root) else 'python'} -m livewall studio --prepare-models"
+
+
 def cache() -> Path:
     """Outside the project: nothing of it can be committed, and a second checkout finds the same files."""
     if os.environ.get("LIVEWALL_CACHE"):
