@@ -103,7 +103,7 @@ def test_a_measurement_stands_until_the_next_row(tmp_path):
             at = t.t[i] + share * (t.t[i + 1] - t.t[i])
             assert t.at(at).row == i and t.at(at).xy_m == tuple(t.xy[i])
     assert max(np.diff(t.t)) < timeline.GAP_STEPS * t.frame_s
-    assert t.end_s == pytest.approx(t.t[-1] + t.frame_s) and t.at(t.end_s).xy_m is None
+    assert t.end_s - t.t[-1] == pytest.approx(1 / 60, rel=0.1) and t.at(t.end_s).xy_m is None      # one normal interval
     assert t.at(t.end_s).why == timeline.AFTER and t.at(t.end_s).trail == t.runs
 
 
@@ -124,12 +124,40 @@ def test_a_slow_camera_has_longer_steps(tmp_path, fps):
 def test_a_slow_time_without_a_ball_does_not_hide_a_gap_in_the_throw(tmp_path, before, status):
     """60 slow rows, then a throw at 60 fps, of which 8 pictures round the top never came."""
     begin = 60 * before * 60                                                    # in frames
-    throw = [(begin + k, (0.4 + 2.2 * k / 60, 0.4 + 4.1 * k / 60 - 4.905 * (k / 60) ** 2)) for k in range(48)]
+    throw = [(begin + k, xy) for k, xy in THROW]
     t = _trial(tmp_path, [(k * before * 60, status) for k in range(60)] + throw[:20] + throw[28:])
     assert t.runs == ((60, 80), (80, 100)) and t.frame_s == pytest.approx(1 / 60, abs=1e-3)
     hole = t.at((begin + 24) / 60)
     assert hole.xy_m is None and hole.why == timeline.OLD
     assert t.v_why[79] is None and all(t.v_why[80:88])                          # the warm-up again: nothing from across
+
+
+THROW = [(k, (0.4 + 2.2 * k / 60, 0.4 + 4.1 * k / 60 - 4.905 * (k / 60) ** 2)) for k in range(48)]
+
+
+@pytest.mark.parametrize("held, thrown", [(15, 60), (22, 60), (5, 30), (30, 60), (60, 30), (60, 60)])
+def test_the_rate_of_the_throw_counts_and_not_that_of_the_ball_in_the_hand(tmp_path, held, thrown):
+    """The camera changes its rate with the light, the computer was busy: 60 pictures before the throw. In the throw one
+    picture is missing: it is a gap at any rate."""
+    begin = 60 * 60 / held
+    throw = [(begin + k, xy) for k, xy in THROW[::60 // thrown]]
+    lost = len(throw) // 2
+    t = _trial(tmp_path, [(60 * k / held, (0.4, 0.4)) for k in range(60)] + throw[:lost] + throw[lost + 1:])
+    *_, (a, b), (c, d) = t.runs
+    assert b == c == 60 + lost and d == len(t.t) and a <= 60
+    assert t.at((begin + THROW[::60 // thrown][lost][0]) / 60 + 0.001).why == timeline.OLD
+    assert t.v_why[b - 1] is None
+    assert t.v[b - 1] == pytest.approx([2.2, 4.1 - 9.81 * (t.t[b - 1] - begin / 60)], abs=0.1)
+    if held < 20:
+        assert all(stop - first == 1 for first, stop in t.runs if stop < 60)    # no line where it was too slow for one
+
+
+def test_a_ball_in_every_second_picture_is_not_called_a_slow_computer(tmp_path):
+    for fps in (2, 60):
+        f = _log(tmp_path / f"{fps}.csv", [(k, (0.01 * k, 0.5) if k % 2 else "no ball") for k in range(40)], fps=fps)
+        with pytest.raises(timeline.NotEnough, match="at most 1 measured") as e:
+            timeline.load(f, ROOM)
+        assert e.value.vi == "Bóng chỉ được đo 1 lần liên tiếp, cần ít nhất 9 lần"
 
 
 @pytest.mark.parametrize("ms, one_run", [(49, True), (52, False)])
@@ -143,11 +171,8 @@ def test_no_step_inside_a_run_is_longer_than_50_ms(tmp_path, ms, one_run):
 
 
 @pytest.mark.parametrize("step, said", [(0.5, "2"), (1.3, "0,8"), (1 / 15, "15"), (1 / 24, "24")])
-@pytest.mark.parametrize("missing", [1, 2])
-def test_too_few_pictures_a_second_are_refused_with_the_number(tmp_path, capsys, step, said, missing):
-    """Also if there is no ball in every second picture."""
-    rows = [(60 * step * k, (0.01 * k, 0.5) if k % missing == 0 else "no ball") for k in range(40)]
-    f = _log(tmp_path / "p.csv", rows)
+def test_too_few_pictures_a_second_are_refused_with_the_number(tmp_path, capsys, step, said):
+    f = _log(tmp_path / "p.csv", [(60 * step * k, (0.01 * k, 0.5)) for k in range(40)])
     with pytest.raises(timeline.NotEnough, match="pictures a second") as e:
         timeline.load(f, ROOM)
     assert e.value.vi == f"Máy chỉ kịp {said} hình mỗi giây, cần ít nhất 25"
@@ -214,6 +239,24 @@ def test_changed_files_are_not_called_another_calibration(tmp_path, capsys, harm
     err = capsys.readouterr().err
     assert m.name in err and "calibration" not in err
     np.testing.assert_array_equal(cv2.imread(str(tmp_path / "replay_refused.png")), draw.refusal(e.value.vi))
+
+
+def test_a_mistyped_name_is_not_called_a_changed_log(tmp_path, capsys):
+    with pytest.raises(timeline.Damaged) as e:
+        timeline.load(tmp_path / "thorw.csv", ROOM)
+    assert e.value.vi == "Không tìm thấy bản ghi" and not glyphs.missing(e.value.vi)
+    assert _run("--log", tmp_path / "thorw.csv", "--calib", ROOM, "--png", tmp_path) == 2
+    assert "there is no file" in capsys.readouterr().err
+    np.testing.assert_array_equal(cv2.imread(str(tmp_path / "replay_refused.png")), draw.refusal(e.value.vi))
+
+
+def test_a_second_refused_log_gets_its_own_picture_beside_the_first(tmp_path):
+    for n, what in enumerate(("empty", "never a ball", "empty")):
+        f = tmp_path / f"p{n}.csv"
+        f.write_text("") if what == "empty" else _log(f, SHORT[what])
+        assert _run("--log", f, "--calib", ROOM, "--png", tmp_path / "png") == 1
+    a, b, c = (cv2.imread(str(tmp_path / f"png/replay_refused{n}.png")) for n in ("", 2, 3))
+    assert (a == c).all() and (a != b).any() and len(list((tmp_path / "png").iterdir())) == 3
 
 
 @pytest.mark.parametrize("change, ok", [({}, True), ({"marks_m": [[0, 0]] * 4}, False), ({"marks_m": "3 x 1.5"}, False),
@@ -397,7 +440,8 @@ def test_no_text_is_cut_and_the_frame_is_round_the_middle(throw, size):
 def test_the_labels_below_the_diagram_do_not_touch():
     for what in (draw.SYNTHETIC, draw.VIDEO):                          # right, on the line of the width
         assert 1280 - 24 - glyphs.width(what, 28) > 640 + glyphs.width("9,75 m", 28) / 2 + 20
-    assert 40 + 80 + glyphs.width(draw.MEASURED, 28) < 640 - 40 and 640 + 24 + glyphs.width(draw.GUESSED, 28) <= 1280 - 24
+    assert 40 + 80 + glyphs.width(draw.MEASURED, 28) < 640 - 40
+    assert 640 + 24 + glyphs.width(draw.GUESSED, 28) <= 1280 - 24
 
 
 def test_the_marker_is_shown_only_when_asked_at_its_own_time_and_in_another_shape(throw):
@@ -717,7 +761,7 @@ def _imports(f):
 def test_the_native_replay_imports_no_referee_and_no_network():
     package = ROOT / "livewall/replay"
     native = [package / f"{m}.py" for m in ("__init__", "timeline", "playback", "draw", "glyphs", "spatial", "check",
-                                             "main")]
+                                             "main", "flight", "board", "lesson", "lesson_main")]
 
     def bad(files, names):
         return [(f.name, m) for f in files for m in _imports(f) if any(m == b or m.startswith(b + ".") for b in names)]
@@ -725,4 +769,5 @@ def test_the_native_replay_imports_no_referee_and_no_network():
     assert not bad([*package.rglob("*.py")], (*referee, "PIL"))
     native.append(ROOT / "livewall/projector_lock.py")
     assert not bad(native, ("socket", "asyncio", "http", "urllib", "subprocess"))
-    assert not bad([f for f in native if f.stem in ("timeline", "playback", "draw", "spatial", "check")], ("time",))
+    pure = ("timeline", "playback", "draw", "spatial", "check", "flight", "board", "lesson")
+    assert not bad([f for f in native if f.stem in pure], ("time",))

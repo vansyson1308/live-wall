@@ -31,6 +31,7 @@ from __future__ import annotations
 import sys
 import time
 from contextlib import contextmanager, nullcontext
+from itertools import chain, count
 from pathlib import Path
 
 import cv2
@@ -119,8 +120,9 @@ def say(trial, log: Path, calib: Path) -> None:
 
 def pictures(trial, no, options, folder: Path, at) -> None:
     """--png: one file for each time, or the one that says why there is nothing. Makes the folder if it is not there."""
-    if no:
-        made = {"replay_refused.png": draw.refusal(no.vi)}
+    if no:                                                    # beside those of other logs: the reason still counts
+        names = (f"replay_refused{n}.png" for n in chain([""], count(2)))
+        made = {next(n for n in names if not (folder / n).exists()): draw.refusal(no.vi)}
     else:
         times = at or (trial.end_s,)
         if bad := [t for t in times if not trial.t[0] <= t <= trial.t[-1] + trial.frame_s]:
