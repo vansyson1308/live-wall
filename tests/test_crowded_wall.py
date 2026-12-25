@@ -1,5 +1,6 @@
-"""A background of the ball's colour (livewall/track/ball.py: `_unsuitable`): the work of a frame has a limit, beyond it
-the tracker says so and shows nothing. Work is counted here, never timed. The pictures are drawn in this file."""
+"""A background of the ball's colour (livewall/track/ball.py: `_unsuitable`): if it is everywhere in the picture the
+tracker says so and shows nothing. A room with a plain part is always looked at. The work of a frame has a limit too.
+Work is counted here, never timed. The pictures are drawn in this file."""
 import cv2
 import numpy as np
 import pytest
@@ -12,7 +13,6 @@ from livewall.track.base import Detection
 W, H, R = 640, 360, 7.0
 SIZE = W * H
 ORANGE = (30, 110, 245)
-AROUND = 20                   # px, what a thing counts around its box in a picture of this size
 
 
 def _wall():
@@ -30,13 +30,20 @@ def _wood(saturation, seed=0):
     return cv2.cvtColor(np.uint8(np.dstack([np.full_like(s, 14), s, np.full_like(s, 205)])), cv2.COLOR_HSV2BGR)
 
 
-def _spots(n, colour=ORANGE, side=12):
-    """n squares of 12 x 12 px (or side) in rows, none near the middle row where the ball goes. None looks like a ball."""
-    img, d = _wall(), side + 6
-    at = [(x, y) for y in range(6, H - side, d) if abs(y - H // 2) > 40 for x in range(6, W - side, d)]
-    assert len(at) >= n
-    for x, y in at[:n]:
-        img[y:y + side, x:x + side] = colour
+def _spots(colour=ORANGE, side=12):
+    """Squares of 12 x 12 px (or side) in rows, none near the middle row where the ball goes. None looks like a ball."""
+    img, d, n = _wall(), side + 6, 0
+    for y in range(6, H - side, d):
+        for x in range(6, W - side, d if abs(y - H // 2) > 40 else W):
+            img[y:y + side, x:x + side], n = colour, n + 1
+    return img, n
+
+
+def _frames(n):
+    """n wooden frames, each inside the last. A box round one of them is nearly as large as the picture."""
+    img = _wall()
+    for d in range(4, 4 + 8 * n, 8):
+        cv2.rectangle(img, (d, d), (W - 1 - d, H - 1 - d), ORANGE, 3)
     return img
 
 
@@ -65,7 +72,7 @@ def counted(monkeypatch):
     return n
 
 
-@pytest.mark.parametrize("saturation", [118, 120, 126, 145])
+@pytest.mark.parametrize("saturation", [119, 121, 126, 145])
 def test_a_wooden_wall_is_refused_before_anything_on_it_is_measured(counted, saturation):
     """Hundreds of flecks, one net of them, or one wall of the ball's colour."""
     tr, seen, _ = _track(_wood(saturation), n=4)
@@ -73,26 +80,29 @@ def test_a_wooden_wall_is_refused_before_anything_on_it_is_measured(counted, sat
     assert not any(counted.values())
 
 
-def test_the_work_of_a_frame_has_a_limit(counted):
-    """As many flecks as are still looked at, each frame a little elsewhere: work for each of them, not for each pair."""
-    n = 2 * SIZE // (12 + AROUND) ** 2 - 3
+@pytest.mark.parametrize("side", [12, 4])
+def test_hundreds_of_things_cost_work_for_each_and_not_for_each_pair(counted, side):
+    """They leave the ball a plain place: it is found among them, although each is a little elsewhere in each frame."""
+    img, n = _spots(side=side)
     tr = make_tracker("baseline", R)
     for i in range(8):
         counted.update(dict.fromkeys(counted, 0))
-        tr.update(np.roll(_ball(_spots(n), (300 + 6 * i, H / 2)), i % 3, 1), i / 60)
-        assert not tr.refused and counted["measured"] >= n
-        assert counted["measured"] < 3 * n and counted["distances"] < 10 * n and counted["learnt"] < 2 * SIZE
+        c = np.array((300 + 6 * i, H / 2))
+        d = tr.update(_ball(np.roll(img, i % 3, 1), c), i / 60)
+        assert np.linalg.norm(d.px - c) < 0.5 and not d.predicted and counted["measured"] > n > 500
+        assert counted["measured"] < 3 * n and counted["distances"] < 10 * n and counted["learnt"] < n * 48 ** 2
 
 
-@pytest.mark.parametrize("side", [12, 4])
-def test_a_ball_among_many_spots_just_below_and_just_above_the_limit(side):
-    """Below it every frame has the ball, whatever else there is. Above it nothing is shown, and why: never a spot.
-    The ball is the largest thing, which does not count."""
-    n = 2 * SIZE // (side + AROUND) ** 2
-    tr, seen, at = _track(_spots(n, side=side))
+def test_the_work_of_a_frame_has_a_limit(counted):
+    """Eight pictures of boxes: up to there the ball is found, beyond it nothing is measured. And 4608 small things."""
+    tr, seen, at = _track(_frames(12))
     assert tr.refused is None and all(np.linalg.norm(d.px - c) < 0.5 and not d.predicted for d, c in zip(seen, at))
-    tr, seen, _ = _track(_spots(n + 1, side=side))
-    assert tr.refused == ball.WALL_REFUSED and seen == [None] * len(seen)
+    counted.update(dict.fromkeys(counted, 0))
+    tr, seen, _ = _track(_frames(14))
+    assert tr.refused == ball.WALL_REFUSED and seen == [None] * len(seen) and not any(counted.values())
+    empty, one = np.zeros((H, W), np.uint8), np.ones(4609)
+    assert not BallTracker._unsuitable(empty, 0 * one[1:], one[1:], one[1:])
+    assert BallTracker._unsuitable(empty, 0 * one, one, one)
 
 
 ROOMS = {                     # boxes (x0, y0, x1, y1) in a picture of 640 x 360, and how thick their lines are (-1: full)
@@ -104,35 +114,37 @@ ROOMS = {                     # boxes (x0, y0, x1, y1) in a picture of 640 x 360
     "a frame at the edge and one inside it": [(0, 0, W - 1, H - 1, 18), (40, 40, 600, 320, 9)]}
 
 
-@pytest.mark.parametrize("room", [*ROOMS, "garlands", "a panel of light wood", "pale spots"])
+@pytest.mark.parametrize("room", [*ROOMS, "garlands", "light wood below", "a white board on light wood", "pale spots"])
 def test_larger_things_of_its_colour_do_not_cost_the_ball(room):
     """The wall is plain. Whatever stands or hangs before it, and however far it reaches, the ball is found."""
-    img = _spots(100, (108, 150, 215)) if room == "pale spots" else _wall()
+    img = _spots((108, 150, 215))[0] if room == "pale spots" else _wall()
     for x0, y0, x1, y1, line in ROOMS.get(room, []):
         cv2.rectangle(img, (x0, y0), (x1, y1), (35, 115, 235), line)
     if room == "garlands":                                               # from corner to corner, above and below the ball
         for y0, y1 in ((2, 150), (212, 356)):
             cv2.line(img, (0, y0), (W, y1), (35, 115, 235), 5)
-    if room == "a panel of light wood":                                  # which would be refused as the whole wall
-        img[210:] = _wood(118)[210:]
+    if room == "light wood below":                                       # which is refused as the whole wall
+        img[210:] = _wood(121)[210:]
+    if room == "a white board on light wood":                            # 30 % of the picture is plain
+        img = _wood(121)
+        img[81:279, 144:496] = _wall()[81:279, 144:496]
     tr, seen, at = _track(img)
     assert tr.refused is None and all(np.linalg.norm(d.px - c) < 0.6 and not d.predicted for d, c in zip(seen, at))
 
 
 @pytest.mark.parametrize("width, height", [(640, 360), (640, 480), (960, 540), (1280, 720), (1920, 1080)])
-def test_the_same_room_gets_the_same_answer_from_every_camera(width, height):
-    """Things as shares of the picture: one that reaches all its sides, and small ones, together 1.97 or 2.03 of it."""
-    size = width * height
-    for load, refused in ((1.97, False), (2.03, True)):
-        n, around = 100, size ** 0.5 / 24
-        side = (load * size / n) ** 0.5 - around
-        w, h = np.array([[width, height]] + n * [[side, side]]).T
-        assert BallTracker()._unsuitable(w, h, 0.05 * w * h, size) == refused
+@pytest.mark.parametrize("coloured, refused", [(0.80, False), (0.90, True)])
+def test_the_same_wall_gets_the_same_answer_from_every_camera(width, height, coloured, refused):
+    """The ball's colour in the left part of the picture, on every second pixel there: how much is plain decides."""
+    m = np.zeros((height, width), np.uint8)
+    m[:, :round(coloured * width):2] = 255
+    n = np.array([1])
+    assert BallTracker._unsuitable(m, width * n, height * n, (m > 0).sum() * n) == refused
 
 
 def test_nothing_from_before_a_refusal_is_shown_after_it():
     """A ball that is not seen for a frame is predicted. After a refusal it is not, not even in a plain picture again."""
-    plain, wood = _wall(), _wood(120)
+    plain, wood = _wall(), _wood(121)
     for refused, shown in ((0, 1), (1, 0), (3, 0)):
         tr, seen, _ = _track(plain)
         assert seen[-1] is not None
@@ -147,7 +159,7 @@ def test_nothing_from_before_a_refusal_is_shown_after_it():
 def test_the_ball_is_back_with_the_first_plain_picture(frames):
     tr, _, _ = _track(_wall())
     for i in range(12, 12 + frames):
-        assert tr.update(_ball(_wood(120), (200 + 6 * i, H / 2)), i / 60) is None
+        assert tr.update(_ball(_wood(121), (200 + 6 * i, H / 2)), i / 60) is None
     _, seen, at = _track(_wall(), tr=tr, n=5, t0=12 + frames)
     assert all(np.linalg.norm(d.px - c) < 0.5 and not d.predicted for d, c in zip(seen, at))
 
@@ -159,29 +171,17 @@ def test_a_still_thing_is_not_the_ball_after_a_refusal():
     for frames in (1, 2, 5):
         tr = make_tracker("baseline", R)
         assert all(tr.update(ball_there, i / 60) is not None for i in range(12))
-        assert all(tr.update(_wood(120), i / 60) is None for i in range(12, 12 + frames))
+        assert all(tr.update(_wood(121), i / 60) is None for i in range(12, 12 + frames))
         assert [tr.update(cap, i / 60) for i in range(12 + frames, 30)] == [None] * (18 - frames)
 
 
-NEARLY = 2 * SIZE // (12 + AROUND) ** 2      # so many spots are just too few for a refusal
-
-
-def test_a_wall_near_the_limit_does_not_change_its_mind_with_every_frame():
-    tr, said = make_tracker("baseline", R), []
-    for i, more in enumerate((0, 3, 0, 3, 0, -NEARLY // 4, 0)):
-        tr.update(_spots(NEARLY + more), i / 60)
-        said.append(tr.refused is not None)
-    assert said == [False, True, True, True, True, False, True]
-
-
-def test_one_bad_frame_costs_a_quarter_of_a_second_not_the_evening():
-    """A flash over a room that is only just good enough: the ball is back after 14 more pictures, as it was."""
-    room = _spots(NEARLY - 5)
+def test_one_bad_frame_costs_that_frame_and_not_the_evening():
+    """A flash, or somebody in orange before the camera. The room is as good as before, so the ball is there again."""
+    room = _spots()[0]
     tr, seen, _ = _track(room)
-    assert None not in seen and tr.update(_wood(140), 12 / 60) is None
-    _, seen, at = _track(room, tr=tr, n=20, t0=13)
-    assert [d is not None for d in seen] == [False] * 14 + [True] * 6
-    assert all(np.linalg.norm(d.px - c) < 0.5 and not d.predicted for d, c in zip(seen[14:], at[14:]))
+    assert None not in seen and tr.update(_wood(140), 12 / 60) is None and tr.refused
+    tr, seen, at = _track(room, tr=tr, n=20, t0=13)
+    assert tr.refused is None and all(np.linalg.norm(d.px - c) < 0.5 and not d.predicted for d, c in zip(seen, at))
 
 
 def test_a_frame_that_is_not_looked_at_is_not_a_refusal():
@@ -197,7 +197,7 @@ def test_the_follower_of_a_half_hidden_ball_ends_with_a_refusal():
     half[140:220, 302:350] = (100, 128, 175)                             # an arm over a part of it
     tr = make_tracker("baseline", R)
     assert tr.update(half, 0.0) is not None and tr.half is not None
-    assert tr.update(_wood(120), 1 / 60) is None and tr.half is None
+    assert tr.update(_wood(121), 1 / 60) is None and tr.half is None
     assert [tr.update(_wall(), i / 60) for i in range(2, 9)] == [None] * 7
 
 
@@ -277,7 +277,7 @@ def test_the_position_log_and_the_summary_say_why(monkeypatch, tmp_path):
 
 def test_the_screen_demo_says_why_in_the_picture_and_at_the_end():
     wall = WallCamera(W, H, 4.0, 2.25, np.array([[160.0, 0, 0], [0, -160.0, 360], [0, 0, 1]]))
-    clip = [(i / 60, _ball(_wall() if i < 6 else _wood(120), (200 + 6 * i, H / 2))) for i in range(10)]
+    clip = [(i / 60, _ball(_wall() if i < 6 else _wood(121), (200 + 6 * i, H / 2))) for i in range(10)]
     res = app.run(clip, max_frames=10, wall=wall)
     assert res["n_shown"] == 6 and res["refused"] == {ball.WALL_REFUSED: 4}
     pipe = app.Pipeline(wall)

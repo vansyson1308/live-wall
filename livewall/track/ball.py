@@ -41,10 +41,10 @@ legitimately has, and initialises / re-acquires only on candidates that pass the
   ball's learnt colour are read as ball. A candidate recovered from under our light is believed only
   as the continuation of the track (never acquired), and is not used to learn the ball's size or
   colour. Elsewhere, and until the model and the ball's colour are known, the mask is blanked.
-- **a background of the ball's colour** (light wood): hundreds of blobs, or a wall that is one. Their number, their
-  boxes and their pixels are counted before any is measured. Beyond a limit (`_unsuitable`) the ball is not looked
-  for: `refused` says why, and what was known of its motion is not shown any more, not even as a coast. A plain wall
-  with some large things (a wooden floor and door, a beam, garlands) costs time, not the ball.
+- **a background of the ball's colour** (a wall of light wood or brick): hundreds of blobs, or one as large as the
+  picture. If that colour is everywhere in the picture (`_unsuitable`) the ball is not looked for: `refused` says why,
+  and what was known of its motion is not shown any more, not even as a coast. A room with a plain part is looked
+  at, whatever else is in it (a wooden floor and door, a panel, garlands): that costs time, not the ball.
 
 Acquisition, one rule: a track searches its gate with relaxed shape priors (paler candidates only
 while it is live, i.e. fewer than `max_coast` misses); whenever its prediction is not shown (see
@@ -79,11 +79,9 @@ from livewall.track.base import Detection
 from livewall.track.unproject import ProjectionModel
 
 _K3 = np.ones((3, 3), np.uint8)
-_AROUND = 1 / 24              # what a ball-coloured thing costs beside its box: as if it were wider and higher by this
-                              # share of the picture's size (30 px at 960 x 540)
-_MOST = 2                     # pictures: the boxes of all things but the largest are not to hold more
-_WALL_SHARE = 0.65            # so much of the picture in the ball's colour is the wall itself
-_HOLD = 15                    # frames in which a refusal ends only if the picture is clearly better
+_FIELDS = 24                  # the picture is looked at in fields: a square one would be so many wide and high
+_WALL = 0.85                  # in so many of the fields more than a tenth is of the ball's colour: that is the wall
+_MOST = 8                     # pictures of boxes: the limit for the work of a frame, whatever is in it
 WALL_REFUSED = "too much in the picture has the ball's colour (a wooden, yellow, orange or red wall, or many spots?)"
 
 
@@ -381,7 +379,6 @@ class BallTracker:
         self.ball_bgr = None           # learned gain-normalised colour of the ball seen in clean views
         self._proj = None
         self.refused = None            # why the ball was not looked for in the last picture (`_unsuitable`)
-        self.hold = 0                  # frames left in which it is refused more easily, after one that was
 
     # ------------------------------------------------------------------ priors
     def _diam(self):
@@ -525,18 +522,20 @@ class BallTracker:
         return c.width > 1.6 * D or c.area > np.pi * (D / 2) ** 2 * 3 + D * max(c.length - c.width, 0)
 
     # ------------------------------------------------------------------ detection
-    def _unsuitable(self, w, h, area, size) -> bool:
-        """Is the background of the ball's colour? From the widths, heights and areas (px) of the ball-coloured things
-        in a picture of `size` px, before any of them is measured. It is if they are most of the picture, or if their
-        boxes are together more than twice as large: the grain of wood is hundreds of things, a brick wall too. The
-        largest one does not count: a floor with a door, a frame or a garland has a box as large as the picture and
-        the plain wall in it. So at most 1153 things are measured, and their boxes hold at most three pictures. After
-        a refusal the picture must be clearly better for some frames, else the answer would change with the noise; but
-        no longer: one bad frame (a flash) must not end the evening in a room that is only just good enough."""
-        around = _AROUND * size ** 0.5
-        load = max(np.sort((w + around) * (h + around))[:-1].sum() / _MOST, area.sum() / _WALL_SHARE) / size
-        self.hold = _HOLD if load > 1 else max(self.hold - 1, 0)
-        return load > (0.8 if self.hold else 1)
+    @staticmethod
+    def _unsuitable(m, w, h, area) -> bool:
+        """Is the background of the ball's colour, everywhere? From the mask `m` and the widths, heights and areas (px)
+        of the things in it, before any of them is measured. A ball needs a plain place to be seen, so the question is
+        how much of the picture has none, not how much is coloured: the grain of a wooden wall may colour a quarter of
+        it. A plain part of 30 % is enough, with anything round it; lights or leaves spread over the wall are no wall.
+        The second limit is for the time alone. The pixels of all boxes cost time, and one thing about as much as a
+        field: at most 8 pictures of boxes, or 4608 things. The most that a drawn room had is 5.4 (fine parquet on two
+        thirds of a picture of 1920 x 1080)."""
+        wall = area.sum() > 0.1 * _WALL * m.size       # else it cannot be: an ordinary picture is done here
+        if wall:
+            rows, cols = (round(n * _FIELDS / m.size ** 0.5) for n in m.shape)
+            wall = (cv2.resize(m, (cols, rows), interpolation=cv2.INTER_AREA) > 25).mean() > _WALL
+        return wall or (w * h / m.size).sum() + len(w) / _FIELDS ** 2 > _MOST
 
     def _candidates(self, image, proj_mask, g, patch=None):
         """Colour components of the camera image. What we projected is blanked, except inside `patch`
@@ -556,7 +555,7 @@ class BallTracker:
         sat = hsv[..., 1]
         cands, big = [], []
         _, _, *seen = st[1:][st[1:, cv2.CC_STAT_AREA] >= self.min_area].T
-        if self._unsuitable(*seen, m.size):
+        if self._unsuitable(m, *seen):
             self.refused = WALL_REFUSED
             return hsv, m, cands, big
         for i in range(1, n):
