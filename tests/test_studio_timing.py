@@ -28,6 +28,7 @@ def adds_up(ledger, kind=CAMERA):
     n = ledger.totals(kind)
     assert n["answers"] == sum(n[f] for f in FATES) + n["waiting"], n
     assert n["used"] == n["presented"] + n["hidden"] + (ledger.pending is not None), n
+    assert n["answers"] == n["numbered"], "one was lost here or counted twice"
     return n
 
 
@@ -84,6 +85,41 @@ def test_a_hand_that_is_held_over_a_gap_is_as_old_as_the_picture_that_last_had_i
     assert not h.step(.26, 1 / 120).hands, "the newest picture is 140 ms old, the one with the hand 260"
     n = adds_up(h.ledger)
     assert (n["used"], n["bridged"]) == (1, 3), "holding is no new sight of the hand"
+
+
+def test_an_answer_that_is_refused_is_counted_once_and_not_in_every_picture_that_still_finds_it():
+    h, late, broken = Hub(), sample(2, 0.98, 1.02), sample(3, 1.02, 1.03, Hand(1, (float("nan"), .4)))
+    assert h.take(sample(1, 1.0, 1.01), 1.02)
+    assert not any(h.take(late, 1.02 + i / 100) for i in range(5)), "about an older picture"
+    assert [h.take(broken, 1.10 + i / 100) for i in range(5)] == [True] + 4 * [False]
+    h.step(1.15, 1 / 120)
+    assert h.take(sample(6, 1.04, 1.16), 1.16) and not h.take(sample(5, 1.03, 1.05), 1.16)
+    n = adds_up(h.ledger)
+    assert (n["answers"], n["rejected"], n["superseded"], n["again"], n["waiting"]) == (6, 2, 3, 1, 1)
+
+
+def test_a_camera_picture_is_answered_once_and_no_answer_comes_from_the_future():
+    h = Hub()
+    assert h.take(sample(1, 1.0, 1.01), 1.02) and not h.take(sample(2, 1.0, 1.02), 1.02)
+    assert not h.take(sample(3, 9.0, 9.05), 1.03), "nobody has seen that yet"
+    assert not h.take(sample(4, 1.02, float("inf")), 1.03)
+    assert h.take(sample(5, 1.02, 1.03), 1.04) and h.step(1.04, 1 / 120).hands, "and the next good one counts"
+    assert (n := adds_up(h.ledger))["rejected"] == 3 and n["answers"] == 5
+    m = Hub()                                                 # two pictures of ours in one moment of the clock: the pointer moved
+    for seq, x in (1, .3), (2, .4):
+        assert m.take(Observation(seq, 1.0, 1.0, MOUSE, (Hand(1, (x, .4)),)), 1.0)
+
+
+def test_a_detector_that_takes_a_little_longer_now_and_then_is_told_too():
+    """A hand is lost when an answer and the wait for the next one take more than 250 ms together. Not once: that happens."""
+    from livewall.studio.inputs.camera import Camera
+    for took, told in ([.10] * 40, False), ([.10] * 39 + [.20], False), ([.09, .09, .09, .09, .17] * 8, True), ([.14] * 40, True):
+        c, t = Camera(0, detector=object(), capture=object()), 5.0
+        for d in took:
+            t += d
+            c.answered.append(t)
+            c.took.append(d)
+        assert (c.slow() is not None) is told, took[-5:]
 
 
 # ------------------------------------------------ the whole program, with a clock that is set by hand
@@ -248,6 +284,80 @@ def test_a_camera_that_is_opened_anew_counts_from_one_again(wall):
     assert len(delays(s)) == 8, "a mouse is no camera"
 
 
+def test_what_a_camera_answers_while_the_reach_is_set_up_is_counted_and_moves_nothing(wall):
+    s, clock, turn = wall
+    s.do("reach")
+    for i in range(1, 21):
+        turn(.02, sample(i, clock.now, clock.now + .01))
+        turn(.01)
+    assert s.setup and not s.session.last_controls.hands
+    s.do("skip")
+    turn(.01)
+    n = s.session.hub.ledger.totals(CAMERA)
+    assert (n["answers"], n["superseded"], n["used"]) == (20, 20, 0), "the next picture is the first one of the lesson"
+    turn(.02, sample(21, clock.now, clock.now + .01))
+    assert s.session.last_controls.hands and s.session.hub.ledger.totals(CAMERA)["used"] == 1
+
+
+def test_hands_do_not_count_as_there_while_everything_stands_still(wall):
+    s, clock, turn = wall
+    turn(.02, sample(1, clock.now, clock.now + .01))
+    s.do("pause")
+    for i in range(2, 40):
+        turn(.02, nobody(i, clock.now, clock.now + .01))
+    assert s.pace.run.seen[0] == 1 and not any(s.pace.run.seen[1:])
+
+
+def test_the_pointer_is_where_it_is_now_however_long_a_key_took(wall):
+    """Between the beginning of a picture and its first step 0.3 s go by. A button that is held down stays down."""
+    s, clock, turn = wall
+    s.do("mouse")
+    turn(.02)
+    x, y, w, h = s.boxes.art
+    s.windows.mouse = x + w / 3, y + h / 2
+    turn(.02)
+    poll = s.windows.poll
+    s.windows.poll = lambda: (*poll()[:2], [("left", True)])
+    turn(.02)
+    s.windows.poll = poll
+    before, = s.session.last_controls.hands
+    assert before.pinch
+    events = s._events
+
+    def slow(*a):
+        events(*a)
+        clock.now += .3
+    s._events = slow
+    turn(.02)
+    after, = s.session.last_controls.hands
+    assert after.id == before.id and after.pinch
+
+
+def test_the_delays_of_the_warm_up_are_not_in_the_report(wall):
+    """Ten answers in the first second, 150 ms old when they are used; 30 afterwards, 20 ms old."""
+    s, clock, turn = wall
+    s.pace = Pace(warm=1.0)
+    turn(.02)
+    for i in range(1, 41):
+        old = .15 if i <= 10 else .02
+        at = clock.now + (.09 if i <= 10 else .1)
+        turn(at - clock.now, sample(i, at - old, at - .01))
+    n = s.pace.run.numbers()
+    assert n["hands used in the warm-up"] == 10 and len(s.pace.run.uses) == 40
+    assert n["camera picture to submission"]["samples"] == 30 and n["camera picture to submission"]["max"] == 20.0
+    assert n["to submission by purpose"]["explore"]["samples"] == 30
+
+
+def test_a_short_run_says_no_percentile_that_it_does_not_have():
+    from livewall.studio.cli import _words
+    p = Pace()
+    for i in range(15):
+        p.picture(i / 50, .01)
+    assert p.numbers()["p50"] == 20.0 and p.numbers()["p95"] is None
+    said = _words(p.run.numbers())
+    assert "p50 20.0 ms" in said and "None" not in said and "p95" not in said and "dài nhất" in said
+
+
 def test_a_question_that_takes_half_a_second_does_not_make_an_old_hand_new(wall):
     """The picture began when the answer was 20 ms old. When the steps run it is 520."""
     s, clock, turn = wall
@@ -320,8 +430,8 @@ def test_every_answer_has_one_fate():
             h.step(asked, 1 / 120)
             h.ledger.submitted(True)
     n = adds_up(h.ledger)
-    assert {k: v for k, v in n.items() if v} == {"answers": 10, "used": 3, "presented": 3, "nobody": 1, "bridged": 1, "superseded": 3, "rejected": 1,
-                                                 "expired": 1}, "4 was never asked for, 5 and 6 were never seen here"
+    assert {k: v for k, v in n.items() if v} == {"answers": 10, "numbered": 10, "used": 3, "presented": 3, "nobody": 1, "bridged": 1,
+                                                 "superseded": 3, "rejected": 1, "expired": 1}, "4 was never asked for, 5 and 6 were never seen here"
 
 
 def test_the_counts_add_up_whatever_happens():
@@ -332,7 +442,7 @@ def test_the_counts_add_up_whatever_happens():
             now += dice.choice([.005, .02, .3])
             what = dice.random()
             if what < .45:
-                seq += dice.choice([0, 1, 1, 1, 3])
+                seq = max(seq + dice.choice([0, 1, 1, 1, 3]), 1)
                 late = dice.choice([.02, .1, .3])
                 h.take(Observation(seq, now - late, now - dice.choice([0, .01, .4]), CAMERA, dice.choice(
                     [(), (Hand(1, (.5, .5)),), (Hand(1, (.5, .5), seen=False, at=now - .1),), (Hand(1, (float("nan"), 0)),)]), valid=dice.random() > .1))

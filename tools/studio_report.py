@@ -206,8 +206,8 @@ class Paper:
         if self.draw:
             self.draw.draw(frame)
         else:
-            self.next = max(self.next + 1 / 60, time.monotonic())
-            time.sleep(max(self.next - time.monotonic(), 0))
+            self.next = max(self.next + 1 / 60, time.perf_counter())
+            time.sleep(max(self.next - time.perf_counter(), 0))
 
     def set_tier(self, tier):
         pass
@@ -228,11 +228,11 @@ def silence(a) -> dict:
                     continue
                 source = Held(late)
                 studio = app.Studio(Session(key, 1, Look(0.17)), source, Paper(draw), setup=False, governor=Governor(3, True))
-                begin = last = time.monotonic()
+                begin = last = time.perf_counter()
                 while True:
-                    now = time.monotonic()
+                    now = time.perf_counter()
                     studio.turn(now, now - last)
-                    last, end = now, time.monotonic()
+                    last, end = now, time.perf_counter()
                     if source.on and now - begin > 1.0:
                         assert studio.session.last_controls.hands, key
                         source.on = False
@@ -252,7 +252,7 @@ def cycles(a) -> dict:
     from livewall.studio.render_cpu import CPU
     renderer, out, dice = CPU((480, 270)), {}, random.Random(5)
     for key in _scenes(a):
-        s, marks, begin = Session(ORDER[0], 1, Look(0.17)), [], time.monotonic()
+        s, marks, begin = Session(ORDER[0], 1, Look(0.17)), [], time.perf_counter()
         for i in range(a.times):
             s.switch(key)
             script = s.scene.rehearsal()
@@ -274,7 +274,7 @@ def cycles(a) -> dict:
         warm = marks[min(3, len(marks) - 1)]
         out[key] = {"times": a.times, "MB after 4": warm["MB"], "MB at the end": marks[-1]["MB"], "most MB": max(m["MB"] for m in marks),
                     "threads": marks[-1]["threads"], "handles": [warm["handles"], marks[-1]["handles"]],
-                    "seconds": round(time.monotonic() - begin, 1)}
+                    "seconds": round(time.perf_counter() - begin, 1)}
         print(key, out[key])
     return {"clock": "ACCELERATED: scene time, as fast as the processor can", "input": "written traces", "renderer": "cpu 480x270, every 15th picture",
             "scenes": out}
@@ -286,12 +286,12 @@ def soak(a) -> dict:
     studio.tour = tours.Tour(studio.session)
     keys = ["pause", "black", "calm", "help", "pin", "brighter", "darker", "reset", "wall", "retry", "scene", "mouse"]
     log, pressed, seen, faults, undo = [], {}, set(), [], []
-    begin = marked = time.monotonic()
+    begin = marked = time.perf_counter()
     strike, last = begin + 5, begin
     end = begin + 60 * a.minutes
     pictures = 0
-    while time.monotonic() < end and not studio.done:
-        now = time.monotonic()
+    while time.perf_counter() < end and not studio.done:
+        now = time.perf_counter()
         studio.turn(now, now - last)
         last = now
         seen.add(studio.session.key)
@@ -321,7 +321,7 @@ def soak(a) -> dict:
                 faults.append(f"{studio.session.key}: a number that is not finite at minute {log[-1]['minute']}")
             print(json.dumps(log[-1]), flush=True)
             studio.pace.looked()
-            last = time.monotonic()                           # that is no time of the scene
+            last = time.perf_counter()                           # that is no time of the scene
     whole = _whole(studio, 60 * a.minutes)
     before = threading.active_count()
     name = _end(studio)
@@ -357,7 +357,7 @@ def camera(a) -> dict:
             source = Camera(a.webcam, what)
         try:
             source.start()
-            while source.reason and not source.lost and source.silent(time.monotonic()) < 60:
+            while source.reason and not source.lost and source.silent(time.perf_counter()) < 60:
                 time.sleep(0.02)                              # its first answer, or why there is none
             why = source.reason if source.lost or not source.reason else "Camera không trả lời trong 60 giây"
         except Unavailable as e:                              # no hand model yet
@@ -371,10 +371,10 @@ def camera(a) -> dict:
             continue
         studio = _studio(a, key, a.tiers[-1] - 1, source)
         studio.pace = Pace(warm=4.0)
-        last = begin = time.monotonic()
+        last = begin = time.perf_counter()
         end, joints, count = begin + 4.0 + a.seconds, [], dict(source.count)
         while last < end and not studio.done:
-            now = time.monotonic()
+            now = time.perf_counter()
             studio.turn(now, now - last)
             last = now
             joints.append(len(c.body.joints) if (c := studio.session.last_controls).body else 0)
@@ -412,11 +412,11 @@ class _Still:
         if img is None:
             raise SystemExit(f"{file}: not a picture")
         self.img = cv2.resize(img, (round(img.shape[1] * 720 / img.shape[0]), 720))
-        self.n, self.next = 0, time.monotonic()
+        self.n, self.next = 0, time.perf_counter()
 
     def read(self):
-        self.next = max(self.next + 1 / 30, time.monotonic() - 0.1)
-        time.sleep(max(self.next - time.monotonic(), 0))
+        self.next = max(self.next + 1 / 30, time.perf_counter() - 0.1)
+        time.sleep(max(self.next - time.perf_counter(), 0))
         self.n += 1
         out = np.full((720, 1280, 3), 70, np.uint8)
         x = int(100 + 80 * np.sin(self.n / 15))               # it moves a little, as a person does

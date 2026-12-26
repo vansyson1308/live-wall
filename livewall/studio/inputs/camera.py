@@ -41,7 +41,7 @@ class Unavailable(RuntimeError):
 class Camera:
     kind = CAMERA
 
-    def __init__(self, index: int = 0, what: str = "hands", mirror: bool = True, clock=time.monotonic, capture=None,
+    def __init__(self, index: int = 0, what: str = "hands", mirror: bool = True, clock=time.perf_counter, capture=None,
                  detector=None, size=(1280, 720)):
         self.index, self.what, self.mirror, self.clock = index, what, mirror, clock
         self.reach = Reach()
@@ -84,13 +84,13 @@ class Camera:
         return now - (self.answered[-1] if self.answered else self._begun)
 
     def slow(self) -> float | None:
-        """Answers a second, if a hand that is held up gets too old (hub.AGE) before the next answer comes: it comes and goes
-        then. Else None."""
-        came, took = list(self.answered)[-10:], list(self.took)[-10:]
+        """Answers a second, if a hand that is held up gets too old (hub.AGE) before the next answer comes, more than once in a
+        while: 3 times in the last 30 answers. It comes and goes then. Else None."""
+        came, took = list(self.answered)[-31:], list(self.took)[-31:]
         if len(took) < 10:
             return None
-        old = sorted(b - a + t for a, b, t in zip(came, came[1:], took))[4]
-        return 9 / (came[-1] - came[0]) if old > AGE else None
+        gone = sum(b - a + t > AGE for a, b, t in zip(came, came[1:], took))
+        return (len(came) - 1) / (came[-1] - came[0]) if gone >= 3 else None
 
     def stop(self) -> None:
         """Ask it to end, without waiting for it: `alive` says when the camera is free again."""

@@ -7,7 +7,7 @@ Agent-owned (system side).
 
 An answer has one fate, and only one:
 
-    rejected     could not look, numbers that are none, times in the wrong order, or older than the answer before it
+    rejected     could not look, numbers that are none, times that no clock gives, or no newer picture than the one before
     nobody       looked, and no hand and no body was there
     bridged      only hands that are not in this picture: they stand for a moment where they were last seen
     expired      somebody was there, but the answer was too old whenever a step asked (hub.AGE, hub.STALE)
@@ -19,6 +19,9 @@ An answer has one fate, and only one:
 
     answers = rejected + nobody + bridged + expired + superseded + aside + used + waiting
     used    = presented + hidden + (0 or 1 that is not submitted yet)
+    answers = numbered               what the sources themselves have counted: the highest number of every generation, added up.
+                                     It comes from their numbers and not from the fates, so an answer that is lost here, or
+                                     counted twice, is found
 
 The same answer again (`again`) is no answer. A source that is opened anew counts from 1 again: its answers are told apart by
 the generation. What a camera takes and drops before anybody looks at it is counted there (Camera.count).
@@ -29,6 +32,7 @@ from dataclasses import dataclass
 
 FATES = "rejected", "nobody", "bridged", "expired", "superseded", "aside", "used"
 SHOWN = "presented", "hidden"
+COUNTS = "answers", *FATES, *SHOWN, "again", "numbered"
 
 
 @dataclass(frozen=True)
@@ -41,7 +45,7 @@ class Use:
     result: float                                             # the answer was there
     used: float                                               # a step got it
     purpose: str                                              # explore, predict, explain: what the hand could do then
-    hands: int                                                # seen in it and used (a body counts as one)
+    hands: int                                                # seen in it and used; a body without hands counts as one
 
 
 class Ledger:
@@ -54,7 +58,7 @@ class Ledger:
         self._last = 0                                        # its number
 
     def _add(self, source: str, fate: str, n: int = 1) -> None:
-        row = self.count.setdefault(source, dict.fromkeys(("answers", *FATES, *SHOWN, "again"), 0))
+        row = self.count.setdefault(source, dict.fromkeys(COUNTS, 0))
         row[fate] += n
         if fate in FATES:
             row["answers"] += n
@@ -72,9 +76,11 @@ class Ledger:
 
     def _number(self, o) -> None:
         """Answers that were overwritten before anybody here saw them."""
-        if o.seq - self._last > 1:
-            self._add(o.source, "superseded", o.seq - self._last - 1)
-        self._last = o.seq
+        if o.seq > self._last:
+            self._add(o.source, "numbered", o.seq - self._last)
+            if o.seq - self._last > 1:
+                self._add(o.source, "superseded", o.seq - self._last - 1)
+            self._last = o.seq
 
     def again(self, o) -> None:
         self._add(o.source, "again")
@@ -83,6 +89,12 @@ class Ledger:
         """A new answer that is not used at all; the one before it stays."""
         self._number(o)
         self._add(o.source, "rejected")
+
+    def passed(self, o) -> None:
+        """One that was looked at for something else than the lesson: no step will ask for it."""
+        self._settle()
+        self._number(o)
+        self._add(o.source, "superseded" if o.valid else "rejected")
 
     def came(self, o) -> None:
         self._settle()
@@ -132,7 +144,7 @@ class Ledger:
 
     def totals(self, source: str) -> dict[str, int]:
         """The counts of one kind of source, and what is still open now."""
-        row = dict(self.count.get(source) or dict.fromkeys(("answers", *FATES, *SHOWN, "again"), 0))
+        row = dict(self.count.get(source) or dict.fromkeys(COUNTS, 0))
         row["waiting"] = int(self._o is not None and self._o.source == source)
         row["answers"] += row["waiting"]
         return row

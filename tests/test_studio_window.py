@@ -158,7 +158,7 @@ def test_the_wall_has_exactly_the_pixels_of_its_screen_or_is_not_opened(grows, m
     monkeypatch.setattr(window_gl.moderngl, "create_context", lambda **k: SimpleNamespace(screen=screen))
     monkeypatch.setattr(window_gl, "_Show", lambda ctx: SimpleNamespace(release=lambda: None))
     times = iter(range(100))
-    monkeypatch.setattr(window_gl, "time", SimpleNamespace(monotonic=lambda: next(times)))
+    monkeypatch.setattr(window_gl, "time", SimpleNamespace(perf_counter=lambda: next(times)))
     w = object.__new__(window_gl.Windows)
     w.glfw = g = Glfw(grows)
     w.laptop, w.wall, w.wall_box, w.keys, w.lost_wall, w.why = "laptop window", None, (1366, 0, 1280, 720), [], False, ""

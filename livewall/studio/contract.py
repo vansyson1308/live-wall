@@ -54,7 +54,7 @@ class Body:
 @dataclass(frozen=True)
 class Observation:
     seq: int                                      # grows by one with every answer of a source
-    captured: float                               # time.monotonic when the picture arrived (mouse: the event)
+    captured: float                               # time.perf_counter when the picture arrived (mouse: when it was asked)
     result: float                                 # ... when the answer was there
     source: str                                   # MOUSE, SCRIPT or CAMERA
     hands: tuple[Hand, ...] = ()

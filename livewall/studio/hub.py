@@ -1,6 +1,8 @@
 """From the answers of a source to what a scene gets in one step. Agent-owned (system side).
 
-    hub.take(observation)            the newest answer, if there is one; older or repeated ones are refused
+    hub.take(observation, now)       the newest answer, if there is one; older or repeated ones are refused, and those that no
+                                     clock can have made: they stand in nobody's way
+    hub.passed(observation)          an answer that was looked at for something else (the setup of the reach)
     controls = hub.step(now, dt)     the hands that count now, and what happened to them since the last step
 
 An answer is worth something until STALE seconds after it came, and never longer than AGE after the picture that it is about:
@@ -43,6 +45,8 @@ def fresh(o: Observation | None, now: float) -> bool:
 class Hub:
     def __init__(self):
         self.seen: Observation | None = None
+        self._given: Observation | None = None                # what was offered last, used or not, and the highest number so far
+        self._newest = -1
         self.hands: dict[int, Hand] = {}
         self.pins: dict[int, Hand] = {}
         self.body = None
@@ -56,14 +60,17 @@ class Hub:
         self._told: set[int] = set()
 
     # ------------------------------------------------ in
-    def take(self, o: Observation | None) -> bool:
-        """True if o is new and is used from now on."""
-        if o is None or o is self.seen:
+    def take(self, o: Observation | None, now: float = math.inf) -> bool:
+        """True if o is new and is used from now on. now: later than this nothing can have been answered."""
+        if o is None or o is self._given:
             return False
-        if self.seen is not None and o.seq <= self.seen.seq:
+        self._given = o
+        if o.seq <= self._newest:
             self.ledger.again(o)
             return False
-        if not o.captured <= o.result or self.seen is not None and o.captured < self.seen.captured:
+        self._newest = o.seq
+        before = self.seen.captured if self.seen else -math.inf                            # a camera's picture is answered once
+        if not o.captured <= o.result <= now + AHEAD or o.captured < before or o.captured == before and o.source == CAMERA:
             self.ledger.refused(o)
             return False
         if not all(math.isfinite(v) for h in o.hands for v in (*h.xy, *h.point, *h.v)) or not all(
@@ -72,6 +79,11 @@ class Hub:
         self.ledger.came(o)
         self.seen = o
         return True
+
+    def passed(self, o: Observation | None) -> None:
+        if o is not None and o.seq > self._newest:
+            self._given, self._newest = o, o.seq
+            self.ledger.passed(o)
 
     def forget(self, pins: bool = True) -> None:
         """Another scene, another source, a reset, the end of a pause: no hand and no pinch goes over."""
@@ -83,7 +95,7 @@ class Hub:
     def new_source(self) -> None:
         self.forget()
         self.ledger.new_source()
-        self.seen, self._names = None, {}
+        self.seen, self._names, self._given, self._newest = None, {}, None, -1
 
     # ------------------------------------------------ pinned hands
     def pin(self, id: int | None = None) -> int | None:

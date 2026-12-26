@@ -49,7 +49,8 @@ def spread(seconds) -> dict:
 
 class Run:
     """Every picture that was handed over, from the first to the last."""
-    KEEP = 2_000_000                                          # pictures: more than nine hours at 60 a second, 40 MB
+    KEEP = 2_000_000                                          # pictures: more than nine hours at 60 a second, 40 MB; and hands
+                                                              # used, 30 MB in two hours with 25 answers a second
 
     def __init__(self, warm: float = 0.0):
         self.warm = warm                                      # seconds from the first picture on that are warm-up
@@ -110,12 +111,14 @@ class Run:
 
     def numbers(self) -> dict:
         begin = self.at[0] if self.at else 0.0
+        uses = [u for u in self.uses if u[0] - begin >= self.warm]                         # as the pictures: after the warm-up
         tiers = [(round(t - begin, 1), int(q) + 1) for i, (t, q) in enumerate(zip(self.at, self.tier)) if i == 0 or q != self.tier[i - 1]]
         out = {"pictures": len(self.at), "seconds": round(self.at[-1] - begin, 3) if self.at else 0.0, "all": self.pictures(),
                "after the warm-up": self.pictures(STEADY, CHANGE, STILL), "steady": self.pictures(STEADY), "changes": self.pictures(CHANGE),
                "standing still": self.pictures(STILL), "warm-up": self.pictures(WARMUP), "the report's own": self.pictures(REPORT), "work": spread(self.work), "quality": tiers,
-               "camera picture to step": spread([u[1] for u in self.uses]), "camera picture to submission": spread([u[2] for u in self.uses]),
-               "to submission by purpose": {p: spread([u[2] for u in self.uses if u[3] == p]) for p in sorted({u[3] for u in self.uses})},
+               "camera picture to step": spread([u[1] for u in uses]), "camera picture to submission": spread([u[2] for u in uses]),
+               "to submission by purpose": {p: spread([u[2] for u in uses if u[3] == p]) for p in sorted({u[3] for u in uses})},
+               "hands used in the warm-up": len(self.uses) - len(uses),
                "what changed": [(round(t - begin, 1), what) for t, what in self.notes]}
         return out | ({"left out": f"{self.left_out} pictures after the first {self.KEEP}"} if self.left_out else {})
 
@@ -164,9 +167,9 @@ class Pace:
             self.run.note(now, what)
 
     def numbers(self) -> dict:
-        """Milliseconds; None where there is nothing to say yet."""
+        """Milliseconds; None where there are too few samples to say it (NEED)."""
         def at(values, q):
-            return round(1000 * float(np.percentile(values, q)), 1) if len(values) >= 5 else None
+            return round(1000 * float(np.percentile(values, q)), 1) if len(values) >= NEED[f"p{q}"] else None
         gaps = list(self.gaps)
         return {"fps": round(len(gaps) / sum(gaps), 1) if gaps and sum(gaps) else None, "p50": at(gaps, 50), "p95": at(gaps, 95),
                 "p99": at(gaps, 99), "worst": round(1000 * self.worst, 1) if gaps else None, "late": self.late,

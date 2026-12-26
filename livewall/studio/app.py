@@ -2,6 +2,8 @@
 
     Studio(session, source, windows).run()
 
+The clock is time.perf_counter, for the camera too: time.monotonic moves in steps of 15.6 ms on Windows before Python 3.13.
+
 One thread draws and decides. The camera has its own two (inputs/camera.py) and is only looked at from here, so the keys, the
 black wall and the way out work whatever a camera or a detector does.
 """
@@ -25,7 +27,7 @@ QUIET, OPENING, HELD = 2.0, 8.0, 3.0                          # seconds: a camer
 
 class Studio:
     def __init__(self, session: Session, source, windows, *, tour: bool = False, setup: bool = True, reopen=None,
-                 governor: Governor | None = None, sender=None, clock=time.monotonic):
+                 governor: Governor | None = None, sender=None, clock=time.perf_counter):
         self.session, self.source, self.windows, self.clock = session, source, windows, clock
         self.reopen, self.sender = reopen, sender             # reopen(): a new camera source of the same kind
         self.pace, self.governor = Pace(), governor or Governor()
@@ -83,6 +85,8 @@ class Studio:
             if self.setup.done():
                 self._finish_setup(True)
         s = self.session
+        if self.setup:                                        # it has its own way to the camera; no step asks for these answers
+            s.hub.passed(self.source.poll(now))
         s.hushed = self.setup is not None
         s.advance(None if self.setup else self.source, 0.0 if self.setup and s.state != EXPLORE else elapsed, now, self.clock)
         after = self._now()
@@ -109,7 +113,7 @@ class Studio:
         end = self.clock()
         use = s.hub.ledger.submitted(not s.black and not self.windows.gone)
         self.pace.picture(end, end - now, use if use and use.source == CAMERA else None, still=s.paused or s.black, tier=self.governor.tier,
-                          seen=s.hub.observed(end) if self.source.kind == CAMERA and not s.black else 0)
+                          seen=s.hub.observed(end) if self.source.kind == CAMERA and not (s.black or s.paused) else 0)
         before = self.governor.tier                           # never in a frozen picture: its trails would be gone for good
         if s.state == EXPLORE and not s.paused and not s.black and self.governor.picture(elapsed):
             self._tier(before)

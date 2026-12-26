@@ -206,7 +206,7 @@ class Sender(udp.Sender):
     packet = staticmethod(packet)
     goodbye: dict = {}
 
-    def __init__(self, port: int = PORT, clock=time.monotonic):
+    def __init__(self, port: int = PORT, clock=time.perf_counter):
         super().__init__(port, clock)
         self._born, self._epoch_no, self._scene = clock(), 0, None
         self._failed, self._when = 0, 0.0                     # refusals seen by the panel, and when the last one came

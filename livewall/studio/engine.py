@@ -164,11 +164,12 @@ class Session:
         it took time too, and a hand grows old meanwhile. Without it all of them happen at `now`."""
         script = source is not None and source.kind == SCRIPT
         if source is not None and not script:
-            self.hub.take(source.poll(now))
+            at = clock() if clock else now                    # the pointer is there now, not when this picture was begun
+            self.hub.take(source.poll(at), clock() if clock else now)
         steps = self.clock.due(elapsed)
         for i in range(steps):
             if script:
-                self.hub.take(source.poll(self.time))
+                self.hub.take(source.poll(self.time), self.time)
                 for cue in source.cues(self.time):
                     self.do(cue)
             self._step(self.time if script else clock() if clock else now)

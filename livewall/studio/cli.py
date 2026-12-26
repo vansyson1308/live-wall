@@ -193,7 +193,8 @@ def _words(n: dict) -> str:
     a, camera = n["all"], n["camera picture to submission"]
     if not a["fps"]:
         return "chưa có hình nào"
-    text = f"{n['pictures']} hình trong {n['seconds']:.0f} giây, {a['fps']} hình/giây; khoảng cách giữa hai hình p50 {a['p50']} ms, p95 {a['p95']} ms, " \
-           f"p99 {a['p99']} ms, dài nhất {a['max']} ms; {a['over 40 ms %']} % chậm hơn 40 ms"
+    parts = "".join(f"{q} {a[q]} ms, " for q in ("p50", "p95", "p99") if a[q] is not None)                             # too few pictures: not said
+    text = f"{n['pictures']} hình trong {n['seconds']:.0f} giây, {a['fps']} hình/giây; khoảng cách giữa hai hình {parts}dài nhất {a['max']} ms; " \
+           f"{a['over 40 ms %']} % chậm hơn 40 ms"
     return text + (f"; từ lúc hình camera đến máy tới lúc gửi hình đi p95 {camera['p95']} ms trên {camera['samples']} lần thấy tay (chưa tính "
                    "camera và máy chiếu)" if camera["p95"] else "")

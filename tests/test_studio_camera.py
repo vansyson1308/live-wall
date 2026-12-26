@@ -41,8 +41,8 @@ def hand(u=0.25, v=0.5, **k):
 
 
 def wait(true, seconds=3.0):
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
+    end = time.perf_counter() + seconds
+    while time.perf_counter() < end:
         if true():
             return True
         time.sleep(0.005)
@@ -244,20 +244,20 @@ def test_a_detector_that_hangs_lets_go_of_the_hand_and_the_keys_still_work(cam):
     c = cam(detect)
     windows = Windows()
     s = app.Studio(Session("field", 1, Look(0.17)), c, windows, setup=False)
-    end = time.monotonic() + 3
-    while not s.session.hub.hands and time.monotonic() < end:
-        s.turn(time.monotonic(), 1 / 60)
+    end = time.perf_counter() + 3
+    while not s.session.hub.hands and time.perf_counter() < end:
+        s.turn(time.perf_counter(), 1 / 60)
     assert s.session.hub.hands
     hang.set()
-    begin = time.monotonic()
-    while s.session.hub.hands and time.monotonic() < begin + 2:
-        s.turn(time.monotonic(), 1 / 60)
-    assert time.monotonic() - begin < 0.25 + 0.15 and not s.session.scene.facts()["sources"]
+    begin = time.perf_counter()
+    while s.session.hub.hands and time.perf_counter() < begin + 2:
+        s.turn(time.perf_counter(), 1 / 60)
+    assert time.perf_counter() - begin < 0.25 + 0.15 and not s.session.scene.facts()["sources"]
     windows.keys = ["b"]
-    s.turn(time.monotonic(), 1 / 60)
+    s.turn(time.perf_counter(), 1 / 60)
     assert windows.frames[-1].dark
     windows.keys = ["q"]
-    s.turn(time.monotonic(), 1 / 60)
+    s.turn(time.perf_counter(), 1 / 60)
     assert s.done
 
 
@@ -313,8 +313,8 @@ def test_a_lost_camera_is_answered_with_two_buttons_and_never_with_a_trace(cam):
 
 def turns(studio, true, seconds=3.0):
     """Go on with the pictures until it is so."""
-    end = time.monotonic() + seconds
-    while not true() and time.monotonic() < end:
+    end = time.perf_counter() + seconds
+    while not true() and time.perf_counter() < end:
         studio.turn(studio.clock(), 1 / 60)
         time.sleep(0.005)
     return true()
@@ -348,10 +348,10 @@ def test_a_camera_that_hangs_leaves_every_way_out_and_nothing_waits_for_it(cam, 
     assert {"retry", "mouse"} <= {r[4] for r in s.buttons.rects} and not c.lost
 
     def quickly(command):
-        begin = time.monotonic()
+        begin = time.perf_counter()
         s.do(command)
         s.turn(s.clock(), 1 / 60)
-        assert time.monotonic() - begin < 0.5, command
+        assert time.perf_counter() - begin < 0.5, command
     quickly("retry")
     assert not made and "nhả ra" not in s._view.trouble, "the new one is not opened while the old one is held"
     quickly("black")
@@ -451,8 +451,8 @@ def test_hands_go_on_pulling_with_a_slow_detector(cam):
         return [hand()]
     s = app.Studio(Session("field", 1, Look(0.17)), cam(slow), Windows(), setup=False)
     assert turns(s, lambda: s.session.scene.facts()["sources"])
-    pulls, end = [], time.monotonic() + 3
-    while time.monotonic() < end:
+    pulls, end = [], time.perf_counter() + 3
+    while time.perf_counter() < end:
         s.turn(s.clock(), 1 / 60)
         pulls.append(bool(s.session.scene.facts()["sources"]))
         time.sleep(0.005)
