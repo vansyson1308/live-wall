@@ -250,6 +250,8 @@ class Studio:
             if what.startswith("scene:") and self.sender:
                 s.said = "Đang vẽ qua Penumbra: chỉ có cảnh Vũ điệu lực hút. Muốn cảnh khác thì thoát và chạy lại không có Penumbra"
                 return
+            if what == "pin" and self.source.kind == CAMERA and not self.setup:                   # the newest answer says whether
+                s.hub.take(self.source.poll(self.clock()), self.clock())                          # the hand is still there
             s.do(what)
             if what.startswith("scene:") and self.tour:
                 self.tour.stop()

@@ -370,6 +370,19 @@ def test_after_a_long_wait_no_hand_is_pinned_where_it_was_before(wall):
     assert len(s.session.hub.pins) == 1
 
 
+def test_a_hand_on_the_wall_can_be_pinned_when_the_model_is_slow(wall):
+    """An answer 110 ms after its picture, 25 pictures a second: the answer that the last step used is too old when P comes, and
+    the next one lies ready."""
+    s, clock, turn = wall
+    turn(.04, sample(1, clock.now - .075, clock.now + .035))
+    for _ in range(3):
+        turn(.04)
+    assert s.session.last_controls.hands and clock.now + .04 - s.session.hub.seen.captured > .25
+    s.windows.keys = ["p"]
+    turn(.04, sample(2, clock.now - .09, clock.now + .03))
+    assert len(s.session.hub.pins) == 1 and s.session.hub.ledger.totals(CAMERA)["answers"] == 2
+
+
 def test_an_answer_that_waits_when_the_setup_of_the_reach_begins_is_used_by_no_step(wall):
     s, clock, turn = wall
     turn(.02, nobody(1, clock.now, clock.now + .01))

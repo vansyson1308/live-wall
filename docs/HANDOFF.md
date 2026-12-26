@@ -65,13 +65,13 @@ Chạy lại ở máy của anh (không cần cửa sổ, không cần camera):
 ```
 Chạy lần nữa thì đặt tên thư mục khác: chương trình không ghi đè.
 
-Số đo trên máy ảo 4 nhân, **không có card đồ họa**. Tốc độ và độ trễ từ camera đo lúc không có gì khác chạy cùng; dòng "mất tay" và dòng "30 phút" đo lúc máy đang bận việc khác. Đầy đủ: `docs/studio/REPORT.md`. Đây là mục tiêu kỹ thuật của Studio, không phải AC.
+Số đo trên máy ảo 4 nhân, **không có card đồ họa**. Tốc độ, độ trễ từ camera và dòng "mất tay" đo lúc không có gì khác chạy cùng; dòng "30 phút" đo lúc máy đang bận việc khác. Đầy đủ: `docs/studio/REPORT.md`. Đây là mục tiêu kỹ thuật của Studio, không phải AC.
 
 | Mục tiêu | Đo được | Kết quả |
 |---|---|---|
 | Hình đổi trong 2 khung kể từ khi có tay | khung thứ 1, cả bảy cảnh | đạt |
 | 60 hình/giây ở 1280 × 720 | mức cao nhất: 12 đến 26 | **không đạt** trên máy này |
-| Mức thấp: 30 hình/giây, 95 % khoảng cách ≤ 40 ms | mức thấp nhất: 31 đến 52; 24 đến 35 ms, riêng cảnh 7 là 48 ms | **không có camera** và vẽ bằng OpenGL: đạt ở 6 cảnh, cảnh 7 không đạt. Khi máy theo hai bàn tay: 20 đến 34 hình/giây, chỉ cảnh 3 đạt. Chỉ dùng bộ xử lý: 16 đến 21 hình/giây, cả bảy cảnh không đạt |
+| Mức thấp: 30 hình/giây, 95 % khoảng cách ≤ 40 ms | mức thấp nhất: 31 đến 52; 24 đến 35 ms, riêng cảnh 7 là 48 ms | **không có camera** và vẽ bằng OpenGL: đạt ở 6 cảnh, cảnh 7 không đạt. Khi máy theo hai bàn tay (vòng 6): 25 đến 39 hình/giây, chỉ cảnh 3 và 4 đạt cả hai mức; lúc máy ảo chậm hơn thì 17 đến 29. Chỉ dùng bộ xử lý: 16 đến 21 hình/giây, cả bảy cảnh không đạt |
 | Từ camera tới hình ≤ 80 ms (95 % số hình) | từ vòng 6 (chỉ đếm hình có tay được dùng): hai tay 91 đến 128 ms, lúc máy ảo chậm 135 đến 185 ms; thân người 101 và 108 ms. Vòng 5 đếm cách khác, không so được: hai tay 114 đến 150 ms | **không đạt** |
 | Mất tay thì vòng sáng tắt trong 250 ms | từ vòng 6: 217 ms ở 60 hình/giây (117 ms nếu câu trả lời đến muộn); vẽ bằng bộ xử lý 118 đến 252 ms | đạt ở 60 hình/giây |
 | Mỗi cảnh chạy 20 lần | bộ nhớ sau lần 20 chỉ hơn sau lần 4 nhiều nhất 0,2 MB | đạt (chạy nhanh hơn thời gian thật) |
