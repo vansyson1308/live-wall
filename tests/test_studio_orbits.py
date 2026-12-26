@@ -272,6 +272,29 @@ def test_the_solar_system_view_runs_at_the_documented_relative_periods():
     assert not any(p.name for p in scene.planets) and len(scene.planets) == 3
 
 
+def test_the_numbers_of_two_hands_cover_neither_the_tables_nor_each_other():
+    scene, dice = Orbits(amount=0.17), np.random.default_rng(5)
+    scene.act("n")
+    for _ in range(200):
+        scene.step(NOTHING)
+    pairs = [((0.24, 0.14), (0.35, 0.05)), ((1.20, 0.35), (1.23, 0.36)), ((1.6, 0.1), (1.6, 0.12)), ((0.5, 0.97), (0.52, 0.97))]
+    pairs += [tuple(zip(dice.uniform(0, ASPECT, 2), dice.uniform(0, 1, 2))) for _ in range(60)]
+    seen = 0
+    for pair in pairs:
+        for _ in range(60):
+            scene.step(Controls(tuple(Hand(i, at) for i, at in enumerate(pair))))
+        f = Frame()
+        scene.draw(f)
+        said = [t for t in f.over if isinstance(t, Text) and t.text.startswith("1 vòng")]
+        seen += len(said)
+        boxes = [(t.at[0] - 0.145, t.at[1] - 0.034, 0.290, 0.047) for t in said]
+        for i, a in enumerate(boxes):
+            assert a[0] >= 0 and a[0] + a[2] <= ASPECT and a[1] >= 0.02 and a[1] + a[3] <= 0.98, pair
+            for b in boxes[:i] + [(0.035, 0.045, 0.50, 0.260), (ASPECT - 0.395, 0.055, 0.360, 0.270)]:
+                assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (pair, a, b)
+    assert seen > 1.8 * len(pairs)
+
+
 # ------------------------------------------------ the lesson
 def after_a_launch(at=LEFT, by=(0.0, 0.2), **how):
     scene = Orbits(amount=0.17, **how)
@@ -351,7 +374,7 @@ def test_page_one_changes_the_speed_and_nothing_else():
         f = Frame()
         scene.draw_page(f, 1, 3.0)
         word = {ESCAPE: "thoát", FALL: "rơi vào", ELLIPSE: "bầu dục"}[fate(*scene.lesson["planets"][1].s)]
-        number = f"×{scene.lesson['other']:.2f}: ".replace(".", ",")
+        number = f"×{scene.lesson['other']:.1f}: ".replace(".", ",")
         assert any(t.text.startswith(number + word) for t in f.over if isinstance(t, Text))
 
 
@@ -524,3 +547,30 @@ def test_the_trace_of_the_tour_goes_through_the_lesson():
 
 def test_the_same_seed_and_the_same_hand_ask_the_same_question():
     assert after_a_launch(seed=4).ask() == after_a_launch(seed=4).ask()
+
+
+@pytest.mark.parametrize("k, said", [(1.30, "còn quay về"), (1.38, "lâu mới về"), (1.45, "không quay về")])
+def test_a_planet_that_goes_out_of_the_picture_is_not_promised_back_soon(k, said):
+    """Just under the escape speed it does come back, but nobody in the class will see it."""
+    scene = Orbits(amount=0.17)
+    scene.ask()
+    for page in range(scene.pages):
+        scene.explain(page)
+    f = Frame()
+    scene._outcome(f, k, 2)
+    words = next(t for t in f.over if isinstance(t, Text))
+    assert said in words.text and not text.missing(words.text)
+    assert words.at[0] + text.width(words.text, 1.0) * words.cap < ASPECT / 2 + 0.40
+
+
+def test_one_speed_is_written_in_one_way_on_a_page():
+    scene = Orbits(amount=0.17)
+    scene.ask()
+    scene.explain(0)
+    scene.explain(1)
+    for _ in range(round(2 / DT)):
+        scene.explain_step(NOTHING)
+    f = Frame()
+    scene.draw_page(f, 1, 2.0)
+    speeds = [t.text.split(":")[0] for t in f.over if isinstance(t, Text) and t.text.startswith("×")]
+    assert len(speeds) == 2 and len(set(speeds)) == 1, speeds

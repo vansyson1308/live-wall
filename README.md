@@ -56,7 +56,8 @@ or a double-click on `Studio.cmd`. Guide, camera and projector: [`docs/STUDIO.md
 | docs/STUDY_PROTOCOL.md | Study A (thresholds) and Study B (learning) |
 | docs/BUOI_DO.md | the first visit, step by step, with what to do when something goes wrong (Vietnamese) |
 | docs/BAI_HOC_DINH_QUY_DAO.md | script for the two lessons (Vietnamese) |
-| docs/STUDIO.md, docs/studio/ | Studio: start, camera, projector, trouble, what was tried; a teacher's card per scene (Vietnamese) |
+| docs/STUDIO.md, docs/studio/ | Studio: start, camera, projector, trouble, what was tried; a teacher's card per scene (Vietnamese); REPORT.md: speed, delay and long runs as measured |
+| tools/studio_report.py, tools/studio_pictures.py | Repeat those measurements, and draw the pictures of every scene and page |
 | docs/HARDWARE_RUNBOOK.md | the owner's runbook for the visit |
 | docs/LATENCY_MEASUREMENT.md | glass-to-glass method for the hardware phase |
 | docs/HANDOFF.md, docs/PROGRESS.md | where things stand; what was tried and what is left |

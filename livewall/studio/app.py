@@ -181,6 +181,9 @@ class Studio:
         elif what == "play":
             pass
         else:
+            if what.startswith("scene:") and self.sender:
+                s.said = "Đang vẽ qua Penumbra: chỉ có cảnh Vũ điệu lực hút. Muốn cảnh khác thì thoát và chạy lại không có Penumbra"
+                return
             s.do(what)
             if what.startswith("scene:") and self.tour:
                 self.tour.stop()
@@ -333,7 +336,8 @@ class Studio:
             status=status, trouble=trouble, camera=src.kind == CAMERA, said=s.said, pace=" · ".join(x for x in words if x),
             retry=("Thử lại camera" if trouble else "") if src.kind == CAMERA else "Dùng lại camera" if self._camera else "",
             reach=src.kind == CAMERA and src.what == "hands" and not self.setup and not trouble,
-            wall="Tường: đang chiếu" if w.wall else "Tường: mất màn hình" if w.lost_wall else "Chỉ trên laptop",
+            wall=(self.sender.status() if self.sender else "Tường: đang chiếu" if w.wall else
+                  "Tường: mất màn hình" if w.lost_wall else "Chỉ trên laptop"),
             lost_wall=w.lost_wall, setup=SETUP if self.setup else "", guide=guide, guide_box=box, help=self.help, over=self._over)
 
 

@@ -272,3 +272,38 @@ def test_git_does_not_see_the_environment_and_the_font_goes_with_the_package():
     assert '"livewall.studio" = ["font/*"]' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert "Be Vietnam Pro" in (ROOT / "NOTICE").read_text(encoding="utf-8")
     assert (ROOT / "livewall/studio/font/OFL.txt").exists()
+
+
+@pytest.mark.parametrize("folder, result, words", [(None, "ĐƯỢC", "không cần"), ("penumbra-0.12.0-windows-x64", "ĐƯỢC", "0.12.0"),
+                                                   ("penumbra-0.13.0-windows-x64", "LƯU Ý", "0.13.0"), ("release", "LƯU Ý", "không ghi")])
+def test_doctor_tells_of_the_optional_penumbra_without_starting_it(tmp_path, monkeypatch, folder, result, words):
+    from livewall.studio import doctor
+    program = tmp_path / str(folder) / "penumbra.exe"
+    if folder:
+        program.parent.mkdir()
+        program.write_bytes(b"not a program: whoever starts it fails")
+    monkeypatch.setenv("PENUMBRA", str(program))
+    got, found, do = doctor.penumbra()
+    assert got == result and words in found and (not do or "app.about" in do)
+
+
+def test_the_picture_command_knows_the_steps_of_a_lesson(monkeypatch):
+    """Without drawing: which step each picture of the trace belongs to, and that no page is left out."""
+    import importlib.util
+    import pathlib
+
+    import numpy as np
+    spec = importlib.util.spec_from_file_location("studio_pictures", pathlib.Path(__file__).parents[1] / "tools/studio_pictures.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+
+    class Nothing:
+        def draw(self, frame):
+            pass
+
+        def read(self):
+            return np.zeros((540, 960, 3), np.uint8)
+    names = [name for name, _ in tool.lesson("field", 1, Nothing())]
+    assert names == ["chưa có ai", "có tay", "câu hỏi", "giải thích, trang 1", "giải thích, trang 2", "giải thích, trang 3", "giải thích, trang 4"]
+    assert tool.sheet([[(n, np.zeros((270, 480, 3), np.uint8)) for n in names]], "x").shape == (44 + 296, 7 * 480, 3)
+    assert [n for n, _ in tool.lesson("light", 1, Nothing())][-2:] == ["giải thích, trang 4", "giải thích, trang 5"]

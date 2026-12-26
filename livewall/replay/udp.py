@@ -5,8 +5,8 @@
         s.show(**say(playback, now))        # as often as the loop likes, also while paused
     print(s.report())                       # for the operator
 
-This is the only file of LiveWall that sends anything. Only `replay --renderer penumbra` loads it. It needs the standard
-library and never leaves 127.0.0.1. The fields and their limits: integrations/penumbra/packet.schema.json.
+This is the only file of LiveWall that sends anything. Only `--renderer penumbra` of `replay` and of `studio`
+(livewall/studio/penumbra.py, another format) loads it. It needs the standard library and never leaves 127.0.0.1. The fields and their limits: integrations/penumbra/packet.schema.json.
 
 Penumbra keeps the last number of every channel until another one comes. So what is absent must never look like data:
 
@@ -113,6 +113,9 @@ def teller(trial):
 
 
 class Sender:
+    packet = staticmethod(packet)                            # another format replaces these two
+    goodbye = {"xy": None, "velocity": None, "playing": False}
+
     def __init__(self, port: int = PORT, clock=time.monotonic):
         if not 1 <= port <= 65535:
             raise ValueError(f"port {port}: needs 1 to 65535")
@@ -144,7 +147,7 @@ class Sender:
             return
         if self._state is not None:
             for _ in range(FAREWELL):
-                self._send(self._state, end=True, xy=None, velocity=None, playing=False)
+                self._send(self._state, end=True, **self.goodbye)
         self._socket.close()
         self._socket = None
 
@@ -156,7 +159,7 @@ class Sender:
 
     def _send(self, state: dict, **more) -> bool:
         self.seq += 1
-        data = encode(packet(session=self.session, seq=self.seq, **(state | more)))
+        data = encode(self.packet(session=self.session, seq=self.seq, **(state | more)))
         try:
             self._socket.send(data)
         except OSError as e:

@@ -4,6 +4,10 @@ Bài học khoa học chơi bằng tay trên một bức tường chiếu. Khôn
 
 **Đã thử tới đâu:** chuột, chuyển động mẫu, hai màn hình ảo, và phần nhận dạng bàn tay thật trên ảnh tĩnh, tất cả trên Linux. **Chưa thử:** Windows, webcam thật, máy chiếu thật, lớp học thật. Chi tiết ở mục 8.
 
+![Bảy cảnh, mỗi cảnh năm hình: chưa có ai, có tay, câu hỏi, trả lời, chỉ đổi một điều](studio/seven.jpg)
+
+*Hình thật do chương trình vẽ từ chuyển động mẫu, không phải ảnh chụp trong phòng. Vẽ lại ở máy khác: `& $py tools/studio_pictures.py --renderer gl`.*
+
 ## 1. Bắt đầu trong 5 phút, chỉ với laptop
 
 Cần: Windows 64 bit, [Python 3.11 bản 64 bit](https://www.python.org/downloads/), thư mục dự án này. Lần cài đầu cần mạng (tải khoảng 140 MB).
@@ -181,9 +185,19 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 | Hai màn hình, tắt sáng, rút cáp | đã chạy trên Linux với hai màn hình **ảo** | rút màn hình thứ hai: cửa sổ tường đóng, không nhảy sang laptop, bấm W để mở lại |
 | Nhận dạng bàn tay và dáng người | model thật, trên **ảnh tĩnh** có giấy phép | hai tay ở 0,96 và 0,94; 6 trên 13 khớp của một ảnh chân dung nửa người, các khớp ngoài hình được báo là thiếu; `tools/check_landmarks.py` lặp lại phép thử với ảnh của anh |
 | Camera tới hình | model thật, camera **giả** 30 hình/giây, máy ảo không có card đồ họa | xem "Tốc độ" bên dưới |
+| Chạy lâu, mở và đóng mỗi cảnh 20 lần, mất nguồn | 30 phút liền, cửa sổ thật trên màn hình **ảo**, tay viết sẵn, không camera | [studio/REPORT.md](studio/REPORT.md): không lỗi, bộ nhớ không tăng mãi |
+| Hình từng cảnh, từng trang | đã xem tận mắt từng hình máy vẽ ra | `& $py tools/studio_pictures.py --renderer gl` vẽ lại đúng các hình đó vào thư mục `studio-pictures` |
+| Penumbra 0.12.0 thật (tùy chọn) | đã chạy trên Linux, vẽ bằng CPU | `integrations/penumbra/studio/README.md`: chương trình gửi bị tắt ngang thì hình đen sau 0,4 giây (đo riêng phần nhận tin, vì vẽ cả hình bằng CPU quá chậm để đo) |
 | Webcam thật, Windows, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
 
-**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt**: khoảng 30 hình/giây khi chơi bằng chuột, 9 hình/giây và 297 ms khi chạy cả nhận dạng bàn tay. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
+**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây, ở mức cao nhất chỉ 12 đến 26; từ camera tới hình là 120 đến 130 ms với bàn tay (95 % số hình), 80 ms với thân người. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
+
+Đo lại trên máy của anh (khoảng 5 phút, tắt các chương trình khác trước; `$py` như ở mục 1):
+```powershell
+& $py tools/studio_report.py pace --renderer gl
+& $py tools/studio_report.py camera --webcam 0
+```
+Lệnh thứ hai cần một người đưa tay trước webcam. Không hình nào được lưu, chỉ có số. Bảng của máy ảo: [studio/REPORT.md](studio/REPORT.md).
 
 **Đo độ trễ thật từ tay tới ánh sáng** (tùy chọn): không phần mềm nào tự biết được số này.
 1. Điện thoại quay 240 hình/giây, đặt sao cho **bàn tay thật và vòng sáng trên tường cùng ở trong hình**.
@@ -193,7 +207,35 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 
 Số này không liên quan tới độ trễ đo bằng đèn LED của buổi đo, và không thay cho nó. Có người khác trong phim thì xóa phim sau khi đếm xong.
 
-## 9. Phần mềm bên trong và quyền riêng tư
+## 9. Tùy chọn: để Penumbra vẽ cảnh Vũ điệu lực hút
+
+Không cần phần này để dạy: Studio tự vẽ mọi cảnh. [Penumbra](https://github.com/alexanderalber/penumbra) là một chương trình vẽ ánh sáng khác. Studio vẫn nhìn tay và giữ bài học; nó chỉ gửi các con số (hai nguồn ở đâu, mạnh bao nhiêu, đang ở câu hỏi nào) tới Penumbra **trên cùng máy này**. Không gửi hình, không gửi tên.
+
+**CHƯA THỬ trên Windows, trên card đồ họa thật và trên máy chiếu.** Đã thử trên Linux với Penumbra 0.12.0 thật.
+
+1. Tải và thử Penumbra theo `integrations/penumbra/studio/README.md` (tiếng Anh, có từng lệnh). Chỉ dùng bản 0.12.0.
+2. Mở Penumbra với một **bản sao mới** của dự án. Bản sao cũ nhớ máy chiếu đã chọn và sẽ chiếm lấy nó mà không hỏi:
+```powershell
+$copy = "$HOME\livewall-studio-$(Get-Date -Format yyyyMMdd-HHmmss)"
+Copy-Item -Recurse integrations\penumbra\studio\project $copy
+C:\penumbra\penumbra-0.12.0-windows-x64\penumbra.exe --project $copy
+```
+3. Trong một PowerShell khác:
+```powershell
+$py = ".\.venv-studio\Scripts\python.exe"
+& $py -m livewall studio --scene field --input mouse --renderer penumbra --port 7015
+```
+Cửa sổ Penumbra đang ghi "Chưa nhận được Studio" phải đổi thành ánh sáng, và ánh sáng phải đi theo chuột. Với bàn tay: đổi `--input mouse` thành `--input hands --webcam 0`.
+
+4. **Tập đường lui trước khi có lớp.** Bấm **B**: Penumbra phải đen. Bấm **B** lần nữa, rồi đóng hẳn cửa sổ lệnh của Studio: Penumbra phải đen trong nửa giây.
+Với bàn tay, bước vươn tay lúc đầu chỉ hiện trên laptop, Penumbra không vẽ nó: đọc cho người chơi nghe rồi bấm **E**, hoặc bỏ qua bằng **S**.
+
+5. Lên máy chiếu: trong Penumbra chọn ô `projector`, chọn máy chiếu **theo tên** ở `display`, rồi bật `active`. Studio từ chối `--display` khi đi cùng Penumbra: chỉ một chương trình phủ kín tường.
+6. **Quay về Studio tự chiếu, hoặc trước khi đo:** tắt `active` trong Penumbra, nhìn tường xem đã hiện màn hình Windows chưa, bấm **Q** ở Studio, đóng Penumbra. LiveWall không thấy được Penumbra còn phủ tường hay không.
+
+Penumbra bị treo thì không phần mềm nào làm đen tường được: dùng nút Blank hoặc AV mute của máy chiếu.
+
+## 10. Phần mềm bên trong và quyền riêng tư
 
 - **MediaPipe 0.10.32** (Google, Apache 2.0) nhận dạng bàn tay ngay trên máy. Bản được khóa ở 0.10.32 vì trong tệp cài đặt của các bản mới hơn (từ 0.10.33 trên Windows) có mã gửi thống kê sử dụng. Khi chạy bản này trên Linux với lời gọi hệ thống được theo dõi, không có kết nối mạng nào.
 - **Model** (Google, Apache 2.0, tải từ `storage.googleapis.com/mediapipe-models`): `hand_landmarker.task` 7,8 MB, SHA-256 `fbc2a300…3607cde1`; `pose_landmarker_lite.task` 5,8 MB, SHA-256 `59929e1d…690d574a`. Mã đầy đủ nằm trong `livewall/studio/models.py`. Chúng không nằm trong kho mã. Theo tài liệu của Google, chúng dành cho giải trí và nghiên cứu, **không dùng để giám sát hay nhận ra ai là ai**, và model dáng người chỉ dành cho một người trong hình.
