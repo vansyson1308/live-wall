@@ -3,6 +3,7 @@
     .venv-studio/bin/python tools/studio_report.py response                     is a hand answered within two pictures?
     .venv-studio/bin/python tools/studio_report.py pace [--renderer cpu]        pictures per second of every scene
     .venv-studio/bin/python tools/studio_report.py silence                      how long a hand stays that nobody reports any more
+    .venv-studio/bin/python tools/studio_report.py keys [--times 10]            how long a dark wall and the way out wait for a question
     .venv-studio/bin/python tools/studio_report.py cycles --times 20            every scene again and again, faster than real time
     .venv-studio/bin/python tools/studio_report.py soak --minutes 30            the whole program, in real time, with an unquiet operator
     .venv-studio/bin/python tools/studio_report.py camera --picture hand.jpg    a still picture played as a webcam
@@ -12,7 +13,8 @@ Every part writes one JSON file into --out (default: studio-report, a new name f
 the command and the clock that was used. A number that has too few samples is null, with the reason ("why"). A run that somebody
 or something ended before its time says so ("complete": false); "seconds" is the time from its first picture to its last. What
 changed on the way is in "what changed" and "quality". pace, soak and camera open a window on this screen, never on the wall.
-No picture of a camera is kept. "Submission" is the moment at which a picture is handed to the system: when it is on a screen,
+No picture of a camera is kept. The keys of `keys` are put where the window's own are taken from: how long the system needs from
+a real key to there is not in it. "Submission" is the moment at which a picture is handed to the system: when it is on a screen,
 and when a person sees it, is not known here. docs/studio/REPORT.md has the numbers of the computer on which the Studio was made.
 """
 from __future__ import annotations
@@ -36,10 +38,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from livewall.studio import app, selftest, tours  # noqa: E402
 from livewall.studio.contract import CAMERA, Hand, Observation  # noqa: E402
-from livewall.studio.engine import EXPLORE, Look, Session  # noqa: E402
+from livewall.studio.engine import EXPLORE, PREDICT, Look, Session  # noqa: E402
 from livewall.studio.hub import AGE, STALE  # noqa: E402
 from livewall.studio.ledger import FATES, SHOWN  # noqa: E402
-from livewall.studio.pace import TIERS, Governor, Pace  # noqa: E402
+from livewall.studio.pace import TIERS, Governor, Pace, spread  # noqa: E402
 from livewall.studio.reach import Reach  # noqa: E402
 from livewall.studio.scenes import ORDER  # noqa: E402
 
@@ -248,6 +250,79 @@ def silence(a) -> dict:
             "renderer": "none; cpu 960x540", "what": "last answer of the source -> the first picture without its hand was handed over", "result": out}
 
 
+class Struck:
+    """The windows of a studio, with a key that comes at a time that was set, from another thread: as a real one, whatever the
+    program does just then. Notes when the first dark picture was handed over, and whether it was dark."""
+
+    def __init__(self, windows):
+        self.windows, self.keys, self.when, self.dark, self.light = windows, [], None, None, None
+        self._poll, self._present = windows.poll, windows.present
+        windows.poll, windows.present = self.poll, self.present
+
+    def strike(self, key: str, after: float) -> None:
+        def now():
+            self.when, self.dark = time.perf_counter(), None
+            self.keys.append(key)
+        threading.Timer(after, now).start() if after else now()
+
+    def poll(self):
+        keys, self.keys = self.keys, []
+        struck, *rest = self._poll()
+        return [*struck, *keys], *rest
+
+    def present(self, frame, *rest) -> None:
+        self._present(frame, *rest)
+        if frame.dark and self.dark is None:
+            self.dark = time.perf_counter()
+            self.light = int(self.windows.renderer.read().max())
+
+
+def keys(a) -> dict:
+    """E, and B while the question is made: at the same moment, or up to 0.6 s later. Q in the same way."""
+    out = {}
+    for key in _scenes(a):
+        waits, ends, asked = {"with E": [], "after E": []}, [], []
+        for i in range(a.times):
+            studio = _studio(a, key, 3)
+            struck, loop = Struck(studio.windows), tours.Loop(studio.session)
+
+            def turns(until, most=10.0):
+                last = end = time.perf_counter()
+                while not until() and not studio.done:
+                    now = time.perf_counter()
+                    assert now - end < most, f"{key}: nothing after {most} s"
+                    studio.turn(now, now - last)
+                    last = now
+            studio.tour, begin = loop, time.perf_counter()
+            turns(lambda: time.perf_counter() > begin + 1.0 + 0.2 * i)
+            studio.tour, studio.source = None, app.Mouse()    # the trace would go on by itself
+            for name in waits:
+                studio.do("reset")
+                turns(lambda: studio.session.time > 1.0)
+                t = time.perf_counter()
+                struck.strike("e", 0.0)
+                struck.strike("b", 0.0 if name == "with E" else 0.6 * (i + 0.5) / a.times)
+                turns(lambda: struck.dark)
+                assert struck.light == 0, key
+                waits[name].append(struck.dark - struck.when)
+                turns(lambda: studio.session.state == PREDICT)
+                asked.append(time.perf_counter() - t)
+                turns(lambda t=time.perf_counter(): time.perf_counter() > t + 1.2)
+                studio.do("black")
+            studio.do("reset")
+            turns(lambda: studio.session.time > 1.0)
+            struck.strike("e", 0.0)
+            struck.strike("q", 0.6 * (i + 0.5) / a.times)
+            turns(lambda: False)
+            _end(studio)                                      # the windows first
+            ends.append(time.perf_counter() - struck.when)
+        out[key] = {"B " + n: spread(v) for n, v in waits.items()} | {"Q after E": spread(ends), "E to the question": spread(asked)}
+        print(f"{key:9}", ", ".join(f"{n} {v['p50']} most {v['max']}" for n, v in out[key].items()))
+    return {"clock": "wall time", "input": "keys at times that were set", "renderer": a.renderer, "scenes": out,
+            "what": "ms from the key to the end of the hand-over of the first dark picture; Q: until all windows are closed; E: until the "
+                    "question is there"}
+
+
 def cycles(a) -> dict:
     """Every scene is begun, played to its end and left, `times` times. Every third time it is left in the middle of a hand."""
     from livewall.studio.render_cpu import CPU
@@ -454,7 +529,7 @@ def _end(studio) -> str:
     return name
 
 
-PARTS = {f.__name__: f for f in (response, pace, silence, cycles, soak, camera)}
+PARTS = {f.__name__: f for f in (response, pace, silence, keys, cycles, soak, camera)}
 
 
 def main() -> int:

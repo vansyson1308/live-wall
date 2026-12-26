@@ -336,7 +336,10 @@ def test_words_name_the_seconds_that_were_counted_because_the_picture_goes_on():
 def test_the_answer_does_not_contradict_the_numbers_beside_it(monkeypatch, turned_, together, right):
     scene = lesson(1)
     real = scene._outcome
-    monkeypatch.setattr(scene, "_outcome", lambda w: real(w) | {"turned": turned_, "common": together})
+
+    def outcome(w):
+        return (yield from real(w)) | {"turned": turned_, "common": together}
+    monkeypatch.setattr(scene, "_outcome", outcome)
     q = scene.ask()
     said = scene.explain(0)
     assert q.right == right and f"{turned_} con đổi hướng" in said

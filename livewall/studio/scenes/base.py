@@ -30,6 +30,15 @@ from livewall.studio.paint import Frame
 DT = 1 / 120
 
 
+def finish(pieces):
+    """What a generator returns in the end."""
+    while True:
+        try:
+            next(pieces)
+        except StopIteration as end:
+            return end.value
+
+
 @dataclass(frozen=True)
 class Action:
     """Something only this scene can do: a button on the laptop, and a key for it."""
@@ -63,8 +72,17 @@ class Scene:
         self.amount = amount
 
     # ------------------------------------------------ the lesson
+    def asking(self):
+        """The question, in small pieces: a generator that yields again and again while it computes and returns the Question.
+        Between two pieces the window goes on, so that a dark wall and the way out never wait for it. It works on copies: what
+        it needs of the scene it takes before its first yield, and it changes the scene (`lesson`) only after its last one. So it
+        can be dropped at any moment, and nothing of it is left. A scene that asks at once has only `ask`."""
+        return self.ask()
+        yield                                                 # makes this a generator too
+
     def ask(self) -> Question:
-        raise NotImplementedError
+        """The same question, all at once."""
+        return finish(self.asking())
 
     def question_step(self) -> None:
         pass

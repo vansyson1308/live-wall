@@ -5,7 +5,9 @@
 The clock is time.perf_counter, for the camera too: time.monotonic moves in steps of 15.6 ms on Windows before Python 3.13.
 
 One thread draws and decides. The camera has its own two (inputs/camera.py) and is only looked at from here, so the keys, the
-black wall and the way out work whatever a camera or a detector does.
+black wall and the way out work whatever a camera or a detector does. Of everything that was pressed since the last picture the
+way out comes first (the wall is closed before anything is cleaned up), then the dark wall: the dark picture is handed over
+before anything else is begun, also what was pressed before it. A question is made in small pieces (engine.Session.patience).
 """
 from __future__ import annotations
 
@@ -23,6 +25,10 @@ SETUP = "Vươn tay thoải mái ra bốn phía. Đưa tay sang phải mà vòng
 PANEL_S = 0.20                                                # how often the panel is drawn anew without a reason
 STUCK = "Camera cũ chưa nhả ra. Rút dây camera ra rồi cắm lại"
 QUIET, OPENING, HELD = 2.0, 8.0, 3.0                          # seconds: a camera without an answer, one that opens, one that has to let go
+PATIENCE = 0.025                                              # seconds of a picture that may go into the making of a question
+BOUNCE, HOLD = 0.20, 1.1                                      # seconds: a key that is held down strikes again within BOUNCE, the
+                                                              # first time within HOLD. That does not open a dark wall
+WAITING = 16                                                  # commands that may wait for the next picture, behind a dark wall
 
 
 class Studio:
@@ -32,6 +38,11 @@ class Studio:
         self.reopen, self.sender = reopen, sender             # reopen(): a new camera source of the same kind
         self.pace, self.governor = Pace(), governor or Governor()
         self.governor.pace(getattr(windows, "hertz", 60.0))
+        session.patience = PATIENCE
+        self._later: list[tuple[str, str]] = []               # ("key", ...) or ("do", ...)
+        self._struck = None                                   # when the key was here that has made the wall dark
+        self._polled = None                                   # when the keys were looked at the last time before this
+        self._dark, self._black = float("-inf"), float("-inf")                # when it was made dark, and the last B of all
         self.done, self.hidden, self.help, self.trouble = False, False, False, ""
         self.tour = tours.Tour(session) if tour else None
         self._old = []                                        # cameras that were told to stop and may not have yet
@@ -72,23 +83,15 @@ class Studio:
 
     def turn(self, now: float, elapsed: float) -> None:
         """One picture. A hand is as old as it is when a step uses it, not as it was at `now`: a key may take long."""
-        self._events(*self.windows.poll())
+        self._events(*self.windows.poll(), now)
+        polled, self._polled = self._polled, now
         if self.done:
             return
-        if self.tour:
-            self.source = self.tour.source(self.source)
-        self._arrive()
-        self._opened(now)
-        if self.setup and not self.session.paused and self.source.reason is None:                 # not while it still opens
-            self.setup.shape = self.source.shape
-            self.setup.step(elapsed)
-            if self.setup.done():
-                self._finish_setup(True)
         s = self.session
-        if self.setup:                                        # it has its own way to the camera; no step asks for these answers
-            s.hub.passed(self.source.poll(now))
-        s.hushed = self.setup is not None
-        s.advance(None if self.setup else self.source, 0.0 if self.setup and s.state != EXPLORE else elapsed, now, self.clock)
+        if self._struck is None:                              # else the dark picture comes first, and this one's time is let go
+            self._go_on(now, elapsed)
+        if s.asking is not None:
+            self.pace.change(now)                             # as long as it is being made
         after = self._now()
         if after != self._was:
             what = [str(b) or f"no longer {a}" for a, b in zip(self._was, after) if a != b and isinstance(b, str)]
@@ -115,10 +118,30 @@ class Studio:
         self.pace.picture(end, end - now, use if use and use.source == CAMERA else None, still=s.paused or s.black, tier=self.governor.tier,
                           seen=s.hub.observed(end) if self.source.kind == CAMERA and not (s.black or s.paused) else 0)
         before = self.governor.tier                           # never in a frozen picture: its trails would be gone for good
-        if s.state == EXPLORE and not s.paused and not s.black and self.governor.picture(elapsed):
+        if self._struck is not None:                          # the first picture after it, and it is dark
+            self.pace.run.darks.append((end - self._struck, end - (self._struck if polled is None else polled)))
+            self._struck = None
+        if s.state == EXPLORE and s.asking is None and not s.paused and not s.black and self.governor.picture(elapsed):
             self._tier(before)
         if self.windows.gone:
             self.done = True
+
+    def _go_on(self, now: float, elapsed: float) -> None:
+        """Everything that moves: the trace, the camera, the setup, the scene."""
+        if self.tour:
+            self.source = self.tour.source(self.source)
+        self._arrive()
+        self._opened(now)
+        if self.setup and not self.session.paused and self.source.reason is None:                 # not while it still opens
+            self.setup.shape = self.source.shape
+            self.setup.step(elapsed)
+            if self.setup.done():
+                self._finish_setup(True)
+        s = self.session
+        if self.setup:                                        # it has its own way to the camera; no step asks for these answers
+            s.hub.passed(self.source.poll(now))
+        s.hushed = self.setup is not None
+        s.advance(None if self.setup else self.source, 0.0 if self.setup and s.state != EXPLORE else elapsed, now, self.clock)
 
     def close(self) -> None:
         """Every camera. After the windows: one that hangs must not keep the wall lit."""
@@ -133,25 +156,49 @@ class Studio:
                              else f"Máy đã nhanh trở lại: hình đầy đủ hơn (mức {tier.name})")
 
     # ------------------------------------------------ keys, buttons, pointer
-    def _events(self, struck, pointer, buttons) -> None:
-        for key in struck:
-            if what := keys.command(key, self.session.scene):
-                self.do(what)
+    def _events(self, struck, pointer, buttons, now: float) -> None:
         on = self.buttons.at(*pointer) if pointer else None
         self._over = on
         mouse = self.source if self.source.kind == MOUSE else None
         if mouse:
             mouse.move(self._canvas(pointer)) if pointer and self.boxes else mouse.leave()
+        wanted = [*self._later, *(("key", k) for k in struck)]
         for name, down in buttons:
             if name == "left" and down and on:
-                self.do(on)
+                wanted.append(("do", on))
             elif name == "right" and down and mouse:
-                self.do("pin")
+                wanted.append(("do", "pin"))
             elif name == "left" and mouse:
                 mouse.button(down and self._inside(pointer))
+        self._obey(wanted, now)
         if mouse:
             mouse.held = self.session.pinch
         self.session.away = mouse is not None and not self._inside(pointer)
+
+    def _obey(self, wanted: list[tuple[str, str]], now: float) -> None:
+        """What was pressed since the last picture, in its order. Before that: the way out, and a wall that is to be dark. After
+        that one nothing more is done in this picture. However often B is among it, it counts once."""
+        said = [what if kind == "do" else keys.KEYS.get(what) for kind, what in wanted]
+        rest = [w for w, s in zip(wanted, said) if s != "black"]
+        self._later = []
+        if "quit" in said:
+            self.do("quit")
+            return
+        if "black" in said:
+            held = now - self._dark < HOLD or now - self._black < BOUNCE
+            self._black = now
+            if not self.session.black:
+                self.do("black")
+                self._struck = self._dark = now
+                self._later = rest[:WAITING]
+                return
+            if held:
+                self.session.said = "Tường đang tắt sáng. Bấm B lần nữa để mở lại"
+            else:
+                self.do("black")
+        for kind, what in rest:
+            if what := what if kind == "do" else keys.command(what, self.session.scene):
+                self.do(what)
 
     def _canvas(self, p) -> tuple[float, float]:
         x, y, _, h = self.boxes.art

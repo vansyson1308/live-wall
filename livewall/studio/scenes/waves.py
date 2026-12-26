@@ -253,7 +253,7 @@ class Waves(Scene):
         return None
 
     # ------------------------------------------------ the lesson
-    def ask(self) -> Question:
+    def asking(self):
         """Two sources in step where the hands are, or were until a moment ago. If they have stood there long enough the
         water is taken as it is. If not (one hand, a wall, a hand that moved) it is made anew from still water, and the
         snapshot says so. It is stopped when a crest is at A."""
@@ -264,8 +264,10 @@ class Waves(Scene):
         if real:
             pond = self.pond.copy()
         else:
-            pond = Pond(self.pond.steps)
-            _run(pond, REACH, a, b, begin=pond.steps)
+            pond = Pond(begin := self.pond.steps)
+            for _ in range(REACH):
+                _run(pond, 1, a, b, begin=begin)
+                yield
         at = _probes(a, b)
         seen = [pond.at(at[0]).sum()]
         for _ in range(2 * PERIOD):
@@ -273,6 +275,7 @@ class Waves(Scene):
             seen.append(pond.at(at[0]).sum())
             if len(seen) > 2 and 0 < seen[-2] > max(seen[-3], seen[-1]):
                 break
+            yield
         self.lesson = {"a": a, "b": b, "probes": at, "pond": pond, "start": pond.copy(), "real": real, "page": None,
                        "turned": False, "wall": None}
         w = self.lesson
@@ -704,3 +707,8 @@ def _ground() -> np.ndarray:
     out = (out * np.clip(shallow(x, y) * 1.4 + 0.15, 0, 1)).astype(F)
     out.setflags(write=False)
     return out
+
+
+def warm(seed: int) -> None:
+    """Before the wall is lit: what is computed once."""
+    _edges(), _ground()

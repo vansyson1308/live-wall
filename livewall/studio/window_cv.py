@@ -35,7 +35,7 @@ class Windows:
         self.renderer = CPU(picture, 0.5, True)
         self.size, self.wall_box, self.wall = size, wall, False
         self.mouse, self.buttons, self.gone, self.lost_wall = None, [], False, False
-        self.seen, self.panel = set(), None
+        self.seen, self.panel, self.kept = set(), None, []
         os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")                 # Linux: a window of this size, not of twice as much
         _open(LAPTOP)
         cv2.resizeWindow(LAPTOP, *size)
@@ -66,7 +66,7 @@ class Windows:
         _open(WALL)
         cv2.moveWindow(WALL, x + 40, y + 40)                  # full screen fills the screen it is on
         cv2.imshow(WALL, np.zeros((h, w, 3), np.uint8))
-        cv2.waitKey(50)
+        self._take(50)                                        # what is pressed meanwhile is not lost
         app.set_fullscreen(WALL, True)
         self.wall, self.lost_wall, self._checked = True, False, 0
         return True
@@ -76,11 +76,16 @@ class Windows:
         self.seen.discard(WALL)
         self.wall = False
 
+    def _take(self, wait: int) -> bool:
+        code = cv2.waitKeyEx(wait)
+        if code >= 0:
+            self.kept.append("\x1b" if code & 0xFF == 27 else hardware.letter(code))
+        return code >= 0
+
     def poll(self):
-        struck = []                                           # every key that OpenCV still has. With Qt, on Linux, that is
-                                                              # one: of two keys within one picture the first is lost there
-        while len(struck) < 8 and (code := cv2.waitKeyEx(1)) >= 0:
-            struck.append("\x1b" if code & 0xFF == 27 else hardware.letter(code))
+        while len(self.kept) < 8 and self._take(1):           # every key that OpenCV still has. With Qt, on Linux, that is
+            pass                                              # one: of two keys within one picture the first is lost there
+        struck, self.kept = self.kept, []
         if hardware.closed(self.seen, (LAPTOP, WALL) if self.wall else (LAPTOP,)):
             self.gone = True
         if self.wall:

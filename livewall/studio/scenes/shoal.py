@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, fields
+from functools import lru_cache
 
 import numpy as np
 
@@ -213,14 +214,8 @@ class Shoal(Scene):
         self.tint = rng.normal(0, 1, FISH)
         self.motes = rng.random((260, 3))
         self.leaves = _leaves(rng)
-        x = self.rng.normal(0, 1, (FISH, 2)) * (0.17, 0.11) + (0.55, 0.52)
-        a = self.rng.normal(0, 0.3, FISH)
-        body = x[:, None] - way(a)[:, None] * np.linspace(0, LONG, JOINTS)[:, None]
-        self.school = School(x, a, np.full(FISH, CRUISE), np.zeros(FISH), np.zeros(FISH), np.zeros((FISH, 2)), body,
-                             6.3 * self.rng.random(FISH))
-        for _ in range(3 * 120):                              # until they are a school
-            swim(self.school, self.rng)
-            follow(self.school)
+        school, state = _gathered(self.seed)
+        self.school, self.rng.bit_generator.state = school.copy(), state
         self.touches: dict[int, dict] = {}
         self.food: list[dict] = []
         self.rings: list[list] = []                           # x, y, age, strength, inwards
@@ -304,7 +299,7 @@ class Shoal(Scene):
         return None
 
     # ------------------------------------------------ the lesson
-    def ask(self) -> Question:
+    def asking(self):
         """The question is whether a school CAN turn together. A hand is put before the first fish for CUE seconds, and the
         same `swim` as always tells what happens in LAST seconds. For this the school is moved and turned as a whole to open
         water, so that the edge turns nobody, and one that is torn apart is drawn together (`_place`). A school also wanders
@@ -322,13 +317,14 @@ class Shoal(Scene):
                 s.x[:, 1], s.body[..., 1] = s.x[:, 1] + low, s.body[..., 1] + low
                 new = {"school": s.copy(), "seed": [self.seed, 5, 3, self.school.tick, wait], "page": None}
                 new |= {"start": _mean(s.a), "cue": (x, y + low)}
-                new |= self._outcome(new)
+                new |= yield from self._outcome(new)
                 w, tries = max(w, new, key=lambda o: o["rank"]), tries + 1
                 if w["rank"] > GOOD or tries == TRIES:
                     break
             for _ in range(90):
                 swim(s, rng)
                 follow(s)
+                yield
         self.lesson = w
         s, middle = w["school"], w["school"].x.mean(0)
         w["one"] = self._typical(s, w["saw"])
@@ -349,11 +345,13 @@ class Shoal(Scene):
         while True:
             yield s, *swim(s, rng, on, ((*w["cue"], SIGHT, MILD),) if hand and s.tick < round(CUE / DT) else ())
 
-    def _outcome(self, w: dict) -> dict:
+    def _outcome(self, w: dict):
+        """In pieces, as `asking`."""
         count, alone = Count(w["start"]), Count(w["start"])
         for _, (s, felt, edge), (other, _, _) in zip(range(round(LAST / DT)), self._run(w), self._run(w, hand=False)):
             count.add(s, felt, edge)
             alone.add(other)
+            yield
         saw, own, now = count.saw, count.edge.sum() / FISH, count.new.sum()
         return {"saw": saw, "turned": int(now), "common": common(s.a), "end": s.x[:, 0].mean(), "alone": int(alone.new.sum()),
                 "rank": now / FISH * common(s.a) - 3 * own - 2 * max(saw.mean() - 0.2, 0) - alone.new.mean()}
@@ -655,6 +653,20 @@ def _mean(a: np.ndarray) -> float:
     return math.atan2(np.sin(a).mean(), np.cos(a).mean())
 
 
+@lru_cache(maxsize=2)
+def _gathered(seed: int) -> tuple[School, dict]:
+    """The school of this seed after its first three seconds, and the state of the dice then: a reset need not wait for it."""
+    rng = np.random.default_rng([seed, 5])
+    x = rng.normal(0, 1, (FISH, 2)) * (0.17, 0.11) + (0.55, 0.52)
+    a = rng.normal(0, 0.3, FISH)
+    body = x[:, None] - way(a)[:, None] * np.linspace(0, LONG, JOINTS)[:, None]
+    school = School(x, a, np.full(FISH, CRUISE), np.zeros(FISH), np.zeros(FISH), np.zeros((FISH, 2)), body, 6.3 * rng.random(FISH))
+    for _ in range(3 * 120):                                  # until they are a school
+        swim(school, rng)
+        follow(school)
+    return school, rng.bit_generator.state
+
+
 def _place(s: School) -> School:
     """The same school, moved and turned as a whole to the middle of the pond, and not too steep. Of a torn one the headings
     are brought nearer to each other and the fish nearer to the middle, no more than to the size of a school at rest."""
@@ -790,3 +802,8 @@ def _pond(w: int, h: int) -> np.ndarray:
             lit = np.clip(1.15 - np.hypot(dx, 1.25 * dy), 0, 1) * (1 + 0.5 * (dx * MOON[0] + dy * MOON[1]))
             out[y0:y1, x0:x1] *= (1 + (0.9 * g - 0.35) * np.clip(1.6 * lit, 0, 1))[:, :, None]
     return (out * rim[:, :, None]).astype(F)
+
+
+def warm(seed: int) -> None:
+    """Before the wall is lit: what is computed once."""
+    _gathered(seed)

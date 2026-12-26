@@ -62,9 +62,11 @@ class Camera:
         self._begun = clock()
 
     # ------------------------------------------------ window thread
-    def start(self) -> "Camera":
-        if self._detector is None:
-            self._detector = _detector(self.what)             # says at once what is missing
+    def start(self, later: bool = False) -> "Camera":
+        """later: the model is loaded behind the window, which goes on meanwhile. What is missing is then told by `reason`; without
+        it, at once by Unavailable. The camera is opened when the model is there, not before."""
+        if self._detector is None and not later:
+            self._detector = _detector(self.what)
         self._threads = [threading.Thread(target=self._guard, args=(f,), name=f"studio{f.__name__}", daemon=True)
                          for f in (self._read, self._think)]
         for t in self._threads:
@@ -127,6 +129,9 @@ class Camera:
             self._have.notify_all()
 
     def _read(self) -> None:
+        while self._detector is None:                         # until the other thread has it, or has said why not
+            if self._stop.wait(0.02):
+                return
         cap = (self._capture or _open)(self.index, self._size)
         if cap is None:
             self._fail(f"Không mở được camera {self.index}. Đóng chương trình khác đang dùng camera, hoặc chọn số khác")
@@ -155,6 +160,12 @@ class Camera:
             cap.release()
 
     def _think(self) -> None:
+        if self._detector is None:
+            try:
+                self._detector = _detector(self.what)
+            except Unavailable as e:
+                self._fail(str(e))
+                return
         detect, tracker, last = self._detector, Tracker(), float("-inf")
         try:
             while not self._stop.is_set():

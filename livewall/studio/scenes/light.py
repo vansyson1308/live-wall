@@ -696,3 +696,10 @@ def _card(one: int, two: int) -> np.ndarray:
     out = np.concatenate([seen, (1 - _step(0.06, 0.08, q))[..., None]], -1).astype(F)
     out.setflags(write=False)
     return out
+
+
+def warm(seed: int) -> None:
+    """Before the wall is lit: what is computed once."""
+    _grain()
+    for two in (RED, GREEN), (GREEN, BLUE), (RED, BLUE):
+        _card(*two)
