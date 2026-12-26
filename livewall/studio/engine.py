@@ -262,10 +262,10 @@ class Session:
         if q.options:
             hit = self._meant(hands, {h.id: lesson.pointed(q, h) for h in hands}, c.pressed)
             over = hit[0] if hit else None
-            seen = hit is not None and hit[1].seen            # else the time that it rested stands still
+            seen = hit is not None and hit[1].seen            # else the time that it rested stands still, and it does not click
             self.rest = self.rest + DT * seen if over is not None and over == self.over else 0.0
             self.over = over
-            if seen and (hit[1].id in c.pressed or self.rest >= lesson.DWELL):
+            if hit and (hit[1].id in c.pressed or self.rest >= lesson.DWELL):
                 self.answer = Answer(over)
         elif q.place is not None and hands:
             h = hands[0]
@@ -274,7 +274,7 @@ class Session:
                 self.at_place, self.rest = h.point, 0.0
             else:
                 self.rest += DT * h.seen
-            if h.seen and (h.id in c.pressed or self.rest >= 1.4 * lesson.DWELL):
+            if h.id in c.pressed or self.rest >= 1.4 * lesson.DWELL:
                 self.answer = Answer(place=h.point)
                 self.rest = 0.0
 

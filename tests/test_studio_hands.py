@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from livewall.studio import app
-from livewall.studio.contract import CAMERA, NOTHING, Body, Controls, Hand, Observation
+from livewall.studio.contract import CAMERA, NOTHING, Body, Controls, Hand, Observation, Question
 from livewall.studio.engine import EXPLORE, PREDICT, Look, Session
 from livewall.studio.hub import Hub
 from livewall.studio.inputs.mouse import Mouse
@@ -168,6 +168,39 @@ def test_two_hands_that_keep_apart_are_never_in_doubt_and_both_can_pinch():
         assert through(make(key, seed=1), pictures)[0] == 2
 
 
+@pytest.mark.parametrize("apart, unsure", [(.050, True), (.072, False)])
+def test_two_hands_are_in_doubt_when_they_fit_nearly_as_well_the_other_way_round(apart, unsure):
+    """Both rest. Exchanged, both would have to have moved by `apart`: that is 2 x apart worse, and DOUBT is 0.12."""
+    def after(first, then):
+        t = Tracker()
+        for i in range(8):
+            t.update([Raw(p, p, .8) for p in first], i / 30)
+        return {round(h.xy[0], 1): (h.sure, h.breaks > 0) for h in t.update([Raw(p, p, .8) for p in then], 8 / 30)}
+    a, b, far = (.50, .5), (.50 + apart, .5), (1.4, .5)
+    in_doubt = {(not unsure, unsure)}
+    assert set(after((a, b), (a, b)).values()) == in_doubt
+    assert after((a, far), (a, far)) == {.5: (True, False), 1.4: (True, False)}
+
+
+@pytest.mark.parametrize("apart, unsure", [(.08, True), (.16, False)])
+def test_one_hand_where_two_were_and_two_where_one_was_may_be_either(apart, unsure):
+    """apart worse for the other one, and DOUBT is 0.12."""
+    a, b = (.50, .5), (.50 + apart, .5)
+    for first, then in (((a, b), (a,)), ((a,), (a, b))):
+        t = Tracker()
+        for i in range(8):
+            t.update([Raw(p, p, .8) for p in first], i / 30)
+        h = next(h for h in t.update([Raw(p, p, .8) for p in then], 8 / 30) if h.id == 1)
+        assert (h.seen, h.sure, h.breaks) == (True, not unsure, int(unsure)), (first, then)
+
+
+def test_fingers_that_are_only_a_little_apart_are_not_open():
+    """Between PINCH_ON and PINCH_OFF nothing is known: a fist looks like that. A pinch begins with a hand that was open."""
+    for key in MADE:
+        assert through(make(key, seed=1), film([.35] * 10 + [.1] * 10 + [.8] * 10))[0] == 0
+        assert through(make(key, seed=1), film([.50] * 10 + [.1] * 10 + [.8] * 10))[0] == 1
+
+
 def test_one_hand_that_is_found_twice_is_not_in_doubt():
     t = Tracker()
     for i in range(10):
@@ -224,7 +257,78 @@ def test_a_hand_that_is_not_in_the_picture_moves_nothing(key):
         assert not np.array_equal(held, seen), "and one that is seen moves it"
 
 
+def play(s, steps, *hands, **events):
+    """The same hands in every step; what happened to them only in the first one."""
+    for k in range(steps):
+        s.step(Controls(hands, None, **({n: frozenset(ids) for n, ids in events.items()} if k == 0 else {})))
+
+
+def test_a_hand_that_is_not_in_the_picture_does_not_rest():
+    """To rest puts a lamp down, takes it up, and calms the fish. The time in which nobody saw the hand is none of it."""
+    for gap, down in ((0, 1), (60, 0)):
+        s = make("light", seed=1)
+        play(s, 1, Hand(1, (.2, .5)), began=[1])
+        play(s, 1, Hand(1, (.7, .5)))
+        play(s, 120, Hand(1, (.7, .5)))                       # 1 of 1.5 s
+        play(s, gap, Hand(1, (.7, .5), seen=False))
+        play(s, 65 - gap, Hand(1, (.7, .5)))
+        assert sum(s.stage.down) == down, gap
+    s = make("shoal", seed=1)
+    play(s, 60, Hand(1, (.7, .5)), began=[1])
+    rest = s.touches[1]["rest"]
+    play(s, 14, Hand(1, (.7, .5), seen=False))
+    assert rest == pytest.approx(.5) and s.touches[1]["rest"] == rest
+
+
+def test_a_pinch_that_is_broken_off_ends_there_also_when_its_hand_is_seen_and_pinched():
+    """A slow window may see the hand before the gap and after it, both times pinched."""
+    s = make("orbits", seed=1)
+    play(s, 1, Hand(1, (1.2, .5)), began=[1])
+    play(s, 20, Hand(1, (1.2, .5), pinch=True), pressed=[1])
+    assert 1 in s.aims
+    play(s, 1, Hand(1, (1.2, .5), pinch=True), broken=[1])
+    assert not s.aims and s.count == 0
+    s = make("waves", seed=1)
+    s.act("n")
+    at = s.wall_x, .5
+    play(s, 1, Hand(1, at), began=[1])
+    play(s, 20, Hand(1, at, pinch=True), pressed=[1])
+    assert s.fingers[1].drags
+    play(s, 1, Hand(1, at, pinch=True), broken=[1])
+    assert not s.fingers[1].drags
+    s = make("symmetry", seed=1)
+    play(s, 30, Hand(1, (.4, .5)), began=[1])
+    assert len(s.strokes) == 1
+    play(s, 2, Hand(1, (.5, .5)), broken=[1])
+    assert len(s.strokes) == 2, "another stroke"
+
+
+def test_no_ink_from_a_hand_that_may_be_the_other_one():
+    s = make("symmetry", seed=1)
+    play(s, 30, Hand(1, (.4, .5)), began=[1])
+    ink = sum(len(k.xy) for k in s.strokes)
+    for i in range(30):
+        play(s, 1, Hand(1, (.4 + .01 * i, .5), sure=False))
+    assert sum(len(k.xy) for k in s.strokes) == ink and not s.pens
+
+
 # ------------------------------------------------ nothing goes over from before
+def test_after_a_change_only_pictures_count_that_came_later():
+    def one(seq, captured, result):
+        return Observation(seq, captured, result, CAMERA, (Hand(1, (.5, .5)),))
+    h = Hub()
+    h.take(one(1, 1.0, 1.0))
+    assert h.step(1.0, DT).hands
+    h.forget()
+    assert not h.step(1.0 + DT, DT).hands, "the same answer once more, about a picture of just this moment"
+    h.take(one(2, 1.05, 1.08))
+    h.forget()                                                # before any step has used it
+    h.take(one(3, 1.06, 1.10))
+    assert not h.step(1.11, DT).hands, "its picture is older than an answer that was already there"
+    h.take(one(4, 1.09, 1.12))
+    assert h.step(1.13, DT).hands
+
+
 class Cam:
     kind, name, what, mirror, shape, alive, reason, lost = CAMERA, "Camera", "hands", False, 16 / 9, False, None, False
 
@@ -361,7 +465,8 @@ def test_in_the_dark_a_hand_makes_nothing_and_a_pinned_one_stays():
         c = p.turn()
         assert [h.pinned for h in c.hands] == [True]
     assert p.s.session.scene.count == before
-    p.now += 1
+    for _ in range(75):                                       # B again, after more than a second: not a key that was held down
+        p.turn()
     p.turn("b")
     for i in range(40):
         p.tell(Hand(1, (1.2, .5), pinch=8 < i < 25), took=.001)
@@ -422,6 +527,17 @@ def test_time_without_the_hand_is_no_time_that_it_rested():
     p.turn()
     half = rest(6, 2)
     assert whole[1] == pytest.approx(DWELL, abs=.11) and half[1] > 1.8 * DWELL and half[0] == pytest.approx(DWELL, abs=.16)
+
+
+def test_a_place_is_not_chosen_by_a_hand_that_is_missing():
+    """A question that asks for a place on the wall. None of the seven scenes does now."""
+    def rested(missing):
+        s = Session("light", 1, Look(.17))
+        s.state, s.question, s.hub.purpose = PREDICT, Question("Ở đâu?", place=(.5, .5)), PREDICT
+        for k in range(round(1.4 * DWELL / DT) + 2):
+            s._choose(Controls((Hand(1, (.5, .5), seen=not missing or k < 60),)))
+        return s.answer is not None
+    assert rested(False) and not rested(True)
 
 
 def test_a_session_without_hands_is_what_it_was():
