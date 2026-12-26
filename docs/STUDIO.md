@@ -148,6 +148,8 @@ Cảnh 6 cần thấy ít nhất vai và tay: đứng cách webcam chừng 1,5 �
 | "Không mở được camera", "Camera không trả lời" | Đóng Zoom, Teams, Camera, rút dây cắm lại. Rồi **O** để thử lại, hoặc **U** để chơi tiếp bằng chuột (sau đó **O** để về lại camera) |
 | "Máy chỉ kịp nhìn … lần mỗi giây, quá chậm cho bàn tay" | Hình camera cũ hơn 0,25 giây không được dùng nữa, nên máy chậm thì tay lúc có lúc mất. Cắm sạc, đóng bớt chương trình, hoặc **U** để dùng chuột |
 | Chụm ngón mà không ăn | Hai đầu ngón cái và trỏ chạm nhau, ba ngón kia xòe ra, bàn tay hướng về webcam. Cảnh 4 có phím **G**, **F**, **X**, cảnh 7 có **G** làm thay |
+| Đang chụm kéo thì mất, thả ra không có gì | Camera phải thấy trọn một lần: **xòe, chụm, xòe lại**. Giữa chừng tay bị che, ra khỏi hình, hoặc sát hay chéo qua tay kia, dù chỉ một hình, thì lần chụm đó bị bỏ và không gieo, không phóng gì. Xòe tay rồi chụm lại. Kéo chậm hơn, để hai tay cách nhau |
+| Vừa đổi cảnh, làm lại hoặc mở lại tường mà tay chưa ăn | Tay được tính lại từ hình camera kế tiếp. Đang chụm sẵn thì xòe ra rồi chụm lại |
 | Chưa chụm mà máy tưởng là chụm | Xòe bàn tay. Nắm tay lại trông giống chụm |
 | Tay với không tới mép tường, hoặc đổi người chơi | **K** để chỉnh lại tầm tay trong 20 giây |
 | Chương trình đứng hình, tường vẫn sáng | Dùng nút Blank hoặc AV mute của máy chiếu, rồi đóng cửa sổ lệnh. Một chương trình đã treo không thể tự tắt sáng tường |

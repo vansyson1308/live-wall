@@ -311,6 +311,33 @@ The force and the ring of the hand are gone then. In `field` and `waves` its lig
 
 With Penumbra (real engine, sender killed): hands gone after 200 to 217 ms, wall black after 400 to 417 ms (`integrations/penumbra/studio/README.md`).
 
+## Pinches that make something, and those that must not
+```
+python tools/studio_report.py commits --times 60
+```
+A pinch and a letting go plant a tree in `garden` and launch a planet in `orbits`. Written attempts, 60 of each kind and scene: the numbers that a detector
+gives (30 a second, uneven, trembling, 40 to 90 ms late), through the real tracker, hub and scene, on a clock of their own (accelerated). No hand of a
+person, no camera. "Made by mistake": a tree or a planet that nobody let go of. Before: ae4af2d, whose hands are those of 853c0ad. After: a553c74. Of 60:
+
+| Attempt | `orbits`: made | made by mistake | `garden`: made | made by mistake |
+|---|---|---|---|---|
+| open, pinched, moved, open: always seen | 60 → 60 | 0 | 60 → 60 | 0 |
+| the same, the hand is missing in 5 % of the pictures | 60 → **17** | 0 | 25 → **17** | 0 |
+| the same, missing in 15 % | 60 → **1** | 0 | 4 → **1** | 0 |
+| gone at the end of the pinch, back open | | **5** → 0 | | 0 |
+| it comes in pinched, and opens | | **60** → 0 | | **60** → 0 |
+| gone for good while pinched; never quite closed; an open hand passes it | | 0 | | 0 |
+
+What is counted as made in the second and third row had a gap in the middle of the pinch before, and nobody could know what the hand did there. Now a
+pinch that was not seen from its beginning to its end is broken off. That is the price: **a detector that loses the hand often lets few pinches
+through.** Nobody has to guess what happened, and G, F and X do the same with a key.
+
+How often does the detector lose a pinching hand? Films made of licensed photographs of hands (an open hand, a pinching one, an open one, each still),
+through the real model: 48 pairs, 33 of them made a planet or a tree after the change (before: 48 in `orbits`, 32 in `garden`), none was made before the hand
+opened. In 12 of the 15 that made nothing the model had lost the hand in exactly the picture in which one photograph takes the place of the other,
+which no real hand does. So this number is neither good nor bad news about a real hand. It has to be counted in front of the wall: 20 pinches, at least 18
+of them made (`docs/STUDIO.md`, section 5, says what a player can do).
+
 ## The dark wall and the way out, while a question is made
 ```
 python tools/studio_report.py keys --renderer gl --times 6
