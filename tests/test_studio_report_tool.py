@@ -2,8 +2,10 @@
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from livewall.studio.pace import TIERS
@@ -87,3 +89,52 @@ def test_without_the_photograph_there_is_no_result(tool, monkeypatch, tmp_path):
     with pytest.raises(SystemExit, match="not a picture"):
         tool.main()
     assert not list(tmp_path.iterdir())
+
+
+def test_without_a_webcam_there_is_no_report_and_the_reason_is_told(tool, monkeypatch, tmp_path):
+    from livewall.studio.inputs import camera
+    monkeypatch.setattr(camera, "_detector", lambda what: lambda picture, now: [])
+    monkeypatch.setattr(camera, "_open", lambda index, size: None)
+    monkeypatch.setattr(sys, "argv", ["studio_report.py", "camera", "--webcam", "7", "--renderer", "cpu", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit, match="không ghi báo cáo. Không mở được camera 7"):
+        tool.main()
+    assert not list(tmp_path.iterdir())
+
+
+def test_without_the_hand_model_the_command_that_fetches_it_is_named(tool, monkeypatch, tmp_path):
+    from livewall.studio.inputs import camera
+
+    def missing(what):
+        raise camera.Unavailable("Model bàn tay: chưa tải. Chạy một lần khi có mạng: python -m livewall studio --prepare-models")
+    monkeypatch.setattr(camera, "_detector", missing)
+    monkeypatch.setattr(sys, "argv", ["studio_report.py", "camera", "--webcam", "0", "--renderer", "cpu", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit, match="không ghi báo cáo. Model bàn tay: .* --prepare-models"):
+        tool.main()
+    assert not list(tmp_path.iterdir())
+
+
+class Short:
+    """A webcam whose cable is pulled out after `last` pictures."""
+    def __init__(self, last):
+        self.left = last
+
+    def read(self):
+        time.sleep(1 / 60)
+        self.left -= 1
+        return self.left > 0, np.zeros((72, 128, 3), np.uint8)
+
+    def release(self):
+        pass
+
+
+def test_a_webcam_that_stops_is_told_in_the_result(tool, monkeypatch, tmp_path):
+    from livewall.studio import window_cv
+    from livewall.studio.inputs import camera
+    monkeypatch.setattr(window_cv, "Windows", Nowhere)
+    monkeypatch.setattr(camera, "_detector", lambda what: lambda picture, now: [])
+    left = [Short(30), None]
+    monkeypatch.setattr(camera, "_open", lambda index, size: left.pop(0))
+    monkeypatch.setattr(tool, "_scenes", lambda a: ["field", "waves"])
+    d = run(tool, monkeypatch, tmp_path, "camera", "--webcam", "0", "--renderer", "cpu", "--seconds", "0.5")
+    assert d["result"]["field"]["stopped before its end"].startswith("Mất camera") and d["result"]["field"]["pictures with somebody %"] == 0
+    assert d["result"]["waves"]["not measured"].startswith("Không mở được camera 0")

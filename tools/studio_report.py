@@ -290,7 +290,7 @@ def soak(a) -> dict:
 def camera(a) -> dict:
     """Every scene with the real detector: does it get the hands or the body, and how long after the camera's picture is ours
     submitted?"""
-    from livewall.studio.inputs.camera import Camera
+    from livewall.studio.inputs.camera import Camera, Unavailable
     if (a.webcam is None) == (a.picture is None):
         raise SystemExit("camera: --picture FILE or --webcam N")
     if a.picture:
@@ -299,9 +299,23 @@ def camera(a) -> dict:
     for key in _scenes(a):
         what = Session(key, 1, Look(0.17)).scene.needs
         if a.picture:
-            source = Camera(0, what, capture=lambda i, size: _Still(a.picture)).start()
+            source = Camera(0, what, capture=lambda i, size: _Still(a.picture))
         else:
-            source = Camera(a.webcam, what).start()
+            source = Camera(a.webcam, what)
+        try:
+            source.start()
+            while source.reason and not source.lost and source.silent(time.monotonic()) < 60:
+                time.sleep(0.02)                              # its first answer, or why there is none
+            why = source.reason if source.lost or not source.reason else "Camera không trả lời trong 60 giây"
+        except Unavailable as e:                              # no hand model yet
+            why = str(e)
+        if why:
+            source.close()
+            if not out:
+                raise SystemExit(f"Chưa đo được gì, không ghi báo cáo. {why}")
+            out[key] = {"model": what, "not measured": why}
+            print(key, out[key])
+            continue
         studio = _studio(a, key, a.tiers[-1] - 1, source)
         studio.run(4.0)
         studio.pace = app.Pace()
@@ -319,7 +333,8 @@ def camera(a) -> dict:
         if what == "pose" and studio.session.last_controls.body:
             came["not seen"] = list(studio.session.last_controls.body.missing)
         got = {k: round((source.count[k] - count[k]) / a.seconds, 1) for k in count}
-        out[key] = {"model": what} | came | n | {"per second": got, "detector ms p50 p95": [round(1000 * float(np.percentile(source.took, q)), 1) for q in (50, 95)]
+        stopped = {"stopped before its end": source.reason} if source.lost else {}
+        out[key] = {"model": what} | stopped | came | n | {"per second": got, "detector ms p50 p95": [round(1000 * float(np.percentile(source.took, q)), 1) for q in (50, 95)]
                          if source.took else None, "tier": TIERS[a.tiers[-1] - 1].name}
         print(key, out[key])
         _end(studio)

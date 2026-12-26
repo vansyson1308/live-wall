@@ -38,7 +38,8 @@ def filled(command: str) -> list[str]:
 
 
 def read(doc: str) -> str:
-    return (ROOT / doc).read_text(encoding="utf-8").replace("& $py -m livewall", START)          # the studio has a python of its own
+    """The studio has a python of its own, named in two ways."""
+    return re.sub(r"(& \$py|\.\\\.venv-studio\\Scripts\\python\.exe) -m livewall", lambda m: START, (ROOT / doc).read_text(encoding="utf-8"))
 
 
 ALL = [(doc, c) for doc in DOCS for c in commands(read(doc))]

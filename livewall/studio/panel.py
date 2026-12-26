@@ -22,6 +22,7 @@ TITLES = {"field": "Vũ điệu lực hút", "waves": "Mặt hồ biết hát", 
 GROUND, PLATE, HOVER, INK, SOFT = (30, 22, 17), (52, 40, 32), (74, 58, 46), (236, 240, 244), (168, 160, 150)      # BGR
 MAIN, WARN, STOP, GOOD = (196, 206, 74), (74, 176, 250), (72, 72, 226), (142, 206, 96)
 COLUMN, STRIP = 316, 132
+BOTTOM = 4 * 31 + 44 + 10                                       # of the column, for what every scene needs: pause to black and quit
 
 
 @dataclass
@@ -145,17 +146,23 @@ def _column(img, b: Boxes, v: View, buttons: Buttons) -> None:
         ready = v.state != PREDICT or v.answered
         _button(img, buttons, (x, y, w, 38), go, "next", v, "E", strong=ready)
         y += 42
-        if v.state == PREDICT:
-            for i, words in enumerate(v.options):             # the teacher can choose for the class
-                _button(img, buttons, (x, y, w, 25), words, f"choose:{i}", v, "", i == v.chosen)
-                y += 28
-            _button(img, buttons, (x, y, w, 25), "Bỏ qua phần đoán", "skip", v, "S")
-            y += 28
-        y += 4
-        for a in v.actions:
-            _button(img, buttons, (x, y, w, 25), a.label, f"act:{a.key}", v, a.key.upper())
-            y += 28
-    y = max(y + 6, height - (4 * 31 + 44 + 10))
+        asked = [[(words, f"choose:{i}", "", i == v.chosen)] for i, words in enumerate(v.options)]    # the teacher can choose for the class
+        asked = asked + [[("Bỏ qua phần đoán", "skip", "S", False)]] if v.state == PREDICT else []
+        own, room = [(a.label, f"act:{a.key}", a.key.upper(), False) for a in v.actions], height - BOTTOM - 10 - y
+        if (len(asked) + len(own)) * 24 > room:               # a small window: two of them beside each other
+            own = [own[i:i + 2] for i in range(0, len(own), 2)]
+        else:
+            own = [[a] for a in own]
+        step = min(28, room // max(len(asked) + len(own), 1)) # the button that makes the wall dark is never pushed out
+        for i, row in enumerate(asked + own):
+            top = y + i * step + (4 if i >= len(asked) else 0)
+            for k, (words, command, key, on) in enumerate(row):
+                each = (w - 4 * (len(row) - 1)) // len(row)
+                if text.width(words, 9.0) > each - 36:        # "Đèn đỏ: 100, 50, 20, tắt" in half a row: the lamp, and not letters nobody can read
+                    words = words.split(":")[0]
+                _button(img, buttons, (x + k * (each + 4), top, each, step - 3), words, command, v, key, on)
+        y += (len(asked) + len(own)) * step + 4
+    y = max(y + 6, height - BOTTOM)
     half = w // 2 - 2
     rows = [(("Tạm dừng" if not v.paused else "Chạy tiếp", "pause", "Space", v.paused, None),
              ("Làm lại", "reset", "R", False, None)),
