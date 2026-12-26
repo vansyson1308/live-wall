@@ -2,6 +2,8 @@
 
     Studio(session, source, windows).run()
 
+The clock is time.perf_counter, for the camera too: time.monotonic moves in steps of 15.6 ms on Windows before Python 3.13.
+
 One thread draws and decides. The camera has its own two (inputs/camera.py) and is only looked at from here, so the keys, the
 black wall and the way out work whatever a camera or a detector does.
 """
@@ -12,7 +14,7 @@ import time
 from livewall.studio import keys, lesson, panel, tours
 from livewall.studio.contract import CAMERA, JOINTS, MOUSE, SCRIPT
 from livewall.studio.engine import EXPLORE, Session
-from livewall.studio.hub import STALE
+from livewall.studio.hub import fresh
 from livewall.studio.inputs.mouse import Mouse
 from livewall.studio.pace import TIERS, Governor, Pace
 from livewall.studio.reach import Reach, Setup
@@ -25,7 +27,7 @@ QUIET, OPENING, HELD = 2.0, 8.0, 3.0                          # seconds: a camer
 
 class Studio:
     def __init__(self, session: Session, source, windows, *, tour: bool = False, setup: bool = True, reopen=None,
-                 governor: Governor | None = None, sender=None, clock=time.monotonic):
+                 governor: Governor | None = None, sender=None, clock=time.perf_counter):
         self.session, self.source, self.windows, self.clock = session, source, windows, clock
         self.reopen, self.sender = reopen, sender             # reopen(): a new camera source of the same kind
         self.pace, self.governor = Pace(), governor or Governor()
@@ -41,6 +43,7 @@ class Studio:
         self._view = self._drawn = None
         self._over = None                                     # the button under the pointer
         self._opening = ()                                    # what was said since a camera was wanted
+        self._was = self._now()                               # what is on, as the last picture had it
         if windows.lost_wall:
             session.said = getattr(windows, "why", "") or session.said
 
@@ -60,8 +63,15 @@ class Studio:
             self.turn(now, now - last)
             last = now
 
+    def _now(self) -> tuple:
+        """What a report calls a change when it is another."""
+        s, src = self.session, self.source
+        return (f"scene {s.key}", f"{s.state} {s.page}", s.shown, f"input {src.kind}{'' if src.kind != CAMERA else ' lost' if src.lost else ' opens' if src.reason else ''}",
+                s.hub.ledger.generation, f"quality {self.governor.tier + 1}", "paused" if s.paused else "", "dark" if s.black else "",
+                "wall lost" if self.windows.lost_wall else "wall" if self.windows.wall else "", "setup" if self.setup else "")
+
     def turn(self, now: float, elapsed: float) -> None:
-        """One picture."""
+        """One picture. A hand is as old as it is when a step uses it, not as it was at `now`: a key may take long."""
         self._events(*self.windows.poll())
         if self.done:
             return
@@ -75,8 +85,15 @@ class Studio:
             if self.setup.done():
                 self._finish_setup(True)
         s = self.session
+        if self.setup:                                        # it has its own way to the camera; no step asks for these answers
+            s.hub.passed(self.source.poll(now))
         s.hushed = self.setup is not None
-        s.advance(None if self.setup else self.source, 0.0 if self.setup and s.state != EXPLORE else elapsed, now)
+        s.advance(None if self.setup else self.source, 0.0 if self.setup and s.state != EXPLORE else elapsed, now, self.clock)
+        after = self._now()
+        if after != self._was:
+            what = [str(b) or f"no longer {a}" for a, b in zip(self._was, after) if a != b and isinstance(b, str)]
+            self.pace.change(now, ", ".join(what) or "again")
+            self._was = after
         frame = s.frame()
         if self.setup and not s.black:
             lesson.reaching(frame, self.setup, self.source, now)
@@ -94,7 +111,9 @@ class Studio:
         x, y, w, h = boxes.art
         self.windows.present(frame, image, boxes.art, panel.help_sheet(w, h) if self.help else None)
         end = self.clock()
-        self.pace.picture(end, end - now, s.hub.seen if self.source.kind == CAMERA else None)
+        use = s.hub.ledger.submitted(not s.black and not self.windows.gone)
+        self.pace.picture(end, end - now, use if use and use.source == CAMERA else None, still=s.paused or s.black, tier=self.governor.tier,
+                          seen=s.hub.observed(end) if self.source.kind == CAMERA and not (s.black or s.paused) else 0)
         before = self.governor.tier                           # never in a frozen picture: its trails would be gone for good
         if s.state == EXPLORE and not s.paused and not s.black and self.governor.picture(elapsed):
             self._tier(before)
@@ -296,9 +315,8 @@ class Studio:
         good, status, trouble, guide, box = True, "", "", None, None
         if src.kind == CAMERA:
             o = s.hub.seen if not self.setup else src.poll(now)
-            fresh = o is not None and o.valid and now - o.result <= STALE
-            hands = o.hands if fresh else ()
-            good, slow, silent = fresh, src.slow(), src.silent(now)
+            good, slow, silent = fresh(o, self.clock()), src.slow(), src.silent(now)
+            hands = o.hands if good else ()
             if self._wanted:
                 if now - self._wanted[1] > HELD:
                     trouble = f"{STUCK}, hoặc dùng chuột"
@@ -310,7 +328,7 @@ class Studio:
                 trouble = f"Máy chỉ kịp nhìn {slow:.1f} lần mỗi giây, quá chậm cho bàn tay. Cắm sạc, đóng bớt chương trình, hoặc dùng chuột"
             if src.reason:
                 status = "chưa có hình"
-            elif not fresh:
+            elif not good:
                 status = "không có tin mới từ phần nhận dạng"
             elif src.what == "pose":
                 status = _joints(o.body)

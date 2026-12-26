@@ -34,8 +34,9 @@ def test_an_answer_to_a_hand_and_a_silent_source(tool, monkeypatch, tmp_path):
     assert said["picture"] in (1, 2) and said["distance"] < 0.1 and "scene time" in d["clock"]
     assert d["command"].startswith("tools/studio_report.py response --scene field") and d["machine"]["packages"]["numpy"]
     d = run(tool, monkeypatch, tmp_path, "silence", "--scene", "field")
-    for row in d["result"].values():
-        assert len(row["ms"]) == 1 and d["limit ms"] - 1 <= row["most"] < 2000
+    for name, row in d["result"].items():
+        limit = 210 if " 50 ms" in name else 100               # 250 ms after the picture, and its answer came 150 after it
+        assert len(row["ms"]) == 1 and limit - 1 <= row["most"] < 2000 and row["oldest at first use"] <= 250
 
 
 def test_a_scene_again_and_again(tool, monkeypatch, tmp_path):
@@ -72,8 +73,32 @@ def test_a_short_soak_counts_what_it_shows_and_presses_keys(tool, monkeypatch, t
     d = run(tool, monkeypatch, tmp_path, "soak", "--renderer", "cpu", "--minutes", "0.12", "--every", "0.5", "--warm", "0.02")
     r = d["result"]
     assert d["clock"] == "wall time" and r["window"] == "nowhere" and not r["faults"] and r["scenes seen"]
-    assert r["pictures"] >= sum(x["pictures"] for x in r["log"]) > 20 and sum(r["keys"].values()) >= 1
+    p = r["pace"]
+    assert p["pictures"] >= sum(x["pictures"] for x in r["log"]) > 20 and sum(r["keys"].values()) >= 1
+    own = p["the report's own"]["samples"]                    # the wait after every look, but no picture may come after the last one
+    assert p["complete"] and p["seconds"] == pytest.approx(7.2, abs=1) and len(r["log"]) - own in (0, 1)
+    assert p["all"]["samples"] == p["pictures"] - 1 == p["after the warm-up"]["samples"] + own and p["quality"][0][0] == 0
     assert set(r["tiers"]) <= set(range(1, len(TIERS) + 1)) and r["MB"]["trend per hour"] is not None
+
+
+@pytest.mark.parametrize("ends", [None, "key", "window"])
+def test_a_run_that_is_ended_by_somebody_is_not_a_whole_one(tool, monkeypatch, tmp_path, ends):
+    """Q, or the window that is closed, 1.2 s after the beginning of a run of 2 + 0.5 s."""
+    from livewall.studio import window_cv
+    begin = []
+
+    class Until(Nowhere):
+        def poll(self):
+            begin.append(time.perf_counter())
+            late = begin[-1] - begin[0] > 1.2
+            return ["q"] if ends == "key" and late else [], None, []
+
+        gone = property(lambda self: ends == "window" and begin[-1] - begin[0] > 1.2)
+    monkeypatch.setattr(window_cv, "Windows", Until)
+    d = run(tool, monkeypatch, tmp_path, "pace", "--renderer", "cpu", "--scene", "field", "--tiers", "4", "--seconds", "0.5")
+    row, = d["scenes"].values()
+    assert row["complete"] is (ends is None) and row["wanted s"] == 2.5
+    assert row["seconds"] == pytest.approx(1.2 if ends else 2.5, abs=.5) and (row["steady"]["samples"] > 0) is (ends is None)
 
 
 @pytest.mark.parametrize("words", [["--picture", "C:/Users/somebody/me.jpg"], ["--picture=C:/Users/somebody/me.jpg"]])
@@ -136,5 +161,8 @@ def test_a_webcam_that_stops_is_told_in_the_result(tool, monkeypatch, tmp_path):
     monkeypatch.setattr(camera, "_open", lambda index, size: left.pop(0))
     monkeypatch.setattr(tool, "_scenes", lambda a: ["field", "waves"])
     d = run(tool, monkeypatch, tmp_path, "camera", "--webcam", "0", "--renderer", "cpu", "--seconds", "0.5")
-    assert d["result"]["field"]["stopped before its end"].startswith("Mất camera") and d["result"]["field"]["pictures with somebody %"] == 0
+    f = d["result"]["field"]
+    assert f["stopped before its end"].startswith("Mất camera") and f["pictures with somebody %"] == 0 and f["complete"] is False
+    assert f["answers"]["used"] == 0 and f["camera picture to submission"]["p95"] is None and "0 samples" in f["camera picture to submission"]["why"]
+    assert f["held up"]["all hands %"] is None and "--hands" in f["held up"]["why"]
     assert d["result"]["waves"]["not measured"].startswith("Không mở được camera 0")

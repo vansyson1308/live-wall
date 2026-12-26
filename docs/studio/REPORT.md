@@ -11,6 +11,10 @@ llvmpipe here: the processor does the work of a graphics card.
 **Version.** `camera` and the three sections after it: the code of #69 (`livewall/studio/inputs` and `tracking.py` as committed there). `pace` and the 30 minutes with OpenGL: the scenes as merged with #67. The rest: commit 303c8cb of #68, where only `orbits`
 differs, in what is written beside a hand and near the escape speed. Seeds 1 to 3, written traces of the scenes (`rehearsal` in each file), nothing recorded.
 
+**Round 6.** What counts as "from the camera to the picture" changed with this round, and so did the rule for a silent source. Those two sections have
+new numbers, each with the commit it was measured at. Numbers from up to 853c0ad stay here as they were and say so. They are not to be compared
+with the new ones. Every result file names its commit, and whether the tree was changed (`revision`).
+
 **Clock.** "Real time": the clock of the computer. "Accelerated": time of the scene, as fast as the processor can.
 
 ## Against the targets of the order
@@ -19,9 +23,10 @@ differs, in what is written beside a hand and near the escape speed. Seeds 1 to 
 |---|---|---|
 | A visible answer near the hand within 2 pictures, against the same seed without a hand | picture 1 in every scene, 3 seeds each | met (written traces) |
 | 60 pictures/s at 1280 × 720 | 12 to 26 with OpenGL in the highest step | **missed on this machine** |
-| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 16 to 21 | without a camera met in six scenes with OpenGL, missed in `garden` and with the processor alone. With a camera (below, "From the camera to the picture") missed in most scenes: 20 to 34 pictures/s with two hands, 95 % 39 to 63 ms; only `light` keeps both limits, and `orbits` with one hand |
-| Camera picture → our picture submitted, p95 ≤ 80 ms | two hands 114 to 150 ms, one hand 123 ms, body 91 to 116 ms; in a quicker hour of this computer 100 to 127 and 86 ms | **missed on this machine** |
-| Hand of a silent source gone ≤ 250 ms after its last answer | 228 to 244 ms at 60 pictures/s; up to 407 ms where one picture takes the processor 100 ms and more | met at normal rates, missed when drawing is that slow |
+| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 16 to 21 | without a camera met in six scenes with OpenGL, missed in `garden` and with the processor alone. With two hands in front of a camera (2239208, two runs, below "From the camera to the picture"): 25 to 39 pictures/s, 95 % 34 to 50 ms; both limits kept in both runs only by `light` and `orbits`, in one of two by `waves`, `shoal` and `symmetry`, in none by `field` and `garden`. In a slower hour (bfa7099) 17 to 29, all missed |
+| Camera picture → our picture submitted, p95 ≤ 80 ms | 2239208, only pictures whose hands were used: two hands 91 to 128 ms, body 101 and 108 ms; in a slower hour (bfa7099) 135 to 185 and 138 ms. Up to 853c0ad, another count: two hands 114 to 150 ms, one hand 123 ms, body 91 to 116 ms | **missed on this machine**, by either count |
+| Hand of a silent source gone ≤ 250 ms after its last answer | 2239208: 217 ms at 60 pictures/s; 220 to 252 ms where the processor draws as fast as it can (bfa7099, a slower hour: up to 272) | met at normal rates, missed by up to one picture when drawing is that slow |
+| No hand is used that is older than 250 ms, counted from its camera picture (round 6) | 2239208: the oldest at its first use 179 ms with answers that come 150 ms late, 126 ms with the real model; an older one is dropped by rule (`AGE` in `livewall/studio/hub.py`) | met: a rule of the program, tested with written clocks and here |
 | Every scene 20 times, no growth | memory after 20 rounds is that after 4 rounds, to 0.2 MB, in all 7 scenes; 1 thread of Python, 4 handles | met (accelerated) |
 | 30 minutes, mixed scenes, without a graphics card | once with each renderer: no fault, no number that is not finite, no growth of memory after 5 minutes, threads of Python, handles and textures constant | met |
 
@@ -53,6 +58,9 @@ python tools/studio_report.py pace --renderer gl
 15 s of each scene's own trace in real time, the whole program with the panel of the operator, nothing else running. "Highest" and "lowest" are
 the first and the last of the four steps between which the program moves by itself. The picture is 1280 × 720 in all of them. In the lowest one
 the light is computed at half the width and height, with a sixth of the particles and without the soft glow; words and lines stay sharp.
+The table is from the code of #67. As before, the command leaves out a warm-up of 2 s (`camera`: 4 s, the model has to wake up). Since round 6 it also gives
+the warm-up, changes of the quality and standstills their own rows, says how long it really measured and whether somebody ended the run before its time, and
+writes `null` and why where there are too few samples for a percentile.
 Each cell: pictures per second; gap between two pictures at 50 % / 95 % / 99 % / longest, in ms.
 
 | Scene | OpenGL, highest | OpenGL, lowest | Processor, lowest |
@@ -74,8 +82,39 @@ Each cell: pictures per second; gap between two pictures at 50 % / 95 % / 99 % /
 python tools/studio_report.py camera --picture a_photo_with_a_licence.jpg
 ```
 A still photograph played as a webcam with 30 pictures/s; the real landmark models of MediaPipe; the real tracker; real windows. Not a real
-camera: its own delay, its blur and a dark room are missing. "Delay" is from the arrival of the camera's picture to the moment at which the
-picture that used it was handed to the system.
+camera: its own delay, its blur and a dark room are missing.
+
+### Since round 6: only what was used has a delay
+Up to 853c0ad the newest answer of the model gave a delay when the next picture of ours was handed over, whether a hand in it was used or not: also an
+empty answer, and one that was thrown away because it was too old. Now each answer that the program is given has one fate, and it is counted (`livewall/studio/ledger.py`):
+refused, nobody in it, only hands that were held over a gap, too old, overtaken by a newer one before anything asked for it, on a source that it had
+pinned, or used by a step of the scene. Only a used one has a delay, once, and only if the picture that it went into was not dark: from the arrival of the camera's picture to the moment at which the first picture of ours that shows it was
+handed to the system. That is still not the moment at which it is seen on a wall.
+
+Two runs of each version in turn (old, new, new, old), 15 s after 4 s of warm-up for each scene, lowest step, OpenGL without a graphics card, photograph with
+two hands (`symmetry`: a body), no other program of ours running, 2026-12-26. Each cell: first run; second run. "Used": camera pictures whose hands a step used, after the
+warm-up. The new count at commit 2239208, the old one at 853c0ad.
+
+| Scene | New: delay, ms, 50 % / **95 %** / longest | used | pictures/s (95 % of the gaps, ms) | Old count: 50 % / 95 % | pictures/s (95 %) |
+|---|---|---|---|---|---|
+| field | 91 / **128** / 158; 87 / **120** / 159 | 358; 367 | 25 (50); 26 (47) | 125 / 161; 82 / 115 | 19 (68); 27 (46) |
+| waves | 69 / **102** / 121; 72 / **104** / 141 | 426; 418 | 31 (39); 31 (41) | 107 / 144; 70 / 101 | 23 (54); 31 (40) |
+| light | 65 / **99** / 134; 65 / **94** / 133 | 427; 427 | 39 (35); 39 (34) | 94 / 128; 65 / 94 | 30 (43); 40 (34) |
+| orbits | 66 / **91** / 116; 69 / **100** / 128 | 432; 426 | 34 (37); 32 (39) | 98 / 132; 65 / 91 | 27 (49); 34 (37) |
+| shoal | 69 / **102** / 124; 72 / **109** / 133 | 427; 412 | 32 (39); 30 (41) | 86 / 127; 69 / 100 | 27 (48); 32 (39) |
+| symmetry | 66 / **101** / 122; 76 / **108** / 120 | 434; 426 | 33 (39); 30 (41) | 81 / 116; 65 / 91 | 28 (44); 33 (39) |
+| garden | 91 / **122** / 163; 91 / **121** / 158 | 388; 389 | 30 (42); 29 (41) | 93 / 126; 85 / 116 | 28 (44); 31 (41) |
+
+- **Neither version is quicker.** The first run of the old one fell into slow minutes of this rented computer (the model needed 35 to 54 ms for a
+  picture, in the last run 29 to 41). Two hours earlier, at commit bfa7099, one run gave 135 to 185 ms for two hands and 138 ms for the body, with 17 to 29 pictures/s.
+- The target of 80 ms is missed in every scene here, before and now.
+- The two ways of counting differ where hands come and go: an empty answer or one that is thrown away made a "delay" before, and does not now. With two hands
+  that are always there, as here, nearly every answer is used.
+- With `--hands 2` the command also says how large a part of the time every expected hand was there and how many answers a second were used for each. It
+  cannot know how many hands are in view, so without the number it writes `null` and why.
+
+### Up to 853c0ad
+"Delay" here is the old count: from the arrival of the camera's picture to the next picture of ours, for every answer.
 
 15 s each, lowest step, OpenGL without a graphics card, no other program of ours running. Hands: a photograph with two hands, 0.11 and 0.14 of the
 picture's height, neither of them a pinch; "one hand": a photograph with one, 0.10. Body (`symmetry`): a photograph of a whole person, CC BY 2.0.
@@ -232,12 +271,39 @@ The body model found no joint in the photograph of a whole body at a quarter of 
 python tools/studio_report.py silence
 ```
 From the last answer to the first picture without that hand, real time, in the middle of a pinch, six scenes (the body of `symmetry` has its own
-test), while other programs kept the 4 cores more than busy. Limit in the program: 210 ms and then the next picture.
+test), no other program of ours running. Two limits in the program, whichever is reached first: 210 ms after the answer, and 250 ms after the camera's picture that
+the answer is about. Up to 853c0ad there was only the first, so an answer that came late about an old picture could hold a hand for longer than
+250 ms after the picture; now an answer about a picture older than that is not used at all.
 
-| | ms |
-|---|---|
-| 60 pictures/s | 228 to 244 |
-| as fast as the processor draws 960 × 540 | 240 to 407 |
+| Commit 2239208, two runs | answers 50 ms after their picture | answers 150 ms after their picture |
+|---|---|---|
+| 60 pictures/s | 217 ms | 117 ms |
+| as fast as the processor draws 960 × 540 | 220 to 252 ms | 118 to 162 ms |
+
+853c0ad in the same half hour: 235 to 236 ms at 60 pictures/s and 224 to 289 ms as fast as the processor draws; 228 to 244 and 240 to 407 ms while other
+programs kept the 4 cores more than busy.
+
+**The price.** A model that needs more than about 110 ms for a picture can no longer hold a hand all the time, because the next answer comes too late. A hand
+that is lost and found again has a new name: it does not go on with a pinch that it had before. Written clocks, a hand that is always there, a camera with 30
+pictures/s, 60 s each with 24 different beginnings, 60 and 25 of our pictures/s, the classes `Hub` and `Camera.slow` of this program; up to 853c0ad none of
+these hands was lost. Each cell: mean, and from the least to the most of the 48 runs:
+
+| The model needs | the hand is there, % of the time | lost in 10 s | the panel says "too slow for hands", % of the time |
+|---|---|---|---|
+| always 105 ms or less; 90 ms, varying by up to 20 % | 100 | 0 | 0 |
+| 100 ms, varying by up to 20 % | 100 (99 to 100) | 1 (0 to 5) | 15 (6 to 29) |
+| always 110 ms | 100 (98 to 100) | 1 (0 to 9) | 100 (99 to 100): it warns at the very limit |
+| 110 ms, varying by up to 20 % | 97 (94 to 99) | 12 (4 to 26) | 98 (93 to 100) |
+| always 120 ms | 94 (80 to 100) | 26 (0 to 66) | 100 |
+| 130 ms, varying by up to 20 % | 78 (72 to 84) | 53 (39 to 68) | 100 |
+
+**One thing goes back on purpose.** On a page of the explanation a hand that has gone leaves its place behind for 0.6 s (`_where_it_rested` in
+`livewall/studio/engine.py`): what it carried goes back to where the hand last rested, for instance the point to be moved on page 3 of `field`. That is no use of
+an old picture of the camera as a new one, and it is the same as before round 6; no other thing in the program moves for a hand that is gone.
+
+**A source that changed during an explanation ended the program.** With a hand of the camera on a page of the explanation, O (open the camera again),
+also after a while with the mouse, stopped the Studio with an error, on 853c0ad too: that page asked the new source for something before it had said anything.
+Repaired and tested with O and U.
 
 The force and the ring of the hand are gone then. In `field` and `waves` its light fades for another half second; it moves nothing.
 
@@ -292,4 +358,4 @@ OpenGL without a graphics card says nothing about the memory of a real one. Open
 ## What is not known
 Windows; a real webcam; a graphics card; a projector; two hours in a warm laptop; more than one person in the picture; a hand that moves by itself
 in front of the real model, with sleeves, gloves, or skin close to the colour behind it. The soak has no real camera: `camera` above ran for
-seconds, not for 30 minutes.
+seconds, not for 30 minutes. All delays end where a picture is handed to the system: what the graphics card, the cable and the projector add was never measured.

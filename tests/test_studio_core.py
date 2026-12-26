@@ -102,16 +102,16 @@ def test_steps_are_the_same_at_every_frame_rate_and_a_stall_is_not_made_up_for()
 
 # ------------------------------------------------ hub
 def test_a_slow_detector_is_not_a_silent_one():
-    """Answers that take 0.14 s and come every 0.14 s are old when they come and older when the next one does. The hand is
+    """Answers that take 0.11 s and come every 0.12 s are old when they come and older when the next one does. The hand is
     held through all of them, by one id; an answer about something long ago is not used."""
     hub, ids, seq = Hub(), set(), 0
     for i in range(240):
         now = i / 60
-        if i % 9 == 8:
+        if i % 7 == 6:
             seq += 1
-            hub.take(Observation(seq, now - 0.14, now, CAMERA, (Hand(4, (0.5, 0.5)),)))
+            hub.take(Observation(seq, now - 0.11, now, CAMERA, (Hand(4, (0.5, 0.5)),)))
         c = hub.step(now, 1 / 60)
-        if i > 8:
+        if i > 6:
             assert len(c.hands) == 1 and not c.lost, i
             ids.add(c.hands[0].id)
     assert len(ids) == 1
@@ -181,7 +181,7 @@ def test_looked_and_saw_nobody_is_not_the_same_as_could_not_look():
     hub.take(told(2, [], 0.01))
     assert hub.fresh(0.02) and hub.step(0.02, 1 / 120).lost == {1}
     hub.take(told(3, [], 0.03, valid=False))
-    assert not hub.fresh(0.03) and hub.refused["not valid"] == 1
+    assert not hub.fresh(0.03) and hub.ledger.totals(SCRIPT)["rejected"] == 1
 
 
 def test_a_hand_that_comes_back_pinched_has_not_clicked_and_a_lost_one_has_not_let_go():
@@ -661,10 +661,6 @@ def test_pace_tells_a_stall_from_a_steady_slowness_and_leaves_out_a_pause():
     p.rest()
     p.picture(t + 60, 0.005)
     assert p.numbers()["worst"] == pytest.approx(200)
-    q = Pace()
-    for i in range(10):
-        q.picture(i / 60, 0.01, told(i // 2 + 1, at=i // 2 * 2 / 60 - 0.05, source=CAMERA))
-    assert len(q.delays) == 5                                  # one for every camera picture, not for every one of ours
 
 
 def test_quality_goes_down_when_it_must_and_not_up_and_down():

@@ -9,9 +9,11 @@
     .venv-studio/bin/python tools/studio_report.py camera --webcam 0            a real one (it is opened only if you write this)
 
 Every part writes one JSON file into --out (default: studio-report, a new name for each run) with the machine, the versions,
-the command and the clock that was used. pace, soak and camera open a window on this screen, never on the wall. No picture
-of a camera is kept. "Submission" is the moment at which a picture is handed to the system: when it is on a screen, and when a
-person sees it, is not known here. docs/studio/REPORT.md has the numbers of the computer on which the Studio was made.
+the command and the clock that was used. A number that has too few samples is null, with the reason ("why"). A run that somebody
+or something ended before its time says so ("complete": false); "seconds" is the time from its first picture to its last. What
+changed on the way is in "what changed" and "quality". pace, soak and camera open a window on this screen, never on the wall.
+No picture of a camera is kept. "Submission" is the moment at which a picture is handed to the system: when it is on a screen,
+and when a person sees it, is not known here. docs/studio/REPORT.md has the numbers of the computer on which the Studio was made.
 """
 from __future__ import annotations
 
@@ -35,10 +37,17 @@ sys.path.insert(0, str(ROOT))
 from livewall.studio import app, selftest, tours  # noqa: E402
 from livewall.studio.contract import CAMERA, Hand, Observation  # noqa: E402
 from livewall.studio.engine import EXPLORE, Look, Session  # noqa: E402
-from livewall.studio.hub import STALE  # noqa: E402
-from livewall.studio.pace import TIERS, Governor  # noqa: E402
+from livewall.studio.hub import AGE, STALE  # noqa: E402
+from livewall.studio.ledger import FATES, SHOWN  # noqa: E402
+from livewall.studio.pace import TIERS, Governor, Pace  # noqa: E402
+from livewall.studio.reach import Reach  # noqa: E402
 from livewall.studio.scenes import ORDER  # noqa: E402
 
+METRIC = ("since round 6: a camera picture counts once, when a hand or body that was seen in it is in one of our pictures for the first "
+          "time, and only if a step used it; an empty answer, one that was too old, a dark picture or one that stands still count nothing. "
+          "Up to 853c0ad the newest answer counted, used or not: it is another number")
+
+WARM = 2.0                                                    # seconds
 KINDS = "Texture", "Buffer", "Framebuffer", "Renderbuffer", "VertexArray", "Program"
 
 
@@ -133,65 +142,110 @@ def pace(a) -> dict:
     for tier in a.tiers:
         for key in _scenes(a):
             studio = _studio(a, key, tier - 1)
+            studio.pace = Pace(warm=WARM)                     # shaders are made, memory is taken
             studio.tour = tours.Loop(studio.session)
-            studio.run(2.0)                                   # shaders are made, memory is taken
-            studio.pace, dropped = app.Pace(), studio.session.clock.dropped
-            studio.run(a.seconds)
-            out[f"{key} {TIERS[tier - 1].name}"] = n = studio.pace.numbers() | {
-                "pictures": studio.pace.pictures, "scene seconds dropped": round(studio.session.clock.dropped - dropped, 2)}
-            print(f"{key:9} {TIERS[tier - 1].name:9} {n['fps']} fps, p50 {n['p50']} p95 {n['p95']} p99 {n['p99']} worst {n['worst']} ms, "
-                  f"{n['late']} of {n['pictures']} over 40 ms")
+            studio.run(WARM + a.seconds)
+            n = _whole(studio, WARM + a.seconds) | {"scene seconds dropped": round(studio.session.clock.dropped, 2)}
+            out[f"{key} {TIERS[tier - 1].name}"] = n
+            w = n["after the warm-up"]
+            print(f"{key:9} {TIERS[tier - 1].name:9} {w['fps']} fps, p50 {w['p50']} p95 {w['p95']} p99 {w['p99']} max {w['max']} ms, "
+                  f"{w['over 40 ms %']} % over 40 ms; steady p95 {n['steady']['p95']}, changes max {n['changes']['max']}"
+                  + ("" if n["complete"] else "; NOT COMPLETE"))
             _end(studio)
-    return {"clock": "wall time", "input": "written trace, in real time", "seconds": a.seconds, "scenes": out, "picture": "1280x720", "renderer": a.renderer,
-            "what": "ms between two submissions; the whole program, with the panel of the operator"}
+    return {"clock": "wall time", "input": "written trace, in real time", "seconds": a.seconds, "warm-up s": WARM, "scenes": out, "picture": "1280x720",
+            "renderer": a.renderer, "what": "ms between two submissions; the whole program, with the panel of the operator"}
+
+
+def _whole(studio, wanted: float) -> dict:
+    """Everything from the first picture to the last, and whether it went on until its time was over: nobody closed it, and no
+    picture was left out."""
+    run = studio.pace.run
+    return {"complete": bool(run.at) and not studio.done and not run.left_out, "wanted s": wanted} | run.numbers()
 
 
 class Held:
-    """A camera that sees one pinched hand, with an answer every 1/30 s, until it stops."""
+    """A camera that sees one pinched hand, with an answer every 1/30 s about a picture that came `late` seconds before, until
+    it stops."""
     kind, name, reason, lost, what, mirror = CAMERA, "Held", None, False, "hands", False
+    shape, alive = 16 / 9, False
 
-    def __init__(self):
-        self.on, self.seq, self.last = True, 0, None
+    def __init__(self, late: float):
+        self.on, self.seq, self.last, self.late, self.reach = True, 0, None, late, Reach()
 
     def poll(self, now):
         if self.on and (self.last is None or now - self.last.result >= 1 / 30):
             self.seq += 1
-            self.last = Observation(self.seq, now - 0.05, now, CAMERA, (Hand(1, (0.7, 0.5), pinch=True),))
+            self.last = Observation(self.seq, now - self.late, now, CAMERA, (Hand(1, (0.7, 0.5), pinch=True),))
         return self.last
+
+    def slow(self):
+        return None
+
+    def silent(self, now):
+        return now - self.last.result if self.last else 0.0
+
+    def picture(self):
+        return None
+
+    def close(self):
+        pass
+
+    stop = close
+
+
+class Paper:
+    """Windows without a screen: the picture is drawn, and that is all. draw None: not even that, one every 1/60 s."""
+    name, wall, wall_box, lost_wall, gone, size, hertz = "none", None, None, False, False, (1240, 680), 60.0
+
+    def __init__(self, draw=None):
+        self.draw, self.next = draw, 0.0
+
+    def poll(self):
+        return [], None, []
+
+    def present(self, frame, image, box, sheet=None):
+        if self.draw:
+            self.draw.draw(frame)
+        else:
+            self.next = max(self.next + 1 / 60, time.perf_counter())
+            time.sleep(max(self.next - time.perf_counter(), 0))
+
+    def set_tier(self, tier):
+        pass
 
     def close(self):
         pass
 
 
 def silence(a) -> dict:
-    """The source says nothing any more, not even that the hand is gone."""
+    """The source says nothing any more, not even that the hand is gone. The whole program, without a screen."""
     from livewall.studio.render_cpu import CPU
     out = {}
     for name, draw in (("60 pictures per second", None), ("as fast as this renderer draws", CPU((960, 540)))):
-        took = []
-        for key in _scenes(a):
-            if key == "symmetry":                             # its body: tests/test_studio_symmetry.py
-                continue
-            s, source = Session(key, 1, Look(0.17)), Held()
-            begin = last = time.monotonic()
-            while True:
-                now = time.monotonic()
-                s.advance(source, now - last, now)
-                last = now
-                if draw:
-                    draw.draw(s.frame())
-                else:
-                    time.sleep(max(1 / 60 - (time.monotonic() - now), 0))
-                if source.on and now - begin > 1.0:
-                    assert s.last_controls.hands, key
-                    source.on = False
-                if not source.on and not s.last_controls.hands:
-                    took.append(1000 * (time.monotonic() - source.last.result))
-                    break
-        out[name] = {"ms": [round(t) for t in took], "most": round(max(took))}
-        print(name, out[name])
-    return {"clock": "wall time", "input": "a source that stops in the middle of a pinch", "limit ms": 1000 * STALE, "renderer": "none; cpu 960x540",
-            "what": "last answer of the source -> the first picture that was made without its hand", "result": out}
+        for late in (0.05, 0.15):
+            took, ages = [], []
+            for key in _scenes(a):
+                if key == "symmetry":                         # its body: tests/test_studio_symmetry.py
+                    continue
+                source = Held(late)
+                studio = app.Studio(Session(key, 1, Look(0.17)), source, Paper(draw), setup=False, governor=Governor(3, True))
+                begin = last = time.perf_counter()
+                while True:
+                    now = time.perf_counter()
+                    studio.turn(now, now - last)
+                    last, end = now, time.perf_counter()
+                    if source.on and now - begin > 1.0:
+                        assert studio.session.last_controls.hands, key
+                        source.on = False
+                    if not source.on and not studio.session.last_controls.hands:
+                        took.append(1000 * (end - source.last.result))
+                        break
+                ages.append(1000 * max(u[1] for u in studio.pace.run.uses))
+            out[f"{name}, answers {round(1000 * late)} ms after the picture"] = n = {"ms": [round(t) for t in took], "most": round(max(took)),
+                                                                                    "oldest at first use": round(max(ages))}
+            print(name, late, n)
+    return {"clock": "wall time", "input": "a source that stops in the middle of a pinch", "limits ms": {"after the answer": 1000 * STALE, "after the picture": 1000 * AGE},
+            "renderer": "none; cpu 960x540", "what": "last answer of the source -> the first picture without its hand was handed over", "result": out}
 
 
 def cycles(a) -> dict:
@@ -199,7 +253,7 @@ def cycles(a) -> dict:
     from livewall.studio.render_cpu import CPU
     renderer, out, dice = CPU((480, 270)), {}, random.Random(5)
     for key in _scenes(a):
-        s, marks, begin = Session(ORDER[0], 1, Look(0.17)), [], time.monotonic()
+        s, marks, begin = Session(ORDER[0], 1, Look(0.17)), [], time.perf_counter()
         for i in range(a.times):
             s.switch(key)
             script = s.scene.rehearsal()
@@ -221,7 +275,7 @@ def cycles(a) -> dict:
         warm = marks[min(3, len(marks) - 1)]
         out[key] = {"times": a.times, "MB after 4": warm["MB"], "MB at the end": marks[-1]["MB"], "most MB": max(m["MB"] for m in marks),
                     "threads": marks[-1]["threads"], "handles": [warm["handles"], marks[-1]["handles"]],
-                    "seconds": round(time.monotonic() - begin, 1)}
+                    "seconds": round(time.perf_counter() - begin, 1)}
         print(key, out[key])
     return {"clock": "ACCELERATED: scene time, as fast as the processor can", "input": "written traces", "renderer": "cpu 480x270, every 15th picture",
             "scenes": out}
@@ -233,12 +287,12 @@ def soak(a) -> dict:
     studio.tour = tours.Tour(studio.session)
     keys = ["pause", "black", "calm", "help", "pin", "brighter", "darker", "reset", "wall", "retry", "scene", "mouse"]
     log, pressed, seen, faults, undo = [], {}, set(), [], []
-    begin = marked = time.monotonic()
+    begin = marked = time.perf_counter()
     strike, last = begin + 5, begin
     end = begin + 60 * a.minutes
     pictures = 0
-    while time.monotonic() < end and not studio.done:
-        now = time.monotonic()
+    while time.perf_counter() < end and not studio.done:
+        now = time.perf_counter()
         studio.turn(now, now - last)
         last = now
         seen.add(studio.session.key)
@@ -261,28 +315,28 @@ def soak(a) -> dict:
             marked = now
             n = studio.pace.numbers()
             log.append({"minute": round((now - begin) / 60, 2), "scene": studio.session.key, "tier": studio.governor.tier + 1,
-                        "fps": n["fps"], "p95": n["p95"],
+                        "fps": n["fps"], "p95": n["p95"], "p99": n["p99"],
                         "pictures": studio.pace.pictures - pictures} | state(studio.windows))
             pictures = studio.pace.pictures
             if not selftest._finite(studio.session.scene.facts()):
                 faults.append(f"{studio.session.key}: a number that is not finite at minute {log[-1]['minute']}")
             print(json.dumps(log[-1]), flush=True)
-            studio.pace.rest()
-            last = time.monotonic()                           # the look at the system is no slow picture
-    whole, worst, late = studio.pace.pictures, studio.pace.worst, studio.pace.late
+            studio.pace.looked()
+            last = time.perf_counter()                           # that is no time of the scene
+    whole = _whole(studio, 60 * a.minutes)
     before = threading.active_count()
     name = _end(studio)
     warm = [x for x in log if x["minute"] >= min(a.warm, a.minutes / 2)]
     t, mb = np.array([x["minute"] for x in warm]), np.array([x["MB"] for x in warm])
     slope = float(np.polyfit(t, mb, 1)[0] * 60) if len(warm) > 2 else None
-    result = {"minutes": a.minutes, "window": name, "pictures": whole, "worst gap ms": round(1000 * worst, 1), "gaps over 40 ms": late,
+    result = {"minutes": a.minutes, "window": name, "pace": whole,
               "tiers": [x["tier"] for x in log],
               "scenes seen": sorted(seen), "keys": pressed, "faults": faults, "log every s": a.every,
               "MB": {"after warm-up": warm[0]["MB"], "end": warm[-1]["MB"], "most": max(x["MB"] for x in log), "trend per hour": slope and round(slope, 1)},
               "threads": sorted({x["threads"] for x in warm}), "threads after the end": [before, threading.active_count()],
               "handles": [warm[0]["handles"], warm[-1]["handles"], max(x["handles"] for x in warm)],
               "graphics": [warm[0]["graphics"], warm[-1]["graphics"]], "log": log}
-    print(json.dumps({k: v for k, v in result.items() if k != "log"}, indent=1))
+    print(json.dumps({k: v for k, v in result.items() if k != "log"} | {"pace": {k: v for k, v in whole.items() if k != "what changed"}}, indent=1))
     return {"clock": "wall time", "input": f"written traces in real time, keys by chance (seed {a.seed})", "picture": "1280x720",
             "result": result}
 
@@ -304,7 +358,7 @@ def camera(a) -> dict:
             source = Camera(a.webcam, what)
         try:
             source.start()
-            while source.reason and not source.lost and source.silent(time.monotonic()) < 60:
+            while source.reason and not source.lost and source.silent(time.perf_counter()) < 60:
                 time.sleep(0.02)                              # its first answer, or why there is none
             why = source.reason if source.lost or not source.reason else "Camera không trả lời trong 60 giây"
         except Unavailable as e:                              # no hand model yet
@@ -317,29 +371,36 @@ def camera(a) -> dict:
             print(key, out[key])
             continue
         studio = _studio(a, key, a.tiers[-1] - 1, source)
-        studio.run(4.0)
-        studio.pace = app.Pace()
-        count = dict(source.count)
-        got, last = [], time.monotonic()                      # hands or joints that reached the scene, for every picture
-        end = last + a.seconds
+        studio.pace = Pace(warm=4.0)
+        last = begin = time.perf_counter()
+        end, joints, count = begin + 4.0 + a.seconds, [], dict(source.count)
         while last < end and not studio.done:
-            now = time.monotonic()
+            now = time.perf_counter()
             studio.turn(now, now - last)
             last = now
-            c = studio.session.last_controls
-            got.append(len(c.body.joints) if what == "pose" and c.body else len(c.hands))
-        n = studio.pace.numbers()
-        came = {"pictures with somebody %": round(100 * float(np.mean(np.array(got) > 0)), 1), "hands or joints": float(np.median(got))}
-        if what == "pose" and studio.session.last_controls.body:
-            came["not seen"] = list(studio.session.last_controls.body.missing)
-        got = {k: round((source.count[k] - count[k]) / a.seconds, 1) for k in count}
-        stopped = {"stopped before its end": source.reason} if source.lost else {}
-        out[key] = {"model": what} | stopped | came | n | {"per second": got, "detector ms p50 p95": [round(1000 * float(np.percentile(source.took, q)), 1) for q in (50, 95)]
-                         if source.took else None, "tier": TIERS[a.tiers[-1] - 1].name}
-        print(key, out[key])
+            joints.append(len(c.body.joints) if (c := studio.session.last_controls).body else 0)
+        n, seen = _whole(studio, 4.0 + a.seconds), np.array(studio.pace.run.seen)[np.array(studio.pace.run.phase) != 0]
+        came = {"pictures with somebody %": round(100 * float(np.mean(seen > 0)), 1) if len(seen) else None,
+                "held up": studio.pace.run.coverage(begin + 4.0, last, a.hands) if a.hands else
+                {"all hands %": None, "why": "--hands N was not given: nobody said how many hands were in view all the time"}}
+        if what == "pose":
+            came["joints"] = float(np.median(joints))
+            came["not seen"] = list(c.body.missing) if (c := studio.session.last_controls).body else None
+        took = n["seconds"] or 1.0
+        fates = studio.session.hub.ledger.totals(CAMERA)
+        stopped = {"complete": False, "stopped before its end": source.reason} if source.lost else {}
+        since = {k: source.count[k] - count[k] for k in count}
+        out[key] = {"model": what, "tier": TIERS[a.tiers[-1] - 1].name} | n | stopped | came | {
+            "camera, since it was opened": dict(source.count), "answers": {k: fates[k] for k in ("answers", *FATES, *SHOWN, "again", "waiting")},
+            "a second": {"pictures of the camera": round(since["pictures"] / took, 1), "answers": round(since["answers"] / took, 1),
+                         "used": round(fates["used"] / took, 1), "in a picture of ours": round(fates["presented"] / took, 1)},
+            "detector ms": [round(1000 * float(np.percentile(source.took, q)), 1) for q in (50, 95)] if source.took else None}
+        print(key, {k: v for k, v in out[key].items() if k in ("complete", "pictures with somebody %", "held up", "answers", "a second", "detector ms",
+                                                                "camera picture to submission")})
         _end(studio)
     return {"clock": "wall time", "input": "a STILL PICTURE played as a webcam with 30 pictures per second" if a.picture else "a real webcam",
-            "seconds": a.seconds, "picture": "1280x720", "renderer": a.renderer, "what": "delay: arrival of the camera's picture -> submission of ours, ms", "result": out}
+            "seconds": a.seconds, "warm-up s": 4.0, "picture": "1280x720", "renderer": a.renderer, "metric": METRIC,
+            "what": "ms from the arrival of the camera's picture to the step that uses it, and to the submission of ours", "result": out}
 
 
 class _Still:
@@ -352,11 +413,11 @@ class _Still:
         if img is None:
             raise SystemExit(f"{file}: not a picture")
         self.img = cv2.resize(img, (round(img.shape[1] * 720 / img.shape[0]), 720))
-        self.n, self.next = 0, time.monotonic()
+        self.n, self.next = 0, time.perf_counter()
 
     def read(self):
-        self.next = max(self.next + 1 / 30, time.monotonic() - 0.1)
-        time.sleep(max(self.next - time.monotonic(), 0))
+        self.next = max(self.next + 1 / 30, time.perf_counter() - 0.1)
+        time.sleep(max(self.next - time.perf_counter(), 0))
         self.n += 1
         out = np.full((720, 1280, 3), 70, np.uint8)
         x = int(100 + 80 * np.sin(self.n / 15))               # it moves a little, as a person does
@@ -410,6 +471,8 @@ def main() -> int:
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--picture", default=None, metavar="FILE")
     p.add_argument("--webcam", type=int, default=None, metavar="N")
+    p.add_argument("--hands", type=int, choices=(1, 2), default=None, help="camera: so many hands (or one body) are in view all the time, says who "
+                                                                           "started this. Without it the share of the pictures that have them is not told")
     p.add_argument("--out", default="studio-report", metavar="FOLDER")
     a = p.parse_args()
     folder = Path(a.out)

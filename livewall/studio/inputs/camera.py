@@ -21,6 +21,7 @@ from dataclasses import replace
 import numpy as np
 
 from livewall.studio.contract import ASPECT, CAMERA, JOINTS, Body, Hand, Observation
+from livewall.studio.hub import AGE
 from livewall.studio.reach import Reach
 from livewall.studio.inputs.closer import HANDS, Closer
 from livewall.studio.tracking import Raw, Tracker
@@ -31,7 +32,6 @@ POSE = dict(zip(JOINTS, (0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28)))
 COME, STAY = 0.65, 0.5                                        # how visible a joint has to be: one that was missing, one that was not
 SILENT = 15                                                   # reads without a picture until the camera counts as gone
 DARK = 140                                                    # almost all of a picture is below this (of 255): it is made lighter
-SELDOM = 0.17                                                 # seconds between two answers: with more than hub.STALE a hand comes and goes
 
 
 class Unavailable(RuntimeError):
@@ -41,7 +41,7 @@ class Unavailable(RuntimeError):
 class Camera:
     kind = CAMERA
 
-    def __init__(self, index: int = 0, what: str = "hands", mirror: bool = True, clock=time.monotonic, capture=None,
+    def __init__(self, index: int = 0, what: str = "hands", mirror: bool = True, clock=time.perf_counter, capture=None,
                  detector=None, size=(1280, 720)):
         self.index, self.what, self.mirror, self.clock = index, what, mirror, clock
         self.reach = Reach()
@@ -84,12 +84,13 @@ class Camera:
         return now - (self.answered[-1] if self.answered else self._begun)
 
     def slow(self) -> float | None:
-        """Answers a second, if they come too seldom for a hand that is held up to stay one hand; else None."""
-        if len(self.answered) < 10:
+        """Answers a second, if a hand that is held up gets too old (hub.AGE) before the next answer comes, more than once in a
+        while: 3 times in the last 30 answers. It comes and goes then. Else None."""
+        came, took = list(self.answered)[-31:], list(self.took)[-31:]
+        if len(took) < 10:
             return None
-        last = list(self.answered)[-10:]
-        gap = sorted(b - a for a, b in zip(last, last[1:]))[4]
-        return 1 / gap if gap > SELDOM else None
+        gone = sum(b - a + t > AGE for a, b, t in zip(came, came[1:], took))
+        return (len(came) - 1) / (came[-1] - came[0]) if gone >= 3 else None
 
     def stop(self) -> None:
         """Ask it to end, without waiting for it: `alive` says when the camera is free again."""

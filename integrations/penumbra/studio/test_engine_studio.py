@@ -67,9 +67,9 @@ class Lesson(threading.Thread):
         self.script, self.alive, self.lock, self.kept = Script([]), True, threading.Lock(), {}
 
     def run(self):
-        last = time.monotonic()
+        last = time.perf_counter()
         while self.alive:
-            now = time.monotonic()
+            now = time.perf_counter()
             with self.lock:
                 self.session.advance(self.script, now - last, now)
                 self.sender.picture(self.session, now)
@@ -297,10 +297,10 @@ from livewall.studio.engine import Look, Session
 from livewall.studio.inputs.script import Move, Script
 from livewall.studio.penumbra import Sender
 rate = next((float(x[5:]) for x in sys.argv if x.startswith("rate=")), 1.0)
-s, send, last = Session("field", 1, Look(0.17)), Sender(int(sys.argv[1]), lambda: time.monotonic() * rate), time.monotonic()
+s, send, last = Session("field", 1, Look(0.17)), Sender(int(sys.argv[1]), lambda: time.perf_counter() * rate), time.perf_counter()
 hand = Script([Move(0.0, 9999.0, ((0.6, 0.5), (0.6, 0.5)))])
 while True:
-    now = time.monotonic()
+    now = time.perf_counter()
     s.advance(hand, now - last, now)
     if s.time > 1.0 and not s.paused and "pause" in sys.argv:
         s.do("pause")
@@ -318,7 +318,7 @@ class Post:
 
     def say(self, session, seq, x, more=None):
         more = dict(more or {})
-        now = time.monotonic() - more.pop("waited", 0.0)
+        now = time.perf_counter() - more.pop("waited", 0.0)
         start = self.born.setdefault(session, now - 1.0 if session != 7 else now - (penumbra.COUNT - 150) / 1000)
         p = penumbra.packet(session=session, seq=seq, epoch=1, t_ms=round((now - start) * 1000) % penumbra.COUNT, bright=1.0,
                             moving=1, hands=1, a_on=1, a_s=1.0, a_x=x, a_y=0.5, end=bool(more.pop("end", 0)))
@@ -330,7 +330,7 @@ class Post:
     def bad(self, row, session, seq):
         """A packet that does not fit the schema, otherwise in order: seq and time are right, and `check` is that of a whole one."""
         p = {k: v for k, v in row.items() if k != "why"}
-        now = time.monotonic() - self.born[session]
+        now = time.perf_counter() - self.born[session]
         p |= {"session": session, "seq": seq, "t_ms": round(now * 1000) % penumbra.COUNT} | ({"session": 1 << 24} if "session" in row["why"] else {})
         whole = {k: p.get(k, 1) for k in penumbra.FIELDS}                       # one that is missing: not what the channel still has
         whole = {k: v if type(v) in (int, float) else 0 for k, v in whole.items()}

@@ -143,8 +143,8 @@ class Windows:
         self._listen(self.wall, False)
         g.make_context_current(self.laptop)
         g.swap_interval(0)
-        end = time.monotonic() + 1                            # a window manager needs a moment
-        while (real := (*g.get_window_pos(self.wall), *g.get_framebuffer_size(self.wall))) != (x, y, w, h) and time.monotonic() < end:
+        end = time.perf_counter() + 1                            # a window manager needs a moment
+        while (real := (*g.get_window_pos(self.wall), *g.get_framebuffer_size(self.wall))) != (x, y, w, h) and time.perf_counter() < end:
             g.wait_events_timeout(0.02)
         if real != (x, y, w, h):                              # it would lie over the laptop too, or show a part
             self.close_wall()

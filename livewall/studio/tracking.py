@@ -99,7 +99,7 @@ class _Track:
 
     def hand(self) -> Hand:
         return Hand(self.id, self.xy, self.palm.v if self.seen else (0.0, 0.0), self.tip, self.pinch and self.seen, self.side,
-                    score=self.score, seen=self.seen)
+                    score=self.score, seen=self.seen, at=self.at)
 
 
 class Tracker:
