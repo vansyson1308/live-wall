@@ -146,6 +146,8 @@ def test_the_wall_is_dark_in_the_first_picture_after_b_while_a_question_is_made(
     assert p.windows.shown[-1][0] - struck == pytest.approx(.010)
     (since, most), = p.studio.pace.run.darks
     assert since == pytest.approx(.010) and .010 < most < .080
+    n = p.studio.pace.run.numbers()
+    assert (n["key to dark picture"]["max"], n["key to dark picture, at most"]["max"]) == (round(1000 * since, 1), round(1000 * most, 1))
     first = len(p.windows.shown)
     p.until(PREDICT)                                          # it is finished behind the dark wall, and does not light it
     p.turn("s"), p.turn()
@@ -442,9 +444,9 @@ def test_a_question_in_pieces_is_the_question_at_once_and_touches_nothing_before
 def test_no_piece_is_much_of_the_whole(key):
     """The longest time that nobody looks at the keys for is a picture, the patience and one piece. How many ms a piece takes is
     measured by `studio_report.py keys`, not here: a busy computer makes all of them longer, and now and then one alone. So the
-    same question is made twice, and of every piece the shorter time counts."""
+    same question is made three times, and of every piece the shortest time counts."""
     runs = []
-    for _ in range(2):
+    for _ in range(3):
         s, _ = played(key, 3, 2)
         took, t = [], time.perf_counter()
         for _ in s.scene.asking():
@@ -452,7 +454,7 @@ def test_no_piece_is_much_of_the_whole(key):
             t = time.perf_counter()
         runs.append([*took, time.perf_counter() - t])
     share = np.min(runs, axis=0) / np.sum(np.min(runs, axis=0))
-    assert share.max() < (.3 if key == "garden" else .08), "0.15 for the 9 of `garden`, at most 0.015 for the hundreds of the others"
+    assert share.max() < {"shoal": .035, "waves": .08, "garden": .3}[key], "0.15 for the 9 of `garden`, 0.02 for the hundreds of the others"
 
 
 def test_a_reset_of_the_school_is_the_same_school_and_does_not_wait_for_it():

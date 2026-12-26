@@ -109,7 +109,9 @@ warm-up. The new count at commit 2239208, the old one at 853c0ad.
   picture, in the last run 29 to 41). Two hours earlier, at commit bfa7099, one run gave 135 to 185 ms for two hands and 138 ms for the body, with 17 to 29 pictures/s.
 - The target of 80 ms is missed in every scene here, before and now.
 - The two ways of counting differ where hands come and go: an empty answer or one that is thrown away made a "delay" before, and does not now. With two hands
-  that are always there, as here, 93 to 98 % of the answers are used, in `field` 82 %.
+  that are always there, as here, 93 to 98 % of the answers are used, in `field` 82 %; nearly all others were overtaken by a newer one before a step asked.
+  Used of all answers, both runs, warm-up included: `field` 452/552, 460/558; `waves` 532/554, 529/558; `light` 541/553, 540/554; `orbits` 543/562, 541/562;
+  `shoal` 539/565, 522/561; `symmetry` 551/571, 539/564; `garden` 491/515, 493/512.
 - With `--hands 2` the command also says how large a part of the time every expected hand was there and how many answers a second were used for each. It
   cannot know how many hands are in view, so without the number it writes `null` and why.
 

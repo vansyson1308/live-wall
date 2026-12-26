@@ -99,7 +99,7 @@ def test_a_run_that_is_ended_by_somebody_is_not_a_whole_one(tool, monkeypatch, t
     d = run(tool, monkeypatch, tmp_path, "pace", "--renderer", "cpu", "--scene", "field", "--tiers", "4", "--seconds", "0.5")
     row, = d["scenes"].values()
     assert row["complete"] is (ends is None) and row["wanted s"] == 2.5
-    assert row["seconds"] == pytest.approx(2.2 if ends else 2.5, abs=.5)
+    assert 1.7 < row["seconds"] < 2.5 if ends else 2.4 < row["seconds"] < 3.0
 
 
 @pytest.mark.parametrize("words", [["--picture", "C:/Users/somebody/me.jpg"], ["--picture=C:/Users/somebody/me.jpg"]])
