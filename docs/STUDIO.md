@@ -225,11 +225,9 @@ C:\penumbra\penumbra-0.12.0-windows-x64\penumbra.exe --project $copy
 $py = ".\.venv-studio\Scripts\python.exe"
 & $py -m livewall studio --scene field --input mouse --renderer penumbra --port 7015
 ```
-Cửa sổ Penumbra đang ghi "Chưa nhận được Studio" phải đổi thành ánh sáng, và ánh sáng phải đi theo chuột. Với bàn tay: đổi `--input mouse` thành `--input hands --webcam 0`.
+Cửa sổ Penumbra đang ghi "Chưa nhận được Studio" phải đổi thành ánh sáng, và ánh sáng phải đi theo chuột. Với bàn tay: đổi `--input mouse` thành `--input hands --webcam 0`. Khi đó bước vươn tay lúc đầu chỉ hiện trên laptop, Penumbra không vẽ nó: đọc cho người chơi nghe rồi bấm **E**, hoặc bỏ qua bằng **S**.
 
 4. **Tập đường lui trước khi có lớp.** Bấm **B**: Penumbra phải đen. Bấm **B** lần nữa, rồi đóng hẳn cửa sổ lệnh của Studio: Penumbra phải đen trong nửa giây.
-Với bàn tay, bước vươn tay lúc đầu chỉ hiện trên laptop, Penumbra không vẽ nó: đọc cho người chơi nghe rồi bấm **E**, hoặc bỏ qua bằng **S**.
-
 5. Lên máy chiếu: trong Penumbra chọn ô `projector`, chọn máy chiếu **theo tên** ở `display`, rồi bật `active`. Studio từ chối `--display` khi đi cùng Penumbra: chỉ một chương trình phủ kín tường.
 6. **Quay về Studio tự chiếu, hoặc trước khi đo:** tắt `active` trong Penumbra, nhìn tường xem đã hiện màn hình Windows chưa, bấm **Q** ở Studio, đóng Penumbra. LiveWall không thấy được Penumbra còn phủ tường hay không.
 

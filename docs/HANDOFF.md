@@ -18,7 +18,7 @@ py -3.11 scripts\setup_studio.py
 ```powershell
 .\.venv-studio\Scripts\python.exe -m livewall studio --scene field --input mouse
 ```
-Lần cài đầu cần mạng (khoảng 140 MB). Studio dùng môi trường riêng `.venv-studio`, không đụng `.venv-desktop`.
+Bản đã kiểm: `main` ở `9cf278dc` (đủ bảy cảnh) và PR ngay sau đó (bản bàn giao này; mã chỉ sửa bề rộng một ô chữ ở cảnh 4). Xem bản đang có: `git -C live-wall-studio log -1 --oneline`. Lần cài đầu cần mạng (khoảng 140 MB). Studio dùng môi trường riêng `.venv-studio`, không đụng `.venv-desktop`.
 
 **Bằng bàn tay thật**, sau khi đã đóng hết lệnh đo: bấm đúp `Studio.cmd`, chọn `3`. Webcam nhìn về phía người chơi, không nhìn vào tường. Đừng dùng webcam đang đo.
 
@@ -118,6 +118,7 @@ Gỡ Studio: xóa thư mục của nó và `%LOCALAPPDATA%\livewall\studio`.
 | #66 | Cảnh 2 và 3 |
 | #67 | Cảnh 4 đến 7, trong đó cảnh 6 dùng nhận dạng cả thân người |
 | #68 | Penumbra cho cảnh 1 (tùy chọn), đo tốc độ và chạy lâu, công cụ vẽ lại mọi hình, báo cáo `docs/studio/REPORT.md` |
+| #69 | Bản bàn giao này, chạy lại mọi lệnh đo cũ, hai chỗ sửa nhỏ còn lại |
 
 Mỗi PR có một phiên duyệt mã và một phiên kiểm định độc lập, và CI xanh ở đúng bản được gộp. Đó là các phiên làm việc tự động khác, **không phải người**. Họ đã bắt được lỗi thật, ví dụ:
 - hai tay chung một mặt nước làm đáp án của cảnh 2 sai;
