@@ -41,7 +41,7 @@ def test_the_windows_of_opencv_come_without_its_menu(monkeypatch):
 def test_every_key_that_opencv_still_has_is_taken(monkeypatch):
     """Not a promise for Linux: Qt keeps only the last of two keys that come within one picture."""
     w = object.__new__(window_cv.Windows)
-    w.seen, w.wall, w.buttons, w.mouse, w.gone = {}, None, [], None, False
+    w.seen, w.wall, w.buttons, w.kept, w.mouse, w.gone = {}, None, [], [], None, False
     waiting = [ord("b"), 0x250000, 27]                        # the second one: an arrow, which has no letter
     monkeypatch.setattr(window_cv.cv2, "waitKeyEx", lambda ms: waiting.pop(0) if waiting else -1)
     monkeypatch.setattr(window_cv.hardware, "closed", lambda seen, names: False)
