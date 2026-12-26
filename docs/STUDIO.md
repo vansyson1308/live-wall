@@ -146,7 +146,7 @@ Cảnh 6 cần thấy ít nhất vai và tay: đứng cách webcam chừng 1,5 �
 | "Model bàn tay: chưa tải" | Có mạng, chạy `--prepare-models` một lần. Trong lúc chờ: chơi bằng chuột |
 | Không thấy tay | Thêm một đèn chiếu vào người chơi (không chiếu vào tường), đứng gần hơn, tránh cửa sổ sáng sau lưng. Phòng tối thì vung tay chậm lại: tay nhanh bị nhòe. Ống tay cùng màu với nền thì xắn lên |
 | "Không mở được camera", "Camera không trả lời" | Đóng Zoom, Teams, Camera, rút dây cắm lại. Rồi **O** để thử lại, hoặc **U** để chơi tiếp bằng chuột (sau đó **O** để về lại camera) |
-| "Máy chỉ kịp nhìn … lần mỗi giây" | Máy quá chậm cho bàn tay: cắm sạc, đóng bớt chương trình, hoặc **U** để dùng chuột |
+| "Máy chỉ kịp nhìn … lần mỗi giây, quá chậm cho bàn tay" | Hình camera cũ hơn 0,25 giây không được dùng nữa, nên máy chậm thì tay lúc có lúc mất. Cắm sạc, đóng bớt chương trình, hoặc **U** để dùng chuột |
 | Chụm ngón mà không ăn | Hai đầu ngón cái và trỏ chạm nhau, ba ngón kia xòe ra, bàn tay hướng về webcam. Cảnh 4 có phím **G**, **F**, **X**, cảnh 7 có **G** làm thay |
 | Chưa chụm mà máy tưởng là chụm | Xòe bàn tay. Nắm tay lại trông giống chụm |
 | Tay với không tới mép tường, hoặc đổi người chơi | **K** để chỉnh lại tầm tay trong 20 giây |
@@ -193,7 +193,7 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 | Penumbra 0.12.0 thật (tùy chọn) | đã chạy trên Linux, vẽ bằng CPU | `integrations/penumbra/studio/README.md`: chương trình gửi bị tắt ngang thì hình đen sau 0,4 giây (đo riêng phần nhận tin, vì vẽ cả hình bằng CPU quá chậm để đo) |
 | Webcam thật, Windows, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
 
-**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây khi không dùng camera, chỉ còn 20 đến 34 khi máy theo hai bàn tay (đa số cảnh dưới 30); ở mức cao nhất chỉ 12 đến 26, không dùng camera; từ camera tới hình là 114 đến 150 ms với hai bàn tay (95 % số hình), khoảng 90 đến 116 ms với thân người. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
+**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây khi không dùng camera, chỉ còn 20 đến 34 khi máy theo hai bàn tay (đa số cảnh dưới 30); ở mức cao nhất chỉ 12 đến 26, không dùng camera; từ camera tới hình là 135 đến 185 ms với hai bàn tay (95 % số hình camera được dùng), 138 ms với thân người. Trước vòng 6 cách đếm khác, nên các số cũ (114 đến 150 ms) không so được với số này. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
 
 Đo lại trên máy của anh (khoảng 4 phút và 3 phút, tắt các chương trình khác trước; `$py` như ở mục 1):
 ```powershell

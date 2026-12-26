@@ -3,6 +3,9 @@
 Update after every merge. A fresh session reads this first and continues from "Next".
 
 ## Status (main)
+- **Round 6, Studio pilot** (owner's order of 2026-12-26, from main 853c0ad; no new scene, no tag, no release before the owner has approved hardware results). Repairs of what the qc reproduced, three lessons
+  that test understanding, a setup that can be repeated on Windows, evidence that names its commit. Before the first line, on 853c0ad: the five commands of the order all end with 0; 67 / 0 / 0 / 3 skip-machine / 8 pending hw on seeds 0, 2000 and 1000.
+  To go on: the table "round 6" below. Nobody has run the hardware tests yet: no `reports/HW_<date>.md` exists.
 - **Round 5, Studio** (owner's order of 2026-12-25, from main 0ce45fb; work in a separate worktree). Lessons in light that follow a hand: `python -m livewall studio`, all code in `livewall/studio/`, own
   environment `.venv-studio`. It is no measurement: no gate moves, nothing of the measuring commands is changed, its targets are not in `acceptance.yaml`. Before the first line: 67 / 0 / 0 / 3 skip-machine / 8 pending hw on seeds 0, 2000 and 1000.
   What runs, how to start it and what was never tried (Windows, webcam, graphics card, projector, class): [STUDIO.md](STUDIO.md), section 8. To go on: the table "round 5" below and the stages in it.
@@ -22,6 +25,12 @@ Update after every merge. A fresh session reads this first and continues from "N
   M1–M5 passes.
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
+
+## Rounds — round 6 (Studio pilot)
+The order's parts: A times that can be trusted, B the keys B and Q during work, C hands that fail predictably, D lessons that test understanding, E Windows setup and provenance, F AC-6.1 and the open questions, then the candidate.
+| Date | Part | PR | Hypothesis | Gates before → after | Result |
+|---|---|---|---|---|---|
+| 2026-12-26 | A | #71 | A hand that is older than 250 ms, counted from its camera picture, never moves anything, and the delay that the report states is that of hands that were used, once each | No gate; no other command loads it | Reproduced on 853c0ad: an answer that came 600 ms after its camera picture was still used, up to 790 ms after the picture; an empty or a thrown away answer gave a delay like any other. Now two limits (210 ms after the answer, 250 ms after the picture), one fate for every answer (`ledger.py`), times without the warm-up, `null` and why for too few samples. Camera picture → ours, 95 %, two hands: 135 to 185 ms on this VM without a graphics card; the target of 80 ms is missed, before and now. The old numbers count something else and stay labelled as old. A model that needs more than about 110 ms for a picture cannot hold a hand any more: the program says so |
 
 ## Rounds — round 5 (Studio)
 Stages of the owner's order: 5.0 base, 5.1 `field`, 5.2 `waves` `light`, 5.3 `orbits` `shoal` `symmetry` `garden`, 5.4 live Penumbra field, load, offline, 5.5 QA and handoff.
