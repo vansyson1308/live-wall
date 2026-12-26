@@ -84,6 +84,7 @@ class Hub:
         if o is not None and o.seq > self._newest:
             self._given, self._newest = o, o.seq
             self.ledger.passed(o)
+            self.seen = replace(o, hands=(), body=None, valid=False)                        # nor does the one before it move anything now
 
     def forget(self, pins: bool = True) -> None:
         """Another scene, another source, a reset, the end of a pause: no hand and no pinch goes over."""
@@ -98,10 +99,11 @@ class Hub:
         self.seen, self._names, self._given, self._newest = None, {}, None, -1
 
     # ------------------------------------------------ pinned hands
-    def pin(self, id: int | None = None) -> int | None:
-        """Leave a source where this hand (or the first one) is. None if there is no hand, or no room for another."""
+    def pin(self, id: int | None = None, now: float | None = None) -> int | None:
+        """Leave a source where this hand (or the first one) is. None if there is no hand, or no room for another. now: a hand
+        of a camera that has grown too old since the last step (the window stood still) is none. A pointer is still there."""
         hand = self.hands.get(id) if id is not None else next(iter(self.hands.values()), None)
-        if hand is None or len(self.pins) >= HANDS:
+        if hand is None or len(self.pins) >= HANDS or now is not None and self.seen.source == CAMERA and not self.fresh(now):
             return None
         self._next_pin += 1
         self.pins[self._next_pin] = replace(hand, id=self._next_pin, v=(0.0, 0.0), pinned=True, side=None)

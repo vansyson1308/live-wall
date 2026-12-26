@@ -15,7 +15,8 @@ An answer has one fate, and only one:
     aside        a step asked in time and had no place for the hand: it lies on the source that it pinned
     used         a step got a hand or a body that was seen in this picture
         presented    and the next picture of ours was handed over with it
-        hidden       and that picture was dark, or was not handed over. It is not told later, with the darkness in its age
+        hidden       and that picture was dark, or was not handed over, or the answer had grown too old before the last step of
+                     it. It is not told later, with the darkness in its age
 
     answers = rejected + nobody + bridged + expired + superseded + aside + used + waiting
     used    = presented + hidden + (0 or 1 that is not submitted yet)
@@ -112,11 +113,12 @@ class Ledger:
     def asked(self, now: float, fresh: bool, hands: int, purpose: str = "explore") -> None:
         """hands: seen in the newest answer and given to this step, or 1 for a body."""
         o = self._o
+        if o is not None or not (fresh and hands):
+            self._hide()                                      # an earlier one that no picture has shown, and none will
         if o is None:
             return
         if fresh and hands:
             self._add(o.source, "used")
-            self._hide()                                      # an earlier one that no picture has shown
             self.pending = Use(self.generation, o.seq, o.source, o.captured, o.result, now, purpose, hands)
             self._o = self._maybe = None
         elif fresh:

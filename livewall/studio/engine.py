@@ -51,6 +51,7 @@ class Session:
         self.said = ""                                        # one line for the operator
         self.away = False                                     # the pointer is not on the picture: it chooses nothing there
         self.hushed = False                                   # something else is written where the invitation would be
+        self._now = None                                      # the clock of the program, if it has one
         self.switch(key)
 
     # ------------------------------------------------ scenes
@@ -119,7 +120,8 @@ class Session:
             self.hub.unpin()
             self.said = "Đã bỏ ghim"
         else:
-            self.said = ("Đã ghim: tay kia có thể thêm nguồn thứ hai" if self.hub.pin() is not None else
+            now = self._now() if self._now else None
+            self.said = ("Đã ghim: tay kia có thể thêm nguồn thứ hai" if self.hub.pin(now=now) is not None else
                          "Chưa thấy tay nào để ghim")
 
     def _next(self, skip: bool) -> None:
@@ -162,6 +164,7 @@ class Session:
     def advance(self, source, elapsed: float, now: float, clock=None) -> int:
         """Everything up to this picture. Returns the number of steps. clock: read again at every step, because the steps before
         it took time too, and a hand grows old meanwhile. Without it all of them happen at `now`."""
+        self._now = clock
         script = source is not None and source.kind == SCRIPT
         if source is not None and not script:
             at = clock() if clock else now                    # the pointer is there now, not when this picture was begun
@@ -210,7 +213,8 @@ class Session:
         if hands:
             return hands
         if gone and (at := gone[0].place()):
-            self.kept = Hand(0, at, tip=at), self.time + (AWHILE if self.hub.seen.source == CAMERA else 0.0)
+            source = self.hub.seen.source if self.hub.seen else CAMERA                     # none: it is just opened anew
+            self.kept = Hand(0, at, tip=at), self.time + (AWHILE if source == CAMERA else 0.0)
         return (self.kept[0],) if self.kept and 0 <= self.time - self.kept[1] < BACK else ()
 
     def _choose(self, c: Controls) -> None:

@@ -75,9 +75,30 @@ def test_a_short_soak_counts_what_it_shows_and_presses_keys(tool, monkeypatch, t
     assert d["clock"] == "wall time" and r["window"] == "nowhere" and not r["faults"] and r["scenes seen"]
     p = r["pace"]
     assert p["pictures"] >= sum(x["pictures"] for x in r["log"]) > 20 and sum(r["keys"].values()) >= 1
-    assert p["complete"] and p["seconds"] == pytest.approx(7.2, abs=1) and p["the report's own"]["samples"] == len(r["log"])
-    assert p["all"]["samples"] == p["pictures"] - 1 == p["after the warm-up"]["samples"] + len(r["log"]) and p["quality"][0][0] == 0
+    own = p["the report's own"]["samples"]                    # the wait after every look, but no picture may come after the last one
+    assert p["complete"] and p["seconds"] == pytest.approx(7.2, abs=1) and len(r["log"]) - own in (0, 1)
+    assert p["all"]["samples"] == p["pictures"] - 1 == p["after the warm-up"]["samples"] + own and p["quality"][0][0] == 0
     assert set(r["tiers"]) <= set(range(1, len(TIERS) + 1)) and r["MB"]["trend per hour"] is not None
+
+
+@pytest.mark.parametrize("ends", [None, "key", "window"])
+def test_a_run_that_is_ended_by_somebody_is_not_a_whole_one(tool, monkeypatch, tmp_path, ends):
+    """Q, or the window that is closed, 1.2 s after the beginning of a run of 2 + 0.5 s."""
+    from livewall.studio import window_cv
+    begin = []
+
+    class Until(Nowhere):
+        def poll(self):
+            begin.append(time.perf_counter())
+            late = begin[-1] - begin[0] > 1.2
+            return ["q"] if ends == "key" and late else [], None, []
+
+        gone = property(lambda self: ends == "window" and begin[-1] - begin[0] > 1.2)
+    monkeypatch.setattr(window_cv, "Windows", Until)
+    d = run(tool, monkeypatch, tmp_path, "pace", "--renderer", "cpu", "--scene", "field", "--tiers", "4", "--seconds", "0.5")
+    row, = d["scenes"].values()
+    assert row["complete"] is (ends is None) and row["wanted s"] == 2.5
+    assert row["seconds"] == pytest.approx(1.2 if ends else 2.5, abs=.5) and (row["steady"]["samples"] > 0) is (ends is None)
 
 
 @pytest.mark.parametrize("words", [["--picture", "C:/Users/somebody/me.jpg"], ["--picture=C:/Users/somebody/me.jpg"]])

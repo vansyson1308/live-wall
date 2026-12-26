@@ -9,10 +9,11 @@
     .venv-studio/bin/python tools/studio_report.py camera --webcam 0            a real one (it is opened only if you write this)
 
 Every part writes one JSON file into --out (default: studio-report, a new name for each run) with the machine, the versions,
-the command and the clock that was used. A number that has too few samples is null, with the reason ("why"). A run that ended
-before its time says so ("complete": false), and what changed on the way is in "what changed" and "quality". pace, soak and camera open a window on this screen, never on the wall. No picture
-of a camera is kept. "Submission" is the moment at which a picture is handed to the system: when it is on a screen, and when a
-person sees it, is not known here. docs/studio/REPORT.md has the numbers of the computer on which the Studio was made.
+the command and the clock that was used. A number that has too few samples is null, with the reason ("why"). A run that somebody
+or something ended before its time says so ("complete": false); "seconds" is the time from its first picture to its last. What
+changed on the way is in "what changed" and "quality". pace, soak and camera open a window on this screen, never on the wall.
+No picture of a camera is kept. "Submission" is the moment at which a picture is handed to the system: when it is on a screen,
+and when a person sees it, is not known here. docs/studio/REPORT.md has the numbers of the computer on which the Studio was made.
 """
 from __future__ import annotations
 
@@ -44,7 +45,7 @@ from livewall.studio.scenes import ORDER  # noqa: E402
 
 METRIC = ("since round 6: a camera picture counts once, when a hand or body that was seen in it is in one of our pictures for the first "
           "time, and only if a step used it; an empty answer, one that was too old, a dark picture or one that stands still count nothing. "
-          "Up to 853c0ad the newest answer counted, used or not, and the warm-up with it: it is another number")
+          "Up to 853c0ad the newest answer counted, used or not: it is another number")
 
 WARM = 2.0                                                    # seconds
 KINDS = "Texture", "Buffer", "Framebuffer", "Renderbuffer", "VertexArray", "Program"
@@ -156,10 +157,10 @@ def pace(a) -> dict:
 
 
 def _whole(studio, wanted: float) -> dict:
-    """Everything from the first picture to the last, and whether it is as long as it was meant to be."""
-    n = studio.pace.run.numbers()
-    lack = wanted - n["seconds"]
-    return {"complete": lack < 1.0 and not studio.windows.gone, "wanted s": wanted} | n
+    """Everything from the first picture to the last, and whether it went on until its time was over: nobody closed it, and no
+    picture was left out."""
+    run = studio.pace.run
+    return {"complete": bool(run.at) and not studio.done and not run.left_out, "wanted s": wanted} | run.numbers()
 
 
 class Held:

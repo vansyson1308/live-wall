@@ -165,6 +165,33 @@ def test_only_a_dark_picture_is_made_lighter():
 
 
 # ------------------------------------------------ one picture at a time
+def test_a_picture_is_as_old_as_its_arrival_and_not_as_its_turn(cam):
+    """It lies there while the detector is busy with the one before it. The time that it waits is part of its age."""
+    arrived = []
+
+    class Written(Shot):
+        def read(self):
+            ok, picture = super().read()
+            if ok:
+                arrived.append(time.perf_counter())
+                picture[0, 0] = divmod(len(arrived), 256) + (0,)
+            return ok, picture
+    shown = []
+
+    def detect(picture, now):
+        shown.append((now, time.perf_counter()))
+        time.sleep(0.06)
+        return [hand()]
+    c = cam(detect, Written(every=0.05))
+    assert wait(lambda: c.poll(0) and c.poll(0).seq >= 8, 6)
+    for captured, began in shown[1:8]:
+        at = max(t for t in arrived if t <= captured)
+        assert captured - at < 0.05, "the clock was read when it came"
+    assert max(began - captured for captured, began in shown[1:8]) > 0.005, "one of them had to wait"
+    o = c.poll(0)
+    assert o.result - o.captured >= 0.06
+
+
 def test_a_slow_detector_gets_the_newest_picture_and_the_others_are_counted(cam):
     seen = []
 

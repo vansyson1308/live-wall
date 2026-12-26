@@ -61,6 +61,16 @@ def test_a_quarter_of_a_second_after_the_picture_and_less_after_the_answer(took,
     assert bool(h.step(10.0 + took + later, 1 / 120).hands) is used
 
 
+def test_a_body_is_as_old_as_a_hand_may_be_and_is_not_counted_as_there_after_that():
+    h = Hub()
+    h.take(Observation(1, 10.0, 10.05, CAMERA, body=Body({"nose": (.5, .5)})))
+    assert h.step(10.1, 1 / 120).body and h.observed(10.1) == 1
+    assert h.observed(10.3) == 0, "no step has run since, but it is too old now"
+    assert not h.step(10.3, 1 / 120).body and h.observed(10.3) == 0
+    h.take(sample(2, 11.0, 11.05))
+    assert h.step(11.1, 1 / 120).hands and (h.observed(11.1), h.observed(11.3)) == (1, 0)
+
+
 def test_times_in_the_wrong_order_are_not_used():
     h = Hub()
     assert not h.take(sample(1, 1.0, 0.9)), "the answer came before the picture"
@@ -208,13 +218,12 @@ def test_a_program_that_uses_no_hand_has_used_none_and_says_why_there_is_no_numb
 
 
 def test_only_the_answers_that_a_picture_shows_count_and_each_once(wall):
-    """30 answers, 100 ms apart. Every third is 300 ms old when it comes. A good one is 40 ms old in the step, the picture takes
+    """30 answers, 100 ms apart. Every third says that it could not look. A good one is 40 ms old in the step, the picture takes
     10 ms more, and two more pictures come before the next answer."""
     s, clock, turn = wall
     for i in range(1, 31):
-        old = .30 if i % 3 == 0 else .04
-        turn(.03, sample(i, clock.now + .03 - old, clock.now + .03 - min(old, .01)) if old < .1 else
-             sample(i, clock.now + .03 - .04, clock.now + .03 - .04, valid=False, reason="x"), .01)
+        k = dict(valid=False, reason="x") if i % 3 == 0 else {}
+        turn(.03, sample(i, clock.now - .01, clock.now + .02, **k), .01)
         turn(.02, work=.01)
         turn(.02, work=.01)
     n = s.session.hub.ledger.totals(CAMERA)
@@ -223,6 +232,38 @@ def test_only_the_answers_that_a_picture_shows_count_and_each_once(wall):
     r = s.pace.run.numbers()
     assert (r["camera picture to step"]["p50"], r["camera picture to submission"]["p95"]) == (40.0, 50.0)
     assert r["camera picture to submission"]["p99"] is None and "p99: 20 samples" in r["camera picture to submission"]["why"]
+
+
+def test_a_detector_that_is_quick_and_slow_in_turns_has_the_delays_of_the_quick_answers(wall):
+    """40 ms, 400 ms, 40 ms, … for one picture, one after the other, 25 of each. What took 400 ms no step uses."""
+    s, clock, turn = wall
+    ready, answers = 100.0, []
+    for i in range(1, 51):
+        took = .04 if i % 2 else .40
+        answers.append(sample(i, ready, ready + took))
+        ready += took
+    while clock.now < ready + .1:
+        turn(.02, answers.pop(0) if answers and answers[0].result <= clock.now + .02 + 1e-9 else None)
+    n = s.session.hub.ledger.totals(CAMERA)
+    assert not answers and (n["answers"], n["used"], n["presented"], n["expired"], n["waiting"]) == (50, 25, 25, 24, 1)
+    assert delays(s) == [40] * 25
+
+
+def test_an_answer_that_is_too_old_in_the_last_step_of_its_picture_has_no_delay(wall):
+    """A step used it, but the picture that is handed over does not show it: the steps of this picture took too long."""
+    s, clock, turn = wall
+    turn(.02, sample(1, clock.now, clock.now + .01))
+    step = s.session.scene.step
+
+    def slow(c):
+        clock.now += .03
+        step(c)
+    turn(.10)
+    s.session.scene.step = slow
+    turn(.05, sample(2, clock.now - .10, clock.now + .05))     # 150 ms old in the first step, 300 in the last
+    n = s.session.hub.ledger.totals(CAMERA)
+    assert not s.session.last_controls.hands and delays(s) == [20]
+    assert (n["used"], n["presented"], n["hidden"]) == (2, 1, 1)
 
 
 def test_a_picture_that_shows_no_step_makes_no_delay(wall):
@@ -281,7 +322,66 @@ def test_a_camera_that_is_opened_anew_counts_from_one_again(wall):
     s.do("mouse")
     s.session.away = False
     turn(.02)
+    x, y, w, h = s.boxes.art
+    for i in range(5):
+        s.windows.mouse = x + w / 3 + i, y + h / 2
+        turn(.02)
+    assert s.session.last_controls.hands and s.session.hub.ledger.totals(MOUSE)["used"] >= 5 and s.pace.run.seen[-1] == 0
     assert len(delays(s)) == 8, "a mouse is no camera"
+
+
+@pytest.mark.parametrize("key", ["retry", "mouse"])
+def test_a_source_that_changes_while_a_hand_is_in_an_explanation(wall, key):
+    """O or U: the hand is gone, and what it held goes back to where it rested. The program goes on."""
+    s, clock, turn = wall
+    n = 0
+    for what in ("next", "choose:0", "next"):
+        s.do(what)
+        for _ in range(30):
+            n += 1
+            turn(.02, sample(n, clock.now, clock.now + .01))
+    assert s.session.state == "explain" and s.session.last_controls.hands and s.session.rests
+    s.do(key)
+    for _ in range(100):
+        turn(.02)
+    assert s.session.state == "explain" and not s.session.last_controls.hands and not s.done
+
+
+def test_after_a_long_wait_no_hand_is_pinned_where_it_was_before(wall):
+    """The window stood still for 3 s, and P is the first key. A pointer is still where it was, a hand need not be."""
+    s, clock, turn = wall
+    turn(.02, sample(1, clock.now, clock.now + .01))
+    clock.now += 3.0
+    s.windows.keys = ["p"]
+    turn(.02)
+    assert not s.session.hub.pins and s.session.said.startswith("Chưa thấy tay")
+    turn(.02, sample(2, clock.now, clock.now + .01))
+    s.windows.keys = ["p"]
+    turn(.02)
+    assert len(s.session.hub.pins) == 1
+    s.do("pin")
+    s.do("mouse")
+    x, y, w, h = s.boxes.art
+    s.windows.mouse = x + w / 3, y + h / 2
+    turn(.02)
+    clock.now += 3.0
+    s.windows.keys = ["p"]
+    turn(.02)
+    assert len(s.session.hub.pins) == 1
+
+
+def test_an_answer_that_waits_when_the_setup_of_the_reach_begins_is_used_by_no_step(wall):
+    s, clock, turn = wall
+    turn(.02, nobody(1, clock.now, clock.now + .01))
+    s.session.clock.left = 0.0
+    turn(.004, sample(2, clock.now, clock.now + .002))         # no step was due: it waits
+    assert s.session.hub.ledger.totals(CAMERA)["waiting"] == 1
+    s.do("reach")
+    for i in range(3, 9):
+        turn(.02, sample(i, clock.now, clock.now + .01))
+        assert not s.session.last_controls.hands
+    n = s.session.hub.ledger.totals(CAMERA)
+    assert (n["superseded"], n["used"], delays(s)) == (7, 0, [])
 
 
 def test_what_a_camera_answers_while_the_reach_is_set_up_is_counted_and_moves_nothing(wall):
