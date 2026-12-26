@@ -309,6 +309,46 @@ The force and the ring of the hand are gone then. In `field` and `waves` its lig
 
 With Penumbra (real engine, sender killed): hands gone after 200 to 217 ms, wall black after 400 to 417 ms (`integrations/penumbra/studio/README.md`).
 
+## The dark wall and the way out, while a question is made
+```
+python tools/studio_report.py keys --renderer gl --times 6
+python tools/studio_report.py keys --renderer cpu --times 4
+```
+E begins the making of a question: up to 853c0ad that was one piece of work inside one picture, and a B or Q pressed meanwhile waited for the end of it.
+Now a question is made in pieces of at most 25 ms per picture, and of all keys since the last picture Q counts first, then B. Real time, the whole program
+with its windows on the virtual screen, nothing else running, lowest step, seed 1. The key is put where the window's own keys are taken from, by another
+thread at a time that was set: at the same moment as E, or up to 0.6 s after it. "B": until the first dark picture has been handed over, and that picture
+is read back: every pixel of it is black. "Q": until all windows are closed. Median / longest, in ms, before → after. Before: the same measurement on
+bfa7099, whose keys are those of 853c0ad. After: b59548a.
+
+| OpenGL, 6 times | B with E | B after E | Q after E | E → the question is there |
+|---|---|---|---|---|
+| field | 18 / 23 → 16 / 18 | 50 / 91 → 58 / 63 | 28 / 76 → 40 / 55 | 86 / 597 → 83 / 621 |
+| waves | 407 / 434 → 16 / 23 | 120 / 375 → 56 / 66 | 139 / 446 → 44 / 60 | 436 / 604 → 599 / 724 |
+| light | 21 / 32 → 16 / 23 | 42 / 52 → 29 / 42 | 24 / 47 → 15 / 38 | 80 / 608 → 70 / 591 |
+| orbits | 19 / 21 → 16 / 21 | 26 / 49 → 26 / 47 | 31 / 44 → 36 / 42 | 66 / 590 → 77 / 599 |
+| shoal | 265 / 288 → 16 / 30 | 65 / 213 → 56 / 77 | 62 / 271 → 40 / 77 | 297 / 590 → 419 / 636 |
+| symmetry | 21 / 28 → 16 / 19 | 49 / 57 → 47 / 53 | 31 / 50 → 22 / 33 | 75 / 595 → 77 / 610 |
+| garden | 125 / 138 → 17 / 18 | 68 / 178 → 42 / 64 | 80 / 129 → 38 / 71 | 178 / 636 → 178 / 614 |
+
+| Processor, 4 times, longest only | B with E | B after E | Q after E |
+|---|---|---|---|
+| field | 27 → 16 | 164 → 129 | 156 → 167 |
+| waves | 400 → 16 | 434 → 56 | 364 → 39 |
+| light | 21 → 16 | 92 → 78 | 59 → 70 |
+| orbits | 19 → 17 | 92 → 73 | 95 → 72 |
+| shoal | 330 → 18 | 335 → 88 | 362 → 88 |
+| symmetry | 23 → 18 | 92 → 93 | 86 → 89 |
+| garden | 122 → 17 | 189 → 108 | 161 → 189 |
+
+What is left is the picture that was being drawn when the key came, and the dark one. With the processor alone one picture takes 60 to 100 ms here, so two of
+them are up to about 190 ms. The price: the question of `waves` and `shoal` comes about 0.1 to 0.2 s later than before, because the pictures go on meanwhile.
+"E → the question is there" is an upper limit: in half of the times it was looked for only after the dark picture of a B that came up to 0.55 s after E, hence the
+longest values near 600 ms in every scene. B held down no longer opens the wall again: a repeat of the key within 1.1 s after the first counts as the same press.
+
+Not in it: the way from a real key through Windows to the program, and from the hand-over to the light on the wall. A projector's own picture delay comes on
+top. No program can make a wall dark that hangs in a driver: the button Blank or AV mute of the projector stays the last resort (`docs/STUDIO.md`, section 5).
+
 ## Every scene 20 times
 ```
 python tools/studio_report.py cycles --times 20
