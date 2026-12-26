@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from livewall.studio.pace import TIERS
+from livewall.studio.render_cpu import CPU
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -166,3 +167,26 @@ def test_a_webcam_that_stops_is_told_in_the_result(tool, monkeypatch, tmp_path):
     assert f["answers"]["used"] == 0 and f["camera picture to submission"]["p95"] is None and "0 samples" in f["camera picture to submission"]["why"]
     assert f["held up"]["all hands %"] is None and "--hands" in f["held up"]["why"]
     assert d["result"]["waves"]["not measured"].startswith("Không mở được camera 0")
+
+
+class Drawn(Nowhere):
+    """Windows that draw their picture and show it to nobody."""
+    def __init__(self, title, tier):
+        super().__init__(title, tier)
+        self.renderer = CPU((160, 90), 1.0, False)
+
+    def present(self, frame, image, box, sheet=None):
+        self.renderer.draw(frame)
+
+    def close(self):
+        self.closed = True
+        self.gone = True
+
+
+def test_the_keys_during_a_question(tool, monkeypatch, tmp_path):
+    from livewall.studio import window_cv
+    monkeypatch.setattr(window_cv, "Windows", Drawn)
+    d = run(tool, monkeypatch, tmp_path, "keys", "--scene", "light", "--renderer", "cpu", "--times", "1")
+    row = d["scenes"]["light"]
+    assert d["clock"] == "wall time" and [row[k]["samples"] for k in ("B with E", "B after E", "Q after E", "E to the question")] == [1, 1, 1, 2]
+    assert all(0 < row[k]["max"] < 5000 for k in ("B with E", "B after E", "Q after E"))

@@ -315,8 +315,9 @@ python tools/studio_report.py keys --renderer gl --times 6
 python tools/studio_report.py keys --renderer cpu --times 4
 ```
 E begins the making of a question: up to 853c0ad that was one piece of work inside one picture, and a B or Q pressed meanwhile waited for the end of it.
-Now a question is made in pieces of at most 25 ms per picture, and of all keys since the last picture Q counts first, then B. Real time, the whole program
-with its windows on the virtual screen, nothing else running, lowest step, seed 1. The key is put where the window's own keys are taken from, by another
+Now a question is made in pieces: a picture gives it 25 ms and the end of the piece that was begun, the picture with the key E twice that. Of all keys since the last
+picture Q counts first, then B. Real time, the whole program with the window of the laptop on the virtual screen and **no window for the wall**, nothing else running,
+lowest step, seed 1. The key is put where the window's own keys are taken from, by another
 thread at a time that was set: at the same moment as E, or up to 0.6 s after it. "B": until the first dark picture has been handed over, and that picture
 is read back: every pixel of it is black. "Q": until all windows are closed. Median / longest, in ms, before → after. Before: the same measurement on
 bfa7099, whose keys are those of 853c0ad. After: #72.
@@ -344,7 +345,9 @@ bfa7099, whose keys are those of 853c0ad. After: #72.
 What is left is the picture that was being drawn when the key came, and the dark one. With the processor alone one picture takes 60 to 100 ms here, so two of
 them are up to about 190 ms. The price: the question of `waves` and `shoal` comes about 0.1 to 0.2 s later than before, because the pictures go on meanwhile.
 "E → the question is there" is an upper limit: in half of the times it was looked for only after the dark picture of a B that came up to 0.55 s after E, hence the
-longest values near 600 ms in every scene. B held down no longer opens the wall again: a repeat of the key within 1.1 s after the first counts as the same press.
+longest values near 600 ms in every scene. B held down keeps the wall dark: repeats of the key count as the same press, also when a picture takes longer than the
+time between two of them (tried with the real OpenCV window and the repeats of the X server, a picture every 0.25 s). GLFW, the window with OpenGL, hands out no
+repeats. A wall that is dark opens with a short press; held down longer it goes dark again.
 
 Not in it: the way from a real key through Windows to the program, and from the hand-over to the light on the wall. A projector's own picture delay comes on
 top. No program can make a wall dark that hangs in a driver: the button Blank or AV mute of the projector stays the last resort (`docs/STUDIO.md`, section 5).

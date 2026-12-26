@@ -70,6 +70,8 @@ class Session:
         self._fresh_start()
 
     def reset(self) -> None:
+        if self.asking is not None:                           # a look that waited for the question
+            self._dress()
         self.scene.reset()
         self._fresh_start()
 

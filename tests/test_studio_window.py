@@ -48,6 +48,21 @@ def test_every_key_that_opencv_still_has_is_taken(monkeypatch):
     assert w.poll()[0] == ["b", "\x1b"] and w.poll()[0] == []
 
 
+def test_a_key_that_comes_while_the_wall_of_opencv_opens_is_kept(monkeypatch):
+    w = window_cv
+    monkeypatch.setattr(w, "_open", lambda name: None)
+    for name in ("moveWindow", "imshow"):
+        monkeypatch.setattr(w.cv2, name, lambda *a: None)
+    monkeypatch.setattr(w.app, "set_fullscreen", lambda *a: None)
+    monkeypatch.setattr(w.hardware, "displays", lambda: [(0, 0, 640, 360)])
+    monkeypatch.setattr(w.hardware, "closed", lambda seen, names: False)
+    waiting = [ord("b")]
+    monkeypatch.setattr(w.cv2, "waitKeyEx", lambda ms: waiting.pop() if waiting else -1)
+    one = w.Windows.__new__(w.Windows)
+    one.wall_box, one.wall, one.kept, one.seen, one.mouse, one.buttons = (0, 0, 640, 360), False, [], set(), None, []
+    assert one.open_wall() and one.poll()[0] == ["b"] and one.poll()[0] == []
+
+
 @pytest.mark.parametrize("size", [(620, 350), (960, 540), (1600, 900)])
 def test_the_whole_help_is_on_its_sheet(size, monkeypatch):
     rows = []

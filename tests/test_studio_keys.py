@@ -10,9 +10,9 @@ import numpy as np
 import pytest
 
 from livewall.__main__ import main as livewall
-from livewall.studio import app, cli
-from livewall.studio.contract import CAMERA, Hand, Observation, Option, Question
-from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
+from livewall.studio import app, cli, scenes
+from livewall.studio.contract import CAMERA, SCRIPT, Hand, Observation, Option, Question
+from livewall.studio.engine import DT, EXPLAIN, EXPLORE, PREDICT, Look, Session
 from livewall.studio.inputs import camera
 from livewall.studio.inputs.mouse import Mouse
 from livewall.studio.reach import Reach
@@ -117,6 +117,14 @@ class Program:
         self.studio.turn(self.clock.now, dt + .010)
         return self.windows.shown[-1][1]
 
+    def wait(self, seconds, *keys, dt=.02):
+        """Pictures, and in each of them these keys. The brightest spot of each."""
+        end = self.clock.now + seconds
+        out = []
+        while self.clock.now < end:
+            out.append(self.turn(*keys, dt=dt))
+        return out
+
     def until(self, state, most=200):
         for n in range(most):
             if self.session.state == state and self.session.asking is None:
@@ -141,8 +149,8 @@ def test_the_wall_is_dark_in_the_first_picture_after_b_while_a_question_is_made(
     first = len(p.windows.shown)
     p.until(PREDICT)                                          # it is finished behind the dark wall, and does not light it
     p.turn("s"), p.turn()
+    p.wait(.5)
     assert p.session.state == EXPLAIN and {v for _, v in p.windows.shown[first:]} == {0}
-    p.clock.now += 1
     assert p.turn("b") > 50 and p.session.state == EXPLAIN
 
 
@@ -201,15 +209,30 @@ def test_a_key_that_is_held_down_does_not_light_the_wall():
         for _ in range(100):
             assert p.turn("b", dt=.023) == 0
         assert "B lần nữa" in p.session.said
-        p.clock.now += .3
-        assert p.turn("b") > 0, "let go and struck once more: light"
+        assert set(p.wait(.3)) == {0} and p.turn("b") > 0, "let go and struck once more: light"
         assert p.turn("b") == 0, "and dark again at once, whenever that is"
+
+
+@pytest.mark.parametrize("picture", [.05, .19, .25, .6, 1.5])
+@pytest.mark.parametrize("first", [.25, .5, 1.0])
+def test_a_key_that_is_held_down_does_not_light_the_wall_of_a_slow_computer(picture, first):
+    """The repeats of a long picture come together at its end; the first ones may just have missed the look before."""
+    p = Program()
+    assert p.turn("b") == 0
+    struck, last = p.clock.now, p.clock.now
+    for _ in range(12):
+        p.clock.now += picture - .016
+        now = p.clock.now + .006
+        repeats = sum(last < struck + first + k / 30 <= now for k in range(1000))
+        last = now
+        assert p.turn(*"b" * min(repeats, 8)) == 0
+    assert set(p.wait(1.2)) == {0}
+    assert p.turn("b") > 0
 
 
 def test_many_b_in_one_picture_count_once():
     p = Program()
-    assert p.turn(*"bbbb") == 0
-    p.clock.now += 2
+    assert p.turn(*"bbbb") == 0 and set(p.wait(2)) == {0}
     assert p.turn(*"bb") > 0
 
 
@@ -271,8 +294,7 @@ def test_the_dark_wall_outlasts_the_camera_the_cable_and_a_new_start_of_both():
     assert p.turn("w") == p.turn() == 0 and p.windows.wall
     p.until(PREDICT)
     assert p.turn("r") == p.turn("3") == p.turn("u") == p.turn() == 0 and p.session.key == "light"
-    p.clock.now += 1
-    assert p.turn("b") > 0
+    assert set(p.wait(1.2)) == {0} and p.turn("b") > 0
 
 
 def test_a_question_that_was_begun_is_gone_after_a_reset_another_scene_or_the_end():
@@ -304,6 +326,62 @@ def test_while_it_is_made_the_scene_stands_still_and_only_some_keys_are_listened
     p.turn(" ")
     p.until(PREDICT)
     assert p.session.scene.steps == steps
+
+
+@pytest.mark.parametrize("ends", ["the question", "r", "2"])
+def test_a_look_that_is_chosen_while_a_question_is_made_waits_for_it_or_goes_with_it(ends):
+    """`calm` and the quality change what the question is made from. L while it is made, and then: it is there, a reset, another
+    scene."""
+    p = Program(Slow())
+    p.turn("e"), p.turn("l")
+    assert p.session.look.calm and not p.session.scene.calm and p.session.asking is not None
+    if ends == "the question":
+        p.until(PREDICT)
+    else:
+        p.turn(ends)
+    p.turn()
+    assert p.session.scene.calm and p.session.look.calm
+
+
+def test_the_quality_does_not_change_while_a_question_is_made():
+    """Its pictures are slow because of the question, and the scene must not change under it."""
+    p = Program(Slow())
+    asked = []
+    p.studio.governor.picture = lambda elapsed: asked.append(p.session.asking) and False
+    p.turn(), p.turn("e")
+    p.until(PREDICT)
+    assert asked and set(asked) == {None}
+
+
+def test_a_trace_stops_at_the_step_that_asks():
+    """A picture is several steps. Those after the key would move the scene that the question is made from."""
+    clock, at = Clock(), 10 * DT
+
+    class Trace:
+        kind = SCRIPT
+
+        def poll(self, now):
+            return None
+
+        def cues(self, now):
+            return ("next",) if abs(now - at) < DT / 2 else ()
+    s = Session("field", 1, Look(.17))
+    s.timer, s.patience = clock, .025
+    s.scene = Slow()
+    s.scene.clock, s.scene.made = clock, []
+    for _ in range(5):
+        s.advance(Trace(), 4 * DT, clock.now)
+    assert s.asking is not None and s.scene.steps == 10 and s.time == pytest.approx(at)
+
+
+def test_a_hand_that_goes_while_a_question_is_made_is_not_counted_in_its_pictures():
+    p = Program(Slow(), Cam())
+    p.studio.source.out = Observation(1, p.clock.now, p.clock.now, CAMERA, (Hand(1, (.4, .4)),))
+    p.turn(), p.turn("e")
+    assert p.session.asking is not None and p.studio.pace.run.seen[-1] == 1
+    p.studio.source.out = Observation(2, p.clock.now, p.clock.now, CAMERA, ())
+    p.turn()
+    assert p.session.asking is not None and p.studio.pace.run.seen[-1] == 0
 
 
 # ------------------------------------------------ the real questions
@@ -363,15 +441,18 @@ def test_a_question_in_pieces_is_the_question_at_once_and_touches_nothing_before
 @pytest.mark.parametrize("key", ("shoal", "waves", "garden"))
 def test_no_piece_is_much_of_the_whole(key):
     """The longest time that nobody looks at the keys for is a picture, the patience and one piece. How many ms a piece takes is
-    measured by `studio_report.py keys`, not here: a busy computer makes all of them longer."""
-    s, _ = played(key, 3, 2)
-    took, t = [], time.perf_counter()
-    for _ in s.scene.asking():
-        took.append(time.perf_counter() - t)
-        t = time.perf_counter()
-    took.append(time.perf_counter() - t)
-    share = np.array(took) / sum(took)
-    assert np.median(share) < (.5 if key == "garden" else .02) and share.max() < (.7 if key == "garden" else .3), share.round(3)
+    measured by `studio_report.py keys`, not here: a busy computer makes all of them longer, and now and then one alone. So the
+    same question is made twice, and of every piece the shorter time counts."""
+    runs = []
+    for _ in range(2):
+        s, _ = played(key, 3, 2)
+        took, t = [], time.perf_counter()
+        for _ in s.scene.asking():
+            took.append(time.perf_counter() - t)
+            t = time.perf_counter()
+        runs.append([*took, time.perf_counter() - t])
+    share = np.min(runs, axis=0) / np.sum(np.min(runs, axis=0))
+    assert share.max() < (.3 if key == "garden" else .08), "0.15 for the 9 of `garden`, at most 0.015 for the hundreds of the others"
 
 
 def test_a_reset_of_the_school_is_the_same_school_and_does_not_wait_for_it():
@@ -441,3 +522,25 @@ def test_the_wall_is_closed_before_anything_is_cleaned_up(monkeypatch):
         livewall(["studio", "--input", "mouse", "--scene", "field", "--seconds", "5"])
     assert end.value.code == 0
     assert log == ["wall closed", "cameras"]
+
+
+def test_a_camera_that_is_wanted_again_is_opened_behind_the_window_and_every_scene_was_drawn_once_before(monkeypatch):
+    """What takes long is done before the wall is covered, or not by the thread that looks at the keys."""
+    log, windows = [], Windows(Clock())
+
+    class Some(Cam):
+        def __init__(self, index, what, mirror):
+            super().__init__()
+
+        def start(self, later):
+            log.append("later" if later else "at once")
+            return self
+    pressed = iter(["o", "", "", "", "q"])
+    windows.poll = lambda: ([k] if (k := next(pressed)) else [], None, [])
+    monkeypatch.setattr(camera, "Camera", Some)
+    monkeypatch.setattr(scenes, "warm", lambda seed: log.append("warm"))
+    monkeypatch.setattr(cli, "_open", lambda a, box: log.append("window") or windows)
+    monkeypatch.setattr(app.Studio, "close", lambda self: None)
+    with pytest.raises(SystemExit) as end:
+        livewall(["studio", "--input", "hands", "--webcam", "0", "--scene", "field", "--skip-setup"])
+    assert end.value.code == 0 and log == ["at once", "warm", "window", "later"]

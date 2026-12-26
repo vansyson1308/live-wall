@@ -63,7 +63,7 @@ $py = ".\.venv-studio\Scripts\python.exe"
 ```
 4. Đọc câu hỏi trong cửa sổ lệnh. Đúng là máy chiếu thì gõ `c` rồi Enter.
 
-Tường chỉ có hình và câu ngắn. Nút bấm, trạng thái camera và cảnh báo ở trên laptop. **B** tắt sáng tường ở hình kế tiếp, kể cả khi máy đang chuẩn bị câu hỏi, và giữ tắt cho tới khi bấm lại, kể cả khi đổi cảnh, mất camera hay cắm lại máy chiếu. Giữ **B** lâu cũng chỉ tính là một lần bấm. **Trước khi có lớp, tìm nút Blank hoặc AV mute trên điều khiển của máy chiếu và bấm thử:** đó là đường lui khi chương trình bị treo.
+Tường chỉ có hình và câu ngắn. Nút bấm, trạng thái camera và cảnh báo ở trên laptop. **B** tắt sáng tường ở hình kế tiếp, kể cả khi máy đang chuẩn bị câu hỏi, và giữ tắt cho tới khi bấm lại, kể cả khi đổi cảnh, mất camera hay cắm lại máy chiếu. Giữ **B** lâu thì tường vẫn tối; muốn mở lại thì bấm ngắn một lần. Thoát hẳn rồi mở lại Studio thì tường sáng bình thường. **Trước khi có lớp, tìm nút Blank hoặc AV mute trên điều khiển của máy chiếu và bấm thử:** đó là đường lui khi chương trình bị treo.
 
 ### Hai cách đặt camera: đừng nhầm
 ```
@@ -123,7 +123,7 @@ Cảnh 6 cần thấy ít nhất vai và tay: đứng cách webcam chừng 1,5 �
 | S | bỏ qua phần đoán |
 | Space | tạm dừng, chạy tiếp |
 | R | làm lại cảnh này |
-| **B** | **tắt sáng tường ngay, bấm lại để mở** (bấm lại sau ít nhất 1 giây) |
+| **B** | **tắt sáng tường ngay, bấm lại để mở** (bấm lại sau hơn 1 giây) |
 | P, C | ghim tay; chụm tay (chỉ khi dùng chuột) |
 | M, K | đổi gương trái phải của camera; chỉnh lại tầm tay |
 | O, U | thử lại camera; chuyển sang chuột |
@@ -186,7 +186,7 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 |---|---|---|
 | Chuột, bài học, câu trả lời | đã chạy trên Linux | `python -m livewall studio --self-test --headless`, `tests/test_studio_*.py` |
 | Hai màn hình, tắt sáng, rút cáp | đã chạy trên Linux với hai màn hình **ảo** | rút màn hình thứ hai: cửa sổ tường đóng, không nhảy sang laptop, bấm W để mở lại |
-| **B** và **Q** trong lúc máy chuẩn bị câu hỏi | đã đo trên máy ảo, phím do chương trình tự gõ | hình tối được gửi đi chậm nhất 77 ms sau phím với OpenGL, 129 ms khi vẽ bằng CPU ([studio/REPORT.md](studio/REPORT.md)). Từ phím thật và tới ánh sáng thật trên tường: **CHƯA ĐO** |
+| **B** và **Q** trong lúc máy chuẩn bị câu hỏi | đã đo trên máy ảo, phím do chương trình tự gõ | hình tối được gửi đi chậm nhất 77 ms sau phím **B** với OpenGL, 129 ms khi vẽ bằng CPU; sau **Q** mọi cửa sổ đóng chậm nhất 77 và 189 ms. Đo lúc chỉ có cửa sổ laptop, chưa có cửa sổ tường ([studio/REPORT.md](studio/REPORT.md)). Từ phím thật và tới ánh sáng thật trên tường: **CHƯA ĐO** |
 | Nhận dạng bàn tay và dáng người | model thật, trên **ảnh tĩnh** có giấy phép | tay mở, tay chụm, tay nhỏ như ở cách 2 đến 3 m; 13 trên 13 khớp của một ảnh cả người; khớp ngoài hình được báo là thiếu. Số và nguồn ảnh: [studio/REPORT.md](studio/REPORT.md). `tools/check_landmarks.py` thử với ảnh của anh. **Chưa phải** tay đang cử động trước camera |
 | Camera tới hình | model thật, camera **giả** 30 hình/giây, máy ảo không có card đồ họa | xem "Tốc độ" bên dưới |
 | Chạy lâu, mở và đóng mỗi cảnh 20 lần, mất nguồn | 30 phút liền, cửa sổ thật trên màn hình **ảo**, tay viết sẵn, không camera | [studio/REPORT.md](studio/REPORT.md): không lỗi, bộ nhớ không tăng mãi |

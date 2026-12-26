@@ -6,8 +6,9 @@ The clock is time.perf_counter, for the camera too: time.monotonic moves in step
 
 One thread draws and decides. The camera has its own two (inputs/camera.py) and is only looked at from here, so the keys, the
 black wall and the way out work whatever a camera or a detector does. Of everything that was pressed since the last picture the
-way out comes first (the wall is closed before anything is cleaned up), then the dark wall: the dark picture is handed over
-before anything else is begun, also what was pressed before it. A question is made in small pieces (engine.Session.patience).
+way out comes first (the wall is closed before anything is cleaned up), then the dark wall: the dark picture, with its panel,
+is handed over before any command is begun, also one that was pressed before it. A question is made in small pieces
+(engine.Session.patience).
 """
 from __future__ import annotations
 
@@ -27,7 +28,8 @@ STUCK = "Camera cũ chưa nhả ra. Rút dây camera ra rồi cắm lại"
 QUIET, OPENING, HELD = 2.0, 8.0, 3.0                          # seconds: a camera without an answer, one that opens, one that has to let go
 PATIENCE = 0.025                                              # seconds of a picture that may go into the making of a question
 BOUNCE, HOLD = 0.20, 1.1                                      # seconds: a key that is held down strikes again within BOUNCE, the
-                                                              # first time within HOLD. That does not open a dark wall
+                                                              # first time within HOLD. That does not open a dark wall. A key is
+                                                              # as old as it may be: struck just after the last look at the keys
 WAITING = 16                                                  # commands that may wait for the next picture, behind a dark wall
 
 
@@ -185,7 +187,8 @@ class Studio:
             self.do("quit")
             return
         if "black" in said:
-            held = now - self._dark < HOLD or now - self._black < BOUNCE
+            since = now if self._polled is None else self._polled
+            held = since - self._dark < HOLD or since - self._black < BOUNCE
             self._black = now
             if not self.session.black:
                 self.do("black")

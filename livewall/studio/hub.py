@@ -121,8 +121,11 @@ class Hub:
         return fresh(self.seen, now)
 
     def observed(self, now: float) -> int:
-        """Hands that count now and were seen in the newest answer (or one body): none that is held, pinned or too old."""
-        return (sum(h.seen for h in self.hands.values()) or int(self.body is not None)) if self.fresh(now) else 0
+        """Hands that count now and were seen in the newest answer (or one body): none that is held, pinned or too old, and
+        none of the last step that the newest answer has no longer: while a question is made there is no step."""
+        if not self.fresh(now):
+            return 0
+        return min(sum(h.seen for h in self.hands.values()), len(self.seen.hands)) or int(None not in (self.body, self.seen.body))
 
     def _counted(self, seen) -> dict[int, Hand]:
         """The hands that there is room for, by their ids here. Who counted in the last step goes on counting."""
