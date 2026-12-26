@@ -36,6 +36,7 @@ INVITE_AGAIN = 12.0                                           # seconds without 
 BACK = 0.6                                                    # seconds: see _where_it_rested
 AWHILE = 0.5                                                  # seconds: a hand that is lost for less was there all the time
 ASKING = "Đang chuẩn bị câu hỏi, đợi một chút"
+WHY = "Lớp đã chọn. Hỏi vì sao trước, rồi bấm E để xem giải thích"
 
 
 @dataclass(frozen=True)
@@ -124,7 +125,7 @@ class Session:
         elif name in ("next", "skip"):
             self._next(name == "skip")
         elif name == "choose" and self.state == PREDICT and int(arg) < len(self.question.options):
-            self.answer = Answer(int(arg))
+            self.answer, self.said = Answer(int(arg)), WHY
             self.rest = -math.inf                             # a hand that lies on a choice does not change it back
         elif name == "pin":
             self._pin()
@@ -270,7 +271,7 @@ class Session:
             self.rest = self.rest + DT * seen if over is not None and over == self.over else 0.0
             self.over = over
             if hit and (hit[1].id in c.pressed or self.rest >= lesson.DWELL):
-                self.answer = Answer(over)
+                self.answer, self.said = Answer(over), WHY
         elif q.place is not None and hands:
             h = hands[0]
             old = self.at_place
@@ -279,7 +280,7 @@ class Session:
             else:
                 self.rest += DT * h.seen
             if h.id in c.pressed or self.rest >= 1.4 * lesson.DWELL:
-                self.answer = Answer(place=h.point)
+                self.answer, self.said = Answer(place=h.point), WHY
                 self.rest = 0.0
 
     def _meant(self, hands, on: dict, pressed) -> tuple[int, Hand] | None:
@@ -299,6 +300,10 @@ class Session:
                     None)
 
     # ------------------------------------------------ the picture
+    def saying(self) -> str:
+        """The sentence at the top. When the class has chosen it is asked why, before anything is explained."""
+        return lesson.REASON if self.state == PREDICT and self.answer is not None else self.text
+
     def frame(self) -> Frame:
         f = Frame(dark=self.black)
         if self.black:
@@ -310,8 +315,9 @@ class Session:
                 lesson.invitation(f, self.scene.invite, self.inviting())
         elif self.state == PREDICT:
             self.scene.draw_question(f)
-            lesson.sentence(f, self.text, min(t / 0.4, 1))
+            lesson.sentence(f, self.saying(), min(t / 0.4, 1))
             q = self.question
+            lesson.staged(f, q.staged, min(t / 0.4, 1))
             if q.options:
                 lesson.choices(f, q, self.answer, self.over, self.rest / lesson.DWELL)
             elif self.answer is not None and self.answer.place:
@@ -322,6 +328,7 @@ class Session:
         else:
             self.scene.draw_page(f, self.page, t)
             lesson.sentence(f, self.text, min(t / 0.4, 1))
+            lesson.staged(f, self.question.staged)
             if self.page == 0:
                 lesson.guessed(f, self.question, self.answer, self.guessing())
         f.exposure = self.exposure()

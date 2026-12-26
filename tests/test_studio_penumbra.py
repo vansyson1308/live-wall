@@ -72,7 +72,8 @@ def wrong(p):
 HANDS = Script([Move(1.0, 9.0, ((0.42, 0.72), (0.60, 0.50), (0.60, 0.50)), ((3.0, 5.0),)), Move(2.0, 9.0, ((1.55, 0.70), (1.20, 0.50)))], [], 99.0)
 STORY = [("nobody", 0.95, ""), ("one hand", 1.75, ""), ("two hands", 2.8, ""), ("one is stronger", 4.9, ""), ("the question", 5.8, "next"),
          ("chosen", 6.8, "choose:1"), ("equal", 8.6, "next"), ("one is twice as strong", 11.0, "next"), ("in flight", 13.5, "next"),
-         ("a free probe", 15.0, "next"), ("paused", 15.2, "pause"), ("black", 15.4, "black")]
+         ("a free probe", 15.0, "next"), ("back", 15.4, "next"), ("the question beside the middle", 17.4, "next"),
+         ("why", 17.8, "choose:0"), ("to the nearer one", 20.6, "next"), ("paused", 20.8, "pause"), ("black", 21.0, "black")]
 
 
 def story(ear):
@@ -164,7 +165,7 @@ def test_what_is_absent_is_zero_and_a_flag_says_so(told):
     one = told["one hand"]
     assert (one["hands"], one["a_on"], one["b_on"], one["invite"]) == (1, 1, 0, 0) and one["b_x"] == 0
     lessons = [k for k in penumbra.FIELDS if re.match("p_|q_|probe|grain|way|one|two|sum|say|opts|o[123]_|guess", k)]
-    assert not any(one[k] for k in lessons)
+    assert not any(one[k] for k in lessons) and not any(told["back"][k] for k in (*lessons, "mid_on", "mid_x", "staged_row"))
     assert told["the question"]["moving"] == 1 and told["the question"]["a_on"] == 1, "the lights go over to the two sources"
     for name in ("chosen", "equal"):
         assert not any(told[name][k] for k in (*slot, "moving")), "then they stand, and no source of a hand is left"
@@ -191,13 +192,27 @@ def test_the_lesson_is_the_one_of_the_studio(told):
     assert fly["still"] == 1 and fly["way_on"] == 1 and abs(fly["way_y1"] - fly["way_y0"]) > 0.05
 
 
+def test_the_question_beside_the_middle_and_what_was_built_for_it(told):
+    ask, go = told["the question beside the middle"], told["to the nearer one"]
+    middle = [(ask[f"p_{k}"] + ask[f"q_{k}"]) / 2 for k in "xy"]
+    assert ask["mid_on"] == 1 and [ask["mid_x"], ask["mid_y"]] == pytest.approx(middle, abs=0.001)
+    assert math.dist((ask["probe_x"], ask["probe_y"]), middle) > 0.08 and told["the question"]["mid_on"] == 0
+    near = min("pq", key=lambda s: math.dist((ask["probe_x"], ask["probe_y"]), (ask[f"{s}_x"], ask[f"{s}_y"])))
+    a, b = (math.dist((go["grain_x"], go["grain_y"]), (go[f"{s}_x"], go[f"{s}_y"])) for s in (near, "q" if near == "p" else "p"))
+    assert a < b and a < math.dist((ask["probe_x"], ask["probe_y"]), (ask[f"{near}_x"], ask[f"{near}_y"])) - 0.03, "it has gone there"
+    assert go["mid_on"] == 1 and go["p_s"] == go["q_s"] == 1
+    rows = penumbra.rows()
+    assert ask["staged_row"] == 0 or rows[ask["staged_row"]].startswith("Ví dụ dựng lại: "), "nothing was changed, or it is said"
+    assert rows[told["why"]["say"]].startswith("Vì sao?") and rows[ask["say"]].startswith("Hai nguồn mạnh bằng nhau")
+
+
 def test_the_way_of_the_grain_is_straight_so_two_ends_are_enough():
     """Between two equal sources, or on the line through both: symmetry keeps it on a line, wherever the hands were."""
     scene = field.Field(1, 0.1)
     for at in (((0.5, 0.5), (1.3, 0.5)), ((0.6, 0.3), (1.2, 0.7)), ((0.9, 0.25), (0.9, 0.75)), ((0.7, 0.7), (1.0, 0.4))):
         scene.last = list(at)
-        scene.ask()
-        for page in (1, 2):
+        aside = bool(scene.ask().snapshot["aside"])
+        for page in (0 if aside else 1, 2):
             scene.explain(page)
             way = scene.lesson["path"]
             a, b = (np.array(p) for p in penumbra._ends(way))
@@ -276,9 +291,9 @@ def test_every_sentence_of_the_scene_is_on_the_sheet_and_the_sheet_is_up_to_date
     done = subprocess.run([sys.executable, "tools/make_penumbra_words.py", "--check"], cwd=ROOT, capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
     rows = penumbra.rows()
-    assert rows[1:6] == ("Chưa nhận được Studio", "Chuyển động mẫu", "tổng = 0", "×2", "Giơ tay để gọi ánh sáng")
+    assert rows[1:7] == ("Chưa nhận được Studio", "Chuyển động mẫu", "tổng = 0", "×2", "Giơ tay để gọi ánh sáng", "giữa")
     assert not text.missing("".join(rows)) and len(rows) < 100
-    assert penumbra.find("Hai nguồn mạnh bằng nhau. Ở giữa, một hạt đang đứng yên sẽ bắt đầu đi về đâu?")[1] == 2
+    assert penumbra.find("Hai nguồn mạnh bằng nhau. Ở chính giữa, một hạt đang đứng yên sẽ bắt đầu đi về đâu?")[1] == 2
     assert penumbra.find("Một câu không có ở đây") == penumbra.find("") == (0, 0), "no words, never wrong ones"
 
 
@@ -293,10 +308,10 @@ def test_the_sizes_in_the_shaders_are_those_of_the_studio():
         code = (KIT / "project" / name).read_text(encoding="utf-8")
         return {k: eval(v, {"vec3f": lambda *a: a}) for k, v in re.findall(r"^const (\w+) = (.+?);", code, re.M)}
     w = consts("wall.wgsl")
-    same = {k: getattr(lesson, k) for k in ("CAP", "SAFE", "PLATE_H", "PLATE_Y", "GUESS_CAP", "IVORY", "TURQUOISE", "MIST", "DARK")}
+    same = {k: getattr(lesson, k) for k in ("CAP", "SAFE", "PLATE_H", "PLATE_Y", "GUESS_CAP", "GUESS_Y", "STAGED_CAP", "STAGED_Y", "IVORY", "TURQUOISE", "MIST", "DARK")}
     same |= {"CORAL": field.CORAL, "CORE": field.CORE, "CAP_PX": sheet.CAP, "ROW_PX": sheet.ROW, "FOOT_PX": sheet.FOOT}
     assert {k: w[k] for k in same} == same and w["ASPECT"] == pytest.approx(ASPECT)
-    for name, phrase in (("SAMPLE", "Chuyển động mẫu"), ("ZERO", "tổng = 0"), ("TWICE", "×2"), ("INVITE", field.Field.invite)):
+    for name, phrase in (("SAMPLE", "Chuyển động mẫu"), ("ZERO", "tổng = 0"), ("TWICE", "×2"), ("INVITE", field.Field.invite), ("MIDDLE", "giữa")):
         assert penumbra.find(phrase) == (w[name], 1)
     assert w["SAMPLE_W"] == pytest.approx(text.width("Chuyển động mẫu", 1), abs=0.01)
     assert consts("preview.wgsl") == {"ROW_PX": sheet.ROW, "ROW": penumbra.find("Chưa nhận được Studio")[0]}

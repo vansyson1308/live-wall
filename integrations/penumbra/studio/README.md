@@ -9,7 +9,10 @@ LiveWall needs Penumbra. The Studio draws all its scenes by itself (`--renderer 
   picture, no name, nothing of a person. The project has no camera node.
 - **The lights are live.** Penumbra moves its own 12288 lights by the same law (`stars.wgsl`), from the places in the
   packets. No packet holds a light, and nothing is played back.
-- **The lesson is the same.** The question, the answer and the arrows come from the frozen state of the Studio.
+- **The lesson is the same.** The question, the answer and the arrows come from the frozen state of the Studio. So does the
+  mark in the middle when the grain lies beside it, and the line at the foot that says what was changed for the question.
+- **Version 2 of the format** (round 6) has four fields more. A copy of the project that was made before does not understand it
+  and stays black: take a new copy (step 2 below).
 
 This is not the project of the recorded throw (`../project`). It has its own format, version and port, and the two do not
 understand each other's packets.
@@ -87,7 +90,7 @@ session and the real sender of the Studio:
 | | what was checked |
 |---|---|
 | Program | the version, every node loads without a problem, every node and parameter that the project uses exists in this version, no display is opened |
-| Pictures (640 x 360) | nobody sends yet, no hand, one hand, two hands, two hands of unequal strength, a pause, the question, a choice, all four pages, black by key. Words, arrows and sources are compared with what the Studio draws at the same moment |
+| Pictures (640 x 360) | nobody sends yet, no hand, one hand, two hands, two hands of unequal strength, a pause, the question, a choice, all four pages, the question beside the middle with its reason and its answer, black by key. Words, arrows and sources are compared with what the Studio draws at the same moment |
 | Lights | they move in Penumbra while the packets only say where the hands are |
 | Packets | late, doubled, out of order, an older and a newer session, the count and the time that begin again at 0, a flag that is `true`, a number that is text, a field that is missing, a wrong checksum, another version: only whole and new ones count |
 | A killed sender | `kill -9` of the process that sends, with the receiver at 60 pictures per second: the hands are let go 200 to 217 ms and the wall is black 400 to 417 ms after the last packet, also in the middle of a pause |

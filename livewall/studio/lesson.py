@@ -15,8 +15,10 @@ CAP = 0.034
 SAFE = 0.055                                                  # nothing is written closer to an edge
 DARK = (0.012, 0.018, 0.045)
 DWELL = 0.9                                                   # seconds a hand rests on a choice
-PLATE_H, PLATE_Y = 0.094, 0.845
-GUESS_CAP = 0.028
+PLATE_H, PLATE_Y = 0.090, 0.820
+GUESS_CAP, GUESS_Y = 0.028, 0.845
+STAGED_CAP, STAGED_Y = 0.026, 0.955                       # the marks over its letters stay clear of the plates
+REASON = "Vì sao? Nói lý do với bạn bên cạnh, rồi cùng xem."                               # between the choice and the explanation
 FADE = 12                                                     # steps of the dark band's soft edge: the processor draws them flat
 
 
@@ -126,10 +128,20 @@ def guessed(f: Frame, q: Question, answer: Answer | None, alpha: float) -> None:
         return
     o = q.options[answer.choice]
     words, cap, w = guess(o.text), GUESS_CAP, guess_width(o.text)
-    x, y = (ASPECT - w) / 2, 0.880
+    x, y = (ASPECT - w) / 2, GUESS_Y
     f.plate((x, y, w, 0.068), DARK, 0.75 * alpha, corner=0.02)
     f.shape(o.shape, (x + 0.036, y + 0.034), 0.0125, TURQUOISE, alpha)
     f.text(words, (x + 0.070, y + 0.034 + cap / 2), cap, IVORY, alpha, "start")
+
+
+def rebuilt(what: str) -> str:
+    return f"Ví dụ dựng lại: {what}" if what else ""
+
+
+def staged(f: Frame, what: str, alpha: float = 1.0) -> None:
+    """Under the choices: what the class sees is an example that the program has built, or changed so that it can be asked about."""
+    if what:
+        f.text(rebuilt(what), (ASPECT / 2, STAGED_Y), STAGED_CAP, MIST, alpha)
 
 
 def pulse(seconds: float) -> float:

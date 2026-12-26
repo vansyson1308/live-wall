@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from livewall.studio import paint, selftest, text
+from livewall.studio import paint, panel, selftest, text
 from livewall.studio.contract import ASPECT, Controls, Hand
 from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
 from livewall.studio.inputs.script import Move, Script
@@ -124,19 +124,21 @@ def test_a_page_can_be_left_on_while_the_class_talks(key):
 
 @pytest.mark.parametrize("key", ORDER)
 def test_one_thing_is_changed_and_the_class_can_go_through_it_again(key):
+    """In a page of the explanation; or, when the light scene asks what is left after one lamp went out, in the question itself."""
     s = stage(key, HANDS["two"])
     for again in range(2):
         s.do("next")
         assert s.state == PREDICT and s.question.right is not None and s.question.options
         assert len({o.shape for o in s.question.options}) == len(s.question.options), "told by colour alone"
+        one = key == "light" and "Tắt đèn" in s.question.text
         s.do("choose:0")
         s.do("next")
-        said = []
+        said, pages = [], s.scene.pages
         while s.state == EXPLAIN:
             said.append(s.text)
             s.do("next")
-        assert len(said) == s.scene.pages >= 3 and len(set(said)) == len(said)
-        assert any("một điều" in w for w in said), "no page says what the one change is"
+        assert len(said) == pages >= (2 if one else 3) and len(set(said)) == len(said)
+        assert one or any("một điều" in w for w in said), "no page says what the one change is"
         run(s, 0.5)
 
 
@@ -212,12 +214,14 @@ def test_every_scene_has_a_card_for_the_teacher(key):
     card = (ROOT / "docs" / "studio" / f"{key}.md").read_text(encoding="utf-8")
     scene = make(key, seed=1, amount=0.17, calm=False)
     assert card.startswith(f"# Thẻ giáo viên · Cảnh {ORDER.index(key) + 1}: {scene.title}\n")
-    for part in ("**Môn:**", "**Tuổi gợi ý:**", "chưa đối", "**Một mục tiêu:**", "## 3 phút", "## 10 phút", "**Quan sát mong đợi",
+    first = "## Bài 5 phút" if key == "light" else "## 3 phút"
+    for part in ("**Môn:**", "**Tuổi gợi ý:**", "chưa đối", "**Một mục tiêu:**", first, "## 10 phút", "**Quan sát mong đợi",
                  "**Hiểu lầm hay gặp:**", "**Câu hỏi phân biệt hiểu với đoán:**", "## Điều khiển", "## Mô hình đơn giản hóa ở đâu"):
         assert part in card, part
     assert "Space" not in card and "**E**" in card, "the next step is E"
     guide = (ROOT / "docs" / "STUDIO.md").read_text(encoding="utf-8").splitlines()
-    row = next(r for r in guide if r.startswith(f"| {ORDER.index(key) + 1} | {scene.title} | [docs/studio/{key}.md](studio/{key}.md) |"))
+    tag = panel.STAGE.get(key, panel.TRIAL)                   # which lesson it is, or that it is on trial
+    row = next(r for r in guide if r.startswith(f"| {ORDER.index(key) + 1} | {scene.title} ({tag}) | [docs/studio/{key}.md](studio/{key}.md) |"))
     own = row.split("|")[5].replace(",", ":").replace(".", ":")
     for a in scene.actions:
         assert f"**{a.key.upper()}**" in card, a.label

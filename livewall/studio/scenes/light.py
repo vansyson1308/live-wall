@@ -13,7 +13,7 @@ Colour never tells alone: the red lamp has rays around its edge, the green one b
 part of the light, like the cut metal in front of a stage lamp.
 
 What is art: the grain of the wall, the beams in the air, the shine around a disc (only where no disc is) and the dust, that
-is white and shows the light it floats in. The paint of page 3 is a second small model: every coat gives back only a part of
+is white and shows the light it floats in. The paint of the third question is a second small model: every coat gives back only a part of
 the light that falls on it, so the parts are multiplied.
 """
 from __future__ import annotations
@@ -52,12 +52,15 @@ BETWEEN = {("đỏ", "vàng"): "cam", ("đỏ", "hồng tím"): "hồng đậm",
            ("xanh lá", "xanh lơ"): "xanh ngọc", ("xanh dương", "xanh lơ"): "xanh da trời", ("xanh dương", "hồng tím"): "tím"}
 PALE = {"hồng đậm": "hồng", "xanh nõn chuối": "xanh nõn nhạt"}
 PAIRS = ((RED, GREEN), (RED, BLUE), (GREEN, BLUE))
+ASKED = ((RED, BLUE), (GREEN, BLUE), (RED, GREEN))            # the class begins with red and green, so that comes last
+PLANS = {"first": ("sum", "apart", "again"), "off": ("left", "other"), "next": ("sum", "white", "paint", "make")}
 WRONG = {(RED, GREEN): ("nâu", "trắng"), (RED, BLUE): ("trắng", "nâu"), (GREEN, BLUE): ("vàng", "trắng")}
 PAINT = np.array([(0.80, 0.10, 0.07), (0.16, 0.52, 0.12), (0.09, 0.15, 0.62)])             # what a coat gives back
 
 GROUP, SIDE = np.array([0.60, 0.535]), 0.215                  # the middle of three discs in a lesson, and how far apart
 AROUND = SIDE / math.sqrt(3) * np.array([(-math.sqrt(3) / 2, -0.5), (math.sqrt(3) / 2, -0.5), (0.0, 1.0)])
-START = np.array([(0.30, 0.36), (0.93, 0.36), (0.61, 0.82)])  # page 4: the lamps wait around the target
+START = np.array([(0.30, 0.36), (0.93, 0.36), (0.61, 0.82)])  # the last page of three lamps: they wait around the target
+APART = np.array([(-0.26, -0.10), (0.26, 0.10)])              # from the ring: nothing of either disc falls into it, nor of its marks
 LEFT, CARD = np.array([0.50, 0.50]), (1.03, 0.25, 0.50, 0.50)
 
 
@@ -344,14 +347,14 @@ def percent(share: float) -> str:
 
 
 class Light(Scene):
-    key, title, invite = "light", "Xưởng pha ánh sáng", "Đưa tay dời một vệt sáng"
-    pages = 5
+    key, title, invite = "light", "Xưởng pha ánh sáng", "Đưa đèn đỏ chồng lên đèn xanh lá"
     actions = (Action("a", "Đèn đỏ: 100, 50, 20, tắt"), Action("d", "Đèn xanh lá: 100, 50, 20, tắt"),
                Action("f", "Đèn xanh dương: 100, 50, 20, tắt"), Action("n", "Hiện hoặc ẩn tên màu"))
 
     def reset(self) -> None:
         rng = np.random.default_rng([self.seed, 3])
-        self.stage, self.lesson = Stage(), None
+        self.stage, self.lesson = Stage(HOME, (1.0, 1.0, 0.0)), None                       # blue comes with the first question
+        self.trial, self.last = 0, None                       # questions so far, and the pair of the last one
         self.turn = 0.0                                       # of the edge marks
         self.names = False
         self.quiet = 60.0
@@ -394,16 +397,36 @@ class Light(Scene):
             self.names = not self.names
             return "Đang hiện tên màu" if self.names else "Đã ẩn tên màu"
         if key in KEYS:
-            if self.lesson and self.lesson["page"] != 4:
+            if self.lesson and not self._own():
                 return "Đổi độ sáng được lúc Khám phá, hoặc ở trang cuối"
             return (self.lesson["stage"] if self.lesson else self.stage).dim(KEYS.index(key))
         return None
 
     # ------------------------------------------------ the lesson
+    @property
+    def pages(self) -> int:
+        return len(self.lesson["plan"] if self.lesson else PLANS["first"])
+
+    def _page(self) -> str | None:
+        w = self.lesson
+        return None if w is None or w["page"] is None else w["plan"][w["page"]]
+
+    def _own(self) -> bool:
+        """The pages on which the class moves the lamps."""
+        return self._page() in ("again", "make")
+
     def ask(self) -> Question:
-        """About two lamps that the class has not laid over each other yet, red and green first. They are asked about apart,
-        at full light and with the third one dark, at the places where the class left them if there is room for the words."""
-        i, j = next((p for p in PAIRS if self.met.get(p, 0) < 0.4), PAIRS[0])
+        """In turn: what two lamps make that the class has not laid over each other yet, and what is left when one of them is
+        switched off. Red and blue first, then without the red one, then green and blue."""
+        rng = np.random.default_rng([self.seed, 3, self.trial])
+        q = self._ask_off(rng) if self.trial % 2 else self._ask_pair(rng)
+        self.trial += 1
+        return q
+
+    def _ask_pair(self, rng) -> Question:
+        """The two are asked about apart, at full light and with the third one dark, at the places where the class left them if
+        there is room for the words."""
+        i, j = next((p for p in ASKED if self.met.get(p, 0) < 0.4), ASKED[self.trial // 2 % 3])
         k = 3 - i - j
         spots, moved = _apart(self.stage.at[i], self.stage.at[j])
         s = Stage(HOME, [float(n != k) for n in range(3)])
@@ -412,38 +435,79 @@ class Light(Scene):
         group = np.zeros((3, 2))
         group[[first, second, k]] = GROUP + AROUND
         s.at[k] = group[k]
-        meet = Stage(group, s.level).lamps()                  # as page 0 will show it
-        total = lights(GROUP, meet)
+        total = lights(GROUP, Stage(group, s.level).lamps())  # as the first page will show it
         name = colour_name(total)
-        words = sorted((name, *WRONG[i, j]))
         self.lesson = {"stage": s, "page": None, "pair": (i, j), "third": k, "order": (first, second), "group": group,
-                       "card": 0.0}
-        where = tuple(np.mean(spots, 0).tolist())
-        self.met[i, j] = 1.0
-        dim = not self.stage.level[i] == self.stage.level[j] == 1
-        did = ["dời hai đèn cho vừa hình"] * moved + ["cho hai đèn sáng hết mức"] * dim
-        return Question(f"Ánh sáng {NAMES[i]} chồng lên ánh sáng {NAMES[j]} sẽ thành màu gì?",
-                        tuple(Option(w[0].upper() + w[1:], where, shape)
-                              for w, shape in zip(words, ("triangle", "circle", "square"))), words.index(name), None,
-                        f"Ánh sáng cộng vào nhau: chỗ chồng nhận cả phần {NAMES[i]} lẫn phần {NAMES[j]}.",
-                        {"pair": (i, j), "places": [tuple(p) for p in s.at[[i, j]].tolist()], "sum": total.tolist(),
-                         "name": name, "real": not did}, "Để hỏi, máy đã " + " và ".join(did) if did else "")
+                       "card": 0.0, "off": None, "plan": PLANS["next" if self.trial else "first"]}
+        self.met[i, j], self.last = 1.0, (i, j)
+        return self._question(f"Ánh sáng {NAMES[i]} chồng lên ánh sáng {NAMES[j]} sẽ thành màu gì?", (name, *WRONG[i, j]), rng,
+                              tuple(np.mean(spots, 0).tolist()),
+                              f"Ánh sáng cộng vào nhau: chỗ chồng nhận cả phần {NAMES[i]} lẫn phần {NAMES[j]}.", total,
+                              ["dời hai đèn"] * moved + self._switched(i, j, k))
+
+    def _ask_off(self, rng) -> Question:
+        """The two of the last question lie over each other, as at the end of its explanation. One of them goes out."""
+        i, j = self.last
+        k, off = 3 - i - j, self.last[self.trial // 2 % 2]
+        first, second = (i, j) if self.stage.at[i][0] <= self.stage.at[j][0] else (j, i)
+        group = np.zeros((3, 2))
+        group[[first, second, k]] = GROUP + AROUND
+        s = Stage(group, [float(n != k) for n in range(3)])
+        both = colour_name(lights(GROUP, s.lamps()))
+        left = lights(GROUP, Stage(group, [float(n not in (k, off)) for n in range(3)]).lamps())
+        name = colour_name(left)
+        there = min(lights(GROUP, self.stage.lamps())[[i, j]]) > 0.9
+        self.lesson = {"stage": s, "page": None, "pair": (i, j), "third": k, "order": (first, second), "group": group,
+                       "card": 0.0, "off": off, "plan": PLANS["off"]}
+        return self._question(f"Hai đèn {NAMES[i]} và {NAMES[j]} chồng nhau thành màu {both}. Tắt đèn {NAMES[off]} thì trong vòng tròn "
+                              "còn màu gì?", (name, f"vẫn {both}", "tối hẳn"), rng, tuple(GROUP.tolist()),
+                              f"Tắt đèn {NAMES[off]} chỉ bớt phần {NAMES[off]}, phần {name} vẫn tới tường.", left,
+                              ["chồng hai đèn"] * (not there) + self._switched(i, j, k))
+
+    def _switched(self, i: int, j: int, k: int) -> list[str]:
+        """What the question changed at the lamps of the class: both full, the third one dark. Short: it is one line of the wall."""
+        now = self.stage.want
+        on, dim = [n for n in (i, j) if now[n] == 0], any(0 < now[n] < 1 for n in (i, j))
+        lit = "cả hai sáng hết mức" if dim else "bật hai đèn" if len(on) == 2 else f"bật đèn {NAMES[on[0]]}" if on else ""
+        return [lit] * bool(lit) + [f"tắt đèn {NAMES[k]}"] * bool(now[k] > 0)
+
+    def _question(self, words: str, colours, rng, where, because: str, light, did: list[str]) -> Question:
+        """colours: the right one first. In which place it stands comes from the seed and the number of the question: in three
+        questions it has stood in all three."""
+        w, order = self.lesson, (1 + rng.permutation(2)).tolist()
+        order.insert(np.random.default_rng([self.seed, 4, self.trial // 3]).permutation(3)[self.trial % 3], 0)
+        options = tuple(Option(colours[n][0].upper() + colours[n][1:], where, shape)
+                        for n, shape in zip(order, ("triangle", "circle", "square")))
+        done = ", ".join(did)
+        return Question(words, options, order.index(0), None, because,
+                        {"pair": w["pair"], "off": w["off"], "places": [tuple(p) for p in w["stage"].at[list(w["pair"])].tolist()],
+                         "sum": light.tolist(), "name": colours[0], "real": not did},
+                        f"Để hỏi, máy đã đổi: {done}" if did else "", done)
 
     def explain(self, page: int) -> str:
         """Every page says which lamps burn and where they go. The stage of the page before goes on, so nothing jumps."""
         w = self.lesson
-        s, (i, j), k = w["stage"], w["pair"], w["third"]
-        w["page"], s.goal, s.pull = page, w["group"], 5.0
-        burns = {0: (i, j), 1: (i, j, k), 2: (j, k), 3: (i, j), 4: (i, j, k)}[page]
+        s, (i, j), k, what = w["stage"], w["pair"], w["third"], w["plan"][page]
+        w["page"], s.goal, s.pull, s.homing = page, w["group"].copy(), 5.0, False
+        rest = i + j - w["off"] if w["off"] is not None else None
+        burns = {"white": (i, j, k), "make": (i, j, k), "left": (rest,), "other": (w["off"],)}.get(what, (i, j))
         s.want = np.array([float(n in burns) for n in range(3)])
         total = colour_name(lights(GROUP, Stage(w["group"], s.want).lamps()))
-        if page == 0:
+        if what == "sum":
             return f"Thành màu {total}. Hai ánh sáng cộng vào nhau, nên chỗ chồng sáng hơn từng đèn."
-        if page == 1:
+        if what == "apart":
+            s.goal[list(w["order"])] = GROUP + APART
+            return f"Chỉ đổi một điều: dời hai đèn ra xa. Không còn chỗ chồng, nên không còn màu {total}."
+        if what == "again":
+            s.goal[list(w["order"])], s.pull, s.homing = GROUP + APART, 4.0, True
+            return f"Đến lượt lớp: đưa cả hai đèn vào vòng tròn để làm lại màu {total}."
+        if what == "left":
+            return f"Còn màu {total}. Tắt đèn {NAMES[w['off']]} chỉ bớt phần {NAMES[w['off']]}, phần {total} vẫn tới tường."
+        if what == "other":
+            return f"Làm ngược lại: bật đèn {NAMES[w['off']]}, tắt đèn {NAMES[rest]}. Trong vòng tròn còn màu {total}."
+        if what == "white":
             return f"Chỉ thêm một điều: bật đèn {NAMES[k]}. Chỗ cả ba chồng nhau thành màu {total}."
-        if page == 2:
-            return f"Giờ chỉ tắt đèn {NAMES[i]}. Màu trắng mất phần {NAMES[i]}, còn lại {total}."
-        if page == 3:
+        if what == "paint":
             s.goal = w["group"] - GROUP + LEFT + (0, AROUND[2][1] / 2)
             return "Màu vẽ thì khác: mỗi lớp màu giữ lại bớt ánh sáng, nên chỗ chồng sẫm đi."
         s.goal, s.pull, s.homing = START.copy(), 4.0, True
@@ -452,8 +516,8 @@ class Light(Scene):
     def explain_step(self, c: Controls) -> None:
         w = self.lesson
         s = w["stage"]
-        s.step(replace(c, hands=tuple(h for h in c.hands if h.id)) if w["page"] == 4 else NOTHING)
-        w["card"] = min(max(w["card"] + (DT if w["page"] == 3 else -DT) / 0.5, 0.0), 1.0)
+        s.step(replace(c, hands=tuple(h for h in c.hands if h.id)) if self._own() else NOTHING)
+        w["card"] = min(max(w["card"] + (DT if self._page() == "paint" else -DT) / 0.5, 0.0), 1.0)
         self._float(s)
 
     def resume(self) -> None:
@@ -517,21 +581,23 @@ class Light(Scene):
 
     def draw_question(self, f: Frame) -> None:
         self._draw_names(f, self.lesson["stage"])
+        if self.lesson["off"] is not None:
+            f.ring(GROUP, 0.055, 0.0040, NIGHT, over=True)
 
     def draw_page(self, f: Frame, page: int, seconds: float) -> None:
         w = self.lesson
         s, here = w["stage"], lights(GROUP, w["stage"].lamps())
-        if page == 3:
+        if self._page() == "paint":
             show = min(max(seconds - 0.8, 0) / 0.4, 1)
             f.text("ánh sáng: cộng thêm", (LEFT[0], 0.845), 0.032, IVORY, show)
             f.text("màu vẽ: giữ bớt lại", (CARD[0] + CARD[2] / 2, 0.845), 0.032, IVORY, show)
             return
-        self._draw_names(f, s, room=(0.0, 0.19, 1.12, 1.0))
+        self._draw_names(f, s, room=(0.0, 0.19, 1.12, 0.90))        # over the guess of the class and the line of what was built
         self._draw_sum(f, here, (*w["pair"], w["third"]))
-        white = min(here) > SAME * max(here) > 0.1
-        if page == 4:
+        burns = here[s.want > 0]
+        if self._own():
             f.ring(GROUP, 0.055, 0.0040, NIGHT if max(here) > 0.3 else IVORY, over=True)
-            if white:
+            if min(burns, default=0) > SAME * max(here) > 0.1:                             # done: all of them are in the ring
                 f.ring(GROUP, 0.070, 0.0040, NIGHT, over=True)
         else:
             f.ring(GROUP, 0.020, 0.0030, NIGHT if max(here) > 0.3 else MIST, over=True)
@@ -559,8 +625,8 @@ class Light(Scene):
 
     @staticmethod
     def rehearsal() -> Script:
-        red = ((0.42, 0.46), (0.50, 0.70), (0.68, 0.64), (0.66, 0.50), *[(0.66, 0.50)] * 5)
-        green = ((1.36, 0.44), (1.30, 0.66), (1.12, 0.48), *[(1.12, 0.48)] * 4)
+        red = ((0.42, 0.46), (0.50, 0.70), (0.68, 0.64), (0.76, 0.50), *[(0.76, 0.50)] * 5)
+        green = ((1.36, 0.44), (1.30, 0.66), (1.02, 0.48), *[(1.02, 0.48)] * 4)
         return Script([Move(1.2, 8.6, red), Move(4.0, 8.6, green)],
                       [(8.5, "next"), (10.6, "choose:0"), (11.6, "next"), (15.2, "next")], 19.0)
 

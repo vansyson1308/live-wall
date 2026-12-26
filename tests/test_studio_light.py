@@ -49,6 +49,23 @@ def pixel(img, at):
 VENN = li.GROUP + li.AROUND
 
 
+def burning(seed=1) -> li.Light:
+    """All three lamps are on, as when the class has pressed F. The scene itself begins with red and green."""
+    s = li.Light(seed)
+    s.stage = li.Stage(li.HOME, (1, 1, 1))
+    return s
+
+
+def asked(n, seed=1) -> li.Light:
+    """The scene in its question number n, 0 is the first. Nobody has touched anything."""
+    s = li.Light(seed)
+    for _ in range(n):
+        s.ask()
+        s.resume()
+    s.ask()
+    return s
+
+
 # ------------------------------------------------ the model, seen on the display
 def test_the_picture_of_all_lamps_is_the_sum_of_their_pictures(monkeypatch):
     """In linear light, decoded from the display values, everywhere: also in the soft edges and the marks. Adding display
@@ -167,7 +184,7 @@ def hold(s, hands, seconds, first=None):
 
 
 def test_a_hand_takes_the_nearest_lamp_and_a_pinch_puts_it_down():
-    s = li.Light(1)
+    s = burning()
     hold(s, [at(1, (0.5, 0.5))], 0.6, {"began": frozenset({1})})
     assert math.dist(s.stage.at[li.RED], (0.5, 0.5)) < 0.01 and s.stage.grips[1].lamp == li.RED
     assert np.allclose(s.stage.at[1:], li.HOME[1:])
@@ -180,7 +197,7 @@ def test_a_hand_takes_the_nearest_lamp_and_a_pinch_puts_it_down():
 
 
 def test_everything_goes_without_a_pinch():
-    s = li.Light(1)
+    s = burning()
     hold(s, [at(1, (0.36, 0.36))], 3.0, {"began": frozenset({1})})
     assert s.stage.down == [False] * 3                        # it only rested where it came in
     hold(s, [at(1, (0.6, 0.5))], 2.2)
@@ -195,7 +212,7 @@ def test_everything_goes_without_a_pinch():
 
 def test_a_hand_that_trembles_can_rest():
     """Through the hub like a camera: 30 answers a second, each 3 mm beside the truth on a picture of 1 m."""
-    s, hub, rng = li.Light(1), Hub(), np.random.default_rng(0)
+    s, hub, rng = burning(), Hub(), np.random.default_rng(0)
     for n in range(360):
         if n % 4 == 0:
             x, y = np.array((0.9, 0.95) if n < 60 else (0.6, 0.5)) + rng.normal(0, 0.003, 2)
@@ -205,7 +222,7 @@ def test_a_hand_that_trembles_can_rest():
 
 
 def test_drag_and_drop_works_too():
-    s = li.Light(1)
+    s = burning()
     s.stage.down = [True] * 3
     s.quiet = 0.0
     hold(s, [at(1, (0.40, 0.40))], 0.1, {"began": frozenset({1})})
@@ -217,7 +234,7 @@ def test_drag_and_drop_works_too():
 
 
 def test_a_lost_hand_puts_nothing_down_and_pulls_no_more():
-    s = li.Light(1)
+    s = burning()
     hold(s, [at(1, (0.5, 0.5))], 0.05, {"began": frozenset({1})})
     s.step(Controls((at(1, (1.2, 0.5)),)))                    # it pulls hard, and is gone
     s.step(Controls(lost=frozenset({1})))
@@ -231,7 +248,7 @@ def test_a_lost_hand_puts_nothing_down_and_pulls_no_more():
 
 
 def test_a_pinned_hand_keeps_the_lamp_and_the_hand_goes_on():
-    s = li.Light(1)
+    s = burning()
     pin = at(1_000_001, (0.6, 0.5), pinned=True)
     hold(s, [at(1, (0.6, 0.5))], 0.5, {"began": frozenset({1})})
     s.step(Controls((at(1, (0.6, 0.5)), pin), began=frozenset({pin.id})))
@@ -242,7 +259,7 @@ def test_a_pinned_hand_keeps_the_lamp_and_the_hand_goes_on():
 
 def test_two_hands_at_one_place_a_dark_lamp_and_a_stall():
     s = Session("light", 1)
-    script = Script([Move(0.1, 20.0, ((0.9, 0.5),)), Move(0.1, 20.0, ((0.9, 0.5),))], [(0.5, "act:a"), (0.6, "act:a"),
+    script = Script([Move(0.1, 20.0, ((0.9, 0.5),)), Move(0.1, 20.0, ((0.9, 0.5),))], [(0.0, "act:f"), (0.5, "act:a"), (0.6, "act:a"),
                                                                                        (0.7, "act:a")], 30.0)
     for elapsed in (0.2, 5.0, 0.1, 5.0, *[1 / 60] * 90):
         s.advance(script, elapsed, 0.0)
@@ -256,6 +273,7 @@ def test_two_hands_at_one_place_a_dark_lamp_and_a_stall():
 # ------------------------------------------------ time
 def explore(script, seconds, fps=60, look=Look()):
     s = Session("light", 1, look)
+    s.do("act:f")
     while s.time < seconds - 1e-9:
         s.advance(script, 1 / fps, 0.0)
     return s
@@ -282,42 +300,101 @@ def test_the_first_pictures_after_a_hand_came_in():
 # ------------------------------------------------ the lesson
 def test_the_question_is_about_the_lamps_of_the_class():
     s = li.Light(1)
-    s.stage.at[:2] = (0.40, 0.50), (1.10, 0.52)
+    s.stage = li.Stage([(0.40, 0.50), (0.9, 0.9), (1.10, 0.52)], (1, 0, 1))
     q = s.ask()
-    assert q.text == "Ánh sáng đỏ chồng lên ánh sáng xanh lá sẽ thành màu gì?"
-    assert q.snapshot["real"] and np.allclose(q.snapshot["places"], [(0.40, 0.50), (1.10, 0.52)])
-    assert q.options[q.right].text.lower() == q.snapshot["name"] == "vàng" and q.snapshot["sum"] == pytest.approx([1, 1, 0])
+    assert q.text == "Ánh sáng đỏ chồng lên ánh sáng xanh dương sẽ thành màu gì?"
+    assert q.snapshot["real"] and q.staged == q.note == ""
+    assert np.allclose(q.snapshot["places"], [(0.40, 0.50), (1.10, 0.52)])
+    assert q.options[q.right].text.lower() == q.snapshot["name"] == "hồng tím" and q.snapshot["sum"] == pytest.approx([1, 0, 1])
     f = Frame()
     s.draw(f)
-    assert np.allclose(f.art[0].values["lamps"][:2, :2], q.snapshot["places"], atol=1e-6)  # the picture shows these places
-    assert f.art[0].values["lamps"][2, 2] == 0
+    assert np.allclose(f.art[0].values["lamps"][[0, 2], :2], q.snapshot["places"], atol=1e-6)  # the picture shows these places
+    assert f.art[0].values["lamps"][1, 2] == 0
 
 
 @pytest.mark.parametrize("a, b", [((0.05, 0.05), (1.75, 0.99)), ((0.9, 0.5), (0.9, 0.5)), ((1.7, 0.5), (1.65, 0.5)),
                                   ((0.9, 0.1), (0.9, 0.9))])
 def test_a_fitting_pair_is_built_from_what_was_there(a, b):
     s = li.Light(1)
-    s.stage.at[:2] = a, b
+    s.stage.at[[0, 2]] = a, b
     q = s.ask()
     (x, y), (u, v) = q.snapshot["places"]
-    assert not q.snapshot["real"] and math.dist((x, y), (u, v)) > 2 * li.FAR
+    assert not q.snapshot["real"] and q.staged and math.dist((x, y), (u, v)) > 2 * li.FAR
     for px, py in q.snapshot["places"]:
         assert li.FAR <= px <= ASPECT - li.FAR and 0.17 < py - li.FAR and py + li.FAR < 0.845
     if a[0] != b[0]:
         assert (a[0] < b[0]) == (x < u)
 
 
-def test_the_class_is_asked_about_a_pair_it_has_not_seen():
+def test_the_class_plays_with_red_and_green_first_and_is_asked_about_another_pair():
     s = li.Light(1)
+    assert s.stage.want.tolist() == [1, 1, 0] and "đỏ" in s.invite and "xanh lá" in s.invite
+    assert s.ask().snapshot["pair"] == (li.RED, li.BLUE)
+
+
+def test_the_class_is_asked_about_a_pair_it_has_not_seen():
+    """Every second question; the ones between are about the lamps of the one before, with one of them switched off."""
+    s = burning()
     s.stage.at[:] = (0.6, 0.5), (0.75, 0.5), (1.5, 0.7)
     for _ in range(80):
         s.step(NOTHING)
     names = []
-    for _ in range(4):
+    for _ in range(8):
         q = s.ask()
-        names.append((q.snapshot["pair"], q.options[q.right].text))
+        names.append((q.snapshot["pair"], q.snapshot["off"], q.options[q.right].text))
         s.resume()
-    assert names == [((0, 2), "Hồng tím"), ((1, 2), "Xanh lơ"), ((0, 1), "Vàng"), ((0, 1), "Vàng")]
+    assert names == [((0, 2), None, "Hồng tím"), ((0, 2), 0, "Xanh dương"), ((1, 2), None, "Xanh lơ"), ((1, 2), 2, "Xanh lá"),
+                     ((0, 1), None, "Vàng"), ((0, 1), 0, "Xanh lá"), ((0, 2), None, "Hồng tím"), ((0, 2), 2, "Đỏ")]
+
+
+# What the wall must show, from a table that a teacher can check and that no code has made.
+SUMS = {("đỏ", "xanh dương"): "hồng tím", ("xanh lá", "xanh dương"): "xanh lơ", ("đỏ", "xanh lá"): "vàng"}
+
+
+@pytest.mark.parametrize("seed", range(1, 13))
+def test_the_right_answer_is_that_of_a_table_written_by_hand(seed):
+    rng, s, slots = np.random.default_rng(seed), li.Light(seed), []
+    for n in range(8):
+        s.stage.at[:] = rng.uniform((0.1, 0.1), (1.7, 0.9), (3, 2))                        # whatever the class did
+        s.stage.want[:] = s.stage.level[:] = rng.choice(li.LEVELS, 3)
+        q = s.ask()
+        right = q.options[q.right].text.lower()
+        two = [t for t in SUMS if all(f" {name} " in f" {q.text.split(' sẽ ')[0].split(' thành ')[0]} " for name in t)]
+        both, off = SUMS[two[0]], q.text.partition("Tắt đèn ")[2].partition(" thì ")[0]
+        assert len(two) == 1
+        if n % 2:
+            assert both in q.text and off in two[0]
+            assert right == next(name for name in two[0] if name != off)
+            wrong = {f"vẫn {both}", "tối hẳn"}
+        else:
+            assert right == both
+            wrong = {"nâu", "trắng", "vàng"} - {both}         # none of them is another name of the right colour
+        assert {o.text.lower() for o in q.options} - {right} <= wrong and len({o.text for o in q.options}) == 3
+        assert [o.shape for o in q.options] == ["triangle", "circle", "square"]
+        slots.append(q.right)
+        s.resume()
+    assert len(set(slots)) == 3, "the right one stands in every place"
+
+
+def test_the_two_lamps_of_a_question_are_equal_and_the_third_is_dark():
+    for n in range(6):
+        for levels in itertools.product((1.0, 0.5, 0.2, 0.0), repeat=3):
+            s = asked(n - 1) if n else li.Light(1)
+            if n:
+                s.resume()
+            s.stage.want[:] = s.stage.level[:] = levels
+            q = s.ask()
+            w = s.lesson["stage"]
+            pair = list(q.snapshot["pair"])
+            assert w.want[pair].tolist() == w.level[pair].tolist() == [1, 1] and w.want[3 - sum(pair)] == 0
+            assert bool(q.staged) == (not q.snapshot["real"])
+            third, two = 3 - sum(pair), [levels[k] for k in pair]                          # the label says what was switched
+            assert (f"tắt đèn {li.NAMES[third]}" in q.staged) == (levels[third] > 0) and q.staged.count("tắt") <= 1, q.staged
+            assert ("cả hai sáng hết mức" in q.staged) == any(0 < x < 1 for x in two), q.staged
+            if set(two) <= {0, 1}:
+                dark = [li.NAMES[k] for k in pair if levels[k] == 0]
+                want = [None, f"bật đèn {dark[0] if dark else ''}", "bật hai đèn"][len(dark)]
+                assert want in q.staged if want else "bật" not in q.staged, q.staged
 
 
 def look_at(s, page, seconds=2.5):
@@ -327,47 +404,83 @@ def look_at(s, page, seconds=2.5):
     return words, li.lights(li.GROUP, s.lesson["stage"].lamps())
 
 
-@pytest.mark.parametrize("pair, names", [((0, 1), ("vàng", "xanh lơ")), ((0, 2), ("hồng tím", "xanh lơ")),
-                                         ((1, 2), ("xanh lơ", "hồng tím"))])
-def test_every_page_changes_one_lamp_and_says_what_comes_out(pair, names):
+RGB = {"đỏ": (1, 0, 0), "xanh lá": (0, 1, 0), "xanh dương": (0, 0, 1), "vàng": (1, 1, 0), "hồng tím": (1, 0, 1), "xanh lơ": (0, 1, 1),
+       "trắng": (1, 1, 1)}
+
+
+@pytest.mark.parametrize("n, names", [(0, ("hồng tím", "tối", "tối")), (1, ("xanh dương", "đỏ")), (2, ("xanh lơ", "trắng")),
+                                      (3, ("xanh lá", "xanh dương")), (4, ("vàng", "trắng"))])
+def test_every_page_changes_one_thing_and_says_what_comes_out(n, names):
     """The words are checked against the display, not against the model."""
-    s = li.Light(1)
-    s.met = {p: 1.0 for p in li.PAIRS if li.PAIRS.index(p) < li.PAIRS.index(pair)}
-    q = s.ask()
-    assert q.snapshot["pair"] == pair
-    rgb = {"vàng": (1, 1, 0), "hồng tím": (1, 0, 1), "xanh lơ": (0, 1, 1), "trắng": (1, 1, 1)}
-    before = None
-    for page, name in ((0, names[0]), (1, "trắng"), (2, names[1])):
+    s = asked(n)
+    before = s.lesson["stage"].level.copy(), s.lesson["stage"].at.copy()
+    for page, name in enumerate(names):
         words, here = look_at(s, page)
-        assert words.rstrip(".").split(". ")[0 if page == 0 else -1].endswith(name), words
-        assert here == pytest.approx(rgb[name], abs=1e-6)
+        assert here == pytest.approx(RGB.get(name, (0, 0, 0)), abs=1e-6), page
+        if name != "tối":
+            assert f"màu {name}" in words, words
         stage = s.lesson["stage"]
-        if before is not None:
-            level, places = before
-            assert np.count_nonzero(stage.level != level) == 1 and np.abs(stage.at - places).max() < 1e-3
+        level, places = before
+        lamps, moved = np.flatnonzero(stage.level != level).tolist(), np.abs(stage.at - places).max() > 1e-3
+        if page:                                              # a lamp on or off, one for another, or their places; never two of these
+            assert (moved, len(lamps)) == ((True, 0) if n == 0 and page == 1 else (False, 0) if n == 0 else (False, 2 if n % 2 else 1))
+        else:
+            assert len(lamps) == n % 2, "to lay two lamps over each other changes no light"
         before = stage.level.copy(), stage.at.copy()
         got = pixel(picture(stage.level, stage.at), li.GROUP)
-        assert ((got > 150) == np.array(rgb[name], bool)).all()
-    if pair == (0, 1):
-        assert q.snapshot["sum"] == pytest.approx([1, 1, 0])
+        assert ((got > 150) == np.array(RGB.get(name, (0, 0, 0)), bool)).all()
 
 
-def test_the_lamps_can_be_dimmed_where_the_class_makes_white_and_nowhere_else():
-    s = Session("light", 1, Look(0.17))
-    s.do("next")
-    s.do("skip")
-    for page in range(5):
-        want = s.scene.lesson["stage"].want.copy()
-        s.do("act:a")
-        now = s.scene.lesson["stage"].want
-        assert (now[0] == 0.5 and "50" in s.said) if page == 4 else np.array_equal(now, want), page
+def test_the_first_lesson_shows_both_lamps_beside_their_sum():
+    """On the page of the answer each of the two still has a part of its disc for itself, and the sum is brighter than both."""
+    s = asked(0)
+    look_at(s, 0)
+    lamps = s.lesson["stage"].lamps()
+    for k in (li.RED, li.BLUE):
+        out = lamps[k, :2] + (lamps[k, :2] - li.GROUP) * 0.6
+        alone = li.lights(out, lamps)
+        assert alone[k] > 0.5 and alone.sum() == pytest.approx(alone[k], abs=1e-6)
+    f = Frame()
+    s.draw_page(f, 0, 2.0)
+    assert {"đỏ", "xanh dương", "hồng tím"} <= {o.text for o in f.over if isinstance(o, Text)}
+
+
+def test_the_class_makes_the_colour_again_with_its_own_hands():
+    s = asked(0)
+    look_at(s, 1)
+    assert "lớp" in s.explain(2)
+    for _ in range(120):
+        s.explain_step(NOTHING)
+    assert max(li.lights(li.GROUP, s.lesson["stage"].lamps())) < 0.05, "nothing is given away"
+    for id, k in ((1, li.RED), (2, li.BLUE)):
+        start = tuple(s.lesson["stage"].at[k])
+        s.explain_step(Controls((at(id, start),), began=frozenset({id})))
+        for _ in range(100):
+            s.explain_step(Controls((at(id, tuple(li.GROUP)),)))
+        s.explain_step(Controls((at(id, tuple(li.GROUP), True),), pressed=frozenset({id})))
+        s.explain_step(Controls(lost=frozenset({id})))
+    assert li.lights(li.GROUP, s.lesson["stage"].lamps()) == pytest.approx([1, 0, 1])
+
+
+def test_the_lamps_can_be_dimmed_where_the_class_moves_them_and_nowhere_else():
+    for n, own in ((0, 2), (1, None), (2, 3)):
+        s = Session("light", 1, Look(0.17))
+        s.scene = asked(n)
+        s.scene.resume()
+        s.scene.trial = n
         s.do("next")
+        s.do("skip")
+        for page in range(s.scene.pages):
+            want = s.scene.lesson["stage"].want.copy()
+            s.do("act:a")
+            now = s.scene.lesson["stage"].want
+            assert (now[0] != want[0]) if page == own else np.array_equal(now, want), (n, page)
+            s.do("next")
 
 
 def test_paint_gets_darker_where_light_gets_brighter():
-    s = li.Light(1)
-    s.ask()
-    for page in range(4):
+    s = asked(2)                                              # green and blue
+    for page in range(3):
         look_at(s, page, 1.5)
     f = Frame()
     s.draw(f)
@@ -377,15 +490,14 @@ def test_paint_gets_darker_where_light_gets_brighter():
     one, both, two = (card[128 - 12:128 + 12, x - 8:x + 8].mean((0, 1)) for x in (56, 128, 200))
     assert luminance(both) < 0.5 * min(luminance(one), luminance(two))
     lamps = s.lesson["stage"].lamps()
-    left, right = lamps[0, :2], lamps[1, :2]
+    left, right = lamps[1, :2], lamps[2, :2]
     solo, shared = li.lights(left - (0.10, 0), lamps), li.lights((left + right) / 2, lamps)
     assert luminance(shared) > luminance(solo)
 
 
 def test_the_class_makes_white_and_the_scene_goes_on_from_there():
-    s = li.Light(1)
-    s.ask()
-    s.explain(4)
+    s = asked(2)
+    s.explain(LAST)
     for _ in range(240):
         s.explain_step(NOTHING)
     stage = s.lesson["stage"]
@@ -407,6 +519,9 @@ def test_the_class_makes_white_and_the_scene_goes_on_from_there():
     assert np.abs(s.stage.at - places).max() < 1e-3 and s.lesson is None                   # no jump
 
 
+LAST = 3                                                       # the page of the longest plan on which the class makes white
+
+
 class Told:
     """A source that has just these hands."""
     def __init__(self, kind):
@@ -422,7 +537,8 @@ def test_on_the_last_page_no_lamp_moves_for_a_hand_that_is_gone(kind, out):
     """Red is put down in the ring, the hand goes out of the picture and has another lamp on its way: that one goes back to
     where the hand took it, and nothing comes into the ring by itself."""
     s, src, now = Session("light", 1, Look(0.17)), Told(kind), 0.0
-    for what in ("next", "skip", "next", "next", "next", "next"):
+    s.scene.trial = 2
+    for what in ("next", "skip", "next", "next", "next"):
         s.do(what)
     stage, start = s.scene.lesson["stage"], li.START
 
@@ -447,9 +563,8 @@ def test_on_the_last_page_no_lamp_moves_for_a_hand_that_is_gone(kind, out):
 
 
 def test_on_the_last_page_a_held_lamp_stays_where_the_hand_rested_with_it():
-    s, start = li.Light(1), li.START
-    s.ask()
-    s.explain(4)
+    s, start = asked(2), li.START
+    s.explain(LAST)
     for _ in range(240):
         s.explain_step(NOTHING)
     s.explain_step(Controls((at(1, tuple(start[0])),), began=frozenset({1})))
@@ -465,9 +580,8 @@ def test_on_the_last_page_a_held_lamp_stays_where_the_hand_rested_with_it():
 
 def _lamps(walk) -> np.ndarray:
     """The last page, where red is carried by a hand: (seconds, id or 0 for nobody, where to). The lamps after 2 s more."""
-    s, here = li.Light(1), li.START[0]
-    s.ask()
-    s.explain(4)
+    s, here = asked(2), li.START[0]
+    s.explain(LAST)
     for _ in range(240):
         s.explain_step(NOTHING)
     last = 0
@@ -497,28 +611,27 @@ def test_a_lamp_keeps_its_place_while_a_camera_loses_the_hand_and_finds_it_under
 
 
 def test_lamps_that_nobody_holds_wait_at_their_places_on_the_last_page():
-    s = li.Light(1)
-    s.ask()
-    for page in range(4):
+    s = asked(2)
+    for page in range(LAST):
         s.explain(page)
         for _ in range(200):
             s.explain_step(NOTHING)
-    s.explain(4)
-    for _ in range(300):                                      # a hand is there from the beginning; green goes with it
+    s.explain(LAST)
+    for _ in range(300):                                      # a hand is there from the beginning; the lamp next to it goes along
         s.explain_step(Controls((at(1, (1.6, 0.9)),)))
     stage = s.lesson["stage"]
-    assert math.dist(stage.at[1], (1.6, 0.9)) < 0.01 and np.abs(stage.at - li.START)[[0, 2]].max() < 0.02
+    k = int(np.argmin(np.hypot(*(stage.at - (1.6, 0.9)).T)))
+    assert math.dist(stage.at[k], (1.6, 0.9)) < 0.01 and np.abs(np.delete(stage.at - li.START, k, 0)).max() < 0.02
     assert max(li.lights(li.GROUP, stage.lamps())) < 0.1
 
 
 def test_a_lamp_taken_on_its_way_to_its_place_goes_there_and_not_back_into_the_ring():
-    s = li.Light(1)
-    s.ask()
-    for page in range(4):
+    s = asked(2)
+    for page in range(LAST):
         s.explain(page)
         for _ in range(200):
             s.explain_step(NOTHING)
-    s.explain(4)
+    s.explain(LAST)
     for i in range(60):                                       # a hand that is on its way out when the page begins
         s.explain_step(Controls((at(1, (0.62 + 0.012 * i, 0.52)),)))
     s.explain_step(Controls(lost=frozenset({1})))
@@ -528,25 +641,30 @@ def test_a_lamp_taken_on_its_way_to_its_place_goes_there_and_not_back_into_the_r
 
 
 def test_the_note_says_what_was_done_to_the_lamps():
+    """To the teacher in a sentence, and to the class in a few words at the edge of the wall."""
+    q = li.Light(1).ask()                                     # nobody has touched anything: red is there, blue is not
+    assert q.staged == "dời hai đèn, bật đèn xanh dương, tắt đèn xanh lá" and q.note == f"Để hỏi, máy đã đổi: {q.staged}"
+    spots, _ = li._apart(*li.HOME[[0, 2]])
     s = li.Light(1)
-    assert "dời" in s.ask().note and "sáng hết" not in s.ask().note       # nobody has touched anything
-    spots, _ = li._apart(s.stage.at[0], s.stage.at[1])
-    s = li.Light(1)
-    s.stage.at[[0, 1]] = spots
+    s.stage = li.Stage([spots[0], (0.9, 0.9), spots[1]], (1, 0, 1))
     assert s.ask().note == ""
     s = li.Light(1)
-    s.stage.at[[0, 1]], s.stage.level[0] = spots, 0.5
-    assert s.ask().note == "Để hỏi, máy đã cho hai đèn sáng hết mức"
+    s.stage = li.Stage([spots[0], (0.9, 0.9), spots[1]], (0.5, 0, 1))
+    assert s.ask().note == "Để hỏi, máy đã đổi: cả hai sáng hết mức"
+    s = li.Light(1)
+    s.stage = li.Stage([(0.9, 0.5)] * 3, (1, 0, 1))
+    assert s.ask().staged == "dời hai đèn"
 
 
 def test_the_column_shows_the_light_in_the_ring():
-    """The big patch under the line is the display colour of the sum, and the three percentages are its parts."""
+    """The big patch under the line is the display colour of the sum, and the percentages are its parts."""
     s = li.Light(1)
     s.ask()
     s.explain(0)
-    for _ in range(45):                                       # on the way: the discs overlap a little
+    for _ in range(60):                                       # on the way: the discs overlap a little
         s.explain_step(NOTHING)
     here = li.lights(li.GROUP, s.lesson["stage"].lamps())
+    assert 0.02 < here[0] < 0.98
     f = Frame()
     s.draw_page(f, 0, 0.4)
     sums = [o for o in f.over if isinstance(o, Mesh) and np.ptp(o.xy[:, 0]) == pytest.approx(0.12, abs=1e-3)]
@@ -577,23 +695,26 @@ def test_the_trace_goes_through_the_whole_lesson():
         s.advance(script, 1 / 30, 0.0)
         if (s.state, s.page) not in seen:
             if s.state == PREDICT:
-                assert (li.RED, li.BLUE) in s.scene.met and (li.RED, li.GREEN) == s.question.snapshot["pair"]
+                assert s.scene.met[li.RED, li.GREEN] > 0.4 and s.question.snapshot["pair"] == (li.RED, li.BLUE)
             seen.append((s.state, s.page))
+            if s.state == EXPLAIN and s.page == 1:
+                assert li.lights(li.GROUP, s.scene.lesson["stage"].lamps()) == pytest.approx([1, 0, 1])
     assert seen == [(EXPLORE, 0), (PREDICT, 0), (EXPLAIN, 0), (EXPLAIN, 1)]
-    assert li.lights(li.GROUP, s.scene.lesson["stage"].lamps()) == pytest.approx([1, 1, 1])
+    assert li.lights(li.GROUP, s.scene.lesson["stage"].lamps()) == pytest.approx([0, 0, 0], abs=1e-6)
 
 
 # ------------------------------------------------ words
 def test_every_word_can_be_written_and_has_room():
     words, shown = [], []
-    for skip in range(3):
-        s = li.Light(1)
-        s.met = {p: 1.0 for p in li.PAIRS[:skip]}
+    for n in range(6):
+        s = asked(n)
+        s.resume()
+        s.trial = n
         words += [s.title, s.invite, *(a.label for a in s.actions), *(s.act(k) for k in "adfaaaddddffffn")]
         f = Frame()
         s.draw(f)
         q = s.ask()
-        words += [q.text, q.because, *(o.text for o in q.options)]
+        words += [q.text, q.because, q.note, q.staged, *(o.text for o in q.options)]
         s.draw_question(f)
         for page in range(s.pages):
             words += [look_at(s, page, 1.0)[0], s.act("a")]

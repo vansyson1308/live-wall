@@ -290,7 +290,8 @@ class Symmetry(Scene):
         right = min(range(3), key=lambda i: math.dist(places[i], reflect(point, axis)))
         return Question("Nếu nghiêng trục gương, điểm đối xứng sẽ ở đâu?",
                         tuple(Option(f"Điểm {'ABC'[i]}", places[i], SHAPES[i]) for i in range(3)), right, None,
-                        "Đường nối hai điểm vuông góc với trục và bị trục chia đôi.", dict(self.lesson))
+                        "Đường nối hai điểm vuông góc với trục và bị trục chia đôi.", dict(self.lesson), "",
+                        "chọn một điểm thử vừa hình" if moved else "")
 
     def _fitting(self, points, old):
         for name, p in points:

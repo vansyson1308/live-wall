@@ -469,6 +469,37 @@ The same with OpenGL (`--renderer gl`), again with other programs on the same co
 
 OpenGL without a graphics card says nothing about the memory of a real one. OpenCV and the driver have threads of their own, which are not counted.
 
+## What a scene asks, and where the right answer stands
+The look that the order asks for: `scenes.make(key, seed=seed).ask()` for seeds 1 to 12. Meaning and place are counted apart: the words of the right
+answer, and which of the three choices it is.
+
+| Scene | 853c0ad: right answers | their places | Round 6: right answers | their places |
+|---|---|---|---|---|
+| light | "Vàng" 12 | 3 3 3 3 3 3 3 3 3 3 3 3 | "Hồng tím" 12 | 1 2 1 1 2 3 3 1 3 1 2 3 |
+| field | "Vẫn đứng yên" 12 | always 2 | stays 6, to the right 3, to the left 3 | 2 3 2 1 2 3 2 1 2 3 2 1 |
+| waves | "Tùy chỗ gặp" 12 | always 2 | higher 4, nearly flat 4, deeper 4 | 1 2 3 1 2 3 1 2 3 1 2 3 |
+| garden | "Cong về phía nắng" 12 | 1 2 3 1 2 3 1 2 3 1 2 3 | left 4, right 4, nearly straight 4 | 1 3 2 3 1 2 1 3 2 3 1 2 |
+| orbits, symmetry | one each | always 2 | not changed | always 2 |
+| shoal | "Có, cả đàn cùng đổi" 12 | always 1 | not changed | always 1 |
+
+Then what a class does: seeds 1 to 12, 8 s of the scene's own trace, a question, its explanation, 1 s, a question again, three questions in all.
+
+| Scene | 853c0ad: the next question had the same right place / the same right words | Round 6 |
+|---|---|---|
+| light, field, waves, garden | 24 of 24 / 24 of 24 | 0 of 24 / 0 of 24 |
+| orbits, symmetry | 24 of 24 / 24 of 24 | the same, on trial |
+| shoal | 23 of 24 / 23 of 24 | the same, on trial |
+
+- No law was bent for this. In `field` the marked point stands in the middle, or off it to one side; in `waves` the two waves are both crests, crest and
+  trough, or both troughs at the point and the moment that are marked; in `garden` the sun goes to the other side or above; `light` goes on to other lamps
+  and to a lamp that goes out. The first question of `light` is the same in every run: it begins a lesson.
+- `orbits`, `shoal` and `symmetry` keep their one question. Whoever has seen it once knows the place. They are marked "thử nghiệm" on the panel.
+- `tests/test_studio_lessons.py` holds all this, with the frozen picture of a question and that of its explanation.
+- Every step of two rounds in `light`, `field`, `waves` and `garden`, and of one round in the others, was drawn at 1280 × 720 in the highest and in the
+  lowest step and looked at by the program's author, a program itself: accents whole, no words on each other, no answer before the class has chosen, marks
+  with a shape beside every colour. **No person has looked, no class, and nobody from the last row of a room.**
+- Whether anybody learns more from it was not tested and is not said.
+
 ## What is not known
 Windows; a real webcam; a graphics card; a projector; two hours in a warm laptop; more than one person in the picture; a hand that moves by itself
 in front of the real model, with sleeves, gloves, or skin close to the colour behind it. The soak has no real camera: `camera` above ran for

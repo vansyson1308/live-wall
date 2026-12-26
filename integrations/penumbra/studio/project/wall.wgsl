@@ -11,9 +11,12 @@ const MIST = vec3f(0.72, 0.78, 0.88);
 const DARK = vec3f(0.012, 0.018, 0.045);
 const CAP = 0.034;                          // height of an H
 const GUESS_CAP = 0.028;
+const STAGED_CAP = 0.026;
 const SAFE = 0.055;
-const PLATE_H = 0.094;
-const PLATE_Y = 0.845;
+const PLATE_H = 0.090;
+const PLATE_Y = 0.820;
+const GUESS_Y = 0.845;
+const STAGED_Y = 0.955;
 const CAP_PX = 40.0;                        // of the sheet: tools/make_penumbra_words.py
 const ROW_PX = 92;
 const FOOT_PX = 66.0;
@@ -21,6 +24,7 @@ const SAMPLE = 2.0;                         // rows of the sheet
 const ZERO = 3.0;
 const TWICE = 4.0;
 const INVITE = 5.0;
+const MIDDLE = 6.0;
 const SAMPLE_W = 12.099;                    // widths in heights of an H
 const CIRCLE = 0;
 const SQUARE = 1;
@@ -115,6 +119,22 @@ fn marks(c: vec3f, alpha: f32, pen: Pen) -> vec3f {
     return mix(c, IVORY, 0.5 * alpha * inside(distance(pen.p, a + u * (1.5 * CORE + k * 0.028)) - 0.0018, pen));
 }
 
+// A stroke across the line between the sources, half-way: the probe lies beside it
+fn middle(c: vec3f, pen: Pen) -> vec3f {
+    let m = told(29);
+    if (m.z != 1.0) { return c; }
+    let way = told(14).xy - told(13).xy;
+    let across = vec2f(-way.y, way.x) / max(length(way), 1e-6) * 0.030;
+    let out = mix(c, IVORY, 0.85 * inside(from_line(pen.p, m.xy - across, m.xy + across) - 0.0024, pen));
+    let aside = select(0.0, 0.045, abs(across.x) > abs(across.y));
+    return mix(out, IVORY, word(MIDDLE, m.xy + vec2f(aside, 0.066), 0.026, pen));
+}
+
+// What the Studio changed so that it can ask
+fn staged(c: vec3f, alpha: f32, pen: Pen) -> vec3f {
+    return mix(c, MIST, alpha * word(told(29).w, vec2f(ASPECT / 2.0, STAGED_Y), STAGED_CAP, pen));
+}
+
 fn sentence(c: vec3f, seconds: f32, pen: Pen) -> vec3f {
     let say = told(21);
     let alpha = min(seconds / 0.4, 1.0) * select(0.0, 1.0, say.y >= 1.0);
@@ -163,7 +183,8 @@ fn explanation(c: vec3f, seconds: f32, pen: Pen) -> vec3f {
         if (s.z > 1.5) { out = mix(out, IVORY, word(TWICE, s.xy + vec2f(0.0, 0.013), 0.026, pen)); }
     }
     if (on.x == 1.0) { out = mix(out, IVORY, 0.75 * inside(from_line(pen.p, told(16).xy, told(16).zw) - 0.0022, pen)); }
-    if (page == 1.0) { out = grain(out, probe, pen); }
+    if (page < 2.0) { out = grain(out, probe, pen); }
+    out = middle(out, pen);
     for (var k = 0; k < 3; k++) {
         if (on[k + 1] < 1.0) { continue; }
         let colour = select(select(CORAL, TURQUOISE, k == 0), IVORY, k == 2);
@@ -184,9 +205,9 @@ fn guess(c: vec3f, pen: Pen) -> vec3f {
     let alpha = told(21).w;
     if (alpha <= 0.0 || g.x < 1.0) { return c; }
     let x = (ASPECT - g.z) / 2.0;
-    var out = mix(c, DARK, 0.75 * alpha * inside(plate(vec4f(x, 0.880, g.z, 0.068), 0.02, pen), pen));
-    out = mix(out, TURQUOISE, alpha * shape(i32(g.y), vec2f(x + 0.036, 0.914), 0.0125, 0.0, pen));
-    return mix(out, IVORY, alpha * word(g.x, vec2f(x + 0.070 + (g.z - 0.11) / 2.0, 0.914 + GUESS_CAP / 2.0), GUESS_CAP, pen));
+    var out = mix(c, DARK, 0.75 * alpha * inside(plate(vec4f(x, GUESS_Y, g.z, 0.068), 0.02, pen), pen));
+    out = mix(out, TURQUOISE, alpha * shape(i32(g.y), vec2f(x + 0.036, GUESS_Y + 0.034), 0.0125, 0.0, pen));
+    return mix(out, IVORY, alpha * word(g.x, vec2f(x + 0.070 + (g.z - 0.11) / 2.0, GUESS_Y + 0.034 + GUESS_CAP / 2.0), GUESS_CAP, pen));
 }
 
 @fragment
@@ -202,8 +223,9 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     if (act.w == 0.0) {
         c = mix(c, IVORY, told(21).z * word(INVITE, vec2f(ASPECT / 2.0, 0.905), 0.040, pen));
     } else if (act.w == 1.0) {
-        c = grain(marks(c, 0.5, pen), told(15).xy, pen);
+        c = grain(middle(marks(c, 0.5, pen), pen), told(15).xy, pen);
         c = sentence(c, seconds, pen);
+        c = staged(c, min(seconds / 0.4, 1.0), pen);
         c = choices(c, pen);
         let hands = told(27);
         for (var k = 0; k < 2; k++) {
@@ -215,7 +237,7 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     } else {
         c = explanation(c, seconds, pen);
         c = sentence(c, seconds, pen);
-        c = guess(c, pen);
+        c = guess(staged(c, 1.0, pen), pen);
     }
     if (told(5).w == 1.0) {
         c = mix(c, MIST, 0.75 * word(SAMPLE, vec2f(ASPECT - 0.04 - 0.020 * SAMPLE_W / 2.0, 0.968), 0.020, pen));

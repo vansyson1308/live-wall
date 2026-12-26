@@ -38,7 +38,7 @@ REACH = 6 * PERIOD               # steps after which a new beat has reached all 
 TURN = 2 * PERIOD                # steps in which a source comes to a new beat: softly, for a jerk is a wave of its own
 GAP, GRAB = 0.15, 0.07           # height of the gap in a wall; how near a pinch takes hold of the wall
 NO_WALL, WALL, OPEN = 0, 1, 2
-ALWAYS, SOME, NEVER = 0, 1, 2
+HIGH, FLAT, LOW = 0, 1, 2         # what the water does where the two waves meet
 
 
 def stable(speed: float, dt: float, cell: float) -> bool:
@@ -170,7 +170,7 @@ class Waves(Scene):
         self.quiet, self.next_drop, self.fallen = 9.0, 0.35, 0
         self.turned, self.beat = False, 1.0                   # is source 2 half a period late? beat 1: in step, -1: late
         self.wall, self.wall_x, self.wall_to, self.gap_y = NO_WALL, 1.10, 1.10, 0.5
-        self.lesson = None
+        self.lesson, self.trial, self.before = None, 0, None  # questions so far, and what came out of the last one
 
     # ------------------------------------------------ explore
     def step(self, c: Controls) -> None:
@@ -211,7 +211,7 @@ class Waves(Scene):
             f.drags, f.seen = f.drags and h.pinch and h.id not in c.broken, h.seen
             on = (h.pinned or h.pinch or f.still > HOLD) and not f.drags
             f.power += (on - f.power) * (1 - math.exp(-DT / 0.12))
-            if f.power < 0.97 or math.dist(f.stood, f.xy) > 0.03 or self.wall or self.beat != 1:
+            if f.power < 0.97 or math.dist(f.stood, f.xy) > 0.03 or self.wall or abs(self.beat) != 1:
                 f.steady, f.stood = 0.0, f.xy
             f.steady += DT
             self.last[f.field] = tuple(f.xy), 0.0
@@ -256,60 +256,73 @@ class Waves(Scene):
 
     # ------------------------------------------------ the lesson
     def asking(self):
-        """Two sources in step where the hands are, or were until a moment ago. If they have stood there long enough the
-        water is taken as it is. If not (one hand, a wall, a hand that moved) it is made anew from still water, and the
-        snapshot says so. It is stopped when a crest is at A."""
-        a, b, moved = _places([self.last[k][0] for k in sorted(self.last)])
+        """One place and one moment: at A, as far from one source as from the other, when wave 1 has a crest or a trough there. In
+        turn crest meets crest, crest meets an equal trough (source 2 half a beat late), trough meets trough. The sources are
+        where the hands are, or were until a moment ago. If they have stood there long enough in the beat that is asked about, the
+        water is taken as it is. If not (one hand, a wall, a hand that moved) it is made anew from still water, and the snapshot
+        says so."""
+        last = [self.last[k][0] for k in sorted(self.last)]
+        a, b, moved = _places(last)
         live = [f for f in self.fingers.values() if f.held]
-        real = (not moved and not self.wall and self.beat == 1 and len(live) == 2
-                and min(f.steady for f in live) > REACH * DT)
-        if real:
+        ready = not moved and not self.wall and len(live) == 2 and min(f.steady for f in live) > REACH * DT
+        out = (self.seed - 1 + self.trial) % 3
+        if ready and self.beat == -1 and self.before != FLAT:
+            out = FLAT                                        # what the class has built itself
+        late, at = out == FLAT, _probes(a, b)
+        pond = heights = None
+        if ready and self.beat == (-1 if late else 1):
             pond = self.pond.copy()
-        else:
+            yield from _until(pond, a, b, at[0], out, late)
+            heights = pond.at(at[0]).tolist()
+            pond = pond if _comes_out(*heights) == out else None                          # hands that stand a little askew
+        real = pond is not None
+        if not real:
             pond = Pond(begin := self.pond.steps)
             for _ in range(REACH):
-                _run(pond, 1, a, b, begin=begin)
+                _run(pond, 1, a, b, -1.0 if late else 1.0, begin=begin)
                 yield
-        at = _probes(a, b)
-        seen = [pond.at(at[0]).sum()]
-        for _ in range(2 * PERIOD):
-            _run(pond, 1, a, b)
-            seen.append(pond.at(at[0]).sum())
-            if len(seen) > 2 and 0 < seen[-2] > max(seen[-3], seen[-1]):
-                break
-            yield
+            yield from _until(pond, a, b, at[0], out, late)
+            heights = pond.at(at[0]).tolist()
         self.lesson = {"a": a, "b": b, "probes": at, "pond": pond, "start": pond.copy(), "real": real, "page": None,
-                       "turned": False, "wall": None}
+                       "turned": late, "late": late, "wall": None}
         w = self.lesson
         w["before"] = [self._heights(p) for p in at]
-        higher, flat = _meeting(pond)
-        right = SOME if higher > 0.05 and flat > 0.05 else ALWAYS if higher > flat else NEVER
-        (one, two) = at
-        return Question("Hai gợn gặp nhau có luôn cao hơn không?",
-                        (Option("Luôn cao hơn", one, "triangle"),
-                         Option("Tùy chỗ gặp", tuple((np.array(one) + two) / 2), "circle"),
-                         Option("Luôn phẳng", two, "square")), right, None,
-                        "Hai gợn cộng lại, tính cả dấu: đỉnh cộng đỉnh thì cao, đỉnh cộng đáy thì phẳng.",
-                        {"a": a, "b": b, "probes": at, "heights": w["before"], "real": real, "steps": pond.steps,
-                         "higher": higher, "flat": flat},
-                        "" if real else "Đã cho hai nguồn đứng yên từ mặt nước phẳng để hỏi")
+        did = [("đặt cả hai nguồn", "đặt lại hai nguồn" if moved else "đặt thêm nguồn 2", "dời nguồn" * moved)[min(len(last), 2)],
+               "bỏ tường" if self.wall else "", "" if self.beat == (-1 if late else 1) else
+               "nguồn 2 chậm nửa nhịp" if late else "hai nguồn cùng nhịp"]
+        self.trial, self.before = self.trial + 1, out
+        one, two = ("đỉnh (+)" if h > 0 else "đáy (–)" for h in heights)
+        second = f"gợn 2 cũng là {two}" if one == two else f"gợn 2 là {two} cao thấp bằng nhau"
+        return Question(f"Đúng lúc này, ở điểm A, gợn 1 là {one}, {second}. Mặt nước ở A sẽ thế nào?",
+                        (Option("Cao hơn hẳn", at[0], "triangle"), Option("Gần như phẳng", at[0], "circle"),
+                         Option("Trũng sâu hơn", at[0], "square")), _comes_out(*heights), None,
+                        "Hai gợn cộng lại, tính cả dấu: cùng dấu thì mạnh thêm, trái dấu thì bớt đi.",
+                        {"a": a, "b": b, "probes": at, "heights": w["before"], "real": real, "steps": pond.steps, "late": late},
+                        "" if real else "Đã cho hai nguồn đứng yên từ mặt nước phẳng để hỏi",
+                        "" if real else ", ".join(filter(None, did)) or "cho gợn lan lại từ mặt nước phẳng")
 
     def explain(self, page: int) -> str:
         """Page 1 and 2 go on from the frozen moment for REACH steps, a whole number of swings: they end at the same beat."""
         w = self.lesson
-        w.update(page=page, pond=w["start"].copy(), turned=page == 1, wall=None, left=0 if page == 0 else REACH, beat=1.0)
+        late, (one, two, _) = w["late"], w["before"][0]
+        w.update(page=page, pond=w["start"].copy(), turned=late != (page == 1), wall=None, left=0 if page == 0 else REACH,
+                 beat=-1.0 if late else 1.0)
         if page == 1:
-            return "Chỉ đổi một điều: nguồn 2 chậm nửa nhịp. Giờ A phẳng lặng, còn B dâng cao."
+            if late:
+                return "Chỉ đổi một điều: nguồn 2 về cùng nhịp. Giờ A dâng cao, còn B phẳng lặng."
+            return f"Chỉ đổi một điều: nguồn 2 chậm nửa nhịp. Giờ A phẳng lặng, còn B {'dâng cao' if one > 0 else 'trũng sâu'}."
         if page == 2:
             w["wall"] = _middle_line(w["a"], w["b"])
             w["pond"] = Pond(w["start"].steps)
             w["pond"].dry = [None, _beyond(*w["wall"])]
-            return "Thay nguồn 2 bằng một bức tường giữ yên mặt nước: gợn dội lại y như nguồn 2."
+            return "Thay nguồn 2 bằng một bức tường giữ yên mặt nước: gợn dội lại y như nguồn 2 chậm nửa nhịp."
         if page == 3:
             w["probe"], w["past"] = np.array(w["probes"][0]), deque(maxlen=PERIOD)
             w["side"] = 1 if w["probe"][0] < ASPECT / 2 else -1
             return self.saying()
-        return f"Không. Ở A, đỉnh gặp đỉnh: {_word(w['before'][0])}. Ở B, đỉnh gặp đáy: {_word(w['before'][1])}."
+        p, q = (round(h / abs(one), 1) for h in (one, two))
+        names = ["đỉnh" if h > 0 else "đáy" for h in (one, two)]
+        return f"Ở A, {names[0]} cộng {names[1]}: ({_signed(p)}) + ({_signed(q)}) = {_signed(p + q)}. Mặt nước {WORDS[_comes_out(one, two)]}."
 
     def saying(self) -> str | None:
         """On the last page V puts source 2 half a beat late, and back."""
@@ -397,9 +410,15 @@ class Waves(Scene):
 
     # ------------------------------------------------ marks and columns
     def draw_question(self, f: Frame) -> None:
+        """What each wave does at A is told. What they do together is the question."""
+        w = self.lesson
+        self._draw_columns(f, "A", w["probes"][0], 1, w["before"][0], self._size(), told=False)
         self._draw_sources(f)
-        for name, at in zip("AB", self.lesson["probes"]):
-            self._draw_probe(f, name, at)
+        self._draw_probe(f, "A", w["probes"][0])
+
+    def _size(self) -> float:
+        """What fills a column: twice the higher wave, whatever the sum is. A size taken from the sum would tell it in the question."""
+        return 2 * max(abs(h) for before in self.lesson["before"] for h in before[:2])
 
     def _draw_sources(self, f: Frame) -> None:
         w = self.lesson
@@ -418,7 +437,7 @@ class Waves(Scene):
 
     def draw_page(self, f: Frame, page: int, seconds: float) -> None:
         w = self.lesson
-        size = max(abs(h) for before in w["before"] for h in before)
+        size = self._size()
         if page == 3:
             return self._draw_search(f, size)
         grow = _ease((seconds - 0.3) / 0.7) if page == 0 else 1.0
@@ -428,18 +447,26 @@ class Waves(Scene):
         for name, at in zip("AB", w["probes"]):
             self._draw_probe(f, name, at)
 
-    def _draw_columns(self, f: Frame, name: str, at, side: int, heights, size: float, grow=1.0, before=(0.0, 0.0)) -> None:
+    def _draw_columns(self, f: Frame, name: str, at, side: int, heights, size: float, grow=1.0, before=(0.0, 0.0), told=True) -> None:
         """The heights at a probe as columns on the still surface: up is a crest, down a trough. before: an outline at the sum,
-        from one height to another."""
+        from one height to another. told: False, if the sum is what the class is asked about. When the water stands still, the
+        numbers are there too, with their signs: 1 is the height of wave 1 at A in the question."""
         x, y = (ASPECT - 0.195 if side > 0 else 0.195), 0.50
         f.line([at, (x - side * 0.15, min(max(at[1], y - 0.19), y + 0.19))], 0.0012, IVORY, 0.55, over=True)
-        f.plate((x - 0.15, y - 0.22, 0.30, 0.44), NIGHT, 0.82, corner=0.022, edge=(0.42, 0.46, 0.46), r=0.0010)
+        f.plate((x - 0.15, y - 0.26, 0.30, 0.48), NIGHT, 0.82, corner=0.022, edge=(0.42, 0.46, 0.46), r=0.0010)
         f.line([(x - 0.135, y), (x + 0.135, y)], 0.0013, MIST, 0.9, over=True)
         if name:
-            f.text(name, (x - 0.115, y - 0.165), 0.032)
+            f.text(name, (x - 0.115, y - 0.208), 0.032)
+        unit = abs(self.lesson["before"][0][0]) if self.lesson["page"] != 3 and not self.lesson.get("left") else 0
         names = ("1", "dội" if self.lesson["wall"] else "2", "tổng")
         for k, (h, name, colour) in enumerate(zip(heights, names, (TURQUOISE, CORAL, IVORY))):
             cx, tall, half = x + (-0.095, -0.020, 0.075)[k], 0.150 * h / size * grow, (0.018, 0.018, 0.030)[k]
+            if k == 2 and not told:
+                f.text("?", (cx, y + 0.022), 0.055, colour)
+                f.text(name, (cx, y + 0.200), 0.027, colour)
+                continue
+            if unit and grow == 1:
+                f.text(_signed(round(h / unit, 1)), (cx, y - 0.166), 0.026, colour)
             if k == 2 and before[0] != before[1]:
                 lo, hi = (y - 0.150 * b / size for b in before)
                 box = [(cx + i * half, j) for i, j in ((-1, lo), (-1, hi), (1, hi), (1, lo), (-1, lo))]
@@ -531,20 +558,29 @@ def _probes(a, b) -> tuple[tuple, tuple]:
     return tuple((middle + n * q).tolist()), tuple((middle + u * s - n * low).tolist())
 
 
-def _meeting(pond: Pond) -> tuple[float, float]:
-    """Of all places where both waves are there now: the share where the water is farther from rest than either wave alone
-    would bring it, and the share where it is nearly at rest."""
-    one, two = pond.now[:, EDGE:-EDGE, EDGE:-EDGE]
-    alone, both = np.maximum(np.abs(one), np.abs(two)), np.abs(one + two)
-    here = np.minimum(np.abs(one), np.abs(two)) > 0.15
-    n = max(int(here.sum()), 1)
-    return float((here & (both > 1.2 * alone)).sum() / n), float((here & (both < 0.35 * alone)).sum() / n)
+WORDS = "cao hơn hẳn", "gần như phẳng", "trũng sâu hơn"
 
 
-def _word(heights) -> str:
-    one, two, both = heights
-    alone = max(abs(one), abs(two))
-    return "gần như phẳng" if abs(both) < 0.35 * alone else "cao hơn hẳn" if both > 1.2 * alone else "không cao hơn"
+def _comes_out(one: float, two: float) -> int | None:
+    """What two heights make together, beside the stronger of them alone. None: neither clearly more nor nearly nothing."""
+    both, alone = one + two, max(abs(one), abs(two))
+    return FLAT if abs(both) < 0.35 * alone else HIGH if both > 1.2 * alone else LOW if both < -1.2 * alone else None
+
+
+def _until(pond: Pond, a, b, at, out: int, late: bool):
+    """The water goes on, in small pieces, until wave 1 has its crest at `at`, or its trough."""
+    sign, seen = -1 if out == LOW else 1, []
+    for _ in range(2 * PERIOD):
+        seen.append(sign * float(pond.at(at)[0]))
+        if len(seen) > 2 and 0 < seen[-2] > max(seen[-3], seen[-1]):
+            return
+        _run(pond, 1, a, b, -1.0 if late else 1.0)
+        yield
+
+
+def _signed(h: float) -> str:
+    """+1, –0,9 or 0."""
+    return "0" if abs(h) < 0.05 else f"{h:+.1f}".replace(".0", "").replace(".", ",").replace("-", "–")
 
 
 def _upright(x: float, gap: float | None) -> np.ndarray:

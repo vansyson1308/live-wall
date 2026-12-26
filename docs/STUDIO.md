@@ -94,23 +94,27 @@ Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
 
 ## 4. Một lượt chơi với lớp
 
+**Ba bài để bắt đầu, theo thứ tự này:** Xưởng pha ánh sáng (phím **3**), Vũ điệu lực hút (phím **1**), Mặt hồ biết hát (phím **2**). Trên bảng điều khiển chúng ghi "bài 1", "bài 2", "bài 3". Bốn cảnh còn lại ghi "**thử nghiệm**": chơi được, nhưng chưa nằm trong phần được kiểm tra để dạy.
+
 | Bước | Trên tường | Giáo viên |
 |---|---|---|
 | Khám phá | Hình đáp lại bàn tay, một câu mời ngắn | Để học sinh chơi 1 phút |
-| Dự đoán | Hình đứng yên, một câu hỏi, các lựa chọn có hình tam giác, tròn, vuông. Nếu Studio phải đặt thêm hoặc dời một nguồn, ánh sáng đi theo trước, chừng 1,5 giây, rồi mới đứng yên | Bấm **E**. Học sinh giơ tay vào lựa chọn, hoặc giáo viên chọn hộ trên laptop. Tay đã nằm sẵn trên một lựa chọn từ trước thì chưa tính là chọn nó: đưa ra ngoài rồi đưa lại |
-| Giải thích | Quy luật vẽ ngay trên khoảnh khắc vừa đóng băng, rồi đổi **đúng một** điều | Bấm **E** để sang từng bước, hỏi "vì sao?" trước khi bấm |
+| Dự đoán | Hình đứng yên, một câu hỏi, các lựa chọn có hình tam giác, tròn, vuông. Nếu Studio phải đặt thêm, dời hoặc đổi gì để hỏi, dưới cùng ghi "Ví dụ dựng lại: …" và nói đã đổi gì; ở cảnh 1, ánh sáng đi theo trước, chừng 1,5 giây, rồi mới đứng yên | Bấm **E**. Học sinh giơ tay vào lựa chọn, hoặc giáo viên chọn hộ trên laptop. Tay đã nằm sẵn trên một lựa chọn từ trước thì chưa tính là chọn nó: đưa ra ngoài rồi đưa lại |
+| Nói lý do | Chọn xong, câu hỏi đổi thành "Vì sao? Nói lý do với bạn bên cạnh, rồi cùng xem." Chưa có gì cho biết đúng hay sai | Dừng ở đây nửa phút. Mời hai em nói lý do. Muốn đổi lựa chọn thì chọn lại |
+| Giải thích | Quy luật vẽ ngay trên khoảnh khắc vừa đóng băng, rồi đổi **đúng một** điều | Bấm **E** để sang từng bước |
+| Hỏi lại | Câu hỏi khác, câu đúng khác | Về Khám phá, bấm **E** lần nữa. Ở ba bài đầu và cảnh 7, câu đúng của lần sau khác lần trước: chọn theo chỗ hay theo lần trước thì không trúng |
 
 Mỗi cảnh có một thẻ một trang cho giáo viên:
 
 | Phím | Cảnh | Thẻ | Bằng tay | Phím riêng của cảnh |
 |---|---|---|---|---|
-| 1 | Vũ điệu lực hút | [docs/studio/field.md](studio/field.md) | một hoặc hai bàn tay | V: đổi nguồn mạnh gấp đôi |
-| 2 | Mặt hồ biết hát | [docs/studio/waves.md](studio/waves.md) | đầu ngón trỏ, một hoặc hai tay | N: đặt tường, mở khe, bỏ. D: dời tường. V: nguồn 2 lệch nửa nhịp |
-| 3 | Xưởng pha ánh sáng | [docs/studio/light.md](studio/light.md) | một hoặc hai bàn tay | A, D, F: độ sáng đèn đỏ, xanh lá, xanh dương. N: hiện tên màu |
-| 4 | Vườn quỹ đạo | [docs/studio/orbits.md](studio/orbits.md) | chụm, kéo rồi thả | G, F, X: phóng gần tròn, nhanh hơn, cho thoát. V: cùng chỗ cũ, đổi tốc độ. N: Hệ Mặt Trời |
-| 5 | Đàn cá dưới trăng | [docs/studio/shoal.md](studio/shoal.md) | bàn tay lướt qua, hoặc giữ yên | A: cá né tay hay theo tay. F: rắc mồi. V: tắt một luật rồi xem lại |
-| 6 | Gương đối xứng | [docs/studio/symmetry.md](studio/symmetry.md) | **cả thân người**: vai, khuỷu, cổ tay. Ngồi cũng được | A: xoay trục. N: dời trục. F: gấp hai nửa. V: soi gương hoặc quay nửa vòng |
-| 7 | Khu rừng từ nét vẽ | [docs/studio/garden.md](studio/garden.md) | xòe tay làm nắng, chụm ngón vẽ thân cây | G: gieo hạt. N: tưới nước |
+| 1 | Vũ điệu lực hút (bài 2) | [docs/studio/field.md](studio/field.md) | một hoặc hai bàn tay | V: đổi nguồn mạnh gấp đôi |
+| 2 | Mặt hồ biết hát (bài 3) | [docs/studio/waves.md](studio/waves.md) | đầu ngón trỏ, một hoặc hai tay | N: đặt tường, mở khe, bỏ. D: dời tường. V: nguồn 2 lệch nửa nhịp |
+| 3 | Xưởng pha ánh sáng (bài 1) | [docs/studio/light.md](studio/light.md) | một hoặc hai bàn tay | A, D, F: độ sáng đèn đỏ, xanh lá, xanh dương. N: hiện tên màu |
+| 4 | Vườn quỹ đạo (thử nghiệm) | [docs/studio/orbits.md](studio/orbits.md) | chụm, kéo rồi thả | G, F, X: phóng gần tròn, nhanh hơn, cho thoát. V: cùng chỗ cũ, đổi tốc độ. N: Hệ Mặt Trời |
+| 5 | Đàn cá dưới trăng (thử nghiệm) | [docs/studio/shoal.md](studio/shoal.md) | bàn tay lướt qua, hoặc giữ yên | A: cá né tay hay theo tay. F: rắc mồi. V: tắt một luật rồi xem lại |
+| 6 | Gương đối xứng (thử nghiệm) | [docs/studio/symmetry.md](studio/symmetry.md) | **cả thân người**: vai, khuỷu, cổ tay. Ngồi cũng được | A: xoay trục. N: dời trục. F: gấp hai nửa. V: soi gương hoặc quay nửa vòng |
+| 7 | Khu rừng từ nét vẽ (thử nghiệm) | [docs/studio/garden.md](studio/garden.md) | xòe tay làm nắng, chụm ngón vẽ thân cây | G: gieo hạt. N: tưới nước |
 
 Cảnh 6 cần thấy ít nhất vai và tay: đứng cách webcam chừng 1,5 đến 2 m. Đổi sang cảnh này hoặc rời nó, camera đổi phần nhận dạng, mất vài giây. Khớp nào không thấy thì hình hở ở đó và laptop nói tên khớp.
 

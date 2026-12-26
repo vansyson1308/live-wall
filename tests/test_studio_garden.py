@@ -11,7 +11,7 @@ from livewall.studio.inputs.script import Move, Script
 from livewall.studio.paint import Dots, Frame, Mesh, Strokes, Text
 from livewall.studio.render_cpu import CPU
 from livewall.studio.scenes import garden, make
-from livewall.studio.scenes.garden import BEND, HIGH, NEAR, REACH, SOIL, SPEED, STEP, Plant, drink, toward
+from livewall.studio.scenes.garden import BEFORE, BEND, HIGH, NEAR, REACH, SOIL, SPEED, STEP, Plant, drink, toward
 
 UP = np.array([(0.9, SOIL), (0.9, SOIL - HIGH)])
 
@@ -136,13 +136,22 @@ def dots_at(f: Frame):
     return [o.xy[1:].mean(0) if len(o.xy) < 30 else o.xy.mean(0) for o in f.over if isinstance(o, Mesh)]
 
 
-def grown(seed: int, drawn=None):
+def grown(seed: int, drawn=None, sun=(0.3, 0.3)):
     s = make("garden", seed=seed)
     if drawn:
         s._sow(garden._trunk(drawn))
     for k in range(200):
-        s.step(Controls((Hand(1, (0.3, 0.3)),), None, frozenset({1}) if k == 0 else frozenset()))
+        s.step(Controls((Hand(1, sun),), None, frozenset({1}) if k == 0 else frozenset()))
     return s
+
+
+# Where new wood goes when the light comes from there: what every gardener says, and no line of the scene.
+LEANS = {"dời sang bên trái": "Lệch sang trái", "lên ngay phía trên": "Lên gần thẳng", "dời sang bên phải": "Lệch sang phải"}
+
+
+def told(q) -> tuple[str, str]:
+    """From the sentence on the wall: where the sun of tree 1 was, and what was done with it."""
+    return q.text.split("với nắng ")[1].split(".")[0], q.text.split("Giờ nắng của cây 1 ")[1].split(".")[0]
 
 
 @pytest.mark.parametrize("drawn", [None, [(0.4, 0.8), (0.7, 0.5), (0.3, 0.3)], [(1.5, 0.2), (1.2, 0.5), (1.6, 0.8)],
@@ -152,38 +161,56 @@ def test_question_answer_pages_and_variation_come_from_one_snapshot(drawn):
         s = grown(seed, drawn)
         q = s.ask()
         w = q.snapshot
-        assert q.options[q.right].text == "Cong về phía nắng" and w["seed"] == s.plants[-1].seed
+        was, now = told(q)
+        assert was not in now and q.options[q.right].text == LEANS[now] and w["seed"] == s.plants[-1].seed
         at = [o.at for o in q.options]
-        assert all(math.dist(a, b) > 0.07 for i, a in enumerate(at) for b in at[i + 1:])
-        assert abs(w["young"][-1, 0]) < 0.004 and w["young"][-1, 1] == pytest.approx(SOIL - HIGH)
+        assert all(math.dist(a, b) > 0.12 for i, a in enumerate(at) for b in at[i + 1:]), "three places, told apart from the last row"
+        assert at[0][0] + 0.1 < at[1][0] < at[2][0] - 0.1, "left, middle and right as the words say"
         a, b = s.lesson["pair"]
-        assert np.allclose(a.stem - b.stem, (-2 * garden.APART, 0))
-        assert np.allclose(a.at, b.at) and a.water == b.water
-        assert np.allclose(np.sum([w["suns"][0], w["suns"][1]], 0), (ASPECT, 2 * w["suns"][0][1]))    # from both sides
+        assert np.allclose(a.stem - b.stem, (-2 * garden.APART, 0)) and np.allclose(a.at, b.at) and a.water == b.water == 1.0
+        side = -1 if was == "bên trái" else 1
+        assert side * (w["young"][-1, 0]) > 0.005, "the old wood leans to where its light was"
+        assert side * (w["suns"][1][0] - w["places"][1]) > 0.1, "and the sun of tree 2 is still there"
 
         s.explain(0)
         for _ in range(round(120 * 4.7)):
             s.explain_step(Controls())
         a, b = s.lesson["pair"]
-        tips = a.tip[0], b.tip[0]
         assert a.length[0] == pytest.approx(b.length[0], abs=1e-12)            # the same time, the same water
-        for i in (0, 1):
-            assert math.dist(tips[i], w["ways"]["to"][i][-1]) < 0.012             # what was offered as this answer
-            assert math.dist(tips[i], w["suns"][i]) < min(math.dist(w["ways"][k][i][-1], w["suns"][i]) for k in ("on", "off"))
-        assert a.head[0] < -0.5 and b.head[0] > 0.5
-        first = b.stem.copy()
+        far = [math.dist(a.tip[0], p) for p in at]
+        assert far[q.right] < 0.012 and min(f for i, f in enumerate(far) if i != q.right) > 0.12     # it grows to the place of this choice
+        assert side * (b.tip[0][0] - w["places"][1]) > 0.1, "tree 2 went on to the old side"
+        n = len(w["young"])
+        for p, x in zip((a, b), w["places"]):
+            assert np.allclose(p.stem[:n - 1] - (x, 0), w["young"][:-1], atol=2e-3), "no old wood has moved"
+        first = a.stem.copy()
 
         s.explain(1)
         left, right = s.lesson["pair"]
-        assert right.water == 0.5 * left.water and left.water == 1.0      # one thing: the water of the right one
+        assert left.water == 0.5 * right.water and right.water == 1.0     # one thing: the water of the first one
         for k in range(round(120 * 4.7)):
             s.explain_step(Controls())
             if k % 100 == 99:
-                assert right.length[0] - right.born == pytest.approx((left.length[0] - left.born) / 2)
-        assert np.array_equal(left.stem, a.stem)
-        n = len(right.stem) - 1
-        assert np.allclose(right.stem[:n], first[:n], atol=2e-3)                           # the same way, only shorter
+                assert left.length[0] - left.born == pytest.approx((right.length[0] - right.born) / 2)
+        assert np.array_equal(right.stem, b.stem)
+        n = len(left.stem) - 1
+        assert np.allclose(left.stem[:n], first[:n], atol=2e-3)                            # the same way, only shorter
         assert s.lesson["seed"] == w["seed"] and s.lesson["suns"] == w["suns"]
+
+
+def test_the_right_place_changes_with_every_question_and_with_what_the_class_did():
+    seen = set()
+    for seed in range(1, 13):
+        s, before = make("garden", seed=seed), None
+        for _ in range(4):
+            q = s.ask()
+            assert q.right != before and q.options[q.right].text == LEANS[told(q)[1]]
+            before = q.right
+            seen.add((seed, q.right))
+            s.resume()
+    assert {right for _, right in seen} == {0, 1, 2}
+    for sun, was in (((0.2, 0.3), "bên trái"), ((1.6, 0.3), "bên phải")):                  # where the class has left the sun
+        assert told(grown(1, sun=sun).ask())[0] == was
 
 
 def test_what_is_drawn_is_where_the_model_is():
@@ -223,7 +250,7 @@ def test_on_the_last_page_the_hand_moves_the_sun_and_the_old_wood_stays():
     assert max(heads[0]) < 0 < min(heads[1])
     for _ in range(120 * 30):                                 # and it goes on for ever, with young trees again
         s.explain_step(Controls((Hand(1, (0.9, 0.3)),)))
-        assert max(p.length[0] for p in s.lesson["pair"]) < HIGH + 0.54
+        assert max(p.length[0] for p in s.lesson["pair"]) < HIGH + BEFORE + 0.54
 
 
 def test_back_from_the_lesson_the_garden_is_as_it_was():
@@ -415,7 +442,7 @@ def test_a_stalled_picture_every_state_and_every_word(how):
     look()
     assert {(PREDICT, 0), (EXPLAIN, 0), (EXPLAIN, 1), (EXPLAIN, 2)} <= seen and s.state == EXPLORE
     words |= {a.label for a in s.scene.actions} | {s.scene.title, s.scene.invite}
-    assert "nếu không có nắng" in words and not text.missing("".join(words))
+    assert "nếu nắng ở yên" in words and not text.missing("".join(words))
 
 
 def finite(f: Frame) -> bool:

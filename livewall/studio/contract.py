@@ -106,6 +106,7 @@ class Question:
     because: str = ""                             # one short sentence for the wall, computed from the same snapshot
     snapshot: dict = field(default_factory=dict)  # the numbers behind question, answer, arrows and variation
     note: str = ""                                # for the operator: what the scene put in because the hands did not
+    staged: str = ""                              # for the wall, in a few words: what is not as the class left it. Empty: all is
 
 
 @dataclass(frozen=True)

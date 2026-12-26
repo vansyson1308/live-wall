@@ -231,8 +231,10 @@ def test_wherever_two_hands_are_both_sources_are_clear_of_the_words():
         w = s.lesson
         both = np.array([w["a"], w["b"]])
         assert (both > field.ROOM[0] - 1e-9).all() and (both < field.ROOM[1] + 1e-9).all(), pair
-        assert (np.array(w["probe"]) > field.MIDDLE[0] - 1e-9).all() and (np.array(w["probe"]) < field.MIDDLE[1] + 1e-9).all(), pair
-        assert math.dist(*both) > 0.4499 and q.right == STAY, pair
+        middle = both.mean(0)
+        assert (middle > field.MIDDLE[0] - 1e-9).all() and (middle < field.MIDDLE[1] + 1e-9).all(), pair
+        near = [math.dist(w["probe"], p) for p in both]
+        assert math.dist(*both) > 0.4499 and q.right == (STAY if near[0] == pytest.approx(near[1]) else 2 * near.index(min(near))), pair
 
 
 def test_after_a_black_wall_nothing_is_drawn_from_where_the_lights_were_before():
@@ -407,6 +409,94 @@ def test_the_words_at_the_middle_are_not_on_the_way_of_the_grain():
                 assert not (abs(p[0] - x) < half and y - 0.026 < p[1] < y), (page, math.degrees(turn))
 
 
+# ------------------------------------------------ nearer to one of the two
+def aside(seed, script=None, look=SMALL):
+    """The other question: the grain does not lie in the middle. Even seeds begin with it."""
+    s = Session("field", seed, look)
+    play(s, script or two_hands(9), 2.0)
+    s.do("next")
+    assert s.question.snapshot["aside"]
+    return s
+
+
+@pytest.mark.parametrize("seed", (2, 4, 6, 8))
+def test_a_grain_that_is_nearer_to_one_of_two_equal_sources_goes_to_that_one(seed):
+    """Told by a ruler: which of the two is nearer. By hand from there on: the nearer of two equal ones pulls harder."""
+    s = aside(seed)
+    q, w = s.question, s.question.snapshot
+    near = min((0, 1), key=lambda i: math.dist(w["probe"], (w["a"], w["b"])[i]))
+    side = ("bên trái", "bên phải")[near]
+    assert q.right == (LEFT, RIGHT)[near] and q.options[q.right].text == f"Về nguồn {side}"
+    assert f"Lệch về phía {side}" in q.text and "đứng yên sẽ bắt đầu đi" in q.text
+    far = max(math.dist(w["probe"], w[k]) for k in "ab")
+    assert math.dist(w["probe"], (w["a"], w["b"])[near]) < 0.6 * far, "nobody has to measure to see it"
+    s.do(f"choose:{q.right}")
+    s.do("next")
+    arrows = s.scene.arrows()
+    assert arrows["a"] == pytest.approx(by_hand(w["probe"], *w["a"], PULL)) and arrows["b"] == pytest.approx(by_hand(w["probe"], *w["b"], PULL))
+    sizes = np.hypot(*arrows["a"]), np.hypot(*arrows["b"])
+    assert sizes[near] > 2 * sizes[1 - near] and side in s.text and "gần hơn" in s.text
+    way = s.scene.lesson["path"]
+    assert way[0] == pytest.approx(w["probe"]) and math.dist(way[-1], (w["a"], w["b"])[near]) < 1.2 * CORE, "and there it goes"
+
+
+def test_the_two_questions_differ_in_nothing_but_the_place_of_the_grain():
+    a, b = asked(two_hands(9), 2.0), aside(2)
+    first, second = a.question.snapshot, b.question.snapshot
+    assert first["a"] == pytest.approx(second["a"]) and first["b"] == pytest.approx(second["b"]) and first["s"] == second["s"]
+    assert first["probe"] == pytest.approx(middle_of(first)) and second["probe"] != pytest.approx(middle_of(second), abs=0.05)
+    assert [o.text for o in a.question.options] == [o.text for o in b.question.options]
+
+
+def test_the_middle_is_marked_where_the_grain_does_not_lie_there():
+    from livewall.studio.paint import Text
+    for s, told in ((asked(), False), (aside(2), True)):
+        texts = [o for o in s.frame().over if isinstance(o, Text) and o.text == "giữa"]
+        assert len(texts) == told
+        if told:
+            assert math.dist(texts[0].at, middle_of(s.question.snapshot)) < 0.09
+
+
+def test_from_aside_to_the_middle_only_the_grain_has_moved_and_the_arrows_keep_their_scale():
+    s = aside(2)
+    s.do("skip")
+    before, one = dict(s.scene.lesson), lengths(s)
+    s.do("next")
+    after, two = s.scene.lesson, lengths(s)
+    assert all(before[k] == after[k] for k in ("a", "b", "s", "scale")) and after["probe"] == pytest.approx(middle_of(after))
+    assert two["a"] == pytest.approx(two["b"]) and two["sum"] == 0 and one["sum"] > 0.05 and not one["cut"] | two["cut"]
+    assert min(two["a"], one["a"], one["b"]) > 0.02 and np.hypot(*s.scene.arrows()["sum"]) < 1e-12
+
+
+def test_no_force_is_not_told_as_no_speed():
+    """The grain that flies through the middle is on the third page of both questions, with the same words."""
+    for s in (asked(), aside(2)):
+        s.do("skip")
+        s.do("next")
+        s.do("next")
+        assert "đang bay" in s.text and "không dừng" in s.text and np.hypot(*s.scene.arrows()["sum"]) < 1e-12
+
+
+def test_the_question_changes_every_time_it_is_asked():
+    s, seen = Session("field", 1, SMALL), []
+    for _ in range(8):
+        s.do("next")
+        seen.append(s.question.right)
+        s.do("skip")
+        while s.state != EXPLORE:
+            s.do("next")
+    assert seen == [STAY, LEFT, STAY, RIGHT, STAY, LEFT, STAY, RIGHT] or seen == [STAY, RIGHT, STAY, LEFT, STAY, RIGHT, STAY, LEFT]
+
+
+def test_what_the_program_moved_or_added_is_written_on_the_wall():
+    near = two_hands(9, (0.9, 0.5), (0.92, 0.5))
+    for script, words in ((two_hands(9), ""), (Script(length=9), "đặt cả hai nguồn"), (Script([Move(0.1, 9, ((0.5, 0.5),))]), "thêm một nguồn"),
+                          (near, "dời hai nguồn")):
+        s = asked(script)
+        assert s.question.staged == words, words
+        assert not words or words in Field.changes()
+
+
 def middle_of(w):
     return tuple((np.array(w["a"]) + w["b"]) / 2)
 
@@ -488,7 +578,7 @@ def test_the_probe_of_the_last_page_goes_with_the_hand():
 def test_a_question_can_be_asked_whatever_the_hands_did(script):
     s = asked(script)
     w = s.question.snapshot
-    assert math.dist(w["a"], w["b"]) > 0.4 and s.question.right == STAY
+    assert math.dist(w["a"], w["b"]) > 0.4 and s.question.right == STAY  # an odd seed: in the middle
     for p in (w["a"], w["b"], w["probe"]):
         assert 0 <= p[0] <= ASPECT and 0 <= p[1] <= 1
     assert w["added"] == 2 - min(len(script.moves), 2) or len(script.moves) == 2

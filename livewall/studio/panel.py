@@ -19,6 +19,8 @@ from livewall.studio.scenes import ORDER
 
 TITLES = {"field": "Vũ điệu lực hút", "waves": "Mặt hồ biết hát", "light": "Xưởng pha ánh sáng", "orbits": "Vườn quỹ đạo",
           "shoal": "Đàn cá dưới trăng", "symmetry": "Gương đối xứng", "garden": "Khu rừng từ nét vẽ"}
+STAGE = {"light": "bài 1", "field": "bài 2", "waves": "bài 3"}                               # the first profile, in the order it is taught
+TRIAL = "thử nghiệm"                                            # every other scene: not part of what a pilot can sign off
 GROUND, PLATE, HOVER, INK, SOFT = (30, 22, 17), (52, 40, 32), (74, 58, 46), (236, 240, 244), (168, 160, 150)      # BGR
 MAIN, WARN, STOP, GOOD = (196, 206, 74), (74, 176, 250), (72, 72, 226), (142, 206, 96)
 COLUMN, STRIP = 316, 132
@@ -103,7 +105,8 @@ def draw(b: Boxes, v: View) -> tuple[np.ndarray, Buttons]:
 
 
 def _button(img, buttons: Buttons, box, words: str, command: str, v: View, key: str = "", on: bool = False, colour=None,
-            strong: bool = False) -> None:
+            strong: bool = False, tag: str = "") -> None:
+    """tag: a small word at the right end."""
     x, y, w, h = box
     fill = colour if (on or strong) and colour else MAIN if on or strong else HOVER if v.over == command else PLATE
     cv2.rectangle(img, (x, y), (x + w - 1, y + h - 1), fill, -1)
@@ -115,6 +118,10 @@ def _button(img, buttons: Buttons, box, words: str, command: str, v: View, key: 
         text.put(img, key, (at, y + h / 2 + cap / 2), cap, ink, 0.62)
         at += text.width(key, cap) + 9
     room = x + w - 6 - at
+    if tag:
+        wide = text.width(tag, 7.0)
+        text.put(img, tag, (x + w - 8 - wide, y + h / 2 + 3.5), 7.0, ink, 0.80)
+        room -= wide + 10
     cap = min(cap, cap * room / max(text.width(words, cap), 1))
     text.put(img, words, (at, y + h / 2 + cap / 2), cap, ink)
     buttons.rects.append((x, y, w, h, command))
@@ -125,7 +132,7 @@ def _column(img, b: Boxes, v: View, buttons: Buttons) -> None:
     x, w, y = x0 + 12, width - 24, 12
     tall = 27 if height >= 700 else 23
     for i, key in enumerate(ORDER):
-        _button(img, buttons, (x, y, w, tall), TITLES[key], f"scene:{key}", v, str(i + 1), key == v.scene)
+        _button(img, buttons, (x, y, w, tall), TITLES[key], f"scene:{key}", v, str(i + 1), key == v.scene, tag=STAGE.get(key, TRIAL))
         y += tall + 3
     y += 8
     for i, state in enumerate((EXPLORE, PREDICT, EXPLAIN)):   # where the lesson is

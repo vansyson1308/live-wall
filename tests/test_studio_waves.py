@@ -249,7 +249,7 @@ def test_water_that_has_only_just_become_even_is_not_taken_for_the_lesson(before
         s = explore(two_hands(20.0, keys), 5.0 + wait)
         assert not s.scene.wall and s.scene.beat == 1 or before == "v" and wait < w.TURN * w.DT
         s.do("next")
-        assert s.question.snapshot["real"] is real and s.question.right == 1
+        assert s.question.snapshot["real"] is real and s.question.right == w.HIGH
         assert bool(s.said) is not real                       # the operator reads that the water was made anew
 
 
@@ -316,8 +316,68 @@ def test_the_question_is_about_the_water_that_was_there():
     (one, two, both), (one_b, two_b, both_b) = shot["heights"]
     assert one > 0.3 and both == pytest.approx(2 * one, rel=0.02)
     assert one_b > 0.3 and two_b < -0.25 and abs(both_b) < 0.2 * one_b
-    assert s.question.right == w.SOME and shot["higher"] > 0.1 and shot["flat"] > 0.05
-    assert "cao hơn" in s.scene.explain(0) and "gần như phẳng" in s.scene.explain(0)
+    assert s.question.right == w.HIGH and s.question.staged == ""
+    assert "(+1) + (+1) = +2" in s.scene.explain(0) and "cao hơn hẳn" in s.scene.explain(0)
+
+
+# What two waves of the same height make, from adding two numbers with their signs: written by hand, not by the scene.
+TABLE = {("đỉnh (+)", "đỉnh (+)"): (+1, "Cao hơn hẳn"), ("đỉnh (+)", "đáy (–)"): (0, "Gần như phẳng"), ("đáy (–)", "đáy (–)"): (-1, "Trũng sâu hơn")}
+
+
+def told(q) -> tuple:
+    """Crest or trough of the two waves, as the sentence on the wall says it."""
+    assert "Đúng lúc này" in q.text and "ở điểm A" in q.text, "a moment and a place"
+    first = q.text.split("gợn 1 là ")[1].split(",")[0]
+    second = q.text.split(", gợn 2 ")[1].split(".")[0].removeprefix("cũng là ").removeprefix("là ").removesuffix(" cao thấp bằng nhau")
+    return first, second
+
+
+def test_three_questions_in_turn_crest_and_crest_crest_and_trough_trough_and_trough():
+    for seed in range(1, 7):
+        s, seen, rights = w.Waves(seed), set(), []
+        for _ in range(3):
+            q = s.ask()
+            sign, words = TABLE[told(q)]
+            assert q.options[q.right].text == words
+            one, two, both = heights_at(s.lesson["pond"], q.snapshot["probes"][0]).tolist() + [q.snapshot["heights"][0][2]]
+            assert np.sign(one) == (1 if told(q)[0] == "đỉnh (+)" else -1) and np.sign(two) == (1 if told(q)[1] == "đỉnh (+)" else -1)
+            assert abs(two) == pytest.approx(abs(one), rel=0.03), "of the same height: the sentence says so"
+            assert both / abs(one) == pytest.approx(2 * sign, abs=0.06)
+            seen.add(told(q))
+            rights.append(q.right)
+            s.resume()
+        assert seen == set(TABLE) and sorted(rights) == [0, 1, 2]
+
+
+def test_the_class_can_build_crest_meets_trough_itself():
+    """Two steady hands and the key for half a beat: the water that is there is asked about, and it is flat at A."""
+    s = explore(two_hands(20.0, [(1.0, "act:v")]), 4.0 + w.REACH * w.DT)
+    s.do("next")
+    q = s.question
+    assert q.snapshot["real"] and q.staged == "" and q.right == w.FLAT and told(q) in (("đỉnh (+)", "đáy (–)"), ("đáy (–)", "đỉnh (+)"))
+    assert "(+1) + (–1) = 0" in s.scene.explain(0)
+
+
+def test_what_was_changed_for_the_question_is_written_on_the_wall():
+    s = w.Waves(1)
+    assert "đặt cả hai nguồn" in s.ask().staged
+    s = w.Waves(2)                                            # begins with half a beat
+    s.last = {0: (A, 0.0), 1: (B, 0.0)}
+    q = s.ask()
+    assert q.right == w.FLAT and "chậm nửa nhịp" in q.staged and "đặt" not in q.staged
+    s.resume()
+    s.act("n")
+    assert "bỏ tường" in s.ask().staged
+
+
+def test_the_class_sees_each_wave_with_its_sign_and_not_the_sum():
+    for seed in (1, 2, 3):
+        s = w.Waves(seed)
+        q, f = s.ask(), Frame()
+        s.draw_question(f)
+        shown = [o.text for o in f.over if isinstance(o, Text)]
+        assert "?" in shown and [t for t in shown if t in ("+1", "–1")] == [{"đỉnh (+)": "+1", "đáy (–)": "–1"}[t] for t in told(q)]
+        assert not {"+2", "–2", "0"} & set(shown), "the sum is not given away"
 
 
 @pytest.mark.parametrize("last", [{}, {0: (0.3, 0.9)}, {0: (0.9, 0.1), 1: (0.9, 0.95)}, {0: (0.05, 0.5), 1: (1.7, 0.1)},
@@ -328,7 +388,7 @@ def test_a_fitting_pair_is_built_from_what_was_there(last):
     q = s.ask()
     shot = q.snapshot
     (one, two, both), (one_b, _, both_b) = shot["heights"]
-    assert not shot["real"] and q.right == w.SOME
+    assert not shot["real"] and q.right == w.HIGH and q.staged
     assert both > 1.6 * max(one, two) > 0.2 and abs(both_b) < 0.35 * abs(one_b)
     for x, y in (shot["a"], shot["b"], *shot["probes"]):
         assert 0.36 < x < ASPECT - 0.36 and 0.24 < y < 0.82, last
@@ -345,19 +405,23 @@ def page(s, n, seconds=4.0):
     return words, [s._heights(p) for p in s.lesson["probes"]]
 
 
-def test_half_a_beat_changes_only_that_and_turns_the_answer_round():
-    s = w.Waves(1)
+@pytest.mark.parametrize("seed", (1, 2, 3))
+def test_the_other_beat_changes_only_that_and_turns_the_answer_round(seed):
+    """Asked with crest and crest (1), crest and trough (2), trough and trough (3)."""
+    s = w.Waves(seed)
     s.last = {0: (A, 0.0), 1: (B, 0.0)}
     q = s.ask()
-    before = q.snapshot["heights"]
-    _, (at_a, at_b) = page(s, 1)
+    before, flat = q.snapshot["heights"], q.right == w.FLAT
+    words, (at_a, at_b) = page(s, 1)
     assert s.lesson["pond"].steps - q.snapshot["steps"] == w.REACH and w.REACH % w.PERIOD == 0
     assert at_a[0] == pytest.approx(before[0][0], rel=0.03) and at_a[1] == pytest.approx(-before[0][1], rel=0.03)
-    assert abs(at_a[2]) < 0.03 * before[0][2]                 # A was high, now it is still
-    assert at_b[2] > 1.7 * at_b[0] and at_b[2] > 5 * abs(before[1][2])                     # and B the other way round
+    strong, still = (at_a, at_b) if flat else (at_b, at_a)
+    assert abs(strong[2]) > 1.7 * abs(strong[0]) and abs(still[2]) < 0.2 * abs(strong[2])
+    assert ("cùng nhịp" in words) == flat and ("chậm nửa nhịp" in words) != flat
     assert (s.lesson["a"], s.lesson["b"], s.lesson["probes"]) == (q.snapshot["a"], q.snapshot["b"], q.snapshot["probes"])
-    _, walled = page(s, 2)                                    # a wall on the still line does what that source did
-    assert walled[0][2] == pytest.approx(0, abs=0.03) and walled[1] == pytest.approx(at_b, abs=0.04)
+    _, walled = page(s, 2)                                    # a wall on the still line does what a late source does
+    late = before if flat else (at_a, at_b)
+    assert walled[0][2] == pytest.approx(0, abs=0.04) and walled[1] == pytest.approx(late[1], abs=0.05)
     s.explain(0)
     assert [s._heights(p) for p in s.lesson["probes"]] == before                           # and the question is still there
 

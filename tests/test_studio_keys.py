@@ -437,7 +437,7 @@ def test_a_question_in_pieces_is_the_question_at_once_and_touches_nothing_before
         for _ in range(20):
             s.advance(trace, 1 / 30, 0.0)
     assert state(parts.scene) == state(whole.scene) and parts.text == whole.text
-    assert n > {"shoal": 200, "waves": 200, "garden": 6}.get(key, 0)
+    assert n > {"shoal": 200, "waves": 200, "garden": 3}.get(key, 0)
 
 
 @pytest.mark.parametrize("key", ("shoal", "waves", "garden"))

@@ -4,9 +4,9 @@
   "description": "Written by livewall/studio/penumbra.py, whose text says what the fields mean. All fields are in every packet: what is absent is 0, and a flag says so. Whole numbers are below 2^24, all others are the nearest steps of 1/4096, written with five decimals: from the float32 of either the right step can be told. No camera picture, no name and no score of a hand is in it.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["studio", "check", "session", "seq", "t_ms", "epoch", "reset", "end", "dark", "paused", "sample", "calm", "bright", "state", "page", "state_s", "moving", "hands", "fresh", "fresh_ms", "a_on", "a_pin", "a_x", "a_y", "a_vx", "a_vy", "a_s", "a_age", "a_gone", "a_turn", "a_x0", "a_y0", "b_on", "b_pin", "b_x", "b_y", "b_vx", "b_vy", "b_s", "b_age", "b_gone", "b_turn", "b_x0", "b_y0", "p_x", "p_y", "q_x", "q_y", "p_s", "q_s", "still", "probe_x", "probe_y", "grain_on", "grain_x", "grain_y", "zero_on", "zero_x", "zero_y", "way_on", "way_x0", "way_y0", "way_x1", "way_y1", "one_on", "one_x0", "one_y0", "one_x1", "one_y1", "two_on", "two_x0", "two_y0", "two_x1", "two_y1", "sum_on", "sum_x0", "sum_y0", "sum_x1", "sum_y1", "one_cut", "two_cut", "sum_cut", "say", "lines", "invite", "guess", "guess_row", "guess_shape", "guess_w", "opts", "o1_row", "o1_shape", "o1_x", "o1_w", "o2_row", "o2_shape", "o2_x", "o2_w", "o3_row", "o3_shape", "o3_x", "o3_w", "over", "chosen", "rest", "cursors", "c1_x", "c1_y", "c2_x", "c2_y"],
+  "required": ["studio", "check", "session", "seq", "t_ms", "epoch", "reset", "end", "dark", "paused", "sample", "calm", "bright", "state", "page", "state_s", "moving", "hands", "fresh", "fresh_ms", "a_on", "a_pin", "a_x", "a_y", "a_vx", "a_vy", "a_s", "a_age", "a_gone", "a_turn", "a_x0", "a_y0", "b_on", "b_pin", "b_x", "b_y", "b_vx", "b_vy", "b_s", "b_age", "b_gone", "b_turn", "b_x0", "b_y0", "p_x", "p_y", "q_x", "q_y", "p_s", "q_s", "still", "probe_x", "probe_y", "grain_on", "grain_x", "grain_y", "zero_on", "zero_x", "zero_y", "way_on", "way_x0", "way_y0", "way_x1", "way_y1", "one_on", "one_x0", "one_y0", "one_x1", "one_y1", "two_on", "two_x0", "two_y0", "two_x1", "two_y1", "sum_on", "sum_x0", "sum_y0", "sum_x1", "sum_y1", "one_cut", "two_cut", "sum_cut", "say", "lines", "invite", "guess", "guess_row", "guess_shape", "guess_w", "opts", "o1_row", "o1_shape", "o1_x", "o1_w", "o2_row", "o2_shape", "o2_x", "o2_w", "o3_row", "o3_shape", "o3_x", "o3_w", "over", "chosen", "rest", "cursors", "c1_x", "c1_y", "c2_x", "c2_y", "mid_on", "mid_x", "mid_y", "staged_row"],
   "properties": {
-    "studio": {"const": 1, "description": "version of this format. The replay of a throw has another name for it (`v`), so neither project takes the other's packets"},
+    "studio": {"const": 2, "description": "version of this format. The replay of a throw has another name for it (`v`), so neither project takes the other's packets"},
     "check": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "one number from all other fields but reset, fresh and fresh_ms (penumbra.py, check): the receiver finds a damaged packet with it"},
     "session": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "one per started Studio; a later one is higher, around the end too"},
     "seq": {"type": "integer", "minimum": 0, "maximum": 16777215, "description": "goes up with every packet, also while paused or black; 0 follows 16777215"},
@@ -115,6 +115,10 @@
     "c1_x": {"type": "number", "minimum": -1.0, "maximum": 3.0},
     "c1_y": {"type": "number", "minimum": -1.0, "maximum": 3.0},
     "c2_x": {"type": "number", "minimum": -1.0, "maximum": 3.0},
-    "c2_y": {"type": "number", "minimum": -1.0, "maximum": 3.0}
+    "c2_y": {"type": "number", "minimum": -1.0, "maximum": 3.0},
+    "mid_on": {"enum": [0, 1], "description": "1: the grain does not lie in the middle between the sources, so the middle is marked"},
+    "mid_x": {"type": "number", "minimum": -1.0, "maximum": 3.0},
+    "mid_y": {"type": "number", "minimum": -1.0, "maximum": 3.0},
+    "staged_row": {"type": "integer", "minimum": 0, "maximum": 99, "description": "row of the words that say what the program has built or changed for the question; 0: nothing"}
   }
 }
