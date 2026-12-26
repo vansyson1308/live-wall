@@ -74,6 +74,7 @@ class Source:
     def __init__(self, id: int, xy, turn: int):
         self.id, self.xy, self.v, self.turn = id, tuple(xy), (0.0, 0.0), turn
         self.strength, self.age, self.held, self.gone, self.pinned = 1.0, 0.0, True, 0.0, False
+        self.seen = True                                      # False: it still shines, but it pulls nothing
         self.begun = tuple(xy)
 
 
@@ -128,7 +129,7 @@ class Field(Scene):
             if s is None or not s.held:
                 turns = {o.turn for o in self.sources.values() if o.held}
                 s = self.sources[h.id] = Source(h.id, h.xy, -1 if 1 in turns else 1)
-            s.xy, s.v, s.pinned = h.xy, h.v, h.pinned
+            s.xy, s.v, s.pinned, s.seen = h.xy, h.v, h.pinned, h.seen
             s.strength += ((2.2 if h.pinch else 1.0) - s.strength) * (1 - math.exp(-DT / 0.18))
         for s in list(self.sources.values()):
             s.age += DT
@@ -145,7 +146,8 @@ class Field(Scene):
         x, v, home = self.x[:n], self.v[:n], self.home[:n]
         a = np.zeros_like(x)
         lazy, older = 0.65 + 0.7 * self.mass[:n], np.ones(n, F)
-        for s in live:
+        pulls = [s for s in live if s.seen]                   # not one whose hand is not in the picture just now
+        for s in pulls:
             d = np.float32(s.xy) - x
             r2 = (d * d).sum(1)
             r = np.sqrt(r2) + F(1e-6)
@@ -167,8 +169,8 @@ class Field(Scene):
                 hit = np.exp(-((r - front) / 0.035) ** 2) * math.exp(-1.6 * s.age)
                 a -= d / r[:, None] * (2.4 * hit)[:, None]
                 self.kick[:n] = np.maximum(self.kick[:n], hit)
-        if len(live) == 2:
-            self._stream(live, x, v, a)
+        if len(pulls) == 2:
+            self._stream(pulls, x, v, a)
         to = home - x
         far = (to * to).sum(1)
         free = 1 / (1 + ((a * a).sum(1) / 0.12) ** 1.5)                         # where nothing pulls, a star goes home

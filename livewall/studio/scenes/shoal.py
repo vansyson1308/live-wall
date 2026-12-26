@@ -242,6 +242,8 @@ class Shoal(Scene):
             if t is None:
                 t = self.touches[h.id] = {"rest": 0.0, "ring": h.xy, "age": 0.0, "at": h.xy}
                 self._ring(h.xy, 1.0)
+            if not h.seen:                                    # nobody is frightened by a hand that may not be there
+                continue
             quick = math.hypot(*h.v)
             t["age"], t["at"] = t["age"] + DT, h.xy
             t["rest"] = t["rest"] + DT if quick < 0.06 and not h.pinch else 0.0

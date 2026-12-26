@@ -9,10 +9,12 @@ An answer is worth something until STALE seconds after it came, and never longer
 whatever happened in between, a slow detector, a slow question or a slow window, no hand moves anything that is older. After
 that every hand of the source is lost, whether the camera was pulled out, the detector hangs or a person went away: a scene
 never keeps a force that nobody holds. A hand that is held over a gap (`seen=False`) is as old as the picture that last had it.
+After `forget`, for another scene, a reset, the end of a pause or of a dark wall, only pictures count that came later.
 What became of every answer is written down in `ledger` (ledger.py).
 
 A hand that is lost has not let go: its id goes to `lost`, not to `released`. One that comes back has a new id and starts
-anew, also if its source still calls it by the old one: what it does then is never joined to what it did before.
+anew, also if its source still calls it by the old one: what it does then is never joined to what it did before. One that was
+missing for a single picture, or may be the other hand, keeps its id, and is in `broken`: its pinch ends there, not in `released`.
 
 A hand that put down a pinned source, or that comes in on top of one, is not counted beside it before it has moved AWAY: two
 sources in one place would be one of twice the strength, and the other hand would have no room.
@@ -51,6 +53,8 @@ class Hub:
         self.pins: dict[int, Hand] = {}
         self.body = None
         self.ledger = Ledger()
+        self._seq = -1
+        self.dark = False                                     # nobody sees what a hand does: then it does nothing, but for a pin
         self.purpose = "explore"                              # what the hands of the next step are for: the state of the lesson
         self._next_pin = PIN
         self._from: dict[int, tuple[float, float]] = {}       # hands that lie on a pinned source, and where that is
@@ -58,6 +62,8 @@ class Hub:
         self._highest = 0
         self._pressed: set[int] = set()                       # pinches that were already told
         self._told: set[int] = set()
+        self._breaks: dict[int, int] = {}                     # of every hand of the last step
+        self._now = self._after = -math.inf                   # the last step, and the end of what is not to count any more
 
     # ------------------------------------------------ in
     def take(self, o: Observation | None, now: float = math.inf) -> bool:
@@ -87,16 +93,20 @@ class Hub:
             self.seen = replace(o, hands=(), body=None, valid=False)                        # nor does the one before it move anything now
 
     def forget(self, pins: bool = True) -> None:
-        """Another scene, another source, a reset, the end of a pause: no hand and no pinch goes over."""
+        """Another scene, another source, a reset, the end of a pause: no hand and no pinch goes over, and what a hand did up to
+        now does not count either when its answer comes only after this."""
         self.hands, self.body = {}, None
+        self._after = max(self._now, self.seen.result if self.seen else -math.inf)
+        self._seq = self._newest
         if pins:
             self.unpin()
-        self._pressed, self._told = set(), set()
+        self._pressed, self._told, self._breaks = set(), set(), {}
 
     def new_source(self) -> None:
         self.forget()
         self.ledger.new_source()
         self.seen, self._names, self._given, self._newest = None, {}, None, -1
+        self._now, self._after, self._seq = -math.inf, -math.inf, -1                          # it has its own clock and numbers
 
     # ------------------------------------------------ pinned hands
     def pin(self, id: int | None = None, now: float | None = None) -> int | None:
@@ -155,29 +165,30 @@ class Hub:
         return {h.id: h for h in free[:HANDS - len(self.pins)]}
 
     def step(self, now: float, dt: float) -> Controls:
-        o, use = self.seen, self.fresh(now)
+        self._now = now
+        o, fresh = self.seen, self.fresh(now)
+        use = fresh and not self.dark and o.captured >= self._after and o.seq > self._seq
         aims = self._counted([h for h in o.hands if h.at is None or now - h.at <= AGE + 1e-9] if use else ())
         k = 1.0 if o is None or o.source != CAMERA else 1 - math.exp(-dt / GLIDE)
         hands = {}
         for id, aim in aims.items():
             old = self.hands.get(id)
-            if old is not None and not aim.seen:              # not in this picture: that is not a pinch that was let go
-                aim = replace(aim, pinch=old.pinch)
             hands[id] = aim if old is None or k >= 1 else replace(
                 aim, xy=_toward(old.xy, aim.xy, k), tip=aim.tip if old.tip is None or aim.tip is None else
                 _toward(old.tip, aim.tip, k))
         self.hands, self.body = hands, o.body if use else None
-        self.ledger.asked(now, use, sum(h.seen for h in hands.values()) or int(self.body is not None), self.purpose)
+        self.ledger.asked(now, fresh, sum(h.seen for h in hands.values()) or int(self.body is not None), self.purpose)
         every = {**self.pins, **hands}
         pinching = {id for id, h in every.items() if h.pinch}
         began, lost = every.keys() - self._told, self._told - every.keys()
-        pressed = pinching - self._pressed - began            # a hand that comes in already pinched has not clicked
-        released = {id for id in self._pressed - pinching if id in every}
-        self._told, self._pressed = set(every), pinching
+        broken = {id for id, h in every.items() if h.breaks != self._breaks.get(id, h.breaks)}
+        pressed = pinching - (self._pressed - broken) - began                    # one that comes in already pinched has not clicked
+        released = {id for id in self._pressed - pinching - broken if id in every}
+        self._told, self._pressed, self._breaks = set(every), pinching, {id: h.breaks for id, h in every.items()}
         if not every and self.body is None and not lost:
             return NOTHING
         return Controls(tuple(sorted(every.values(), key=lambda h: h.id)), self.body, frozenset(began), frozenset(lost),
-                        frozenset(pressed), frozenset(released))
+                        frozenset(pressed), frozenset(released), frozenset(broken))
 
 
 def _toward(a, b, k: float) -> tuple[float, float]:

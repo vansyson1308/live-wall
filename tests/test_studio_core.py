@@ -136,11 +136,15 @@ def test_a_hand_that_was_lost_comes_back_as_another_one_also_if_its_source_does_
 
 
 def test_a_hand_that_is_missing_in_one_picture_has_not_let_go():
+    """Its pinch is over, and that is no release. Only one that was seen from the pinch to the open hand is one."""
     hub = Hub()
-    for seq, pinch, seen in ((1, False, True), (2, True, True), (3, False, False), (4, True, True), (5, False, True)):
-        hub.take(told(seq, (Hand(1, (0.5, 0.5), pinch=pinch, seen=seen),), seq / 30))
+    for seq, pinch, seen, breaks, event in ((1, False, True, 0, ""), (2, True, True, 0, "pressed"), (3, False, False, 1, "broken"), (4, False, True, 1, ""),
+                                            (5, True, True, 1, "pressed"), (6, False, True, 1, "released"), (7, True, True, 1, "pressed"),
+                                            (8, False, True, 2, "broken"), (9, True, True, 2, "pressed"), (10, True, True, 3, "broken pressed")):
+        hub.take(told(seq, (Hand(1, (0.5, 0.5), pinch=pinch, seen=seen, breaks=breaks),), seq / 30))
         c = hub.step(seq / 30, 1 / 30)
-        assert (bool(c.pressed), bool(c.released), c.hands[0].pinch) == (seq == 2, seq == 5, seq in (2, 3, 4)), seq
+        assert " ".join(k for k in ("broken", "pressed", "released") if getattr(c, k)) == event, seq
+        assert not c.lost and c.hands[0].id == 1
 
 
 def test_an_old_answer_is_refused_and_a_silent_source_is_dropped_in_a_quarter_of_a_second():
@@ -270,7 +274,7 @@ def test_hands_that_cross_keep_their_names_although_the_detector_mixes_up_left_a
 def test_a_short_gap_is_held_without_moving_and_a_long_one_is_a_new_hand():
     t = Tracker()
     for i in range(10):
-        t.update([Raw((0.5 + 0.02 * i, 0.5), gap=0.1)], i / 30)
+        t.update([Raw((0.5 + 0.02 * i, 0.5), gap=0.1 if i else 0.8)], i / 30)
     assert t.hands()[0].pinch
     held = t.update([], 10 / 30)[0]
     assert held.id == 1 and not held.seen and not held.pinch and held.v == (0, 0)

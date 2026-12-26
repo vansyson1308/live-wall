@@ -210,8 +210,8 @@ class Symmetry(Scene):
                 self.joints, self.missing = {}, ()
 
     def _pens(self, c: Controls) -> None:
-        now = {h.id: h for h in c.hands if h.seen and not h.pinned}
-        for id in [id for id in self.pens if id not in now or id in c.began]:             # lifted, and never joined again
+        now = {h.id: h for h in c.hands if h.seen and h.sure and not h.pinned}            # in doubt which hand it is: no ink
+        for id in [id for id in self.pens if id not in now or id in c.began | c.broken]:  # lifted, and never joined again
             for s in self.strokes:
                 s.open = s.open and s.id != id
             del self.pens[id]

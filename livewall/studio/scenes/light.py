@@ -284,6 +284,9 @@ class Stage:
                 self.down[g.lamp] = False
 
     def _follow(self, g: Grip, h, c: Controls) -> None:
+        g.clicked = g.clicked and h.id not in c.broken       # its pinch has no end: the lamp stays with the hand
+        if not h.seen:
+            return
         g.still += DT
         if math.dist(h.point, g.rest) > STILL:                # a hand in the air trembles: that is not moving
             g.moved, g.rest, g.still = g.moved + math.dist(h.point, g.rest), h.point, 0.0

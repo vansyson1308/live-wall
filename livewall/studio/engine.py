@@ -102,6 +102,8 @@ class Session:
         name, _, arg = what.partition(":")
         if name == "black":
             self.black = not self.black
+            self.hub.forget(pins=False)                       # in the dark a hand does nothing (_step), and what it did there
+                                                              # does not go on in the light
         elif name == "scene":
             self.switch(arg)
         elif name == "reset":
@@ -217,7 +219,7 @@ class Session:
         return steps
 
     def _step(self, now: float) -> None:
-        self.hub.purpose = self.state
+        self.hub.purpose, self.hub.dark = self.state, self.black
         c = self.last_controls = self.hub.step(now, DT)
         if any(not h.pinned for h in c.hands) or c.body:
             self.alone, self.busy = 0.0, self.busy + DT
@@ -260,9 +262,10 @@ class Session:
         if q.options:
             hit = self._meant(hands, {h.id: lesson.pointed(q, h) for h in hands}, c.pressed)
             over = hit[0] if hit else None
-            self.rest = self.rest + DT if over is not None and over == self.over else 0.0
+            seen = hit is not None and hit[1].seen            # else the time that it rested stands still
+            self.rest = self.rest + DT * seen if over is not None and over == self.over else 0.0
             self.over = over
-            if hit and (hit[1].id in c.pressed or self.rest >= lesson.DWELL):
+            if seen and (hit[1].id in c.pressed or self.rest >= lesson.DWELL):
                 self.answer = Answer(over)
         elif q.place is not None and hands:
             h = hands[0]
@@ -270,8 +273,8 @@ class Session:
             if old is None or math.dist(old, h.point) > 0.030:
                 self.at_place, self.rest = h.point, 0.0
             else:
-                self.rest += DT
-            if h.id in c.pressed or self.rest >= 1.4 * lesson.DWELL:
+                self.rest += DT * h.seen
+            if h.seen and (h.id in c.pressed or self.rest >= 1.4 * lesson.DWELL):
                 self.answer = Answer(place=h.point)
                 self.rest = 0.0
 

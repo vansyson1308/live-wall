@@ -36,6 +36,8 @@ class Hand:
     pinned: bool = False                          # put down by the operator: it stays without a hand
     score: float = 1.0                            # how sure the detector is, 0..1
     seen: bool = True                             # False: not in this picture, still held at its last place (0.12 s)
+    sure: bool = True                             # False: so near to the other hand that the two may have changed places
+    breaks: int = 0                               # how often it was not seen in a picture, or not sure, since it is followed
     at: float | None = None                       # arrival of the picture in which it was really seen; None: that of its answer
 
     @property
@@ -71,7 +73,9 @@ class Controls:
     began: frozenset = frozenset()                # ids that start anew in this step
     lost: frozenset = frozenset()                 # ids that are gone, for whatever reason
     pressed: frozenset = frozenset()              # ids whose pinch began
-    released: frozenset = frozenset()             # ids that let go, and are still seen
+    released: frozenset = frozenset()             # ids that let go, seen in every picture from the pinch to the open hand
+    broken: frozenset = frozenset()               # ids that were out of sight or in doubt since the last step, if only for one
+                                                  # picture: what they had begun is given up. They have let go of nothing
 
     def hand(self, id: int) -> Hand | None:
         return next((h for h in self.hands if h.id == id), None)

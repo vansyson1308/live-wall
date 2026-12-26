@@ -5,8 +5,12 @@
 
 At most two hands are followed. Each keeps its id while it is seen where it could have moved to; "left" and "right" are a
 hint only, a detector mixes them up when hands cross. A hand that is missing in one or two pictures stays at its last place
-for BRIDGE seconds of looking, marked `seen=False`: no force jumps, and no scene draws with it. After that it is gone for good: what
+for BRIDGE seconds of looking, marked `seen=False`: its light does not jump, but it moves nothing. After that it is gone for good: what
 comes back has a new id.
+
+A pinch is only what was seen from its beginning to its end: an open hand, then the pinch, then the open hand again, and every
+picture between those two. A hand that was missing in one, or that came so near to the other that they may have changed places
+(`sure=False`), has let go of nothing. Its pinch is broken off (`breaks`), and there is none before it was seen open again.
 
 Jitter is smoothed with a filter whose cut-off rises with the speed (Casiez, Roussel, Vogel 2012, "1 Euro filter"): a still
 hand stands still, a fast one is hardly delayed. Nothing is predicted for the picture; the prediction in `_match` only says
@@ -26,6 +30,7 @@ FASTEST = 6.0                    # canvas units a second: nobody moves a hand fa
 SMALL = 0.035                    # palm, share of the camera picture's height: smaller ones are people further back
 PINCH_ON, PINCH_OFF = 0.30, 0.45                              # thumb tip to index tip in the picture, in palms
 SETTLE_ON, SETTLE_OFF = 0.05, 0.08                            # seconds that it has to last
+DOUBT = 0.12                                                  # canvas units: how much worse the other way round has to fit
 
 
 @dataclass(frozen=True)
@@ -71,17 +76,30 @@ class _Track:
         self.tip = self.finger(raw.tip, 0) if raw.tip else None
         self.at, self.raw_xy = now, raw.xy
         self.pinch, self._since, self.seen = False, None, True
+        self.sure, self.breaks = True, 0
+        self._open = raw.gap is not None and raw.gap >= PINCH_OFF                             # seen open since the last break
+
+    def lose(self, seen: bool) -> None:
+        """Not in this picture, or in doubt. An open hand that is only missing has begun nothing that could be broken off."""
+        if seen or self.pinch:
+            self.breaks, self._open = self.breaks + 1, False
+        self.seen, self.sure, self.pinch, self._since = seen, self.sure and not seen, False, None
 
     def take(self, raw: Raw, now: float) -> None:
         dt = now - self.at
         self.xy = self.palm(raw.xy, dt)
         self.tip = self.finger(raw.tip, dt) if raw.tip else None
-        self.at, self.raw_xy, self.score, self.seen = now, raw.xy, raw.score, True
+        self.at, self.raw_xy, self.score, self.seen, self.sure = now, raw.xy, raw.score, True, True
         self.side = raw.side or self.side
         self._pinch(raw.gap, now)
 
     def _pinch(self, gap: float | None, now: float) -> None:
-        want = self.pinch if gap is None else gap < (PINCH_OFF if self.pinch else PINCH_ON)
+        if gap is None:                                       # the fingers are not seen: that is no open hand
+            if self.pinch:
+                self.lose(seen=True)
+            return
+        self._open = self._open or gap >= PINCH_OFF
+        want = self._open and gap < (PINCH_OFF if self.pinch else PINCH_ON)
         if want == self.pinch:
             self._since = None
         elif self._since is None:
@@ -99,7 +117,7 @@ class _Track:
 
     def hand(self) -> Hand:
         return Hand(self.id, self.xy, self.palm.v if self.seen else (0.0, 0.0), self.tip, self.pinch and self.seen, self.side,
-                    score=self.score, seen=self.seen, at=self.at)
+                    score=self.score, seen=self.seen, at=self.at, sure=self.sure, breaks=self.breaks)
 
 
 class Tracker:
@@ -133,12 +151,28 @@ class Tracker:
             total = sum(costs) + 10.0 * (len(self.tracks) - len(pairs))
             if total < cheapest:
                 best, cheapest = dict(pairs), total
+        doubt = [i for i in best if self._doubt(i, best, raw, now)]
         for i, t in enumerate(self.tracks):
-            if i in best:
-                t.take(raw[best[i]], now)
+            if i not in best:
+                t.lose(seen=False)
             else:
-                t.seen = False
+                t.take(raw[best[i]], now)
+                if i in doubt:
+                    t.lose(seen=True)
         return [r for j, r in enumerate(raw) if j not in best.values()]
+
+    def _doubt(self, i: int, best: dict[int, int], raw: list[Raw], now: float) -> bool:
+        """Could hand i as well be another one? It could if it fits nearly as well when the two hands are exchanged, or if one
+        hand is there for two tracks, or two for this one (but not one hand that was found twice)."""
+        def cost(i, j):
+            c = self.tracks[i].cost(raw[j], now)
+            return math.inf if c is None else c
+        j = best[i]
+        for k in range(len(self.tracks)):
+            if k != i and (cost(i, best[k]) + cost(k, j) - cost(i, j) - cost(k, best[k]) if k in best else cost(k, j) - cost(i, j)) < DOUBT:
+                return True
+        return any(j2 not in best.values() and math.dist(raw[j2].xy, raw[j].xy) > 0.05 and cost(i, j2) - cost(i, j) < DOUBT
+                   for j2 in range(len(raw)))
 
     def hands(self) -> tuple[Hand, ...]:
         return tuple(t.hand() for t in self.tracks)

@@ -129,6 +129,7 @@ def test_a_pinch_that_the_real_model_has_seen_is_a_pinch(pinch, seven):
     for i, (x, y) in zip((0, 4, 5, 8, 9, 13, 17), seven):
         points[i] = x / 1000, y / 1000
     gap, t = hand_numbers(points, 1.0, "left", 0.9)["gap"], camera.Tracker()
+    t.update([camera.Raw((0.5, 0.5), gap=0.9)], -1 / 30)      # a pinch begins with an open hand
     for i in range(4):
         hands = t.update([camera.Raw((0.5, 0.5), gap=gap)], i / 30)
     assert hands[0].pinch == pinch and (gap < 0.25 or gap > 0.31)

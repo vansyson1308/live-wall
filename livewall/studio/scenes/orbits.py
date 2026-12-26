@@ -242,7 +242,7 @@ class Orbits(Scene):
         self._dust_step(c)
 
     def _hands(self, c: Controls) -> None:
-        for id in [*c.lost, *c.began, *(self.aims.keys() - {h.id for h in c.hands})]:
+        for id in [*c.lost, *c.began, *c.broken, *(self.aims.keys() - {h.id for h in c.hands})]:
             self.aims.pop(id, None)                           # a hand that is out of sight has not let go: nothing flies
         for h in c.hands:
             at = h.point[0] - STAR[0], h.point[1] - STAR[1]
