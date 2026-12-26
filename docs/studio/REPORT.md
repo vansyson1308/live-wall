@@ -317,13 +317,13 @@ python tools/studio_report.py commits --times 60
 ```
 A pinch and a letting go plant a tree in `garden` and launch a planet in `orbits`. Written attempts, 60 of each kind and scene: the numbers that a detector
 gives (30 a second, uneven, trembling, 40 to 90 ms late), through the real tracker, hub and scene, on a clock of their own (accelerated). No hand of a
-person, no camera. "Made by mistake": a tree or a planet that nobody let go of. Before: ae4af2d, whose hands are those of 853c0ad. After: a553c74. Of 60:
+person, no camera. "Made by mistake": a tree or a planet that nobody let go of. Before: the hands of 853c0ad, after: those of #73. Of 60:
 
 | Attempt | `orbits`: made | made by mistake | `garden`: made | made by mistake |
 |---|---|---|---|---|
 | open, pinched, moved, open: always seen | 60 → 60 | 0 | 60 → 60 | 0 |
-| the same, the hand is missing in 5 % of the pictures | 60 → **17** | 0 | 25 → **17** | 0 |
-| the same, missing in 15 % | 60 → **1** | 0 | 4 → **1** | 0 |
+| the same, the hand is missing in 5 % of the pictures | 60 → **25** | 0 | 25 → **25** | 0 |
+| the same, missing in 15 % | 60 → **3** | 0 | 4 → **3** | 0 |
 | gone at the end of the pinch, back open | | **5** → 0 | | 0 |
 | it comes in pinched, and opens | | **60** → 0 | | **60** → 0 |
 | gone for good while pinched; never quite closed; an open hand passes it | | 0 | | 0 |
