@@ -134,8 +134,8 @@ Smoke test of every stage: `python -m livewall studio --self-test --headless` (n
 ## Follow-ups (not started; each is its own hypothesis)
 Round 5 (Studio; none of them is a gate):
 - With hardware first: 60 pictures/s and 80 ms from the camera to the picture are missed on a computer without a graphics card, hands more than bodies; `garden` is the slowest in the lowest step (95 % of the gaps 48 ms).
-- shoal: before its question the picture stands still, about 0.3 s, up to 3.8 s on a very busy computer: the program plays the two seconds several times. The class is not told that it is thinking.
-- symmetry: a wrist that the camera does not see while its hand is close to the other wrist is drawn at the wrong arm. The middle answer is right in 36 of 60 drawn lessons, `garden` has always the same right answer: a class that plays often may learn the place of the answer.
+- shoal: before its question the picture stands still, about 0.3 s, up to 3.8 s on a very busy computer: the program plays the two seconds several times. The card tells the teacher; the wall shows nothing of it.
+- symmetry: a wrist that the camera does not see while its hand is close to the other wrist is drawn in a wrong place. The middle answer is right in 36 of 60 drawn lessons, `garden` has always the same right answer: a class that plays often may learn the place of the answer.
 - orbits: names of two planets can lie on each other in the Solar System view. The sizes and periods there are those of the NASA fact sheet as remembered; the page could not be opened from here.
 - Penumbra: the first step of a player (reaching out) is on the laptop only; a source that is pinched is almost lost in its own glow.
 Round 4:
