@@ -73,7 +73,16 @@ def test_a_short_soak_counts_what_it_shows_and_presses_keys(tool, monkeypatch, t
     assert set(r["tiers"]) <= set(range(1, len(TIERS) + 1)) and r["MB"]["trend per hour"] is not None
 
 
-def test_the_file_of_a_photograph_is_not_named(tool, monkeypatch, tmp_path):
+@pytest.mark.parametrize("words", [["--picture", "C:/Users/somebody/me.jpg"], ["--picture=C:/Users/somebody/me.jpg"]])
+def test_no_name_and_no_folder_of_anybody_is_in_the_result(tool, monkeypatch, tmp_path, words):
     monkeypatch.setitem(tool.PARTS, "camera", lambda a: {"clock": "wall time"})
-    d = run(tool, monkeypatch, tmp_path, "camera", "--picture", "somebody.jpg")
-    assert "somebody" not in json.dumps(d) and "<picture>" in d["command"]
+    d = run(tool, monkeypatch, tmp_path / "somebody", "camera", *words, "--tiers", "4")
+    assert "somebody" not in json.dumps(d) and d["command"] == "tools/studio_report.py camera --tiers 4 --picture <picture>"
+    assert "revision" in d
+
+
+def test_without_the_photograph_there_is_no_result(tool, monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", ["studio_report.py", "camera", "--picture", str(tmp_path / "none.jpg"), "--out", str(tmp_path)])
+    with pytest.raises(SystemExit, match="not a picture"):
+        tool.main()
+    assert not list(tmp_path.iterdir())

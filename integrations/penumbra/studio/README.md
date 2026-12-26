@@ -35,7 +35,8 @@ the folder of the Studio:
    $env:PENUMBRA_PICTURES = "$HOME\penumbra-studio-pictures"
    .\.venv-studio\Scripts\python.exe -m pytest -s integrations/penumbra/studio
    ```
-   If a test fails, do not use Penumbra for a class: `--renderer auto` has the whole lesson.
+   `No module named pytest`: `.\.venv-studio\Scripts\python.exe -m pip install pytest` once, with the internet. The Studio itself does
+   not need it. If a test fails, do not use Penumbra for a class: `--renderer auto` has the whole lesson.
 2. Every time: start Penumbra with a **new copy** of the project. Its editor opens, and a window that says "Chưa nhận được
    Studio".
    ```
@@ -65,9 +66,10 @@ LiveWall command that needs the projector is refused too.
 Windows must be there. Then Q in the Studio, close Penumbra, and start the Studio with `--display N` and without
 `--renderer penumbra`. LiveWall cannot see whether Penumbra still covers the wall. Do the same before any measurement.
 
-**If the wall must be dark now.** B in the Studio. If the Studio is gone, the wall is black by itself after 0.4 s. A
-Penumbra that hangs cannot make anything black, and no program can promise that. So know the button of the projector: "AV
-mute", "Blank" or "Hide" on its remote control, or its lens cap.
+**If the wall must be dark now.** B in the Studio. If the Studio is gone, the wall is black by itself after 0.4 s, if
+Penumbra draws at a normal rate (one that needed 0.9 s for a picture took 2.5 s). A Penumbra that hangs cannot make anything
+black, and no program can promise that. So know the button of the projector: "AV mute", "Blank" or "Hide" on its remote
+control, or its lens cap.
 
 **"Chưa nhận được Studio" stays.** Both ports must be the same (`port` of the node `packets`, `--port`), and the clock of
 Penumbra must run (status bar). While it runs, ask it:
@@ -75,7 +77,7 @@ Penumbra must run (status bar). While it runs, ask it:
 C:\penumbra\penumbra-0.12.0-windows-x64\penumbra-cli.exe ctl net.status
 C:\penumbra\penumbra-0.12.0-windows-x64\penumbra-cli.exe ctl node.list problems=true
 ```
-The Studio says how many packets it sent. That is no proof of a picture: look.
+Before the first packet the second one warns of many missing channels: that is no fault. The Studio says how many packets it sent. That is no proof of a picture: look.
 
 ## What is tested, and what is not
 

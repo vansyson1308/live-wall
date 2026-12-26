@@ -1,7 +1,8 @@
 # Studio: what was measured on the computer on which it was made
 
 Not a gate, not a measurement of LiveWall, and nothing about a laptop with a graphics card, a webcam, a projector or a class.
-Repeat it on another computer with the commands below; each writes a JSON file with the machine, versions, command and clock.
+Repeat it on another computer with the commands below, with the Python of `.venv-studio`; each writes a JSON file with the machine, versions,
+command and clock.
 
 **Machine.** A virtual computer: Linux 6.18, 4 cores (x86_64) without a graphics card, Python 3.11.18, NumPy 2.4.6, opencv-contrib-python
 5.1.0.95, moderngl 5.13.0, glfw 2.11.1, mediapipe 0.10.32. Windows are those of a virtual screen (Xvfb, 1366 × 768). "OpenGL" is Mesa's
