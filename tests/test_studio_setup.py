@@ -197,6 +197,7 @@ def test_the_menu_offers_the_models_that_hands_need_and_loads_nothing_without_a_
 
 
 def test_the_way_to_the_models_names_the_python_that_runs(monkeypatch):
+    monkeypatch.setattr(models.sys, "executable", str(ROOT.parent / "elsewhere" / "bin" / "python"))
     assert models.command() == "python -m livewall studio --prepare-models"
     monkeypatch.setattr(models.sys, "executable", str(ROOT / ".venv-studio" / "Scripts" / "python.exe"))
     assert models.command().replace("\\", "/").startswith(".venv-studio/Scripts/python.exe -m livewall studio")

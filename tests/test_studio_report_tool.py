@@ -37,9 +37,10 @@ def test_an_answer_to_a_hand_and_a_silent_source(tool, monkeypatch, tmp_path):
 
 
 def test_a_scene_again_and_again(tool, monkeypatch, tmp_path):
+    before = tool.memory()                                    # the tests before this one leave some GB
     d = run(tool, monkeypatch, tmp_path, "cycles", "--scene", "light", "--times", "2")
     row = d["scenes"]["light"]
-    assert d["clock"].startswith("ACCELERATED") and row["times"] == 2 and 10 < row["MB at the end"] <= row["most MB"] < 5000
+    assert d["clock"].startswith("ACCELERATED") and row["times"] == 2 and 10 < row["MB at the end"] <= row["most MB"] < before + 500
     assert row["handles"][0] == row["handles"][1] > 0 and row["threads"] >= 1
 
 

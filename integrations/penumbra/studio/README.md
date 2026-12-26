@@ -100,7 +100,6 @@ Limits that stay:
 
 - With `--input hands`, the first step of a player (reach out to all four sides) is drawn on the laptop only: no packet says
   anything about it. The operator reads it out and presses E, or skips it with S.
-
 - Time is counted in pictures of Penumbra. At 10 pictures per second "0.4 s" can be 0.5 s. The whole picture takes about
   0.1 s with software rendering, which is why the times above were measured with the receiver alone.
 - Below 20 pictures per second the lights move slower than in the Studio: one picture never moves them by more than 0.05 s.

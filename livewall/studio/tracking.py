@@ -24,7 +24,7 @@ BRIDGE = 0.12
 SLOWEST = 0.30                   # seconds between two pictures: a slow laptop looks seldom, the hand is still the same
 FASTEST = 6.0                    # canvas units a second: nobody moves a hand faster across the picture
 SMALL = 0.035                    # palm, share of the camera picture's height: smaller ones are people further back
-PINCH_ON, PINCH_OFF = 0.34, 0.52                              # thumb to index finger, in palms
+PINCH_ON, PINCH_OFF = 0.30, 0.45                              # thumb tip to index tip in the picture, in palms
 SETTLE_ON, SETTLE_OFF = 0.05, 0.08                            # seconds that it has to last
 
 

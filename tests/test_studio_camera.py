@@ -100,14 +100,68 @@ def test_a_joint_does_not_come_and_go_with_every_picture(cam):
 
 
 def test_hand_numbers_do_not_depend_on_how_far_the_hand_is():
-    rng = np.random.default_rng(0)
-    points = rng.uniform(0.3, 0.6, (21, 2))
-    world = rng.uniform(-0.05, 0.05, (21, 3))
-    a = hand_numbers(points.tolist(), world.tolist(), 16 / 9, "left", 0.9)
-    b = hand_numbers((0.3 + (points - 0.3) / 3).tolist(), world.tolist(), 16 / 9, "left", 0.9)
-    assert a["gap"] == b["gap"] and b["size"] == pytest.approx(a["size"] / 3)
-    world[camera.THUMB] = world[camera.INDEX]
-    assert hand_numbers(points.tolist(), world.tolist(), 16 / 9, None, 1)["gap"] == 0
+    points = np.random.default_rng(0).uniform(0.3, 0.6, (21, 2))
+    a = hand_numbers(points.tolist(), 16 / 9, "left", 0.9)
+    b = hand_numbers((0.3 + (points - 0.3) / 3).tolist(), 16 / 9, "left", 0.9)
+    assert a["gap"] == pytest.approx(b["gap"]) and b["size"] == pytest.approx(a["size"] / 3)
+    points[camera.THUMB] = points[camera.INDEX]
+    assert hand_numbers(points.tolist(), 16 / 9, None, 1)["gap"] == 0
+
+
+SEEN = [                                                      # wrist, thumb tip, knuckle and tip of the index finger, three knuckles
+    (True, [(455, 1038), (729, 762), (516, 772), (705, 754), (476, 780), (439, 815), (411, 865)]),  # the metres of the model said 0.09
+    (True, [(332, 891), (658, 645), (411, 583), (644, 604), (383, 562), (344, 577), (308, 625)]),  # the metres of the model said 0.48
+    (True, [(549, 657), (354, 454), (498, 426), (373, 415), (531, 409), (564, 413), (593, 438)]),  # the metres of the model said 0.77
+    (True, [(703, 667), (425, 367), (624, 339), (458, 325), (655, 329), (686, 350), (712, 391)]),  # the metres of the model said 0.70
+    (False, [(77, 684), (519, 477), (340, 402), (797, 435), (349, 490), (355, 593), (355, 699)]),
+    (False, [(308, 533), (626, 402), (536, 381), (824, 376), (541, 453), (528, 526), (510, 588)]),
+    (False, [(466, 711), (793, 454), (555, 439), (531, 173), (491, 456), (431, 488), (381, 525)]),
+    (False, [(477, -34), (538, 450), (709, 238), (846, 754), (587, 210), (457, 179), (346, 161)]),
+    (False, [(483, 889), (297, 635), (517, 676), (284, 557), (526, 738), (509, 806), (476, 865)]),
+]
+
+
+@pytest.mark.parametrize("pinch, seven", SEEN)
+def test_a_pinch_that_the_real_model_has_seen_is_a_pinch(pinch, seven):
+    """Landmarks (1/1000 of the picture's height) that the model found in photographs of the LSE fingerspelling set (Zenodo
+    21351703, CC BY 4.0): the letter O, thumb on index finger, and B, G, L, M and K."""
+    points = [(0.5, 0.5)] * 21
+    for i, (x, y) in zip((0, 4, 5, 8, 9, 13, 17), seven):
+        points[i] = x / 1000, y / 1000
+    gap, t = hand_numbers(points, 1.0, "left", 0.9)["gap"], camera.Tracker()
+    for i in range(4):
+        hands = t.update([camera.Raw((0.5, 0.5), gap=gap)], i / 30)
+    assert hands[0].pinch == pinch and (gap < 0.25 or gap > 0.31)
+
+
+def test_a_second_look_at_the_same_picture_has_a_later_time():
+    """MediaPipe refuses a time that is not after the last one, and a refusal would stop the camera (closer.py looks twice)."""
+    pytest.importorskip("cv2")
+    from types import SimpleNamespace as Some
+    times = []
+
+    class Model(camera._Model):
+        def make(self, vision, base, mode):
+            return Some(detect_for_video=lambda picture, at: times.append(at), detect=lambda picture: times.append("still"))
+    mp = Some(Image=lambda image_format, data: data, ImageFormat=Some(SRGB=0))
+    vision = Some(RunningMode=Some(IMAGE=1, VIDEO=2))
+    look, black = Model(mp, vision, None, 2), np.zeros((9, 9, 3), np.uint8)
+    for now in (5.0, 5.0, 5.0, 5.001, 5.033, 5.033, 5.1):
+        look.ask(black, now)
+    assert times[0] == 0 and all(b > a for a, b in zip(times, times[1:])) and times[-1] == 100
+    Model(mp, vision, None, 1).ask(black, 5.0)
+    assert times[-1] == "still"
+
+
+def test_only_a_dark_picture_is_made_lighter():
+    pytest.importorskip("cv2")
+    room = np.random.default_rng(0).integers(0, 200, (72, 128, 3), np.uint8)
+    assert camera._brighter(room) is room
+    dark = (room // 5).astype(np.uint8)
+    before = dark.copy()
+    lighter = camera._brighter(dark)
+    assert np.percentile(lighter, 95) > 3 * np.percentile(dark, 95) and (dark == before).all() and lighter.dtype == np.uint8
+    assert camera._brighter(np.zeros((72, 128, 3), np.uint8)).max() == 0                      # the lens is covered
 
 
 # ------------------------------------------------ one picture at a time

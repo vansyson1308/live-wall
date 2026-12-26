@@ -287,7 +287,8 @@ def test_the_numbers_of_two_hands_cover_neither_the_tables_nor_each_other():
         scene.draw(f)
         said = [t for t in f.over if isinstance(t, Text) and t.text.startswith("1 vòng")]
         seen += len(said)
-        boxes = [(t.at[0] - 0.145, t.at[1] - 0.034, 0.290, 0.047) for t in said]
+        boxes = [(t.at[0] - 0.168, t.at[1] - 0.034, 0.336, 0.047) for t in said]
+        assert all(text.width(t.text, 28.0) / 1000 < 0.326 for t in said), [t.text for t in said]
         for i, a in enumerate(boxes):
             assert a[0] >= 0 and a[0] + a[2] <= ASPECT and a[1] >= 0.02 and a[1] + a[3] <= 0.98, pair
             for b in boxes[:i] + [(0.035, 0.045, 0.50, 0.260), (ASPECT - 0.395, 0.055, 0.360, 0.270)]:

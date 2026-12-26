@@ -301,7 +301,7 @@ def test_impossible_jumps_far_people_doubles_and_a_third_hand_are_not_followed()
 
 def test_pinch_has_two_thresholds_and_needs_a_moment():
     t, seen = Tracker(), []
-    gaps = [0.8, 0.3, 0.8, 0.3, 0.3, 0.3, 0.45, 0.45, 0.45, 0.45, 0.6, 0.6, 0.6, 0.6, 0.6]
+    gaps = [0.8, 0.2, 0.8, 0.2, 0.2, 0.2, 0.40, 0.40, 0.40, 0.40, 0.5, 0.5, 0.5, 0.5, 0.5]
     for i, g in enumerate(gaps):
         seen.append(t.update([Raw((0.5, 0.5), gap=g)], i / 30)[0].pinch)
     assert not any(seen[:5]) and all(seen[5:12]) and not seen[-1]

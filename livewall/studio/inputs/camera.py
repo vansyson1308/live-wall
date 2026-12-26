@@ -3,7 +3,7 @@
 Two threads. One reads the camera and keeps only the newest picture, with the time at which it arrived. The other takes that
 picture, asks the detector, follows the hands (tracking.py) and puts one Observation where poll() finds it. Each place holds
 one thing: what is not taken in time is overwritten and counted, nothing waits in a line. The window thread never waits for
-either.
+either. While two hands are known, the detector looks for the second one in a short thread of its own (closer.py).
 
 No picture is kept, written or sent. The laptop may ask for the newest one, small, so that a person can stand in the right
 place; it is never drawn on the wall.
@@ -18,8 +18,11 @@ import time
 from collections import deque
 from dataclasses import replace
 
+import numpy as np
+
 from livewall.studio.contract import ASPECT, CAMERA, JOINTS, Body, Hand, Observation
 from livewall.studio.reach import Reach
+from livewall.studio.inputs.closer import HANDS, Closer
 from livewall.studio.tracking import Raw, Tracker
 
 # numbers of MediaPipe's landmarks
@@ -27,6 +30,7 @@ WRIST, THUMB, KNUCKLE, INDEX, MIDDLE, RING, LITTLE = 0, 4, 5, 8, 9, 13, 17
 POSE = dict(zip(JOINTS, (0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28)))
 COME, STAY = 0.65, 0.5                                        # how visible a joint has to be: one that was missing, one that was not
 SILENT = 15                                                   # reads without a picture until the camera counts as gone
+DARK = 140                                                    # almost all of a picture is below this (of 255): it is made lighter
 SELDOM = 0.17                                                 # seconds between two answers: with more than hub.STALE a hand comes and goes
 
 
@@ -228,6 +232,17 @@ def _thumbnail(picture, mirror: bool):
     return small[:, ::-1].copy() if mirror else small
 
 
+def _brighter(bgr):
+    """A dark picture is made softer and lighter: as it is, the models miss most hands in it (docs/studio/REPORT.md, "In a dim
+    room?"). A light one is left alone."""
+    import cv2
+    b, g, r = cv2.split(bgr[::4, ::4].copy())
+    light = float(np.percentile(cv2.max(cv2.max(b, g), r), 99.5))                             # a small hand is not to be burnt white
+    if light >= DARK:
+        return bgr
+    return cv2.convertScaleAbs(cv2.GaussianBlur(bgr, (0, 0), 1.2), alpha=min(200 / max(light, 1), 8))
+
+
 def _detector(what: str):
     """detect(bgr, seconds) -> plain numbers. Unavailable if something is missing."""
     from livewall.studio import models
@@ -242,19 +257,25 @@ def _detector(what: str):
     if why:
         raise Unavailable(f"Model {model.what}: {why}. Chạy một lần khi có mạng: {models.command()}")
     base = BaseOptions(model_asset_buffer=model.file.read_bytes(), delegate=BaseOptions.Delegate.CPU)   # not by its path:
-    return (_Hands if what == "hands" else _Pose)(mp, vision, base, vision.RunningMode.VIDEO)           # it may have accents
+    if what == "hands":                                                                                # it may have accents
+        return Closer([_Hands(mp, vision, base, vision.RunningMode.VIDEO, 1) for _ in range(HANDS)],
+                      _Hands(mp, vision, base, vision.RunningMode.IMAGE, HANDS))
+    return _Pose(mp, vision, base, vision.RunningMode.VIDEO)
 
 
 class _Model:
-    def __init__(self, mp, vision, base, mode):
-        self.mp, self.begin, self.last = mp, None, -1
+    def __init__(self, mp, vision, base, mode, hands: int = 0):
+        self.hands = hands
+        self.mp, self.begin, self.last, self.still = mp, None, -1, mode == vision.RunningMode.IMAGE
         self.model = self.make(vision, base, mode)
 
     def ask(self, bgr, seconds: float):
         import cv2
+        picture = self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=cv2.cvtColor(_brighter(bgr), cv2.COLOR_BGR2RGB))
+        if self.still:
+            return self.model.detect(picture)
         self.begin = seconds if self.begin is None else self.begin
         self.last = max(self.last + 1, round((seconds - self.begin) * 1000))                  # it wants them to grow
-        picture = self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
         return self.model.detect_for_video(picture, self.last)
 
     def close(self) -> None:
@@ -264,14 +285,14 @@ class _Model:
 class _Hands(_Model):
     def make(self, vision, base, mode):
         return vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
-            base_options=base, running_mode=mode, num_hands=4, min_hand_detection_confidence=0.55,
+            base_options=base, running_mode=mode, num_hands=self.hands, min_hand_detection_confidence=0.55,
             min_hand_presence_confidence=0.55, min_tracking_confidence=0.55))
 
     def __call__(self, bgr, seconds: float) -> list[dict]:
         r, shape = self.ask(bgr, seconds), bgr.shape[1] / bgr.shape[0]
-        return [hand_numbers([(p.x, p.y) for p in points], [(p.x, p.y, p.z) for p in world], shape,
+        return [hand_numbers([(p.x, p.y) for p in points], shape,
                              side[0].category_name.lower(), side[0].score)
-                for points, world, side in zip(r.hand_landmarks, r.hand_world_landmarks, r.handedness)]
+                for points, side in zip(r.hand_landmarks, r.handedness)]
 
 
 class _Pose(_Model):
@@ -288,13 +309,13 @@ class _Pose(_Model):
         return {name: (p[i].x, p[i].y, min(p[i].visibility, p[i].presence)) for name, i in POSE.items()}
 
 
-def hand_numbers(points, world, shape: float, side: str | None, score: float) -> dict:
-    """What the studio needs of 21 landmarks. points: shares of the picture; world: metres, only their ratio is used, so
-    that a hand turned to the side pinches like one that faces the camera."""
+def hand_numbers(points, shape: float, side: str | None, score: float) -> dict:
+    """What the studio needs of 21 landmarks. points: shares of the picture. The gap between thumb and index finger is taken
+    in the picture, not from the model's own metres: those said "open" for more than half of 111 photographed pinches,
+    because the depth of a finger tip is a guess (docs/studio/REPORT.md, "Does it see a pinch?")."""
     palm = [points[i] for i in (WRIST, KNUCKLE, MIDDLE, RING, LITTLE)]
     size = max(_far(points[WRIST], points[MIDDLE], shape), _far(points[KNUCKLE], points[LITTLE], shape) * 1.3)
-    whole = sum((a - b) ** 2 for a, b in zip(world[WRIST], world[MIDDLE])) ** 0.5
-    gap = sum((a - b) ** 2 for a, b in zip(world[THUMB], world[INDEX])) ** 0.5 / max(whole, 1e-6)
+    gap = _far(points[THUMB], points[INDEX], shape) / max(size, 1e-6)
     return {"palm": (sum(p[0] for p in palm) / 5, sum(p[1] for p in palm) / 5), "tip": points[INDEX], "gap": gap, "size": size,
             "side": side, "score": float(score)}
 
