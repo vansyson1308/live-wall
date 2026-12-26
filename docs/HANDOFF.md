@@ -137,7 +137,7 @@ Bước 7 đến 9, bằng tay, ra máy chiếu:
 - **Nhận dạng tay** trong phòng tối có máy chiếu: mới thử trên ảnh làm tối bằng máy. Còn 1/4 ánh sáng thì thấy được phần lớn tay, còn 1/8 thì sót hơn một nửa. Tay vung nhanh trong phòng tối bị nhòe và mất. Nên có một đèn chiếu vào người chơi, không chiếu vào tường. Người chơi đứng chắn luồng sáng, da và áo sẫm màu, nhiều người trong hình đều chưa thử.
 - **Một chương trình bị treo không thể tự làm đen tường.** Biết trước nút Blank hoặc AV mute của máy chiếu.
 - **Penumbra** (tùy chọn, chỉ cảnh 1): đã chạy với Penumbra 0.12.0 thật trên Linux. Chương trình gửi bị tắt ngang thì hình đen sau 0,4 giây (đo riêng phần nhận tin, không phải cả hình). Windows, card đồ họa và máy chiếu chưa thử. Không cần nó để dạy. Hướng dẫn: `docs/STUDIO.md`, mục 9.
-- Khoảng cách và chu kỳ các hành tinh ở cảnh 4 ghi theo NASA Planetary Fact Sheet, nhưng từ đây không mở được trang đó. Nhờ anh so một lần: https://nssdc.gsfc.nasa.gov/planetary/factsheet/
+- Khoảng cách và chu kỳ các hành tinh ở cảnh 4 ghi theo NASA Planetary Fact Sheet. Từ đây không mở được trang đó; anh đã đối chiếu ngày 26/12/2026, đủ tám số khớp.
 
 ## A6. Quay lại R4
 Studio không đổi lệnh đo, `.venv-desktop`, `runs\` hay hiệu chuẩn nào. Bấm **Q**, mở lại thư mục đo cũ là xong. Webcam hoặc máy chiếu đã bị dời thì hiệu chuẩn lại.
@@ -175,9 +175,9 @@ Phiên viết mã cũng tự tìm ra một lỗi nặng: để trang "diện tí
 Không chỉ tiêu nào (AC) bị đổi, thêm hay tính theo Studio. Bench của phần đo, trước vòng này (`0ce45fb3`) và sau khi gộp PR #69 (`2d9ab806`), hạt giống 0, 2000 và 1000: cả sáu lần đều 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP_MACHINE(PASS), 8 chờ phần cứng. Từng chỉ tiêu cho đúng cùng một số, trừ bốn số đo thời gian (AC-3.1, 3.2, 4.5, 5.7). Năm lệnh này chạy lại lần nữa trên đúng bản của PR #70 trước khi gộp; kết quả ghi trong lời của lần gộp.
 
 ## A8. Đang chờ anh
-1. **Số của AC-6.1** (từ vòng 4, mục 9 của phần B): tính theo ảnh rộng 1280 (đang làm như vậy, tôi đề nghị giữ) hay theo đúng cỡ ảnh đang dùng? Cũng ở mục đó còn hai điểm nhỏ của Q-26.
-2. **Trước khi cho lớp dùng tay** (Q-30): Google mô tả hai model nhìn tay và nhìn người là để giải trí và nghiên cứu, cấm dùng để theo dõi hay nhận ra ai. Studio không làm hai việc bị cấm và không lưu hình nào. Anh có thấy một giờ học nằm trong phạm vi đó không? Nếu không, bảy cảnh vẫn chạy bằng chuột, không cần model; riêng cảnh 6 khi đó không có hình người.
-3. **So các số của bốn hành tinh ở cảnh 4 một lần** với trang của NASA (Q-30, đường dẫn ở A5).
+1. **Trước khi cho học sinh dùng tay** (Q-30): xem quy định của trường, cách lấy sự đồng ý của phụ huynh, điều khoản và trang quyền riêng tư của MediaPipe (`docs/STUDIO.md`, mục 10). Google mô tả hai model nhìn tay và nhìn người là để giải trí và nghiên cứu, cấm dùng để theo dõi hay nhận ra ai, và không viết gì về trẻ em. Studio không làm hai việc bị cấm và không lưu hình nào. Cho tới khi anh quyết định: học sinh dùng chuột, chỉ người lớn đã đồng ý đứng trước camera. Bảy cảnh đều chạy bằng chuột, không cần model; riêng cảnh 6 khi đó không có hình người.
+
+Đã xong nhờ câu trả lời của anh ngày 26/12/2026: AC-6.1 tính theo ảnh rộng 1280 (Q-26), và số của bốn hành tinh khớp với NASA (Q-30, nguồn ở thẻ cảnh 4).
 
 Không câu nào chặn việc thử ở A4.
 
@@ -272,7 +272,7 @@ Phim đi với đúng nhật ký của lần quay đó. `positions1.csv` thườ
 Tệp này có thể thay trọn bằng `docs/BUOI_DO.md`. Nếu giữ, các chỗ cần sửa:
 - **Mục 0, cài đặt:** thay các dòng `pip` bằng `py -3.11 scripts\setup_desktop.py` và dòng `$env:Path` ở mục 3 trên đây.
 - **Mục 1:** đặt 2 dấu phụ ở (0; 0,75) và (3; 0,75). Chúng dùng được cho cả kiểm tra vị trí lẫn `replay --on-wall`.
-- **Mục 2, bước 1.** Hiện ghi "AC-6.1: reprojection error ≤ 3 px". Số mà `calibrate` in ra là độ khớp của chính các đường nó vừa dùng, nên không phải AC-6.1. Câu thay thế: "`calibrate` refuses a bad fit by itself. Then `python -m livewall dot-check --calib room.json --display 1` says how far light lands from where the calibration expects it. The number for AC-6.1 is in its line `FOR AC-6.1` (mean over the dots that were seen, camera px of a picture 1280 px wide, at most 3), for this calibration only. MOVED or NOT IN PLACE: calibrate again, also when that line says within the limit. Dots 'unlike the others': clear the place, run it again and do not use that number; the same dots again: that is the result. It does not check the metres; step 2 does."
+- **Mục 2, bước 1.** Hiện ghi "AC-6.1: reprojection error ≤ 3 px". Số mà `calibrate` in ra là độ khớp của chính các đường nó vừa dùng, nên không phải AC-6.1. Câu thay thế: "`calibrate` refuses a bad fit by itself. Then `python -m livewall dot-check --calib room.json --display 1` says how far light lands from where the calibration expects it. The number for AC-6.1 is in its line `FOR AC-6.1` (mean over the dots that were seen, camera px of a picture 1280 px wide, at most 3.0 before rounding; at least 20 of 24 dots, at least 4 of 6 in every quarter, else there is no number), for this calibration only: calibrate and check again in every room, and after the camera or the projector was moved, zoomed or cropped. MOVED or NOT IN PLACE: calibrate again, also when that line says within the limit. Dots 'unlike the others': clear the place, run it again and do not use that number; the same dots again: that is the result. It does not check the metres; step 2 does."
 - **Mục 2, bước 2** (`scale-check`): thêm trước "click the corners": "It first shows the four marks, enlarged. Look, then press y only if every yellow cross is on the middle of its mark; n: calibrate again. The sheets must leave the marks free."
 - **Mục 2 đến 4:** dùng `--run new` rồi `--run last` để mọi tệp của một buổi vào cùng thư mục. Không dùng thì thêm `--out latency1.json` cho `g2g`.
 - **Mục 3:** thêm "Only one LiveWall command at a time can use the projector" và "Write the logs to the laptop's own disk, not to a stick or a network folder".
@@ -372,11 +372,9 @@ Anh đồng ý cả bốn đề nghị. Chi tiết và số liệu trong `docs/Q
 | Q-28 | `pip install -e .` luôn kéo theo OpenCV không có cửa sổ. Có sửa `pyproject.toml` không? | Chưa cần: `setup_desktop.py` tránh được |
 | Q-29 | Penumbra có chạy mượt trên laptop của anh không? | Chạy bộ thử trong `integrations/penumbra/README.md` một lần, khi buổi đo đã xong |
 
-**Đề nghị ghi vào `docs/DECISIONS.md`** (tệp của anh, tôi không sửa): "Q-26: AC-6.1 is the mean distance, in camera px of a picture 1280 px wide, over the 24 dots of `dot-check` that the calibration did not use. Q-27: weaker gravity begins at the highest measured point. Q-28: `pyproject.toml` is not changed for now. Q-29: the test of `integrations/penumbra/README.md`, step 2, is run once on the laptop after the measurements."
+**Đề nghị ghi vào `docs/DECISIONS.md`** (tệp của anh, tôi không sửa): "Q-26: AC-6.1 is the mean Euclidean error of the dots of `dot-check`, which the calibration did not use, in camera px times 1280 / the width of the camera's picture, not rounded, <= 3.0. 24 dots, at least 20 seen and at least 4 of 6 in every quarter; a dot that was not seen has no distance; too few give null and a reason, never a pass. One calibration per room and setup; the three rooms of AC-6.6 are never pooled. Q-27: weaker gravity begins at the highest measured point. Q-28: `pyproject.toml` is not changed for now. Q-29: the test of `integrations/penumbra/README.md`, step 2, is run once on the laptop after the measurements."
 
-**Cỡ 1280 cần anh xem lại trước khi ghi.** Nó có trong bảng trên và trong Q-26, nhưng không có trong tin nhắn mà anh trả lời. Nó có thể đổi kết luận: ở ảnh rộng 960, sai số từ 2,25 đến 3 pixel là đạt nếu không quy đổi, là vượt nếu quy đổi. Ở ảnh rộng 1920 thì ngược lại: 3 đến 4,5 pixel là vượt nếu không quy đổi, là đạt nếu quy đổi. Lý do tôi đề nghị quy đổi: cùng một lỗi trong phòng thì ra cùng một số, dù anh chọn cỡ ảnh nào, miễn là camera vẫn thấy cùng một khoảng tường (chế độ 4:3 cắt hai bên thì ra số khác).
-
-Còn hai điểm nhỏ của Q-26 chưa hỏi rõ anh: đo một lần hay mỗi phòng một lần, và chấm không thấy có tính là trượt không. Hiện nay chấm không thấy được ghi kèm lý do và không tính vào trung bình; thấy ít hơn 20 trên 24 chấm thì không có kết quả.
+**Cỡ 1280 và hai điểm nhỏ của Q-26: anh đã trả lời ngày 26/12/2026.** Quy về ảnh rộng 1280, so số chưa làm tròn với 3,0. Vì vậy ở ảnh rộng 960 giới hạn là 2,25 pixel của ảnh đó, ở ảnh rộng 1920 là 4,5. Mỗi phòng và mỗi cách đặt máy một lần hiệu chuẩn. Chấm không thấy thì ghi lý do, không có khoảng cách; ít hơn 20 trên 24 chấm, hoặc ít hơn 4 trên 6 ở một góc, thì không có số và không được tính là đạt.
 
 Các nhánh đã xong (`ws*/…`, `qc/…`) vẫn còn trên GitHub vì từ đây không xóa được. Xóa được hết, trừ khi anh muốn giữ ba nhánh chưa gộp: `wsA/half-free` (#57), `wsA/first-view-size` (#19) và `wsE/marker-own-light` (vòng 2). Nhánh cuối không có PR: xóa là mất hẳn.
 

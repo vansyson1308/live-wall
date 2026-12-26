@@ -258,7 +258,15 @@ Penumbra bị treo thì không phần mềm nào làm đen tường được: d�
 ## 10. Phần mềm bên trong và quyền riêng tư
 
 - **MediaPipe 0.10.32** (Google, Apache 2.0) nhận dạng bàn tay ngay trên máy. Bản được khóa ở 0.10.32 vì trong tệp cài đặt của các bản mới hơn (từ 0.10.33 trên Windows) có mã gửi thống kê sử dụng. Khi chạy bản này trên Linux với lời gọi hệ thống được theo dõi, không có kết nối mạng nào.
-- **Model** (Google, Apache 2.0, tải từ `storage.googleapis.com/mediapipe-models`): `hand_landmarker.task` 7,8 MB, SHA-256 `fbc2a300…3607cde1`; `pose_landmarker_lite.task` 5,8 MB, SHA-256 `59929e1d…690d574a`. Mã đầy đủ nằm trong `livewall/studio/models.py`. Chúng không nằm trong kho mã. Theo tài liệu của Google, chúng dành cho giải trí và nghiên cứu, **không dùng để giám sát hay nhận ra ai là ai**, và model dáng người chỉ dành cho một người trong hình.
+- **Model** (Google, Apache 2.0, tải từ `storage.googleapis.com/mediapipe-models`): `hand_landmarker.task` 7,8 MB, SHA-256 `fbc2a300…3607cde1`; `pose_landmarker_lite.task` 5,8 MB, SHA-256 `59929e1d…690d574a`. Mã đầy đủ nằm trong `livewall/studio/models.py`. Chúng không nằm trong kho mã.
+- **Bảng mô tả model của Google** ([bàn tay](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20(Lite_Full)%20with%20Fairness%20Oct%202021.pdf), [dáng người](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20BlazePose%20GHUM%203D.pdf), đọc ngày 26/12/2026) viết:
+  - dùng để làm gì: bàn tay cho nghiên cứu và giải trí, "experimental usage"; dáng người cho giải trí. Không dùng cho quyết định liên quan tới tính mạng.
+  - **không dùng để giám sát hay nhận ra ai là ai.**
+  - bàn tay: không hợp khi đeo găng, tay bị che, đang cầm đồ, đeo trang sức hoặc có hình vẽ trên tay. Chưa được thử khi thiếu sáng, tay nhòe vì cử động nhanh, hay máy yếu.
+  - dáng người: một người trong hình, thấy cả đầu, không xa quá 4 m.
+  - **không có chữ nào về trẻ em hay độ tuổi.** Hai bảng này không trả lời được là model chạy tốt với tay trẻ em, cũng không cho phép hay cấm.
+- **Điều khoản và quyền riêng tư của MediaPipe:** [điều khoản](https://developers.google.com/edge/mediapipe/legal/tos), [quyền riêng tư](https://developers.google.com/edge/mediapipe/solutions/privacy). Máy viết tài liệu này không mở được hai trang đó, nên ở đây không tóm tắt. **Người phụ trách ở trường đọc trước khi dùng camera.** Giấy phép Apache 2.0 là cho mã và model, không phải là sự cho phép quay một lớp học.
+- **Camera và học sinh.** Mặc định là chuột: chương trình không mở camera và không tải model nào. Camera chỉ chạy khi người vận hành tự chọn nó. Trong đợt thử này chỉ **người lớn đã đồng ý** đứng trước camera. Trước khi có học sinh đứng trước camera: xem quy định của trường và cách trường lấy sự đồng ý của phụ huynh. Câu hỏi này (Q-30) còn mở.
 - Studio không ghi hình, không lưu hình, không nhận diện khuôn mặt, không có tài khoản hay hồ sơ người chơi.
 - OpenCV, NumPy, SciPy, ModernGL, GLFW: xem `scripts/studio.lock`. Phông chữ Be Vietnam Pro (OFL 1.1).
 - Studio chưa được nghiên cứu xem có giúp học tốt hơn hay không. Đừng giới thiệu nó như vậy.

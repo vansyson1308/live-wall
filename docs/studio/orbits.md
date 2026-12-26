@@ -37,7 +37,19 @@ Tay bị che hoặc mất dấu khi đang kéo thì **không** phóng.
 ## Mô hình đơn giản hóa ở đâu
 - Một ngôi sao đứng yên, hút theo quy luật nghịch đảo bình phương khoảng cách. Các hành tinh **không** hút nhau và không va vào nhau. Hành tinh chạm ngôi sao thì biến mất.
 - Đơn vị là của bức tường, không phải mét hay giây ngoài vũ trụ. Tốc độ phóng có giới hạn.
-- Hệ Mặt Trời: khoảng cách trung bình và thời gian một vòng theo bảng Planetary Fact Sheet của NASA. Khoảng cách giữa các quỹ đạo **đúng tỉ lệ**. Ngôi sao và hành tinh **phóng to rất nhiều**. Thời gian **chạy nhanh**: 1 năm khoảng 3,6 giây. Quỹ đạo vẽ tròn, còn thật thì hơi bầu dục.
+- Hệ Mặt Trời là hình minh họa vẽ từ số liệu thật (bảng dưới). Khoảng cách giữa các quỹ đạo và tỉ lệ thời gian giữa các hành tinh **đúng**. Ngôi sao và hành tinh **phóng to rất nhiều**. Thời gian **chạy nhanh**: 1 năm khoảng 3,6 giây. Quỹ đạo vẽ tròn, còn thật thì hơi bầu dục.
 - Bốn hành tinh xuất phát thẳng hàng cho dễ so sánh. Đó **không phải** vị trí thật hôm nay hay một ngày nào.
 - Bụi sáng, tia sáng, bóng của hành tinh là phần cho đẹp. Các múi màu sau lưng hành tinh thì đúng: mỗi múi là một khoảng thời gian bằng nhau.
 - Hành tinh lớp phóng mờ dần sau khoảng nửa phút không ai chạm vào hình. Đó là để dọn hình, không phải vật lý.
+
+## Số liệu của Hệ Mặt Trời
+Bán trục lớn của quỹ đạo (có thể gọi là khoảng cách trung bình tới Mặt Trời) và thời gian đi hết một vòng so với các ngôi sao, theo bảng của NASA. Chủ dự án đã đối chiếu tháng 12/2026.
+
+| Hành tinh | Triệu km | Ngày | Nguồn |
+|---|---|---|---|
+| Sao Thủy | 57,909 | 87,969 | [NASA: Mercury Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/mercuryfact.html) |
+| Sao Kim | 108,210 | 224,701 | [NASA: Venus Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/venusfact.html) |
+| Trái Đất | 149,598 | 365,256 | [NASA: Earth Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/earthfact.html) |
+| Sao Hỏa | 227,956 | 686,980 | [NASA: Mars Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html) |
+
+Những hành tinh mà lớp tự phóng thì **không** theo bảng này: đó là mô hình đơn giản ở trên.

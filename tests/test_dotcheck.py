@@ -109,6 +109,56 @@ def test_the_limit_of_ac_6_1_is_one_of_a_picture_1280_px_wide(width, off, within
     assert "24 dots 3.0012 camera px" in "\n".join(dc.lines(res))                       # not "3.00 ... OVER THE LIMIT"
 
 
+def _dots(off, seen=(6, 6, 6, 6)) -> list[dict]:
+    """All 24 dots, each `off` camera px beside its place; of each quarter (top left, top right, bottom left, bottom right) only
+    the first `seen` were seen."""
+    left, dots = list(seen), []
+    for at in dc.places():
+        q = int(at[0] > PROJ_W / 2) + 2 * int(at[1] > PROJ_H / 2)
+        left[q] -= 1
+        there = left[q] >= 0
+        dots.append({"projector_px": at.tolist(), "expected_px": [100.0, 100.0], "seen_px": [100.0, 100.0 + off] if there else None,
+                     "reason": None if there else "covered", **dict.fromkeys(dc.UNITS, off if there else None)})
+    return dots
+
+
+@pytest.mark.parametrize("width, off", [(960, 2.25), (1280, 3.0), (1920, 4.5)])
+def test_ac_6_1_is_met_at_the_limit_itself_and_by_nothing_above_it(width, off):
+    """The mean is compared as it is, not as it is printed. It says its own size and stands beside the scaled one."""
+    size = (width, width * 9 // 16)
+    res = dc.summary(_dots(off), size)
+    assert (res["ac_6_1"]["mean_px"], res["ac_6_1"]["within_limit"]) == (3.0, True)
+    assert (res["mean_camera_err_px"], res["image_size"]) == (off, list(size))
+    assert res["of_seen_camera_err_px"] == {"mean": off, "median": off, "p95": off, "max": off}
+    over = dc.summary(_dots(off * (1 + 1e-9)), size)["ac_6_1"]
+    assert 3.0 < over["mean_px"] < 3.00000001 and over["within_limit"] is False
+    text = "\n".join(dc.lines(dc.summary(_dots(off * 1.0001), size)))
+    assert "24 dots 3.0003 camera px" in text and "OVER THE LIMIT" in text
+
+
+@pytest.mark.parametrize("seen, why", [
+    ((5, 5, 5, 4), "19 of 24 dots were seen, 20 are needed"),
+    ((3, 5, 6, 6), "only 3 dots were seen top left, 4 are needed in every quarter"),
+    ((5, 5, 5, 5), None),
+    ((4, 4, 6, 6), None),
+    ((0, 0, 0, 0), "0 of 24 dots were seen, 20 are needed")])
+def test_too_few_dots_or_too_few_in_one_quarter_give_no_number_for_ac_6_1(seen, why):
+    """An error of 1 px would pass by far. What was not seen gets no distance, and what is missing is never a pass."""
+    res = dc.summary(_dots(1.0, seen), (1280, 720))
+    assert (res["seen"], res["seen_in_quarters"]) == (sum(seen), list(seen))
+    missed = [d for d in res["each"] if not d["seen_px"]]
+    assert len(missed) == 24 - sum(seen)
+    assert all(d["reason"] == "covered" and [d[k] for k in dc.UNITS] == [None] * 3 for d in missed)
+    text = "\n".join(dc.lines(res))
+    if why is None:
+        assert res["reason"] is None and (res["ac_6_1"]["mean_px"], res["ac_6_1"]["within_limit"]) == (1.0, True)
+        assert f"FOR AC-6.1: mean of {sum(seen)} of 24 dots 1.00 camera px" in text
+    else:
+        assert why in res["reason"] and [res["ac_6_1"][k] for k in ("mean_px", "within_limit")] == [None, None]
+        assert [res[f"mean_{k}"] for k in dc.UNITS] == [None] * 3
+        assert "NO RESULT: " in text and "FOR AC-6.1" not in text and "within the limit" not in text
+
+
 def test_the_same_error_in_the_room_gives_the_same_number_for_ac_6_1_at_every_size():
     def number(width):
         size, scale = (width, width * 9 // 16), np.diag([width / W, width / W, 1.0])
