@@ -171,6 +171,22 @@ class Windows:
         monitor = (self.wall and self._screen()) or g.get_primary_monitor()
         return (monitor and g.get_video_mode(monitor).refresh_rate) or 60.0
 
+    def about(self) -> dict:
+        """For the note of a report: what draws, and on which screens."""
+        g, info = self.glfw, self.ctx.info
+
+        def screen(m):
+            if not m:
+                return None
+            mode = g.get_video_mode(m)
+            return {"pixels": f"{mode.size.width}x{mode.size.height}", "hertz": mode.refresh_rate, "scale": round(g.get_monitor_content_scale(m)[0], 2)}
+        card = info["GL_RENDERER"]
+        return {"card": card, "vendor": info["GL_VENDOR"], "OpenGL": info["GL_VERSION"],
+                "drawn by the processor": any(n in card.lower() for n in ("llvmpipe", "softpipe", "gdi generic", "basic render", "swiftshader")),
+                "picture": "{}x{}".format(*self.renderer.size), "laptop window": "{}x{}".format(*g.get_framebuffer_size(self.laptop)),
+                "screens": len(g.get_monitors()), "main screen": screen(g.get_primary_monitor()),
+                "wall's screen": screen(self._screen()) if self.wall_box else None}
+
     # ------------------------------------------------ keys and mouse
     def _listen(self, window, laptop: bool) -> None:
         g = self.glfw

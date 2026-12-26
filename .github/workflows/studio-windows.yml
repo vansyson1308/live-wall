@@ -1,0 +1,45 @@
+# The setup, the launcher and the first pictures of LiveWall Studio on a real Windows. The computer that runs this has no webcam,
+# no projector and no graphics card: a pass here is no evidence about any of them. The gates are in ci.yml, not here.
+name: studio-windows
+on:
+  push:
+    branches: [main]
+    paths: ["livewall/studio/**", "scripts/**", "tools/check_setup.py", "tests/test_studio_*", "Studio.cmd", ".github/workflows/studio-windows.yml"]
+  pull_request:
+    paths: ["livewall/studio/**", "scripts/**", "tools/check_setup.py", "tests/test_studio_*", "Studio.cmd", ".github/workflows/studio-windows.yml"]
+permissions: {contents: read}
+concurrency:
+  group: studio-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      # This repository uses SHA-256 object IDs; actions/checkout@v4 cannot fetch them, so check out by ref.
+      - name: checkout (sha256 repo)
+        shell: bash
+        env: {TOKEN: "${{ github.token }}"}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", architecture: x64}
+      - name: install, break, repair (a folder with spaces and accents)
+        shell: pwsh
+        run: |
+          py -3.11 -c "import sys; print(sys.version, sys.executable)"
+          python tools/check_setup.py "$env:RUNNER_TEMP\LiveWall lớp học\bản thử"
+      - name: the Studio's own tests, with the environment that was just made
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          Set-Location "$env:RUNNER_TEMP\LiveWall lớp học\bản thử"
+          .\.venv-studio\Scripts\python.exe -m pip install -q pytest
+          .\.venv-studio\Scripts\python.exe -m pytest -q --maxfail=20 tests/test_studio_setup.py tests/test_studio_core.py tests/test_studio_timing.py tests/test_studio_keys.py tests/test_studio_hands.py tests/test_studio_camera.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: studio-windows, path: "${{ runner.temp }}/**/check_setup.json"}

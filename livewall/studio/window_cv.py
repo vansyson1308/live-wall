@@ -119,6 +119,16 @@ class Windows:
     def set_tier(self, tier) -> None:
         self.renderer.bloom = tier.bloom
 
+    def about(self) -> dict:
+        """For the note of a report: what draws, and on which screens."""
+        try:
+            found = [f"{w}x{h}" for _, _, w, h in hardware.displays()]
+        except ValueError:
+            found = None
+        return {"card": None, "drawn by the processor": True, "windows by": cv2.currentUIFramework(), "picture": "{}x{}".format(*self.renderer.size),
+                "laptop window": "{}x{}".format(*self.size), "screens": found, "wall's screen": "{2}x{3}".format(*self.wall_box) if self.wall_box else None,
+                "not known": {"hertz, scale": "OpenCV does not say"}}
+
     def close(self) -> None:
         self.close_wall()
         app._close_window(LAPTOP)

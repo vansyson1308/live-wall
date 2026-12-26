@@ -12,7 +12,7 @@ Bài học khoa học chơi bằng tay trên một bức tường chiếu. Khôn
 
 Cần: Windows 64 bit, [Python 3.11 bản 64 bit](https://www.python.org/downloads/), thư mục dự án này. Lần cài đầu cần mạng (tải khoảng 140 MB).
 
-**Cách dễ nhất:** bấm đúp `Studio.cmd` trong thư mục dự án. Lần đầu nó hỏi rồi cài; những lần sau nó mở ngay. Chọn `1` để chơi bằng chuột.
+**Cách dễ nhất:** bấm đúp `Studio.cmd` trong thư mục dự án. Lần đầu nó hỏi rồi cài. Những lần sau nó xem bản cài còn đúng và còn đủ không (vài giây, không cần mạng) rồi mở. Chọn `1` để chơi bằng chuột: không camera nào được mở, không model nào được tải.
 
 **Hoặc trong PowerShell**, tại thư mục dự án:
 ```powershell
@@ -32,6 +32,12 @@ Xem máy tự chơi mẫu (góc hình ghi rõ "Chuyển động mẫu"):
 git clone https://github.com/vansyson1308/live-wall.git live-wall-studio
 ```
 Studio dùng môi trường riêng `.venv-studio`, không đụng tới `.venv-desktop`.
+
+**Kiểm tra bản cài bất cứ lúc nào** (chỉ đọc, không sửa gì, không cần mạng):
+```powershell
+.\.venv-studio\Scripts\python.exe scripts\setup_studio.py --check
+```
+"đúng bản, còn nguyên" là dùng được. Không thì dòng cuối nói thiếu gì. Lệnh `py -3.11 scripts\setup_studio.py` sửa đúng chỗ đó.
 
 ## 2. Chơi bằng bàn tay thật
 
@@ -149,7 +155,7 @@ Cảnh 6 cần thấy ít nhất vai và tay: đứng cách webcam chừng 1,5 �
 | Giật, dưới 30 hình/giây | Chương trình tự giảm số hạt sáng, bài học không đổi. Cắm sạc, đóng chương trình khác. Vẫn giật: thêm `--quality 4` (mức nhẹ nhất, giữ cố định). Laptop có hai card: Settings, System, Display, Graphics, thêm `python.exe` của `.venv-studio`, chọn High performance |
 | "Model bàn tay: chưa tải" | Có mạng, chạy `--prepare-models` một lần. Trong lúc chờ: chơi bằng chuột |
 | Không thấy tay | Thêm một đèn chiếu vào người chơi (không chiếu vào tường), đứng gần hơn, tránh cửa sổ sáng sau lưng. Phòng tối thì vung tay chậm lại: tay nhanh bị nhòe. Ống tay cùng màu với nền thì xắn lên |
-| "Không mở được camera", "Camera không trả lời" | Đóng Zoom, Teams, Camera, rút dây cắm lại. Rồi **O** để thử lại, hoặc **U** để chơi tiếp bằng chuột (sau đó **O** để về lại camera) |
+| "Không mở được camera", "Camera … không cho hình nào", "Camera không trả lời" | Đóng Zoom, Teams, Camera, rút dây cắm lại. Xem quyền: Settings, Privacy & security, Camera, bật cả "Camera access" lẫn "Let desktop apps access your camera". Máy của trường có thể khóa mục này: hỏi người quản trị, đừng tự đổi chính sách. Rồi **O** để thử lại, hoặc **U** để chơi tiếp bằng chuột (sau đó **O** để về lại camera) |
 | "Máy chỉ kịp nhìn … lần mỗi giây, quá chậm cho bàn tay" | Hình camera cũ hơn 0,25 giây không được dùng nữa, nên máy chậm thì tay lúc có lúc mất. Cắm sạc, đóng bớt chương trình, hoặc **U** để dùng chuột |
 | Chụm ngón mà không ăn | Hai đầu ngón cái và trỏ chạm nhau, ba ngón kia xòe ra, bàn tay hướng về webcam. Cảnh 4 có phím **G**, **F**, **X**, cảnh 7 có **G** làm thay |
 | Đang chụm kéo thì mất, thả ra không có gì | Camera phải thấy trọn một lần: **xòe, chụm, xòe lại**. Giữa chừng tay bị che, ra khỏi hình, hoặc sát hay chéo qua tay kia, dù chỉ một hình, thì lần chụm đó bị bỏ và không gieo, không phóng gì. Xòe tay rồi chụm lại. Kéo chậm: tay đang chụm mà lướt hết chiều cao tường trong chưa tới một giây thì máy có thể coi là tay khác. Để tay kia xuống hoặc cách ra ít nhất một phần năm chiều cao tường, và mỗi lúc một người chơi: máy chậm có thể nhầm tay người đứng sát bên |
@@ -157,7 +163,9 @@ Cảnh 6 cần thấy ít nhất vai và tay: đứng cách webcam chừng 1,5 �
 | Chưa chụm mà máy tưởng là chụm | Xòe bàn tay. Nắm tay lại trông giống chụm |
 | Tay với không tới mép tường, hoặc đổi người chơi | **K** để chỉnh lại tầm tay trong 20 giây |
 | Chương trình đứng hình, tường vẫn sáng | Dùng nút Blank hoặc AV mute của máy chiếu, rồi đóng cửa sổ lệnh. Một chương trình đã treo không thể tự tắt sáng tường |
+| "Phải cài lại hoặc sửa .venv-studio" | Bản cài thiếu tệp, đang cài dở, hoặc là của phiên bản khác. Bấm một phím: nó chỉ tải phần thiếu. Không có mạng: mục 7. Các bản cài của phần đo không bị động tới |
 | Không cài được, hoặc đang cài thì mất mạng | Đọc dòng cuối trong cửa sổ lệnh, rồi bấm đúp `Studio.cmd` lần nữa: nó cài tiếp. Vẫn không được: làm lại từ đầu: xóa thư mục `.venv-studio` rồi chạy lại `setup_studio.py` |
+| Bản mới chạy không tốt bằng bản cũ | Giữ bản cũ ở thư mục riêng với `.venv-studio` của nó, và mở `Studio.cmd` ở thư mục đó. Mỗi thư mục có bản cài riêng, không cái nào sửa cái nào |
 
 Không phải đổi chính sách bảo mật của PowerShell, không phải sửa tệp cấu hình nào.
 
@@ -202,12 +210,15 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 
 **Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây khi không dùng camera, còn 25 đến 39 khi máy theo hai bàn tay, và 17 đến 29 vào lúc máy ảo chậm hơn; ở mức cao nhất chỉ 12 đến 26, không dùng camera; từ camera tới hình là 91 đến 128 ms với hai bàn tay (95 % số hình camera được dùng), 101 và 108 ms với thân người, lúc máy ảo chậm là 135 đến 185 ms. Trước vòng 6 cách đếm khác, nên các số cũ (114 đến 150 ms) không so được với số này. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người (cũng theo cách đếm cũ). Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
 
-Đo lại trên máy của anh (khoảng 4 phút và 3 phút, tắt các chương trình khác trước; `$py` như ở mục 1):
+Đo trên máy của anh (tắt các chương trình khác trước; `$py` như ở mục 1). Mỗi cảnh trong ba bài đầu ba lượt, mỗi lượt 10 giây làm nóng và 120 giây tính, khoảng 20 phút; cuối cùng lệnh ghi PASS, FAIL hay INCONCLUSIVE:
 ```powershell
-& $py tools/studio_report.py pace --renderer gl
-& $py tools/studio_report.py camera --webcam 0
+& $py tools/studio_report.py pilot --display 1
 ```
-Lệnh thứ hai cần một người giơ tay trước webcam suốt lúc đo. Không hình nào được lưu, chỉ có số. Bảng của máy ảo: [studio/REPORT.md](studio/REPORT.md).
+Với bàn tay (chỉ người lớn đã đồng ý; một người giơ hai tay suốt mỗi lượt):
+```powershell
+& $py tools/studio_report.py pilot --display 1 --webcam 0 --hands 2
+```
+Mức cao nhất và thấp nhất của cả bảy cảnh: `pace --renderer gl`. Mỗi lần chạy ghi một tệp mới trong `studio-report`: đã chạy đúng bản mã nào, máy, card đồ họa, màn hình, camera. Lần hỏng cũng giữ lại. Không hình nào được lưu, chỉ có số. Bảng của máy ảo: [studio/REPORT.md](studio/REPORT.md).
 
 **Đo độ trễ thật từ tay tới ánh sáng** (tùy chọn): không phần mềm nào tự biết được số này.
 1. Điện thoại quay 240 hình/giây, đặt sao cho **bàn tay thật và vòng sáng trên tường cùng ở trong hình**.

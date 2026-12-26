@@ -1,0 +1,104 @@
+"""livewall/studio/record.py: which program, which computer, which screens and which camera a number belongs to."""
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from livewall.studio import models, record
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def copy(tmp_path):
+    """The files that a run of the studio uses, without Git and without the referee."""
+    root = tmp_path / "bản chép"
+    for name in ("livewall", "scripts", "tools"):
+        shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns("__pycache__", "synth", "metrics", "bench.py", "feasibility.py"))
+    shutil.copy(ROOT / "Studio.cmd", root)
+    return root
+
+
+def test_the_same_program_has_the_same_number_from_git_and_from_a_zip_file(copy):
+    want = record.code()
+    assert len(want) == 64 and record.code(copy) == want
+    for f in copy.rglob("*.py"):                              # Git for Windows writes other line ends
+        f.write_bytes(f.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    assert record.code(copy) == want
+    said = record.revision(copy)
+    assert said["code"] == want and said["commit"] is None and "ZIP" in said["why"]
+
+
+@pytest.mark.parametrize("name", ["livewall/studio/scenes/field.py", "livewall/projector_lock.py", "scripts/studio.lock", "Studio.cmd", "tools/studio_report.py"])
+def test_another_program_has_another_number(copy, name):
+    (copy / name).write_bytes((copy / name).read_bytes() + b"\n# one word more\n")
+    assert record.code(copy) != record.code()
+
+
+def test_every_file_that_a_running_studio_loads_is_in_the_number_and_the_referee_is_not_read():
+    """What it loads, asked of a new Python: a file that is added later must be in it too."""
+    ask = ("import json, sys; from livewall.studio import app, record, panel, cli, menu, scenes, selftest, tours, window_cv; "
+           "print(json.dumps([getattr(m, '__file__', None) for n, m in sys.modules.items() if n.split('.')[0] == 'livewall']))")
+    done = subprocess.run([sys.executable, "-c", ask], cwd=ROOT, capture_output=True, text=True, check=True)
+    loaded = {Path(f).resolve().relative_to(ROOT).as_posix() for f in json.loads(done.stdout) if f}
+    counted = {f.relative_to(ROOT).as_posix() for p in record.TESTED for f in ROOT.glob(p)}
+    assert "livewall/studio/engine.py" in loaded <= counted
+    assert not [f for f in loaded if f.startswith(tuple(f"livewall/{x}" for x in record.REFEREE))]
+
+
+def test_a_change_that_is_not_in_the_commit_is_named(tmp_path):
+    root = tmp_path / "kho"
+    (root / "livewall" / "studio").mkdir(parents=True)
+    file = root / "livewall" / "studio" / "a.py"
+    file.write_text("x = 1\n")
+
+    def git(*words):
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *words], check=True, capture_output=True)
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "one")
+    clean = record.revision(root)
+    assert clean["changed files"] == [] and len(clean["commit"]) >= 40 and len(clean["tree"]) >= 40
+    file.write_text("x = 2\n")
+    dirty = record.revision(root)
+    assert dirty["changed files"] == ["livewall/studio/a.py"] and dirty["commit"] == clean["commit"] and dirty["code"] != clean["code"]
+
+
+def test_what_is_not_known_is_said_and_nothing_is_guessed(monkeypatch):
+    def broken():
+        raise OSError("no registry")
+    monkeypatch.setattr(record, "_processor", broken)
+    monkeypatch.setattr(record, "_memory", lambda: None)
+    said = record.machine()
+    assert said["processor"] is None and {"processor", "memory GB"} <= set(said["not known"]) and said["cores"] >= 1
+
+
+def test_no_name_of_the_computer_or_of_a_folder_is_in_a_note():
+    note = json.dumps(record.about(record.plain(["tool", "C:\\Users\\somebody\\room.json", "/home/somebody/x"])), ensure_ascii=False)
+    import platform
+    assert "somebody" not in note and str(ROOT) not in note and str(Path.home()) not in note
+    assert f'"{platform.node()}"' not in note
+    assert '"command": "tool room.json x"' in note
+
+
+def test_a_camera_is_told_with_its_mode_and_the_model_that_really_is_there(monkeypatch):
+    assert record.camera(None) is None and record.camera(SimpleNamespace(kind="mouse")) is None
+    eyes = SimpleNamespace(kind="camera", what="hands", index=1, mode={"size": "1280x720"}, mirror=True)
+    monkeypatch.setattr(models, "problem", lambda m: None)
+    said = record.camera(eyes)
+    assert said["mode"] == {"size": "1280x720"} and said["model"]["sha256"] == models.ALL["hands"].sha256 and "why" not in said
+    monkeypatch.setattr(models, "problem", lambda m: "sai mã")
+    assert record.camera(eyes)["model"] | {"file": ""} == {"file": "", "sha256": None, "why": "sai mã"}
+    assert "why" in record.camera(SimpleNamespace(kind="camera", what="hands", index=1, mode=None))
+
+
+def test_windows_that_tell_nothing_do_not_stop_a_measurement():
+    def broken():
+        raise RuntimeError("no context")
+    w = SimpleNamespace(name="OpenGL", wall=None, lost_wall=False, about=broken)
+    assert record.windows(w) == {"renderer": "OpenGL", "wall": False, "wall lost": False}
+    assert record.windows(None)["renderer"] is None

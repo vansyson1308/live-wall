@@ -3,10 +3,17 @@ rem LiveWall Studio: double-click. Changes nothing in Windows and nothing in .ve
 chcp 65001 >nul
 cd /d "%~dp0"
 title LiveWall Studio
-rem ready.txt is the last thing that the setup writes: without it the setup runs again
-if exist ".venv-studio\ready.txt" if exist ".venv-studio\Scripts\python.exe" goto run
-echo Máy này chưa cài xong LiveWall Studio. Cài lần đầu cần mạng, khoảng 140 MB, vài phút.
+rem Is the environment there, whole, and the one of this version? Offline, about a second. "if errorlevel" would let the
+rem negative codes of a Python that cannot start pass, so the number itself is compared.
+if not exist ".venv-studio\Scripts\python.exe" goto first
+".venv-studio\Scripts\python.exe" -B scripts\setup_studio.py --check
+if %errorlevel% equ 0 goto run
+echo Bấm một phím để sửa: chỉ những gì thiếu mới phải tải. Hoặc đóng cửa sổ này.
+goto setup
+:first
+echo Máy này chưa cài LiveWall Studio. Cài lần đầu cần mạng, khoảng 140 MB, vài phút.
 echo Đóng cửa sổ này nếu chưa muốn cài, hoặc
+:setup
 pause
 where py >nul 2>nul
 if errorlevel 1 goto nopython

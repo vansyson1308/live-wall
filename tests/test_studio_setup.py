@@ -1,10 +1,15 @@
 """Installing and starting the studio without a network, a window or a device: pip and the new environment are imitated. The
-script was run for real on Linux, also without a network (docs/STUDIO.md); never on Windows."""
+script was run for real on Linux, also without a network (docs/STUDIO.md). On Windows .github/workflows/studio-windows.yml runs
+it, and the launcher, for real."""
+import base64
+import hashlib
 import importlib.util
 import json
 import re
 import subprocess
 import sys
+import sysconfig
+from importlib.metadata import PathDistribution
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -30,27 +35,59 @@ def setup(tmp_path, monkeypatch):
     return module
 
 
-def steps(setup, monkeypatch, there=(), works=True, version=None, pip=True, args=(), doctor=0, torn=(), hands=True, noise=""):
-    done, version = [], version or "%d.%d" % sys.version_info[:2]
+ONE = "opencv-contrib-python"
 
-    def run(cmd, input=None, **k):
+
+def there(setup, *more, torn=(), works=True, version=None, system=None, **other) -> dict:
+    """What `--look` says about an environment that has everything of the lock, and then this. other: name=version, None: not there"""
+    packages = setup.locked() | {n: "1" for n in (*more, "pip", "setuptools")} | {setup.plain(n): v for n, v in other.items()}
+    return {"python": version or "%d.%d" % sys.version_info[:2], "system": system or sysconfig.get_platform(),
+            "packages": {n: v for n, v in packages.items() if v}, "torn": sorted(torn), "works": works}
+
+
+NOTHING = {"python": "%d.%d" % sys.version_info[:2], "system": sysconfig.get_platform(), "packages": {"pip": "24.0"}, "torn": [], "works": False}
+
+
+def steps(setup, monkeypatch, before=NOTHING, pip=True, args=(), doctor=0, hands=True, noise="", after=None):
+    """Runs the setup on an environment that looks like `before`, and is whole once pip has installed (or like `after`). The
+    commands that it gave."""
+    done, now = [], [before]
+
+    def run(cmd, **k):
         assert "shell" not in k and k.get("cwd") in (None, setup.ROOT)
-        if input:
-            return SimpleNamespace(stdout=noise + json.dumps([version, list(there), works, list(torn)]) + "\n")
+        if cmd[-1] == "--look":
+            if now[0] is None:                                # that Python does not start
+                now[0] = NOTHING if "-m venv" in " ".join(done) else None
+                return SimpleNamespace(returncode=103, stdout="")
+            return SimpleNamespace(returncode=0, stdout=noise + json.dumps(now[0]) + "\n")
         if cmd[-1] == "--version":
             return SimpleNamespace(returncode=not pip)
-        if "m.problem" in str(cmd[-1]):                            # are the models of the hand and the body there?
+        if "m.problem" in str(cmd[-1]):                       # are the models of the hand and the body there?
             assert not setup.READY.exists()
             return SimpleNamespace(returncode=not hands)
         done.append(" ".join(map(str, cmd[1:])))
         assert not setup.READY.exists(), "nobody may start it before the last step"
+        if "venv" in cmd:
+            setup.PYTHON.parent.mkdir(parents=True, exist_ok=True)
+            setup.PYTHON.touch()
+            now[0] = now[0] or NOTHING
+        if "uninstall" in cmd:
+            now[0] = now[0] | {"packages": {n: v for n, v in now[0]["packages"].items() if n not in cmd}}
         if "install" in cmd:
-            setup.READY.parent.mkdir(exist_ok=True)           # what `-m venv` would have made
+            now[0] = after or there(setup)
         return SimpleNamespace(returncode=doctor if cmd[-1] == "--doctor" else 0)
     monkeypatch.setattr(setup.subprocess, "run", run)
     assert setup.main(list(args)) == doctor
     assert setup.READY.exists() == (doctor == 0)
     return done
+
+
+@pytest.fixture
+def made(setup):
+    """An environment is there already."""
+    setup.PYTHON.parent.mkdir(parents=True)
+    setup.PYTHON.touch()
+    return setup
 
 
 # ------------------------------------------------ the script
@@ -72,11 +109,9 @@ def test_it_ends_with_the_command_for_hands_or_with_how_to_get_the_models(setup,
     assert "--prepare-models" in out and "--input hands" not in out
 
 
-def test_a_broken_package_that_talks_does_not_stop_its_repair(setup, monkeypatch):
-    setup.PYTHON.parent.mkdir(parents=True)
-    setup.PYTHON.touch()
-    done = steps(setup, monkeypatch, [setup.ONE], works=False, torn=["numpy"], noise="OpenCV bindings requires numpy\n\n")
-    assert [d for d in done if "uninstall" in d and "numpy" in d] and any("install -" in d or " install " in d for d in done)
+def test_a_broken_package_that_talks_does_not_stop_its_repair(made, monkeypatch):
+    done = steps(made, monkeypatch, there(made, works=False, torn=["numpy"]), noise="OpenCV bindings requires numpy\n\n")
+    assert [d for d in done if "uninstall" in d and "numpy" in d] and any(" install " in d for d in done)
 
 
 def test_a_setup_that_did_not_come_to_its_end_is_not_called_ready(setup, monkeypatch, capsys):
@@ -91,20 +126,27 @@ def test_a_setup_that_did_not_come_to_its_end_is_not_called_ready(setup, monkeyp
     def cut(*cmd):
         raise setup.subprocess.CalledProcessError(1, cmd)
     monkeypatch.setattr(setup, "run", cut)
+    monkeypatch.setattr(setup, "ask", lambda: there(setup, scipy=None))
     with pytest.raises(setup.subprocess.CalledProcessError):
         setup.main([])
     assert not setup.READY.exists()
 
 
-def test_a_second_opencv_is_taken_out_and_the_right_one_alone_stays(setup, monkeypatch):
-    setup.PYTHON.parent.mkdir(parents=True)
-    setup.PYTHON.touch()
-    assert not any("uninstall" in s or "venv" in s.split()[1] for s in steps(setup, monkeypatch, [setup.ONE]))
-    both = steps(setup, monkeypatch, ["opencv-contrib-python", "opencv-python-headless"])
-    assert both[0] == "-m pip uninstall -y opencv-contrib-python opencv-python-headless" and "install" in both[1]
-    assert "uninstall" in steps(setup, monkeypatch, [setup.ONE], works=False)[0]
-    repaired = steps(setup, monkeypatch, [setup.ONE], torn=["mediapipe", "pip"])
-    assert repaired[0] == "-m pip uninstall -y mediapipe" and "install" in repaired[1], "files of it had been deleted"
+def test_a_second_opencv_is_taken_out_and_the_right_one_alone_stays(made, monkeypatch):
+    both = steps(made, monkeypatch, there(made, "opencv-python-headless"))
+    assert both[0] == f"-m pip uninstall -y {ONE} opencv-python-headless" and " install " in both[1]
+    assert "uninstall" in steps(made, monkeypatch, there(made, works=False))[0]
+    repaired = steps(made, monkeypatch, there(made, torn=["mediapipe", "pip"]))
+    assert repaired[0] == "-m pip uninstall -y mediapipe" and " install " in repaired[1], "files of it had been deleted"
+
+
+def test_what_is_whole_is_used_again_without_a_question_to_the_network(made, monkeypatch, capsys):
+    """Also with the note of the setup of round 5, which said only "setup_studio.py"."""
+    made.READY.write_text("setup_studio.py\n", encoding="utf-8")
+    assert "bản cài cũ" in made.wrong(there(made))
+    assert steps(made, monkeypatch, there(made)) == ["-B -m livewall studio --doctor"], "no pip at all"
+    assert "không cần mạng" in capsys.readouterr().out
+    assert made.wrong(there(made)) is None
 
 
 def test_another_python_or_an_old_environment_is_told_and_nothing_is_done(setup, monkeypatch):
@@ -112,8 +154,92 @@ def test_another_python_or_an_old_environment_is_told_and_nothing_is_done(setup,
     with pytest.raises(setup.Stop, match="Studio cần Python 3.11"):
         setup.main([])
     monkeypatch.setattr(setup, "WANTED", sys.version_info[:2])
-    with pytest.raises(setup.Stop, match="Xóa thư mục"):
-        steps(setup, monkeypatch, version="3.7")
+    for other in ({"version": "3.7"}, {"system": "win32"}):
+        with pytest.raises(setup.Stop, match="Xóa thư mục"):
+            steps(setup, monkeypatch, there(setup, **other))
+        assert not setup.READY.exists()
+
+
+def test_a_python_for_another_processor_is_refused_before_anything_is_made(setup, monkeypatch):
+    monkeypatch.setattr(setup.os, "name", "nt")
+    monkeypatch.setattr(setup.sysconfig, "get_platform", lambda: "win-arm64")
+    monkeypatch.setattr(setup, "make", lambda: pytest.fail("made"))
+    with pytest.raises(setup.Stop, match="win-arm64.*win-amd64"):
+        setup.main([])
+
+
+def test_an_environment_whose_python_is_gone_is_made_again(made, monkeypatch):
+    """Python was updated or removed: the environment's own one points to nothing."""
+    done = steps(made, monkeypatch, None)
+    assert done[0].startswith("-m venv") and " install " in done[1]
+    monkeypatch.setattr(made, "make", lambda: None)
+    monkeypatch.setattr(made, "ask", lambda: None)
+    with pytest.raises(made.Stop, match="không chạy được. Xóa thư mục"):
+        made.main([])
+
+
+def test_an_installation_that_is_still_wrong_is_not_called_ready(setup, monkeypatch):
+    with pytest.raises(setup.Stop, match="thiếu gói scipy"):
+        steps(setup, monkeypatch, after=there(setup, scipy=None))
+    assert not setup.READY.exists()
+
+
+# ------------------------------------------------ is it still the right one?
+@pytest.mark.parametrize("what, why", [
+    ({}, None), ({"scipy": None}, "thiếu gói scipy"), ({"numpy": "1.26.4"}, "gói không đúng bản: numpy 1.26.4"),
+    ({"opencv_python": "5.0"}, "thừa gói opencv-python"), ({"torn": ["mediapipe"]}, "gói thiếu hoặc hỏng tệp: mediapipe"),
+    ({"torn": ["pip"]}, None), ({"somebody_elses": "1"}, None), ({"version": "3.12"}, "Python 3.12"), ({"system": "win32"}, "win32")])
+def test_every_start_looks_at_the_packages_and_at_the_python(made, monkeypatch, what, why):
+    steps(made, monkeypatch, there(made))
+    got = made.wrong(there(made, **what))
+    assert got is None if why is None else why in got, got
+
+
+def test_another_lock_another_setup_or_half_a_note_is_not_this_environment(made, monkeypatch):
+    steps(made, monkeypatch, there(made))
+    whole, note = there(made), json.loads(made.READY.read_text(encoding="utf-8"))
+    assert made.wrong(whole) is None and note.keys() == {"setup", "lock", "python", "system"}, "and no path of this computer"
+    made.LOCK.write_bytes(made.LOCK.read_bytes().replace(b"\n", b"\r\n"))
+    assert made.wrong(whole) is None, "a ZIP file with other line ends holds the same packages"
+    made.LOCK.write_text(made.LOCK.read_text(encoding="utf-8") + "# another\n", encoding="utf-8")
+    assert "danh sách gói" in made.wrong(whole)
+    for text, why in ((json.dumps(note | {"setup": 1}), "bản cài khác"), (json.dumps(note)[:20], "bản cài cũ"), ("", "bản cài cũ"),
+                      ("[]", "bản cài khác")):
+        made.READY.write_text(text, encoding="utf-8")
+        assert why in made.wrong(whole), text
+    made.READY.unlink()
+    assert "chưa xong" in made.wrong(whole)
+
+
+def test_the_look_finds_a_file_that_is_gone_shorter_or_changed_and_no_half_removed_package(setup, monkeypatch, tmp_path):
+    """Real files: what importlib says about them, without an environment."""
+    good = b"x = 1\n"
+    sha = base64.urlsafe_b64encode(hashlib.sha256(good).digest()).decode().rstrip("=")
+
+    def package(name, content=good, info=None):
+        (tmp_path / f"{name}.py").write_bytes(content) if content is not None else None
+        at = tmp_path / f"{info or name}-1.0.dist-info"
+        at.mkdir()
+        (at / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n")
+        (at / "RECORD").write_text(f"{name}.py,sha256={sha},{len(good)}\n{name}.txt,sha256={sha},3\n{at.name}/RECORD,,\n")
+        return PathDistribution(at)
+    all_ = [package("Good.One"), package("gone", None), package("short", b"x"), package("changed", b"x = 2\n"), package("stopped", info="~topped")]
+    monkeypatch.setattr(setup, "distributions", lambda: all_)
+    found = setup.look()
+    assert found["packages"] == dict.fromkeys(("good-one", "gone", "short", "changed"), "1.0") and found["works"] is None
+    assert found["torn"] == ["gone", "short"], "at every start: names and sizes, a text file is not looked at"
+    assert setup.look(deep=True)["torn"] == ["changed", "gone", "short"], "the setup reads them too"
+
+
+def test_check_says_why_and_changes_nothing(made, monkeypatch, capsys):
+    steps(made, monkeypatch, there(made))
+    capsys.readouterr()
+    before = made.READY.read_bytes()
+    monkeypatch.setattr(made, "look", lambda deep=False: there(made))
+    assert made.main(["--check"]) == 0 and capsys.readouterr().out.strip() == "Bản cài .venv-studio: đúng bản, còn nguyên"
+    monkeypatch.setattr(made, "look", lambda deep=False: there(made, scipy=None))
+    assert made.main(["--check"]) == 1 and "thiếu gói scipy" in capsys.readouterr().out
+    assert made.READY.read_bytes() == before
 
 
 def test_a_pack_is_made_and_used_without_the_network(setup, monkeypatch, tmp_path):
@@ -126,7 +252,7 @@ def test_a_pack_is_made_and_used_without_the_network(setup, monkeypatch, tmp_pat
     assert (pack / ".gitignore").read_text() == "*\n", "the models in it are never committed"
     (pack / "wheels").mkdir(parents=True)
     done = steps(setup, monkeypatch, args=("--from", str(pack)))
-    assert "--no-index --find-links" in done[1] and any("--models-from" in s for s in done)
+    assert "--no-index --find-links" in done[0] and any("--models-from" in s for s in done)
     with pytest.raises(setup.Stop, match="tên thư mục mới"):
         setup.main(["--pack", str(pack)])
 
@@ -147,11 +273,14 @@ def test_the_launcher_is_plain_and_changes_no_protection_of_windows():
     code = raw.decode("utf-8")
     assert 'cd /d "%~dp0"' in code and "-m livewall studio --menu" in code and "setup_studio.py" in code
     assert not re.search(r"powershell|ExecutionPolicy|reg add|runas|desktop\\", code, re.I)
-    assert 'ready.txt" if exist' in code and code.index("ready.txt") < code.index("setup_studio.py")
-    after = code[code.index("py -3.11 scripts\\setup_studio.py"):].splitlines()
+    lines = code.splitlines()
+    look = lines.index('".venv-studio\\Scripts\\python.exe" -B scripts\\setup_studio.py --check')
+    assert lines[look - 1].startswith("if not exist") and lines[look + 1] == "if %errorlevel% equ 0 goto run", "also a negative code is a no"
+    assert look < lines.index("pause") < lines.index("py -3.11 scripts\\setup_studio.py"), "nothing is installed before somebody pressed a key"
+    after = code[code.index("py -3.11 scripts\\setup_studio.py\r\n"):].splitlines()
     assert after[1] == "if errorlevel 1 goto end" and after[2] == ":run", "what went wrong is the last thing to be read"
     for label in re.findall(r"goto (\w+)", code):
-        assert f":{label}\r\n" in code
+        assert f"\r\n:{label}\r\n" in code
 
 
 def ask(replies, screens=((0, 0, 1366, 768), (1366, 0, 1280, 720)), monkeypatch=None, lack=None):

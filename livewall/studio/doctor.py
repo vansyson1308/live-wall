@@ -49,6 +49,8 @@ def checks() -> list[tuple[str, str, str, str]]:
 
     def add(result, thing, found, do=""):
         out.append((result, thing, found, do))
+    from livewall.studio import record
+    add(GOOD, "Bản Studio", record.code()[:12])               # the same number for the same program, also from a ZIP file
     right = sys.version_info[:2] == (3, 11)
     add(GOOD if right else WARN, "Python", platform.python_version(), "" if right else "Bản đã thử là 3.11: py -3.11 "
                                                                                      "scripts\\setup_studio.py")
