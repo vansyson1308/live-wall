@@ -26,6 +26,7 @@ class Eyes:
     had, as long as there is one near that place; only if not it searches, in the next picture."""
     def __init__(self, hands, remembers=False):
         self.hands, self.asked, self.closed, self.remembers, self.last = hands, [], False, remembers, None
+        self.whole = False                                    # True: a disc that the edge cuts is not one
 
     def __call__(self, bgr, now):
         import cv2
@@ -35,7 +36,8 @@ class Eyes:
         out = []
         for (u, v), b in sorted(zip(middle[1:], box[1:]), key=lambda t: -t[1][4]):
             size = 2 * math.sqrt(b[4] / math.pi)
-            if size >= 0.08 * max(high, wide):
+            cut = min(b[0], b[1]) == 0 or b[0] + b[2] == wide or b[1] + b[3] == high
+            if size >= 0.08 * max(high, wide) and not (self.whole and cut):
                 out.append({"palm": (u / wide, v / high), "tip": (u / wide, v / high), "gap": 1.0, "size": size / high, "side": None,
                             "score": 1.0})
         if not self.remembers:
@@ -158,6 +160,21 @@ def test_a_hand_that_enters_at_an_edge(look):
         came = next(i for i, s in enumerate(seen) if s[1])
         assert all(s[0] for s in seen[came + 14:])            # half a second, wherever the search is in its turn
         look.known.clear()
+
+
+def test_a_hand_that_jumped_to_the_edge_of_its_square_is_found_by_the_wider_second_look(look):
+    for eyes in look.follow:
+        eyes.whole = True
+    i, _ = until(look, picture((0.5, 0.5, 0.08)), 1)
+    look.follow[look.known[0].model].last = None
+    assert places(look(picture((0.5 + 2.8 * 0.08, 0.5, 0.08)), (i + 1) / 30)) == [pytest.approx((0.724, 0.5), abs=0.011)]
+
+
+def test_a_hand_that_is_gone_does_not_jump_to_somebody_elses(look):
+    i, _ = until(look, picture((0.5, 0.5, 0.08)), 1)
+    other = picture((0.5 + 3.5 * 0.08, 0.5, 0.08))            # in the square of the second look, but 3.5 palms away
+    look.follow[look.known[0].model].last = None
+    assert look(other, (i + 1) / 30) == [] and look.known[0].x == pytest.approx(0.5, abs=0.011)
 
 
 def test_a_fast_hand_on_a_slow_computer_is_looked_for_where_it_should_be_by_now(look):

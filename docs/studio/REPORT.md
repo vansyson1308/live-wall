@@ -20,7 +20,7 @@ differs, in what is written beside a hand and near the escape speed. Seeds 1 to 
 | A visible answer near the hand within 2 pictures, against the same seed without a hand | picture 1 in every scene, 3 seeds each | met (written traces) |
 | 60 pictures/s at 1280 × 720 | 12 to 26 with OpenGL in the highest step | **missed on this machine** |
 | Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 16 to 21 | without a camera met in six scenes with OpenGL, missed in `garden` and with the processor alone. With a camera (below, "From the camera to the picture") missed in most scenes: 20 to 34 pictures/s with two hands, 95 % 39 to 63 ms; only `light` keeps both limits, and `orbits` with one hand |
-| Camera picture → our picture submitted, p95 ≤ 80 ms | two hands 114 to 150 ms, body 91 to 107 ms; in a quicker hour of this computer 100 to 127 and 86 ms | **missed on this machine** |
+| Camera picture → our picture submitted, p95 ≤ 80 ms | two hands 114 to 150 ms, one hand 123 ms, body 91 to 116 ms; in a quicker hour of this computer 100 to 127 and 86 ms | **missed on this machine** |
 | Hand of a silent source gone ≤ 250 ms after its last answer | 228 to 244 ms at 60 pictures/s; up to 407 ms where one picture takes the processor 100 ms and more | met at normal rates, missed when drawing is that slow |
 | Every scene 20 times, no growth | memory after 20 rounds is that after 4 rounds, to 0.2 MB, in all 7 scenes; 1 thread of Python, 4 handles | met (accelerated) |
 | 30 minutes, mixed scenes, without a graphics card | once with each renderer: no fault, no number that is not finite, no growth of memory after 5 minutes, threads of Python, handles and textures constant | met |
@@ -97,11 +97,15 @@ in the other. The medians of the eight are given. Somebody was found in every pi
   in a quicker hour, just before the last small repairs and always with the old code first, gave 100 to 127 ms for two hands (before: 115 to 136)
   and 26 to 37 pictures/s. Only differences of the same round say something about #69.
 - With two hands the answer comes 12 to 19 ms earlier in four of six scenes and as before in the other two. With one hand the search for the second
-  one goes on in every second picture, so there is no gain.
-- `symmetry` uses the same model in the same way as before. Nine more rounds with a second copy of the old code gave 90 and 95 ms for the two copies
-  and 91 ms for the new code: the +8 is noise.
-- The model takes more of the four cores than before, so there are 3 to 6 of our own pictures/s less with two hands on this computer, where the same
-  cores draw. A graphics card would do the drawing; whether that brings them back was not tried.
+  one goes on in every second picture: about 5 ms later (in 7 of 8 rounds; the qc's own ten pairs: 9 ms, in all ten), and 24 answers of the
+  model a second instead of 27.
+- `symmetry` has the same model as before, but every picture is looked at first to see whether it is dark (0.6 ms; making a dark one lighter costs
+  4.6 ms). Whether that makes the picture on the wall later is open. Four series, now − before, median: +8 ms (the table), +16 ms (eight rounds, 100
+  and 116 ms), −6 ms (nine rounds of 12 s, 90 and 91 ms) and −2 ms (four rounds); the last three with a slightly quicker look that gave the same
+  answers and was not kept. All 29 rounds together: +7 ms, later in 19 of them. A second copy of the old code in the third series was 5 ms later
+  than the first copy, and the qc's own six pairs gave +3 ms, so this computer does not decide it.
+- The model takes more of the four cores than before, so there are 3 to 6 of our own pictures/s less with two hands on this computer, where the same cores draw (7 to
+  9 for `light` in the qc's runs). A graphics card would do the drawing; whether that brings them back was not tried.
 - Pictures are left out on purpose: the model always takes the newest one, so nothing queues up.
 - With a portrait down to the waist `symmetry` finds 6 or 7 joints. Wrists, knees and ankles are not in that photograph: they are reported as
   missing, not guessed.
@@ -163,6 +167,15 @@ The metres are for an adult and a webcam as above. Only hands that the model fin
 every hand is found. Hands with a palm below 0.035 are left out on purpose: people further back. For an adult that is about 3.4 m, for a child with
 a palm three quarters as long 2.6 m.
 
+The independent qc counted again with its own script: other places, a hit only within a palm of the true place, two more shapes of the open hand,
+and photographs of real rooms behind it. Of 48, open and pinching:
+
+| Palm | Before: on grey; in rooms | Now: on grey; in rooms |
+|---|---|---|
+| 0.10 | 22, 24; 8, 22 | 47, 48; 48, 48 |
+| 0.065 | 1, 4; 2, 4 | 46, 48; 44, 48 |
+| 0.045 | 0, 0; 1, 0 | 44, 48; 40, 46 |
+
 What was changed (`livewall/studio/inputs/closer.py`): each known hand has a model of its own, which gets a square around the place where the hand
 should be now. While a hand is missing, parts of the picture are searched in turn, large and small ones.
 
@@ -178,8 +191,8 @@ Two hands at once, still or moving up and down with up to 2 heights/s, 40 pairs,
   come by: at 12 places, 30 looks/s, half of the time told by picture 9 to 11 (0.3 s), 9 of 10 by picture 15 to 19, the last one in picture 23
   (0.8 s). A computer that looks less often needs longer.
 - Two hands that pass each other, one in front of the other (12 pairs of photographs a size): once they are 3 palms apart, both are told again
-  after at most 8 pictures (palm 0.14) and 12 pictures (0.10). Before: in 4 of
-  12 pairs at either size one of the two was still missing 1.2 s later.
+  after at most 8 pictures (palm 0.14) and 12 pictures (0.10). Before: in 4 of 12 pairs at either size one of the two was still missing 1.2 s
+  later, some of them because it had never been found.
 - One photograph in which a pinching hand fills the whole picture: no hand, before and now.
 - A look at small parts sees more hands where there are none. In 164 photographs without a hand, 30 pictures each (Zenodo 3271625; a 165th, filed
   there as "without", has folded hands in it and they were found): one blurred orange thing was taken for a hand most of the time. Before: none.
@@ -199,6 +212,9 @@ place, made darker or blurred to the side. Found in at least 8 of 24 pictures, 4
 | | 0.065 | 5, 1 | 17, 4 |
 | blurred by a whole palm | both | 1 of 192 | 0 of 192 |
 | a quarter of the light and blurred by half a palm | both | 0 of 192 | 6 of 192 |
+
+The shape of the hand counts in the dark: the qc's script (above), with two more shapes, found 35, 45 at 0.10 and 30, 40 at 0.065 at a quarter of
+the light on grey, 34, 40 and 29, 33 in rooms.
 
 Two hands in one picture at a quarter of the light are harder: both were found in 14 and 17 of 24 pairs (palm 0.14 and 0.10), in half of the
 pictures. In a light picture: in all 24, in 79 and 86 % of the pictures.
