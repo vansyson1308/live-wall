@@ -319,7 +319,7 @@ Now a question is made in pieces of at most 25 ms per picture, and of all keys s
 with its windows on the virtual screen, nothing else running, lowest step, seed 1. The key is put where the window's own keys are taken from, by another
 thread at a time that was set: at the same moment as E, or up to 0.6 s after it. "B": until the first dark picture has been handed over, and that picture
 is read back: every pixel of it is black. "Q": until all windows are closed. Median / longest, in ms, before → after. Before: the same measurement on
-bfa7099, whose keys are those of 853c0ad. After: b59548a.
+bfa7099, whose keys are those of 853c0ad. After: #72.
 
 | OpenGL, 6 times | B with E | B after E | Q after E | E → the question is there |
 |---|---|---|---|---|
