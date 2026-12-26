@@ -101,6 +101,18 @@ def test_without_a_webcam_there_is_no_report_and_the_reason_is_told(tool, monkey
     assert not list(tmp_path.iterdir())
 
 
+def test_without_the_hand_model_the_command_that_fetches_it_is_named(tool, monkeypatch, tmp_path):
+    from livewall.studio.inputs import camera
+
+    def missing(what):
+        raise camera.Unavailable("Model bàn tay: chưa tải. Chạy một lần khi có mạng: python -m livewall studio --prepare-models")
+    monkeypatch.setattr(camera, "_detector", missing)
+    monkeypatch.setattr(sys, "argv", ["studio_report.py", "camera", "--webcam", "0", "--renderer", "cpu", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit, match="không ghi báo cáo. Model bàn tay: .* --prepare-models"):
+        tool.main()
+    assert not list(tmp_path.iterdir())
+
+
 class Short:
     """A webcam whose cable is pulled out after `last` pictures."""
     def __init__(self, last):

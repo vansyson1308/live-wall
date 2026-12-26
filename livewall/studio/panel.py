@@ -158,6 +158,8 @@ def _column(img, b: Boxes, v: View, buttons: Buttons) -> None:
             top = y + i * step + (4 if i >= len(asked) else 0)
             for k, (words, command, key, on) in enumerate(row):
                 each = (w - 4 * (len(row) - 1)) // len(row)
+                if text.width(words, 9.0) > each - 36:        # "Đèn đỏ: 100, 50, 20, tắt" in half a row: the lamp, and not letters nobody can read
+                    words = words.split(":")[0]
                 _button(img, buttons, (x + k * (each + 4), top, each, step - 3), words, command, v, key, on)
         y += (len(asked) + len(own)) * step + 4
     y = max(y + 6, height - BOTTOM)

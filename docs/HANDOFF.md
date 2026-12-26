@@ -22,7 +22,7 @@ py -3.11 scripts\setup_studio.py
 ```
 Lần cài đầu cần mạng (khoảng 140 MB). Studio dùng môi trường riêng `.venv-studio`, không đụng `.venv-desktop`. Hướng dẫn đầy đủ cho người điều khiển: `docs/STUDIO.md`. Phòng không có mạng: mục 7 ở đó. Bảy cảnh trông thế nào: `docs/studio/seven.jpg`.
 
-Bản đã kiểm: `main` ở `2d9ab806` (PR #69) và PR ngay sau đó (chỉ có bản bàn giao này, không đổi mã). Đã dùng `git clone` thì xem bản đang có bằng `git -C live-wall-studio log -1 --oneline`.
+Bản đã kiểm: `main` ở `2d9ab806` (PR #69) và PR #70 ngay sau đó (bản bàn giao này, và hai sửa nhỏ của Studio: nút tắt sáng tường, lệnh đo tốc độ). Đã dùng `git clone` thì xem bản đang có bằng `git -C live-wall-studio log -1 --oneline`.
 
 **Bằng bàn tay thật**, sau khi đã đóng hết lệnh đo: bấm đúp `Studio.cmd`, chọn `3`. Lần đầu nó hỏi rồi tải thêm 14 MB từ Google: làm việc này ở nơi có mạng. Webcam nhìn về phía người chơi, không nhìn vào tường. Đừng dùng webcam đang đo.
 
@@ -78,7 +78,7 @@ Số đo trên máy ảo 4 nhân, **không có card đồ họa**. Tốc độ v
 | Chạy 30 phút liền, bảy cảnh | không lỗi, bộ nhớ không tăng dần | đạt (chuyển động viết sẵn, không có camera) |
 
 ## A4. Thử với thiết bị thật, sau khi đã đóng buổi đo (R4)
-Hai người lớn làm trước, chưa có học sinh: một người chơi, một người ngồi ở laptop bấm phím. Làm theo thứ tự, dừng ở bước hỏng. Xong một lệnh thì bấm **Q** rồi mới gõ lệnh sau, vì lệnh trước còn giữ camera. Webcam thứ hai thì thay `--webcam 0` bằng `--webcam 1`. Các lệnh, gõ ở thư mục của Studio:
+Hai người lớn làm trước, chưa có học sinh: một người chơi, một người ngồi ở laptop bấm phím. Làm theo thứ tự, dừng ở bước hỏng. Xong một lệnh thì bấm **Q** rồi mới gõ lệnh sau, vì lệnh trước còn giữ camera. Webcam thứ hai thì thay `--webcam 0` bằng `--webcam 1`. Nếu đó là webcam của buổi đo thì sau khi thử phải hiệu chuẩn lại, vì bước 6 và 7 rút và dời nó (A6). Các lệnh, gõ ở thư mục của Studio:
 
 Bước 1 và 2, bằng chuột:
 ```powershell
@@ -130,7 +130,7 @@ Bước 7 đến 9, bằng tay, ra máy chiếu:
 - **Động tác chụm ngón** (cần cho cảnh 4 và 7, có tác dụng ở các cảnh khác): mới thử trên ảnh. Bản đầu bỏ sót hơn một nửa số lần chụm, bản này thấy 93 đến 100 %. **Nắm tay** có thể bị nhận là chụm (khoảng 1 trong 3 ảnh): dặn người chơi xòe tay khi không muốn chụm.
 - **Đứng xa webcam**: bản đầu gần như không thấy tay ở cách 2 m, đúng chỗ hướng dẫn bảo đứng. Bản này thấy trên ảnh thu nhỏ tới cỡ của 2,7 m với tay người lớn; tay trẻ em nhỏ hơn, tương đương khoảng 2 m. Tay thứ hai có khi hiện chậm hơn tay thứ nhất tới gần 1 giây. Đổi lại, thỉnh thoảng nó nhận nhầm một vật màu da là tay (1 trong 164 ảnh). Tay của người ngồi phía sau, cách webcam dưới khoảng 4 m (ước tính), cũng có thể được nhận: để lớp ngồi xa hơn hoặc lệch khỏi tầm nhìn của webcam.
 - **Cảnh 6**: khi một cổ tay bị khuất sau cổ tay kia, bóng của nó có thể vẽ nhầm vào chỗ tay kia. Chưa sửa.
-- **Cảnh 5**: khoảng 1 trong 25 lần hỏi, sau 2 giây cả đàn chưa kịp đổi hướng, nên câu trả lời đúng là "chỉ một phần". Ngay trước câu hỏi, hình đứng yên thường dưới 1 giây, lâu nhất 1,5 giây (60 lần trên máy ảo), máy bận thì tới gần 3 giây: không phải treo. Hình và lời khớp nhau, nhưng thầy cô nên biết trước.
+- **Cảnh 5**: khoảng 1 trong 25 lần hỏi, sau 2 giây cả đàn chưa kịp đổi hướng, nên câu trả lời đúng là "chỉ một phần". Ngay trước câu hỏi, hình đứng yên thường dưới 1 giây, lâu nhất 1,5 giây (60 lần trên máy ảo), máy bận thì tới gần 3 giây, từng thấy gần 4 giây: không phải treo. Hình và lời khớp nhau, nhưng thầy cô nên biết trước.
 - **Cảnh 7**: đáp án đúng lần nào cũng như nhau. Cả lớp đã chơi một lần thì lần sau không còn là đoán.
 - **Tay bị camera mất dấu liên tục** (hơn khoảng một phần ba số hình): ở trang cuối của cảnh 3, một vật sáng có thể tự về chỗ cũ.
 - **Tốc độ**: trên máy ảo không đạt mục tiêu 60 hình/giây và 80 ms (số ở A3). Laptop thật thế nào thì phải đo.
@@ -159,20 +159,20 @@ Gỡ Studio: xóa thư mục của nó và `%LOCALAPPDATA%\livewall\studio`. M�
 | #67 | Cảnh 4 đến 7, trong đó cảnh 6 dùng nhận dạng cả thân người |
 | #68 | Penumbra cho cảnh 1 (tùy chọn), đo tốc độ và chạy lâu, công cụ vẽ lại mọi hình, báo cáo `docs/studio/REPORT.md` |
 | #69 | Nhìn tay: thấy động tác chụm, thấy tay ở cách 2 m và trong phòng tối |
-| #70 | Bản bàn giao này, và hai lỗi nhỏ tìm ra khi thử nó: nút tắt sáng tường bị cắt ở cảnh 4 (cửa sổ nhỏ thì ở sáu cảnh), và lệnh đo không báo khi thiếu webcam. Năm lệnh kiểm tra của dự án chạy lại trên mã cuối (kết quả ở dưới) |
+| #70 | Bản bàn giao này, và hai lỗi nhỏ tìm ra khi thử nó: nút tắt sáng tường bị cắt ở cảnh 4 (cửa sổ nhỏ thì ở sáu cảnh), và lệnh đo tốc độ của Studio không báo khi thiếu webcam. Năm lệnh kiểm tra của dự án chạy lại (kết quả ở dưới) |
 
 Mỗi PR từ #65 đến #69 có một phiên duyệt mã và một phiên kiểm định độc lập, và CI xanh ở đúng bản được gộp. PR #70 phải qua đúng các bước đó mới được gộp; kết quả ghi trong lời của lần gộp. Đó là các phiên làm việc tự động khác, **không phải người**. Họ đã bắt được lỗi thật, ví dụ:
 - hai tay chung một mặt nước làm đáp án của cảnh 2 sai;
 - ở cảnh 3, đèn tự bay vào vòng khi tay đã rời đi;
 - ở cảnh 5, lời nói chỉ tính 2 giây nhưng không ghi ra, nên cả lớp thấy hình trái với đáp án;
 - khi Penumbra vẽ theo nhịp của một màn hình nhanh hơn 60 Hz một chút, tường chớp đen cứ khoảng một phút một lần;
-- không mở được webcam mà lệnh đo tốc độ vẫn ghi ra một báo cáo;
+- không mở được webcam mà lệnh đo tốc độ của Studio vẫn ghi ra một báo cáo;
 - hướng dẫn thử Penumbra thiếu một gói, nên bước đầu tiên không chạy được;
 - bản đầu của chính tài liệu này ghi PASS cho nhận dạng tay ở cảnh 4 và 7, trong khi model thật chưa hề thấy động tác chụm ngón. Thử ra thì hỏng thật: sót hơn một nửa số lần chụm, và gần như không thấy tay ở cách 2 m, đúng chỗ hướng dẫn bảo đứng. PR #69 sửa cả hai.
 
 Phiên viết mã cũng tự tìm ra một lỗi nặng: để trang "diện tích bằng nhau" của cảnh 4 quá 38 giây thì chương trình dừng. Tất cả đã sửa, mỗi lỗi của chương trình có một bài kiểm tra.
 
-Không chỉ tiêu nào (AC) bị đổi, thêm hay tính theo Studio. Bench của phần đo, trước vòng này (`0ce45fb3`) và ở mã cuối cùng, hạt giống 0, 2000 và 1000: cả sáu lần đều 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP_MACHINE(PASS), 8 chờ phần cứng. Từng chỉ tiêu cho đúng cùng một số, trừ bốn số đo thời gian (AC-3.1, 3.2, 4.5, 5.7).
+Không chỉ tiêu nào (AC) bị đổi, thêm hay tính theo Studio. Bench của phần đo, trước vòng này (`0ce45fb3`) và sau khi gộp PR #69 (`2d9ab806`), hạt giống 0, 2000 và 1000: cả sáu lần đều 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP_MACHINE(PASS), 8 chờ phần cứng. Từng chỉ tiêu cho đúng cùng một số, trừ bốn số đo thời gian (AC-3.1, 3.2, 4.5, 5.7). Năm lệnh này chạy lại lần nữa trên đúng bản của PR #70 trước khi gộp; kết quả ghi trong lời của lần gộp.
 
 ## A8. Đang chờ anh
 1. **Số của AC-6.1** (từ vòng 4, mục 9 của phần B): tính theo ảnh rộng 1280 (đang làm như vậy, tôi đề nghị giữ) hay theo đúng cỡ ảnh đang dùng? Cũng ở mục đó còn hai điểm nhỏ của Q-26.
