@@ -3,7 +3,7 @@
 Two threads. One reads the camera and keeps only the newest picture, with the time at which it arrived. The other takes that
 picture, asks the detector, follows the hands (tracking.py) and puts one Observation where poll() finds it. Each place holds
 one thing: what is not taken in time is overwritten and counted, nothing waits in a line. The window thread never waits for
-either.
+either. While two hands are known, the detector looks for the second one in a short thread of its own (closer.py).
 
 No picture is kept, written or sent. The laptop may ask for the newest one, small, so that a person can stand in the right
 place; it is never drawn on the wall.

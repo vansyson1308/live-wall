@@ -88,7 +88,7 @@ Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
 ```
 - Không để dây cáp cắt ngang chỗ người chơi bước. Không để ai nhìn thẳng vào ống kính máy chiếu.
 - Laptop đặt trước mặt, dùng webcam có sẵn: vẫn chơi được khi ngồi.
-- Webcam nhìn ra người chơi nên cũng nhìn thấy lớp ngồi sau. Tay ai giơ lên cách webcam dưới khoảng 4 m đều có thể được nhận là tay thứ hai. Để lớp ngồi xa hơn, hoặc lệch sang bên.
+- Webcam nhìn ra người chơi nên cũng nhìn thấy lớp ngồi sau. Tay ai giơ lên cách webcam dưới khoảng 4 m đều có thể được nhận là tay thứ hai. Để lớp ngồi xa hơn, hoặc lệch sang bên. Ngược lại, tay trẻ nhỏ thì nhỏ hơn: đứng xa hơn khoảng 2,5 m là không được tính.
 - **Đang dùng một webcam để đo thì đừng dời nó.** Dùng webcam thứ hai (`--webcam 1`), hoặc chơi bằng chuột. Webcam hay máy chiếu đã bị dời thì phải hiệu chuẩn lại từ đầu trước khi đo tiếp (`docs/BUOI_DO.md`, bước 2).
 - Camera nhìn vào tường để chơi Studio: **không hỗ trợ**. Ánh sáng do chính chương trình chiếu lên có thể bị nhận nhầm là tay, và việc này chưa được chứng minh là tránh được.
 
@@ -193,7 +193,7 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 | Penumbra 0.12.0 thật (tùy chọn) | đã chạy trên Linux, vẽ bằng CPU | `integrations/penumbra/studio/README.md`: chương trình gửi bị tắt ngang thì hình đen sau 0,4 giây (đo riêng phần nhận tin, vì vẽ cả hình bằng CPU quá chậm để đo) |
 | Webcam thật, Windows, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
 
-**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây, ở mức cao nhất chỉ 12 đến 26; từ camera tới hình là 100 đến 127 ms với bàn tay (95 % số hình), 86 ms với thân người. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
+**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây khi không dùng camera, chỉ còn 20 đến 34 khi máy theo hai bàn tay (đa số cảnh dưới 30); ở mức cao nhất chỉ 12 đến 26, không dùng camera; từ camera tới hình là 114 đến 150 ms với hai bàn tay (95 % số hình), khoảng 90 đến 107 ms với thân người. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
 
 Đo lại trên máy của anh (khoảng 4 phút và 3 phút, tắt các chương trình khác trước; `$py` như ở mục 1):
 ```powershell

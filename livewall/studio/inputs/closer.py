@@ -16,7 +16,7 @@ picture has found it again: a small part of a wall can look like a hand once.
 from __future__ import annotations
 
 import math
-from concurrent.futures import ThreadPoolExecutor
+import threading
 from dataclasses import dataclass
 
 import numpy as np
@@ -66,7 +66,6 @@ class Closer:
         self.follow, self.search = list(follow)[:HANDS], search
         self.known: list[_Known] = []
         self._turn = self._count = 0
-        self._both = ThreadPoolExecutor(HANDS)                # both hands at the same time
 
     def __call__(self, bgr, now: float) -> list[dict]:
         shape = bgr.shape[1] / bgr.shape[0]
@@ -75,7 +74,6 @@ class Closer:
         return out
 
     def close(self) -> None:
-        self._both.shutdown()
         for m in (*self.follow, self.search):
             getattr(m, "close", lambda: None)()
 
@@ -91,7 +89,7 @@ class Closer:
                 found = _look(model, bgr, (k.x - side / 2, k.y - side / 2, side), now, hide)
             return (_far(found[0], (x, y), shape), found[0]) if found else (math.inf, None)
 
-        answers = list(self._both.map(ask, self.known)) if len(self.known) > 1 else [ask(k) for k in self.known]
+        answers = _at_once(ask, self.known)
         out = []
         for i, (k, (far, h)) in enumerate(zip(self.known, answers)):
             taken = any(o is not None and j != i and _far(o, _place(h, shape), shape) < SAME * k.size and d < far
@@ -149,9 +147,31 @@ def _far(h: dict, place, shape: float) -> float:
     return math.dist(_place(h, shape), place)
 
 
+def _at_once(ask, of: list) -> list:
+    """ask(x) for each x, all at the same time. Not a pool: a model that hangs in one would keep the program from ending."""
+    out: list = [None] * len(of)
+
+    def one(i):
+        try:
+            out[i] = ask(of[i]), None
+        except Exception as e:                                # noqa: BLE001  the caller gets it
+            out[i] = None, e
+    others = [threading.Thread(target=one, args=(i,), daemon=True) for i in range(1, len(of))]
+    for t in others:
+        t.start()
+    if of:
+        one(0)
+    for t in others:
+        t.join()
+    for _, e in out:
+        if e is not None:
+            raise e
+    return [answer for answer, _ in out]
+
+
 def _look(model, bgr, part, now: float, hide=()) -> list[dict]:
     """What the model finds in the part (left, top, side; in heights), told in shares of the whole picture. What lies outside
-    the picture is grey."""
+    the picture is black: a dark picture must still count as dark (camera._brighter)."""
     if part is None:
         return model(bgr, now)
     high, wide = bgr.shape[:2]
@@ -160,12 +180,12 @@ def _look(model, bgr, part, now: float, hide=()) -> list[dict]:
     x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + side, wide), min(y + side, high)
     if x1 <= x0 or y1 <= y0:
         return []
-    cut = np.full((side, side, 3), 128, np.uint8)
+    cut = np.zeros((side, side, 3), np.uint8)
     cut[y0 - y:y1 - y, x0 - x:x1 - x] = bgr[y0:y1, x0:x1]
     for k in hide:
         r, (u, v) = HIDE * k.size * high, (k.x * high - x, k.y * high - y)
         if math.hypot(u - side / 2, v - side / 2) > r:        # its own hand is not under it
-            cut[max(round(v - r), 0):max(round(v + r), 0), max(round(u - r), 0):max(round(u + r), 0)] = 128
+            cut[max(round(v - r), 0):max(round(v + r), 0), max(round(u - r), 0):max(round(u + r), 0)] = 0
     out = []
     for h in model(cut, now):
         (px, py), (tx, ty) = h["palm"], h["tip"]

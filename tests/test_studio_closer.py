@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip("cv2")
-from livewall.studio.inputs.closer import HANDS, MISSES, TURNS, Closer, turns  # noqa: E402
+from livewall.studio.inputs.closer import HANDS, MISSES, TURNS, Closer, _at_once, _Known, _look, turns  # noqa: E402
 
 HIGH, WIDE = 360, 640
 SHAPE = WIDE / HIGH
@@ -109,6 +109,77 @@ def test_two_hands_near_each_other_stay_two(look):
         assert places(found) == [pytest.approx((0.9 - gap / 2, 0.5), abs=0.011), pytest.approx((0.9 + gap / 2, 0.5), abs=0.011)]
         assert {k.model for k in look.known} == {0, 1}
         look.known.clear()
+
+
+def film(look, path, seconds, every=1 / 30):
+    """path(t) -> the hands at that time, or None for one that is not there. -> for each picture (hands told, hands to be seen),
+    after a check that no hand is told twice and none where there is none."""
+    out = []
+    for k in range(round(seconds / every)):
+        there = [h for h in path(k * every) if h]
+        told = [(h["palm"][0] * SHAPE, h["palm"][1]) for h in look(picture(*there), k * every)]
+        assert len(told) < 2 or math.dist(*told) > 0.05, (k, told)
+        assert all(min(math.dist(p, h[:2]) for h in there) < 0.06 for p in told), (k, told)
+        assert len({x.model for x in look.known}) == len(look.known) <= HANDS
+        out.append((len(told), sum(0 < h[0] < SHAPE and 0 < h[1] < 1 for h in there)))
+    return out
+
+
+def share(pictures):
+    return sum(told >= there for told, there in pictures) / len(pictures)
+
+
+def test_two_hands_that_cross_are_two_again(look):
+    for speed, n in ((0.6, 2.0), (1.8, 0.73)):
+        seen = film(look, lambda t: [(0.3 + speed * t, 0.5, 0.08), (1.5 - speed * t, 0.5, 0.08)], n)
+        assert seen[-1] == (2, 2) and share(seen) > 0.6, speed
+        look.known.clear()
+
+
+def test_two_hands_that_wave_are_never_one_told_twice(look):
+    rng = np.random.default_rng(1)
+    for _ in range(4):
+        a = rng.uniform(0.5, 3, 8)
+        look.known.clear()
+        seen = film(look, lambda t: [(0.9 + 0.6 * math.sin(a[0] * t + a[1]), 0.5 + 0.35 * math.sin(a[2] * t + a[3]), 0.08),
+                                     (0.9 + 0.6 * math.sin(a[4] * t + a[5] + 2), 0.5 + 0.35 * math.sin(a[6] * t + a[7]), 0.08)], 10)
+        assert share(seen) > 0.7
+
+
+def test_a_hand_that_was_hidden_beside_the_other_one_comes_back(look):
+    seen = film(look, lambda t: [(0.9, 0.5, 0.08), None if 1 < t < 1.3 else (1.05, 0.5, 0.08)], 3)
+    assert share(seen) > 0.7 and share(seen[-30:]) == 1       # its model did not go over to the hand beside it
+
+
+def test_a_hand_that_enters_at_an_edge(look):
+    for path in (lambda t: (-0.1 + 0.5 * t, 0.5, 0.08), lambda t: (0.9, 1.1 - 1.5 * t if t < 0.5 else 0.35, 0.08),
+                 lambda t: (1.88 - 0.5 * t, 0.05, 0.08)):
+        seen = film(look, lambda t: [path(t)], 2)
+        came = next(i for i, s in enumerate(seen) if s[1])
+        assert all(s[0] for s in seen[came + 14:])            # half a second, wherever the search is in its turn
+        look.known.clear()
+
+
+def test_a_fast_hand_on_a_slow_computer_is_looked_for_where_it_should_be_by_now(look):
+    """12 pictures a second, and a hand that gets from rest to 2.5 heights a second: it leaves the square around its old place."""
+    def x(t):
+        return 0.15 if t < 1 else 0.15 + 2.5 * ((t - 1) ** 2 / 0.6 if t < 1.3 else t - 1.15)
+    seen = film(look, lambda t: [(x(t), 0.5, 0.06)], 1.7, 1 / 12)
+    assert share(seen[6:]) == 1
+
+
+def test_what_is_outside_the_picture_does_not_make_a_dark_one_look_light():
+    got = []
+    _look(lambda b, t: got.append(b) or [], np.full((90, 160, 3), 30, np.uint8), (-0.2, 0.6, 0.6), 0.0, [_Known(0, 0.1, 0.7, 0.03, 0.0)])
+    assert got[0].shape[0] == 54 and set(np.unique(got[0])) == {0, 30}
+
+
+def test_the_second_hand_has_a_thread_that_does_not_keep_the_program_and_its_faults_are_told():
+    import threading
+    assert _at_once(lambda x: (x, threading.current_thread().daemon), [1, 2])[1] == (2, True) and _at_once(str, []) == []
+    for bad in (1, 2):
+        with pytest.raises(ZeroDivisionError):
+            _at_once(lambda x: 1 / (x - bad), [1, 2])
 
 
 def test_a_hand_that_is_gone_is_given_up_and_looked_for_again(look):

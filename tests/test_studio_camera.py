@@ -134,6 +134,25 @@ def test_a_pinch_that_the_real_model_has_seen_is_a_pinch(pinch, seven):
     assert hands[0].pinch == pinch and (gap < 0.25 or gap > 0.31)
 
 
+def test_a_second_look_at_the_same_picture_has_a_later_time():
+    """MediaPipe refuses a time that is not after the last one, and a refusal would stop the camera (closer.py looks twice)."""
+    pytest.importorskip("cv2")
+    from types import SimpleNamespace as Some
+    times = []
+
+    class Model(camera._Model):
+        def make(self, vision, base, mode):
+            return Some(detect_for_video=lambda picture, at: times.append(at), detect=lambda picture: times.append("still"))
+    mp = Some(Image=lambda image_format, data: data, ImageFormat=Some(SRGB=0))
+    vision = Some(RunningMode=Some(IMAGE=1, VIDEO=2))
+    look, black = Model(mp, vision, None, 2), np.zeros((9, 9, 3), np.uint8)
+    for now in (5.0, 5.0, 5.0, 5.001, 5.033, 5.033, 5.1):
+        look.ask(black, now)
+    assert times[0] == 0 and all(b > a for a, b in zip(times, times[1:])) and times[-1] == 100
+    Model(mp, vision, None, 1).ask(black, 5.0)
+    assert times[-1] == "still"
+
+
 def test_only_a_dark_picture_is_made_lighter():
     pytest.importorskip("cv2")
     room = np.random.default_rng(0).integers(0, 200, (72, 128, 3), np.uint8)
