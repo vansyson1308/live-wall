@@ -50,7 +50,7 @@ the folder of the Studio:
    .\.venv-studio\Scripts\python.exe -m livewall studio --scene field --input mouse --renderer penumbra --port 7015
    .\.venv-studio\Scripts\python.exe -m livewall studio --scene field --input hands --webcam 0 --renderer penumbra --port 7015
    ```
-   It asks whether another program needs the projector: `c` and Enter. Move the pointer over the picture in the window of the
+   It asks whether the projector is free: `c` and Enter if no other program uses it. Move the pointer over the picture in the window of the
    Studio. The lights in the window of Penumbra must follow. All keys work in the window of the Studio.
 4. **Rehearse the way back before a class comes:** press B in the Studio (Penumbra goes black), B again, then close the
    window with the command of the Studio while the lights move. The window of Penumbra must lose the hands and say "Chưa nhận
@@ -89,11 +89,15 @@ session and the real sender of the Studio:
 | Lights | they move in Penumbra while the packets only say where the hands are |
 | Packets | late, doubled, out of order, an older and a newer session, the count and the time that begin again at 0, a flag that is `true`, a number that is text, a field that is missing, a wrong checksum, another version: only whole and new ones count |
 | A killed sender | `kill -9` of the process that sends, with the receiver at 60 pictures per second: the hands are let go 200 to 217 ms and the wall is black 400 to 417 ms after the last packet, also in the middle of a pause |
+| Two clocks | a sender whose clock runs 1 % slower than the one of Penumbra, 40 s: no hand is lost and nothing goes black. The show clock may count the pictures of a display, so it is never quite the clock of the Studio. Up to 2 % are allowed for |
 | Others | a goodbye: black at once. A new sender after a killed one is shown. A stopped clock of Penumbra: black, although somebody sends |
 
 UNVERIFIED: Windows, Direct3D, a real graphics card and its speed at 1920 x 1080, a projector, the released zip.
 
 Limits that stay:
+
+- With `--input hands`, the first step of a player (reach out to all four sides) is drawn on the laptop only: no packet says
+  anything about it. The operator reads it out and presses E, or skips it with S.
 
 - Time is counted in pictures of Penumbra. At 10 pictures per second "0.4 s" can be 0.5 s. The whole picture takes about
   0.1 s with software rendering, which is why the times above were measured with the receiver alone.

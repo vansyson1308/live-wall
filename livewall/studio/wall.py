@@ -97,9 +97,9 @@ def lent(ask=input):
     block. Which screen it covers is chosen in Penumbra, and nobody here can see it or take it back."""
     with ExitStack() as last:
         _lock("studio --renderer penumbra", last)
-        _agreed("Penumbra sẽ vẽ hình cho lớp, có thể ở máy chiếu. Không chương trình nào khác đang cần máy chiếu?", ask)
+        _agreed("Penumbra sẽ vẽ hình cho lớp, có thể ở máy chiếu. Máy chiếu có đang rảnh không?", ask)
         try:
             yield
         finally:
-            print("Penumbra vẫn đang mở. Tắt `active` của ô `projector` trong Penumbra, hoặc thoát Penumbra, trước khi lệnh khác "
-                  "dùng máy chiếu")
+            print("Nếu Penumbra còn mở: tắt `active` của ô `projector` trong Penumbra, hoặc thoát Penumbra, trước khi lệnh khác dùng "
+                  "máy chiếu. LiveWall không thấy được việc đó")

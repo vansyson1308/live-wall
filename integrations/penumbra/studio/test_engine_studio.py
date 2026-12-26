@@ -266,6 +266,7 @@ def test_the_choice_is_marked(story):
 
 # ---------------------------------------------------------------- which packets count, and for how long
 LAST = penumbra.COUNT - 1
+DRIFT_S = 40                                                                     # how long the sender with the slow clock is watched
 STEPS = [                        # packets (session, seq, x, more), one after another; the x that must be believed then
     ("the first packet only says where the count stands", [(5, 10, 0.1)], None),
     ("the second one counts", [(5, 11, 0.25)], 0.25),
@@ -290,12 +291,13 @@ STEPS = [                        # packets (session, seq, x, more), one after an
     ("nor the same one again", [(0, 2, 0.9)], None),
     ("but the next one", [(0, 3, 0.125)], 0.125)]
 BAD = [json.loads(line) for line in (KIT / "fixtures" / "refused.jsonl").read_text(encoding="utf-8").splitlines()]
-CHILD = """import sys, time
+CHILD = """import sys, time                                     # port, the repository, then: a pause, or a clock that runs at this rate
 sys.path.insert(0, sys.argv[2])
 from livewall.studio.engine import Look, Session
 from livewall.studio.inputs.script import Move, Script
 from livewall.studio.penumbra import Sender
-s, send, last = Session("field", 1, Look(0.17)), Sender(int(sys.argv[1])), time.monotonic()
+rate = next((float(x[5:]) for x in sys.argv if x.startswith("rate=")), 1.0)
+s, send, last = Session("field", 1, Look(0.17)), Sender(int(sys.argv[1]), lambda: time.monotonic() * rate), time.monotonic()
 hand = Script([Move(0.0, 9999.0, ((0.6, 0.5), (0.6, 0.5)))])
 while True:
     now = time.monotonic()
@@ -399,6 +401,11 @@ def _quick(run):
         run.do(kill, 1.2)
         run.ask("chan.read", name, path="/watch", samples=True)
         run.ask("chan.read", name + ": packets", path="/packets")
+    run.do(start("rate=0.99"), 5)                                                # like a display that makes 60.6 pictures per second
+    for i in range(DRIFT_S // 4):
+        run.wait(4)
+        run.ask("chan.read", ("drift", i), path="/watch", samples=True)
+    run.do(kill, 1.2)
     s = Lesson(run.port)
     s.script = Script([Move(0.0, 9999.0, (A, A))])
     run.do(s.start, 3)
@@ -452,6 +459,13 @@ def test_silence_lets_the_hands_go_and_then_makes_the_wall_black(quick, tag):
           f"median turn {quick.replies['meter']['median_ms']:.1f} ms")
     assert live > 2 / FRAME_S, "it was live as long as somebody sent, also in a pause"
     assert STALE - FRAME_S <= hand <= 0.25 and HOLD - FRAME_S <= black <= HOLD + 3 * FRAME_S
+
+
+def test_a_clock_that_runs_faster_than_the_one_of_the_studio_does_not_make_the_wall_blink(quick):
+    """1 % for 40 s are 0.4 s, more than `max_lag` allows a packet to wait."""
+    for i in range(DRIFT_S // 4):
+        got = {c["name"]: np.array(c["samples"]) for c in quick.replies["drift", i]["channels"]}
+        assert len(got["live"]) > 4 / FRAME_S and got["live"].all() and got["a_on"].all(), (i, got["live"].mean(), got["a_on"].mean())
 
 
 def test_a_goodbye_makes_it_black_at_once(quick):

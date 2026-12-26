@@ -4,11 +4,13 @@
 //
 // A packet counts when it is of this format, it is whole (`check`: a channel whose field was missing or no number still has
 // the number of the packet before), its numbers are within their limits, its seq and its time come after those of the last
-// one that counted, and it did not wait on the way for longer than `max_lag`. A packet of another session counts from its
-// second one on, and only if that session began later or nobody is sending. So a number that was left in the channels, a
-// doubled packet and a late one count for nothing. The first packet after the start or a reset of the node only says where the count stands. After `stale`
-// seconds without one that counts no hand is there any more: the lights let go. After `hold` seconds, or after a goodbye
-// (`ended`), nobody is sending: `live` is 0 and the wall is black.
+// one that counted, and it did not wait on the way for longer than `max_lag`. That is counted against the quickest packet so
+// far, which is slowly forgotten (CLOCKS): the show clock may count the pictures of a display, and then it does not run as
+// fast as the clock of the sender. A packet of another session counts from its second one on, and only if that session began
+// later or nobody is sending. So a number that was left in the channels, a doubled packet and a late one count for nothing.
+// The first packet after the start or a reset of the node only says where the count stands. After `stale` seconds without
+// one that counts no hand is there any more: the lights let go. After `hold` seconds, or after a goodbye (`ended`), nobody
+// is sending: `live` is 0 and the wall is black.
 // The same if more packets came since the last picture than anybody sends in the time between: then the show clock of
 // Penumbra stands, and no silence has an age. (A pause of the lesson is something else: packets go on, `paused` is 1.)
 //
@@ -98,6 +100,7 @@ const VERSION = 1;
 const COUNT = 16777216;
 const MARK = 16777215.0;
 const BURST = 100.0;            // a busy computer reads the packets long after the time that its picture stands for
+const CLOCKS = 0.02;            // the show clock may run this much faster than the clock of the Studio. Penumbra follows displays within 1 % of 60 Hz
 const LONGEST = 0.05;           // the lights never move on by more than this in one picture
 
 fn old(i: i32) -> vec4f { return textureLoad(in0, vec2i(i, 0), 0); }
@@ -201,7 +204,7 @@ fn main(v: PnVertex) -> @location(0) vec4f {
     let skipped = same && f32(ahead(params.seq, i32(who.y))) > BURST + params.max_hz * frame && newer;
     let follows = !same && params.session == i32(next.x) && later(params.seq, i32(next.y));
     let took = ahead(params.t_ms, i32(past.y));
-    let lag = select(max(past.z + age - f32(took) / 1000.0, 0.0), 0.0, !same || quiet);
+    let lag = select(max(past.z + age * (1.0 - CLOCKS) - f32(took) / 1000.0, 0.0), 0.0, !same || quiet);
     let in_time = took < COUNT / 2 && lag <= params.max_lag + 2.0 * frame;          // a slow picture reads all of them late
     let counts = known && params.proto == VERSION && params.check == total() && possible()
         && ((newer && in_time) || (follows && (quiet || later(params.session, i32(who.x)))));
