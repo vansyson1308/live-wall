@@ -1,143 +1,8 @@
-# HANDOFF: vòng 5, Studio (25 và 26/12/2026)
+# HANDOFF: vòng 4 (24 và 25/12/2026)
 
-Đọc tệp này trước. **Phần A** là Studio, làm trong vòng này. **Phần B** là buổi đo của vòng 4, vẫn nguyên giá trị. Đi đo thì mở `docs/BUOI_DO.md`. Đã thử gì, còn gì: `docs/PROGRESS.md`.
+Đọc tệp này trước. Đi đo thì mở `docs/BUOI_DO.md`. Đã thử gì, còn gì: `docs/PROGRESS.md`. Bản tiếng Anh của vòng 1 đến 3 nằm trong lịch sử git của tệp này.
 
-# Phần A. Studio: bảy bài học bằng ánh sáng
-
-**Chưa có webcam, máy chiếu, card đồ họa, máy Windows hay lớp học thật nào.** Mọi điều dưới đây chạy trên một máy ảo Linux không có card đồ họa.
-
-## A1. Thấy ánh sáng đi theo tay nhanh nhất
-Để nguyên thư mục đang đo. Đặt bản mới ở một thư mục khác (tải tệp ZIP từ GitHub rồi giải nén, hoặc lệnh dưới), rồi bấm đúp `Studio.cmd`, chọn `1`:
-```powershell
-git clone https://github.com/vansyson1308/live-wall.git live-wall-studio
-```
-Hoặc gõ lệnh, ở thư mục mới:
-```powershell
-py -3.11 scripts\setup_studio.py
-```
-```powershell
-.\.venv-studio\Scripts\python.exe -m livewall studio --scene field --input mouse
-```
-Bản đã kiểm: `main` ở `9cf278dc` (đủ bảy cảnh) và PR ngay sau đó (bản bàn giao này; mã chỉ sửa bề rộng một ô chữ ở cảnh 4). Xem bản đang có: `git -C live-wall-studio log -1 --oneline`. Lần cài đầu cần mạng (khoảng 140 MB). Studio dùng môi trường riêng `.venv-studio`, không đụng `.venv-desktop`.
-
-**Bằng bàn tay thật**, sau khi đã đóng hết lệnh đo: bấm đúp `Studio.cmd`, chọn `3`. Webcam nhìn về phía người chơi, không nhìn vào tường. Đừng dùng webcam đang đo.
-
-## A2. Bảy cảnh
-| Phím | Cảnh | Học gì | Thẻ giáo viên |
-|---|---|---|---|
-| 1 | Vũ điệu lực hút | hai lực cộng lại như thế nào | `docs/studio/field.md` |
-| 2 | Mặt hồ biết hát | hai sóng cộng lại có tính dấu | `docs/studio/waves.md` |
-| 3 | Xưởng pha ánh sáng | ánh sáng màu cộng lại, khác với màu vẽ | `docs/studio/light.md` |
-| 4 | Vườn quỹ đạo | tốc độ quyết định rơi vào, quay vòng hay bay đi | `docs/studio/orbits.md` |
-| 5 | Đàn cá dưới trăng | cả đàn đổi hướng mà không có con nào chỉ huy | `docs/studio/shoal.md` |
-| 6 | Gương đối xứng | đối xứng qua một trục nghiêng (nhìn cả thân người) | `docs/studio/symmetry.md` |
-| 7 | Khu rừng từ nét vẽ | ngọn cây cong dần về phía sáng, gỗ cũ đứng yên | `docs/studio/garden.md` |
-
-Mỗi cảnh đi qua ba bước trên cùng một bức tường: Khám phá, Dự đoán, Giải thích. Câu hỏi, mũi tên và đáp án lấy từ đúng khoảnh khắc lớp vừa đóng băng, rồi chỉ đổi **một** điều. Chưa ai nghiên cứu xem các bài này có giúp học tốt hơn không: đừng giới thiệu như vậy.
-
-## A3. Đã thử tới đâu
-| Cảnh | Chuột | Kiểm tra tự động | Model thật trên ảnh tĩnh | Webcam | Máy chiếu | Kiểm tra kiến thức | Đã xem hình thật |
-|---|---|---|---|---|---|---|---|
-| 1 Vũ điệu lực hút | PASS | PASS | PASS (tay) | NOT RUN | NOT RUN | PASS | PASS |
-| 2 Mặt hồ biết hát | PASS | PASS | PASS (tay) | NOT RUN | NOT RUN | PASS | PASS |
-| 3 Xưởng pha ánh sáng | PASS | PASS | PASS (tay) | NOT RUN | NOT RUN | PASS | PASS |
-| 4 Vườn quỹ đạo | PASS | PASS | PASS (tay) | NOT RUN | NOT RUN | PASS | PASS |
-| 5 Đàn cá dưới trăng | PASS | PASS | PASS (tay) | NOT RUN | NOT RUN | PASS | PASS |
-| 6 Gương đối xứng | PASS | PASS | PASS (thân người) | NOT RUN | NOT RUN | PASS | PASS |
-| 7 Khu rừng từ nét vẽ | PASS | PASS | PASS (tay) | NOT RUN | NOT RUN | PASS | PASS |
-
-- *Kiểm tra tự động*: `--self-test` chạy hết một lượt bài học bằng chuyển động viết sẵn, so với lần chạy cùng hạt giống mà không có tay: hình đổi ngay ở khung đầu tiên, đúng chỗ tay.
-- *Model thật*: MediaPipe tìm tay hoặc khớp trên ảnh tĩnh phát như camera. Đó không phải là webcam, và không phải người thật trong phòng.
-- *Cảnh 6 bằng chuột* chỉ có nét vẽ và ảnh của nó, không có hình người: thân người cần camera.
-- *Kiểm tra kiến thức*: so với công thức hoặc cách tính độc lập với cảnh. Không phải là kiểm tra việc học.
-
-Chạy lại ở máy của anh (không cần cửa sổ, không cần camera):
-```powershell
-.\.venv-studio\Scripts\python.exe -m livewall studio --self-test --headless --out studio-check
-```
-
-Số đo trên máy ảo 4 nhân, **không có card đồ họa**. Tốc độ và độ trễ từ camera đo lúc không có gì khác chạy cùng; ba dòng cuối đo lúc máy đang bận việc khác. Đầy đủ: `docs/studio/REPORT.md`. Đây là mục tiêu kỹ thuật của Studio, không phải AC.
-
-| Mục tiêu | Đo được | Kết quả |
-|---|---|---|
-| Hình đổi trong 2 khung kể từ khi có tay | khung thứ 1, cả bảy cảnh | đạt |
-| 60 hình/giây ở 1280 × 720 | mức cao nhất: 12 đến 26 | **không đạt** trên máy này |
-| Mức thấp: 30 hình/giây, 95 % khoảng cách ≤ 40 ms | mức thấp nhất: 31 đến 52; 24 đến 35 ms, riêng cảnh 7 là 48 ms | đạt ở 6 cảnh, cảnh 7 không đạt |
-| Từ camera tới hình ≤ 80 ms (95 % số hình) | tay 120 đến 129 ms, thân người 80 ms | **không đạt** với tay |
-| Mất tay thì vòng sáng tắt trong 250 ms | 228 đến 244 ms ở 60 hình/giây | đạt; máy vẽ quá chậm thì tới 407 ms |
-| Mỗi cảnh chạy 20 lần | bộ nhớ sau lần 20 chỉ hơn sau lần 4 nhiều nhất 0,2 MB | đạt (chạy nhanh hơn thời gian thật) |
-| Chạy 30 phút liền, bảy cảnh | không lỗi, bộ nhớ không tăng dần | đạt (chuyển động viết sẵn, không có camera) |
-
-## A4. Thử với thiết bị thật, sau khi đã đóng buổi đo (R4)
-Người lớn làm trước, chưa có học sinh. Làm theo thứ tự, dừng ở bước hỏng.
-
-| # | Làm gì | Phải thấy | Nếu không |
-|---|---|---|---|
-| 1 | `Studio.cmd`, chọn `1` | Ánh sáng theo chuột, không giật. Dòng cuối bảng điều khiển ghi số hình/giây | Dưới 30: thêm `--quality 4`, cắm sạc |
-| 2 | Bấm **E**, chọn một đáp án, bấm **E** tới hết | Câu hỏi, đáp án, bốn trang giải thích | Chụp màn hình bằng điện thoại, ghi cảnh số mấy |
-| 3 | `--input hands --webcam 0`, đứng cách webcam 2 m | Hai vòng sáng theo hai tay. Tay sang phải thì vòng sang phải | Ngược: **M**. Không thấy tay: thêm đèn, tránh ngược sáng |
-| 4 | Bước ra khỏi hình | Vòng sáng biến mất ngay, ánh sáng trôi tự do | Bấm **R**, ghi lại |
-| 5 | Rút dây webcam khi đang chơi | Laptop báo trong vòng 2 giây, phím vẫn chạy; **U** để dùng chuột, cắm lại rồi **O** | Bấm **Q** |
-| 6 | `--display 1`, trả lời `c` | Hình phủ kín tường, laptop giữ bảng điều khiển. **B**: tường đen ngay | Hiện nhầm màn hình: **B**, **Q**, chạy `--doctor` |
-| 7 | Rút dây HDMI rồi cắm lại, bấm **W** | Hình **không** nhảy sang laptop; **W** mở lại tường | Dùng nút Blank của máy chiếu |
-| 8 | Phím **6**, đứng thấy cả vai và tay | Bóng sáng theo thân người, bên kia trục là hình đối xứng | Laptop ghi khớp nào bị khuất |
-| 9 | Quay 240 hình/giây tay và tường cùng lúc (`docs/STUDIO.md`, mục 8) | Độ trễ từ tay tới ánh sáng: chưa ai biết số này | |
-
-Đo tốc độ trên laptop của anh, mỗi lệnh khoảng 4 phút, ghi vào thư mục `studio-report`:
-```powershell
-.\.venv-studio\Scripts\python.exe tools\studio_report.py pace
-```
-```powershell
-.\.venv-studio\Scripts\python.exe tools\studio_report.py camera --webcam 0
-```
-
-## A5. Còn rủi ro gì
-- **Windows chưa ai chạy**: cài đặt, `Studio.cmd`, cửa sổ, hai màn hình, 150 %. Các gói cài cho Windows đã được khóa bằng mã kiểm tra, nhưng chưa cài thử.
-- **Đàn cá**: khoảng 1 trong 25 lần hỏi, sau 2 giây cả đàn chưa kịp đổi hướng, nên câu trả lời đúng là "chỉ một phần". Hình và lời khớp nhau, nhưng thầy cô nên biết trước.
-- **Tay bị camera mất dấu liên tục** (hơn khoảng một phần ba số hình): ở trang cuối của cảnh 3, một vật sáng có thể tự về chỗ cũ.
-- **Tốc độ**: trên máy ảo không đạt mục tiêu 60 hình/giây và 80 ms (số ở A3). Laptop thật thế nào thì phải đo.
-- **Nhận dạng tay** trong phòng tối có máy chiếu: chưa biết. Người chơi đứng chắn luồng sáng, da và áo sẫm màu, nhiều người trong hình đều chưa thử.
-- **Một chương trình bị treo không thể tự làm đen tường.** Biết trước nút Blank hoặc AV mute của máy chiếu.
-- **Penumbra** (tùy chọn, chỉ cảnh 1): đã chạy với Penumbra 0.12.0 thật trên Linux. Chương trình gửi bị tắt ngang thì tường đen sau 0,4 giây. Windows, card đồ họa và máy chiếu chưa thử. Không cần nó để dạy. Hướng dẫn: `docs/STUDIO.md`, mục 9.
-- Khoảng cách và chu kỳ các hành tinh ở cảnh 4 ghi theo NASA Planetary Fact Sheet, nhưng từ đây không mở được trang đó. Nhờ anh so một lần: https://nssdc.gsfc.nasa.gov/planetary/factsheet/
-
-## A6. Quay lại R4
-Studio không đổi lệnh đo, `.venv-desktop`, `runs\` hay hiệu chuẩn nào. Bấm **Q**, mở lại thư mục đo cũ là xong. Webcam hoặc máy chiếu đã bị dời thì hiệu chuẩn lại. Bản cuối trước Studio là `0ce45fb3`:
-```powershell
-git clone https://github.com/vansyson1308/live-wall.git live-wall-r4
-```
-```powershell
-git -C live-wall-r4 checkout 0ce45fb3
-```
-Gỡ Studio: xóa thư mục của nó và `%LOCALAPPDATA%\livewall\studio`.
-
-## A7. Vòng này đã làm gì
-| PR | Kết quả |
-|---|---|
-| #65 | Phần chung (đầu vào, ba trạng thái, hai cách vẽ, hai màn hình, cài đặt riêng, tự kiểm tra) và cảnh 1 |
-| #66 | Cảnh 2 và 3 |
-| #67 | Cảnh 4 đến 7, trong đó cảnh 6 dùng nhận dạng cả thân người |
-| #68 | Penumbra cho cảnh 1 (tùy chọn), đo tốc độ và chạy lâu, công cụ vẽ lại mọi hình, báo cáo `docs/studio/REPORT.md` |
-| #69 | Bản bàn giao này, chạy lại mọi lệnh đo cũ, hai chỗ sửa nhỏ còn lại |
-
-Mỗi PR có một phiên duyệt mã và một phiên kiểm định độc lập, và CI xanh ở đúng bản được gộp. Đó là các phiên làm việc tự động khác, **không phải người**. Họ đã bắt được lỗi thật, ví dụ:
-- hai tay chung một mặt nước làm đáp án của cảnh 2 sai;
-- ở cảnh 3, đèn tự bay vào vòng khi tay đã rời đi;
-- ở cảnh 5, lời nói chỉ tính 2 giây nhưng không ghi ra, nên cả lớp thấy hình trái với đáp án;
-- khi Penumbra vẽ theo nhịp của một màn hình nhanh hơn 60 Hz một chút, tường chớp đen vài phút một lần;
-- hướng dẫn thử Penumbra thiếu một gói, nên bước đầu tiên không chạy được.
-
-Em cũng tự tìm ra một lỗi nặng: để trang "diện tích bằng nhau" của cảnh 4 quá 38 giây thì chương trình dừng. Tất cả đã sửa, mỗi lỗi có một bài kiểm tra.
-
-Không chỉ tiêu nào (AC) bị đổi, thêm hay tính theo Studio. Bench của phần đo trước và sau: 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP, 8 chờ phần cứng.
-
-**Còn một câu chờ anh trả lời** (từ vòng 4, mục 9 của phần B): số của AC-6.1 tính theo ảnh rộng 1280 (đang làm, em đề nghị giữ) hay theo đúng cỡ ảnh đang dùng?
-
-# Phần B. Buổi đo (bàn giao của vòng 4, 24 và 25/12/2026)
-
-**Mọi số trong phần này là mô phỏng.** Chưa có webcam, điện thoại, máy chiếu, bóng, máy Windows hay lớp học thật nào. Các mục giữ số cũ, vì `HARDWARE_RUNBOOK.md` và mã nguồn nhắc tới chúng. Bản tiếng Anh của vòng 1 đến 3 nằm trong lịch sử git của tệp này.
-
-**Đừng chuyển buổi đo sang bản có Studio giữa chừng.** Bản anh đã cài để đo cứ dùng tiếp.
+**Mọi số trong tệp này là mô phỏng.** Chưa có webcam, điện thoại, máy chiếu, bóng, máy Windows hay lớp học thật nào.
 
 ## 1. Quyết định phát hành
 
@@ -162,7 +27,7 @@ Bản đã kiểm: main `3b22e2c`. Bench: 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP(PAS
 | AC-6.1 đến 6.8 | chưa có số nào | thiết bị thật; AC-6.6 cần ba phòng |
 
 ## 2. Chạy được gì khi không cài Penumbra
-Tất cả, trừ đúng hai tùy chọn `replay --renderer penumbra` và `studio --renderer penumbra` (chỉ gửi số trong cùng máy). Ngoài hai tùy chọn đó và bước cài đặt, không lệnh nào mở kết nối mạng.
+Tất cả, trừ đúng tùy chọn `replay --renderer penumbra`. Ngoài tùy chọn đó và bước cài đặt, không lệnh nào mở kết nối mạng.
 
 | Lệnh | Làm gì | Cần thiết bị |
 |---|---|---|

@@ -88,6 +88,7 @@ Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
 ```
 - Không để dây cáp cắt ngang chỗ người chơi bước. Không để ai nhìn thẳng vào ống kính máy chiếu.
 - Laptop đặt trước mặt, dùng webcam có sẵn: vẫn chơi được khi ngồi.
+- Webcam nhìn ra người chơi nên cũng nhìn thấy lớp ngồi sau. Tay ai giơ lên cách webcam dưới khoảng 4 m đều có thể được nhận là tay thứ hai. Để lớp ngồi xa hơn, hoặc lệch sang bên.
 - **Đang dùng một webcam để đo thì đừng dời nó.** Dùng webcam thứ hai (`--webcam 1`), hoặc chơi bằng chuột. Webcam hay máy chiếu đã bị dời thì phải hiệu chuẩn lại từ đầu trước khi đo tiếp (`docs/BUOI_DO.md`, bước 2).
 - Camera nhìn vào tường để chơi Studio: **không hỗ trợ**. Ánh sáng do chính chương trình chiếu lên có thể bị nhận nhầm là tay, và việc này chưa được chứng minh là tránh được.
 
@@ -143,9 +144,11 @@ Cảnh 6 cần thấy ít nhất vai và tay: đứng cách webcam chừng 1,5 �
 | "Một lệnh LiveWall khác đang giữ máy chiếu" | Đóng cửa sổ lệnh đó. Nếu nó đã tắt hẳn thì khóa tự hết, chỉ cần chạy lại. Không cần xóa tệp nào |
 | Giật, dưới 30 hình/giây | Chương trình tự giảm số hạt sáng, bài học không đổi. Cắm sạc, đóng chương trình khác. Vẫn giật: thêm `--quality 4` (mức nhẹ nhất, giữ cố định). Laptop có hai card: Settings, System, Display, Graphics, thêm `python.exe` của `.venv-studio`, chọn High performance |
 | "Model bàn tay: chưa tải" | Có mạng, chạy `--prepare-models` một lần. Trong lúc chờ: chơi bằng chuột |
-| Không thấy tay | Thêm đèn chiếu vào người, đứng gần hơn, tránh cửa sổ sáng sau lưng. Ống tay cùng màu với nền thì xắn lên |
+| Không thấy tay | Thêm một đèn chiếu vào người chơi (không chiếu vào tường), đứng gần hơn, tránh cửa sổ sáng sau lưng. Phòng tối thì vung tay chậm lại: tay nhanh bị nhòe. Ống tay cùng màu với nền thì xắn lên |
 | "Không mở được camera", "Camera không trả lời" | Đóng Zoom, Teams, Camera, rút dây cắm lại. Rồi **O** để thử lại, hoặc **U** để chơi tiếp bằng chuột (sau đó **O** để về lại camera) |
 | "Máy chỉ kịp nhìn … lần mỗi giây" | Máy quá chậm cho bàn tay: cắm sạc, đóng bớt chương trình, hoặc **U** để dùng chuột |
+| Chụm ngón mà không ăn | Hai đầu ngón cái và trỏ chạm nhau, ba ngón kia xòe ra, bàn tay hướng về webcam. Cảnh 4 có phím **G**, **F**, **X**, cảnh 7 có **G** làm thay |
+| Chưa chụm mà máy tưởng là chụm | Xòe bàn tay. Nắm tay lại trông giống chụm |
 | Tay với không tới mép tường, hoặc đổi người chơi | **K** để chỉnh lại tầm tay trong 20 giây |
 | Chương trình đứng hình, tường vẫn sáng | Dùng nút Blank hoặc AV mute của máy chiếu, rồi đóng cửa sổ lệnh. Một chương trình đã treo không thể tự tắt sáng tường |
 | Không cài được, hoặc đang cài thì mất mạng | Đọc dòng cuối trong cửa sổ lệnh, rồi bấm đúp `Studio.cmd` lần nữa: nó cài tiếp. Vẫn không được: làm lại từ đầu: xóa thư mục `.venv-studio` rồi chạy lại `setup_studio.py` |
@@ -183,21 +186,21 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 |---|---|---|
 | Chuột, bài học, câu trả lời | đã chạy trên Linux | `python -m livewall studio --self-test --headless`, `tests/test_studio_*.py` |
 | Hai màn hình, tắt sáng, rút cáp | đã chạy trên Linux với hai màn hình **ảo** | rút màn hình thứ hai: cửa sổ tường đóng, không nhảy sang laptop, bấm W để mở lại |
-| Nhận dạng bàn tay và dáng người | model thật, trên **ảnh tĩnh** có giấy phép | hai tay ở 0,96 và 0,94; 6 trên 13 khớp của một ảnh chân dung nửa người, các khớp ngoài hình được báo là thiếu; `tools/check_landmarks.py` lặp lại phép thử với ảnh của anh |
+| Nhận dạng bàn tay và dáng người | model thật, trên **ảnh tĩnh** có giấy phép | tay mở, tay chụm, tay nhỏ như ở cách 2 đến 3 m; 13 trên 13 khớp của một ảnh cả người; khớp ngoài hình được báo là thiếu. Số và nguồn ảnh: [studio/REPORT.md](studio/REPORT.md). `tools/check_landmarks.py` thử với ảnh của anh. **Chưa phải** tay đang cử động trước camera |
 | Camera tới hình | model thật, camera **giả** 30 hình/giây, máy ảo không có card đồ họa | xem "Tốc độ" bên dưới |
 | Chạy lâu, mở và đóng mỗi cảnh 20 lần, mất nguồn | 30 phút liền, cửa sổ thật trên màn hình **ảo**, tay viết sẵn, không camera | [studio/REPORT.md](studio/REPORT.md): không lỗi, bộ nhớ không tăng mãi |
 | Hình từng cảnh, từng trang | đã xem tận mắt từng hình máy vẽ ra | `& $py tools/studio_pictures.py --renderer gl` vẽ lại đúng các hình đó vào thư mục `studio-pictures` |
 | Penumbra 0.12.0 thật (tùy chọn) | đã chạy trên Linux, vẽ bằng CPU | `integrations/penumbra/studio/README.md`: chương trình gửi bị tắt ngang thì hình đen sau 0,4 giây (đo riêng phần nhận tin, vì vẽ cả hình bằng CPU quá chậm để đo) |
 | Webcam thật, Windows, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
 
-**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây, ở mức cao nhất chỉ 12 đến 26; từ camera tới hình là 120 đến 130 ms với bàn tay (95 % số hình), 80 ms với thân người. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
+**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây, ở mức cao nhất chỉ 12 đến 26; từ camera tới hình là 100 đến 127 ms với bàn tay (95 % số hình), 86 ms với thân người. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
 
-Đo lại trên máy của anh (khoảng 5 phút, tắt các chương trình khác trước; `$py` như ở mục 1):
+Đo lại trên máy của anh (khoảng 4 phút và 3 phút, tắt các chương trình khác trước; `$py` như ở mục 1):
 ```powershell
 & $py tools/studio_report.py pace --renderer gl
 & $py tools/studio_report.py camera --webcam 0
 ```
-Lệnh thứ hai cần một người đưa tay trước webcam. Không hình nào được lưu, chỉ có số. Bảng của máy ảo: [studio/REPORT.md](studio/REPORT.md).
+Lệnh thứ hai cần một người giơ tay trước webcam suốt lúc đo. Không hình nào được lưu, chỉ có số. Bảng của máy ảo: [studio/REPORT.md](studio/REPORT.md).
 
 **Đo độ trễ thật từ tay tới ánh sáng** (tùy chọn): không phần mềm nào tự biết được số này.
 1. Điện thoại quay 240 hình/giây, đặt sao cho **bàn tay thật và vòng sáng trên tường cùng ở trong hình**.

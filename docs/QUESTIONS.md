@@ -354,3 +354,10 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - `replay --renderer penumbra` (#47, #58) was tried with Penumbra 0.12.0 on Linux, headless, with software rendering. Windows, a graphics card and a projector were not.
 - Ask: when the measurements are done, run the test of `integrations/penumbra/README.md`, step 2, once on the laptop (five to ten minutes, no window). Until it passes there, do not use it for a class.
 - **Answer (owner, 2026-12-25, see Q-26): yes, once, after the measurements.** Until it passes there Penumbra stays an experiment.
+
+## Q-30 (2026-12-26) Before the Studio is shown to a class
+- **The planets.** `orbits` names four planets with distances and periods after NASA's Planetary Fact Sheet. That page cannot be opened from here, so the numbers were written from memory of it and only checked
+  against each other with Kepler's third law (the four agree to 0.02 %). Ask: compare them once with https://nssdc.gsfc.nasa.gov/planetary/factsheet/ .
+- **The models.** Google's description of the hand and body models names entertainment and research as their use, and forbids watching people or recognising who somebody is. The Studio does neither and keeps no picture.
+  Ask: is a lesson in class within that for you? If not, everything works with the mouse, without the models.
+- Neither holds up anything: the scenes run as they are.

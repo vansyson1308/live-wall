@@ -8,7 +8,7 @@ command and clock.
 5.1.0.95, moderngl 5.13.0, glfw 2.11.1, mediapipe 0.10.32. Windows are those of a virtual screen (Xvfb, 1366 × 768). "OpenGL" is Mesa's
 llvmpipe here: the processor does the work of a graphics card.
 
-**Version.** `pace`, `camera` and the 30 minutes with OpenGL: the scenes as merged with #67. The rest: commit 303c8cb of #68, where only `orbits`
+**Version.** `camera` and the three sections after it: the code of #69. `pace` and the 30 minutes with OpenGL: the scenes as merged with #67. The rest: commit 303c8cb of #68, where only `orbits`
 differs, in what is written beside a hand and near the escape speed. Seeds 1 to 3, written traces of the scenes (`rehearsal` in each file), nothing recorded.
 
 **Clock.** "Real time": the clock of the computer. "Accelerated": time of the scene, as fast as the processor can.
@@ -19,8 +19,8 @@ differs, in what is written beside a hand and near the escape speed. Seeds 1 to 
 |---|---|---|
 | A visible answer near the hand within 2 pictures, against the same seed without a hand | picture 1 in every scene, 3 seeds each | met (written traces) |
 | 60 pictures/s at 1280 × 720 | 12 to 26 with OpenGL in the highest step | **missed on this machine** |
-| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 16 to 21 | without a camera met in six scenes with OpenGL, missed in `garden` and with the processor alone. With the hand model running (below, "From the camera to the picture") `field` (26 pictures/s, 95 % 45 ms) and `garden` (29, 41 ms) miss it |
-| Camera picture → our picture submitted, p95 ≤ 80 ms | hands 120 to 129 ms, body 80 ms | **missed on this machine** (`symmetry` just at the limit) |
+| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 16 to 21 | without a camera met in six scenes with OpenGL, missed in `garden` and with the processor alone. With the hand model running (below, "From the camera to the picture") `field` (26 pictures/s, 95 % 47 ms) and `garden` (27, 44 ms) miss it, `shoal` is just at the limit |
+| Camera picture → our picture submitted, p95 ≤ 80 ms | hands 100 to 127 ms, body 86 ms (80 with a smaller photograph) | **missed on this machine** |
 | Hand of a silent source gone ≤ 250 ms after its last answer | 228 to 244 ms at 60 pictures/s; up to 407 ms where one picture takes the processor 100 ms and more | met at normal rates, missed when drawing is that slow |
 | Every scene 20 times, no growth | memory after 20 rounds is that after 4 rounds, to 0.2 MB, in all 7 scenes; 1 thread of Python, 4 handles | met (accelerated) |
 | 30 minutes, mixed scenes, without a graphics card | once with each renderer: no fault, no number that is not finite, no growth of memory after 5 minutes, threads of Python, handles and textures constant | met |
@@ -77,23 +77,120 @@ A still photograph played as a webcam with 30 pictures/s; the real landmark mode
 camera: its own delay, its blur and a dark room are missing. "Delay" is from the arrival of the camera's picture to the moment at which the
 picture that used it was handed to the system.
 
-12 s each, lowest step, OpenGL without a graphics card, nothing else running. Hands: a photograph with two open hands. Body (`symmetry`): a portrait
-down to the waist. Somebody was found in every picture of all seven runs.
+12 s each, lowest step, OpenGL without a graphics card, nothing else running. Hands: a photograph with two hands, 0.11 and 0.14 of the picture's
+height, neither of them a pinch. Body (`symmetry`): a photograph of a whole person, CC BY 2.0. Three rounds, in each round every scene once with the
+code before #69 and once with that of #69; the middle one of the three is given. Somebody was found in every picture of all runs.
 
-| Scene | Found | Pictures/s | Answers of the model/s | Camera pictures left out/s | Model, ms, 50 % / 95 % | Delay, ms, 50 % / 95 % |
-|---|---|---|---|---|---|---|
-| field | 2 hands | 26 | 26 | 5 | 56 / 79 | 99 / **128** |
-| waves | 2 hands | 34 | 25 | 6 | 56 / 78 | 95 / **123** |
-| light | 2 hands | 44 | 21 | 9 | 66 / 89 | 96 / **120** |
-| orbits | 2 hands | 36 | 24 | 6 | 58 / 84 | 96 / **122** |
-| shoal | 2 hands | 32 | 25 | 5 | 56 / 77 | 96 / **126** |
-| symmetry | 7 of 13 joints | 42 | 30 | 0 | 31 / 48 | 58 / **80** |
-| garden | 2 hands | 29 | 24 | 6 | 58 / 88 | 95 / **129** |
+| Scene | Found | Pictures/s (95 % of the gaps, ms) | Answers of the model/s | Camera pictures left out/s | Model, ms, 50 % / 95 % | Delay, ms, 50 % / 95 % | The same before #69 |
+|---|---|---|---|---|---|---|---|
+| field | 2 hands | 26 (47) | 29 | 1 | 32 / 59 | 85 / **116** | 98 / 125 |
+| waves | 2 hands | 32 (38) | 30 | 1 | 32 / 60 | 68 / **100** | 95 / 126 |
+| light | 2 hands | 37 (37) | 28 | 2 | 40 / 69 | 71 / **107** | 93 / 115 |
+| orbits | 2 hands | 33 (37) | 29 | 1 | 32 / 63 | 68 / **101** | 97 / 126 |
+| shoal | 2 hands | 30 (40) | 29 | 1 | 32 / 63 | 73 / **105** | 97 / 126 |
+| symmetry | 13 of 13 joints | 34 (36) | 30 | 0 | 31 / 53 | 64 / **86** | 64 / 87 |
+| garden | 2 hands | 27 (44) | 25 | 5 | 49 / 81 | 95 / **127** | 99 / 136 |
 
+- The model sees almost every picture of the camera since #69. It takes more of the four cores for that, so there are 1 to 10 of our own pictures/s
+  less on this computer, where the same cores draw. With a graphics card they do not.
 - Pictures are left out on purpose: the model always takes the newest one, so nothing queues up.
-- `symmetry`: wrists, knees and ankles are not in the photograph. They were reported as missing, not guessed.
+- With a portrait down to the waist `symmetry` finds 6 or 7 joints. Wrists, knees and ankles are not in that photograph: they are reported as
+  missing, not guessed.
 - An earlier run with other programs on the same 4 cores: 15 pictures/s and 216 ms for `waves`, 11 and 328 ms for `symmetry`. A laptop that is
   busy with something else is slow in the same way.
+
+## Does it see a pinch?
+Scenes 4 and 7 need thumb and index finger together. The first version, merged with #67, was never tried on such a hand. On photographs it missed
+more than half of them: it took the distance between the two finger tips from the model's own coordinates in metres, and their depth is a guess.
+Now the distance is that in the picture, divided by the size of the palm (`hand_numbers` in `livewall/studio/inputs/camera.py`).
+
+Photographs of the Spanish finger alphabet by many people in many rooms ([Zenodo 21351703](https://zenodo.org/records/21351703), CC BY 4.0). The
+letter O is a pinch: 111 pictures from 19 films. 15 letters in which the two finger tips are apart: 374 pictures. The films were split into two
+halves before the threshold was chosen; both halves are given. Real landmark model, single pictures.
+
+| Rule | Pinches seen | Other hands taken for a pinch |
+|---|---|---|
+| before: metres of the model, below 0.34 palms | 33 % and 48 % | 4.5 % and 0 % |
+| **now: distance in the picture, below 0.30 palms** | **100 % and 93 %** | **0.5 % and 1.3 %** |
+| the same, below 0.34 | 100 % and 98 % | 2.3 % and 1.3 % |
+
+- Landmarks of other people, read by others with the same model ([Zenodo 20032888](https://zenodo.org/records/20032888), CC BY 4.0, about 3000 a
+  class), below 0.30: "OK" sign 96 %, open hand 0.1 %, pointing 2 %, **fist 32 %**. A fist can count as a pinch; the guide says so.
+- Not in the table: five letters in which the thumb lies near the index finger without a pinch (A, F, Q, S, T; 109 pictures). 5 to 44 % of them count
+  as one.
+- 337 photographs of open hands ([Zenodo 3271625](https://zenodo.org/records/3271625), CC BY 4.0): none counts as a pinch.
+
+**Through the whole program.** Films made of these photographs: an open hand for 1.5 s, a pinching hand of the same or another person that stays
+0.6 s, moves 0.4 of the picture's height to the side and stays, then the open hand again. 24 films, 30 pictures/s, the real model, the real scene.
+Something was launched or planted, and once only:
+
+| Scene | Before | Now |
+|---|---|---|
+| orbits: a planet leaves when the fingers open | 7 of 24 | **24 of 24** |
+| garden: a tree is planted | 7 of 24 | **22 of 24** |
+
+In the two other films the hand was lost at the cut from one photograph to the next. A line that is lost and not let go plants nothing, on
+purpose. An earlier run of the same films gave 23.
+
+These are photographs that are pushed about, not a hand that closes. How a real pinch in front of a webcam looks is not known.
+
+## How far away?
+The guide puts the player about 2 m from the webcam. The palm of an adult (wrist to the knuckle of the middle finger, 9 to 10 cm) is then about
+0.06 of the height of the picture, that of a child less. The model shrinks what it gets to 192 points on a side before it searches, and the first
+version gave it the whole picture. Photographs of hands from the same set, shrunk onto a grey picture of 1280 × 720 with some noise, 48 open and
+48 pinching hands for each size; "found": in at least a third of 24 pictures:
+
+| Palm, share of the picture's height | Before: open, pinching | Now: open, pinching |
+|---|---|---|
+| 0.20 | 45, 46 | 48, 48 |
+| 0.14 | 33, 42 | 48, 48 |
+| 0.10 | 25, 32 | 48, 48 |
+| 0.08 | 18, 26 | 48, 48 |
+| 0.065 (about 2 m) | **10, 9** | **48, 48** |
+| 0.055 | 3, 2 | 48, 48 |
+| 0.045 (about 3 m) | 0, 0 | 48, 48 |
+
+Only hands that the model finds when they are large were taken, so 48 of 48 does not mean that every hand is found. Hands with a palm below 0.035
+are left out on purpose: people further back.
+
+What was changed (`livewall/studio/inputs/closer.py`): each known hand has a model of its own, which gets a square around the place where the hand
+should be now. While a hand is missing, parts of the picture are searched in turn, large and small ones.
+
+Two hands at once, still or moving up and down with up to 2 heights/s, 40 pairs, share of the pictures with both after a third of a second:
+
+| Palm | Before | Now |
+|---|---|---|
+| 0.14 | 60 to 88 % | 89 to 90 % |
+| 0.10 | 18 to 48 % | 86 to 90 % |
+| 0.065 | 0 to 11 % | 93 to 100 % |
+
+- The price: a hand is told only when it was found twice, so it comes one picture later than before; a second small hand after 0.2 to 0.4 s.
+- A look at small parts sees more hands where there are none. In 164 photographs without a hand, 30 pictures each (Zenodo 3271625; a 165th, filed
+  there as "without", has folded hands in it and they were found): one blurred orange thing was taken for a hand most of the time. Before: none.
+- With two hands known, somebody who comes much nearer waits up to 3 s for their turn.
+
+## In a dim room?
+A class with a projector is dim. The same photographs of hands, made darker or blurred to the side, found in at least 8 of 24 pictures, 48 open
+and 48 pinching hands:
+
+| Picture | Palm | Before: open, pinching | Now: open, pinching |
+|---|---|---|---|
+| a quarter of the light, noise of 8 grey levels | 0.10 | 0, 0 | **45, 46** |
+| | 0.065 | 2, 0 | **42, 37** |
+| an eighth of the light, the same noise | 0.10 | 0, 0 | 15, 18 |
+| | 0.065 | 0, 0 | 3, 7 |
+| blurred by half a palm | 0.10 | 3, 1 | 19, 4 |
+| | 0.065 | 5, 1 | 17, 4 |
+| blurred by a whole palm | both | 1 of 192 | 0 of 192 |
+| a quarter of the light and blurred by half a palm | both | 0 of 192 | 4 of 192 |
+
+The body model found no joint in the photograph of a whole body at a quarter of the light, and finds all 13 now, also at an eighth.
+
+- What was changed: a picture of which all but the brightest 0.5 % is below 140 of 255 is made a little softer and lighter before the model gets it
+  (`_brighter` in `livewall/studio/inputs/camera.py`). Lighter alone made it worse, softer alone helped less. With a lamp or a window in the
+  same part of the picture nothing is changed.
+- Blur stays a limit. A camera that needs 1/30 s for a picture blurs a hand by half a palm at about 1.5 m/s. More light on the player helps
+  twice: less noise and shorter pictures. How a real webcam behaves in the dark is not known; many reduce the noise themselves.
 
 ## A source that falls silent
 ```
@@ -158,5 +255,6 @@ The same with OpenGL (`--renderer gl`), again with other programs on the same co
 OpenGL without a graphics card says nothing about the memory of a real one. OpenCV and the driver have threads of their own, which are not counted.
 
 ## What is not known
-Windows; a real webcam; a graphics card; a projector; two hours in a warm laptop; more than one person in the picture. The soak has no real
-camera: `camera` above ran for seconds, not for 30 minutes.
+Windows; a real webcam; a graphics card; a projector; two hours in a warm laptop; more than one person in the picture; a hand that moves by itself
+in front of the real model, with sleeves, gloves, or skin close to the colour behind it. The soak has no real camera: `camera` above ran for
+seconds, not for 30 minutes.
