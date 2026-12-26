@@ -255,7 +255,11 @@ def test_a_pinned_source_says_so():
     s.do("pin")
     s.advance(None, 1 / 60, 50.01)
     p = penumbra.tell(s, 50.01)
-    assert {(p[f"{k}_on"], p[f"{k}_pin"]) for k in "ab"} == {(1, 1), (1, 0)} or p["hands"] == 1
+    assert {(p[f"{k}_on"], p[f"{k}_pin"]) for k in "ab" if p[f"{k}_on"]} == {(1, 1)}
+    s.do("pin")
+    s.advance(None, 1 / 60, 50.02)
+    p = penumbra.tell(s, 50.02)
+    assert not any(p[f"{k}_on"] and p[f"{k}_pin"] for k in "ab")
 
 
 # ---------------------------------------------------------------- the words

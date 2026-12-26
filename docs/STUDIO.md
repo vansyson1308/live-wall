@@ -6,7 +6,7 @@ Bài học khoa học chơi bằng tay trên một bức tường chiếu. Khôn
 
 ![Bảy cảnh, mỗi cảnh năm hình: chưa có ai, có tay, câu hỏi, trả lời, chỉ đổi một điều](studio/seven.jpg)
 
-*Hình thật do chương trình vẽ từ chuyển động mẫu, không phải ảnh chụp trong phòng. Vẽ lại ở máy khác: `python tools/studio_pictures.py`.*
+*Hình thật do chương trình vẽ từ chuyển động mẫu, không phải ảnh chụp trong phòng. Vẽ lại ở máy khác: `& $py tools/studio_pictures.py --renderer gl`.*
 
 ## 1. Bắt đầu trong 5 phút, chỉ với laptop
 
@@ -186,16 +186,16 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 | Nhận dạng bàn tay và dáng người | model thật, trên **ảnh tĩnh** có giấy phép | hai tay ở 0,96 và 0,94; 6 trên 13 khớp của một ảnh chân dung nửa người, các khớp ngoài hình được báo là thiếu; `tools/check_landmarks.py` lặp lại phép thử với ảnh của anh |
 | Camera tới hình | model thật, camera **giả** 30 hình/giây, máy ảo không có card đồ họa | xem "Tốc độ" bên dưới |
 | Chạy lâu, mở và đóng mỗi cảnh 20 lần, mất nguồn | 30 phút liền, cửa sổ thật trên màn hình **ảo**, tay viết sẵn, không camera | [studio/REPORT.md](studio/REPORT.md): không lỗi, bộ nhớ không tăng mãi |
-| Hình từng cảnh, từng trang | đã xem tận mắt từng hình máy vẽ ra | `python tools/studio_pictures.py` vẽ lại đúng các hình đó vào thư mục `studio-pictures` |
-| Penumbra 0.12.0 thật (tùy chọn) | đã chạy trên Linux, vẽ bằng CPU | `integrations/penumbra/studio/README.md`: chương trình gửi bị tắt ngang thì tường đen sau 0,4 giây |
+| Hình từng cảnh, từng trang | đã xem tận mắt từng hình máy vẽ ra | `& $py tools/studio_pictures.py --renderer gl` vẽ lại đúng các hình đó vào thư mục `studio-pictures` |
+| Penumbra 0.12.0 thật (tùy chọn) | đã chạy trên Linux, vẽ bằng CPU | `integrations/penumbra/studio/README.md`: chương trình gửi bị tắt ngang thì hình đen sau 0,4 giây (đo riêng phần nhận tin, vì vẽ cả hình bằng CPU quá chậm để đo) |
 | Webcam thật, Windows, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
 
-**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây, ở mức cao nhất chỉ 12 đến 26; từ camera tới hình là 120 đến 130 ms với bàn tay (95 % số hình), 80 ms với thân người. Máy bận việc khác thì chậm gấp đôi. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
+**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây, ở mức cao nhất chỉ 12 đến 26; từ camera tới hình là 120 đến 130 ms với bàn tay (95 % số hình), 80 ms với thân người. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
 
-Đo lại trên máy của anh (khoảng 5 phút, tắt các chương trình khác trước):
-```
-python tools/studio_report.py pace --renderer gl
-python tools/studio_report.py camera --webcam 0
+Đo lại trên máy của anh (khoảng 5 phút, tắt các chương trình khác trước; `$py` như ở mục 1):
+```powershell
+& $py tools/studio_report.py pace --renderer gl
+& $py tools/studio_report.py camera --webcam 0
 ```
 Lệnh thứ hai cần một người đưa tay trước webcam. Không hình nào được lưu, chỉ có số. Bảng của máy ảo: [studio/REPORT.md](studio/REPORT.md).
 
@@ -228,6 +228,8 @@ $py = ".\.venv-studio\Scripts\python.exe"
 Cửa sổ Penumbra đang ghi "Chưa nhận được Studio" phải đổi thành ánh sáng, và ánh sáng phải đi theo chuột. Với bàn tay: đổi `--input mouse` thành `--input hands --webcam 0`.
 
 4. **Tập đường lui trước khi có lớp.** Bấm **B**: Penumbra phải đen. Bấm **B** lần nữa, rồi đóng hẳn cửa sổ lệnh của Studio: Penumbra phải đen trong nửa giây.
+Với bàn tay, bước vươn tay lúc đầu chỉ hiện trên laptop, Penumbra không vẽ nó: đọc cho người chơi nghe rồi bấm **E**, hoặc bỏ qua bằng **S**.
+
 5. Lên máy chiếu: trong Penumbra chọn ô `projector`, chọn máy chiếu **theo tên** ở `display`, rồi bật `active`. Studio từ chối `--display` khi đi cùng Penumbra: chỉ một chương trình phủ kín tường.
 6. **Quay về Studio tự chiếu, hoặc trước khi đo:** tắt `active` trong Penumbra, nhìn tường xem đã hiện màn hình Windows chưa, bấm **Q** ở Studio, đóng Penumbra. LiveWall không thấy được Penumbra còn phủ tường hay không.
 

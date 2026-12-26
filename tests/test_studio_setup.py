@@ -288,7 +288,7 @@ def test_doctor_tells_of_the_optional_penumbra_without_starting_it(tmp_path, mon
 
 
 def test_the_picture_command_knows_the_steps_of_a_lesson(monkeypatch):
-    """Without drawing: which step each picture of the trace belongs to."""
+    """Without drawing: which step each picture of the trace belongs to, and that no page is left out."""
     import importlib.util
     import pathlib
 
@@ -304,5 +304,6 @@ def test_the_picture_command_knows_the_steps_of_a_lesson(monkeypatch):
         def read(self):
             return np.zeros((540, 960, 3), np.uint8)
     names = [name for name, _ in tool.lesson("field", 1, Nothing())]
-    assert names == ["chưa có ai", "có tay", "câu hỏi", "giải thích, trang 1", "giải thích, trang 2"]
-    assert tool.sheet([[(n, np.zeros((270, 480, 3), np.uint8)) for n in names]], "x").shape == (44 + 296, 5 * 480, 3)
+    assert names == ["chưa có ai", "có tay", "câu hỏi", "giải thích, trang 1", "giải thích, trang 2", "giải thích, trang 3", "giải thích, trang 4"]
+    assert tool.sheet([[(n, np.zeros((270, 480, 3), np.uint8)) for n in names]], "x").shape == (44 + 296, 7 * 480, 3)
+    assert [n for n, _ in tool.lesson("light", 1, Nothing())][-2:] == ["giải thích, trang 4", "giải thích, trang 5"]

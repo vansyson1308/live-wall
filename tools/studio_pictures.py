@@ -5,7 +5,8 @@
 seven.jpg         the seven scenes, a row each: nobody there, a hand (or a body), the question, the answer, one thing changed
 gap-<scene>.jpg   the same seed twice, a picture every 0.6 s: above nobody comes, below a hand comes, goes and comes back
                   somewhere else. What stays the same in both rows is not an answer to the hand.
-lesson-<scene>.jpg  the whole lesson of the scene's own trace, a picture for every step of it
+lesson-<scene>.jpg  the whole lesson of the scene's own trace, a picture for every step of it. The trace leaves the explanation after
+                  its second page; the pages after that are turned by the key E, as a teacher does
 
 No window, no camera, no network. The names of the steps are written under the pictures, not into them.
 """
@@ -108,7 +109,24 @@ def lesson(key: str, seed: int, draw) -> list[tuple[str, np.ndarray]]:
         else:
             name = STEPS["question"] if state == PREDICT else f"giải thích, trang {page + 1}"
         names.append((name, picture))
-    return names
+    last = max(i for i, (state, _) in enumerate(s for s, _ in steps) if state == EXPLAIN)
+    return names[:last + 1] + further(key, seed, draw, steps[last][0][1]) + names[last + 1:]
+
+
+def further(key: str, seed: int, draw, page: int) -> list[tuple[str, np.ndarray]]:
+    """The pages after `page`: the same trace up to there, then nobody, and the key that turns the page every 6 seconds."""
+    p = Play(key, seed, draw, None)
+    p.source = p.s.scene.rehearsal()
+    while (p.s.state, p.s.page) != (EXPLAIN, page):
+        p.picture()
+    p.source, out = Script(()), []
+    p.until(p.s.time + 2)
+    while page + 1 < p.s.scene.pages:
+        page += 1
+        p.s.do("next")
+        out.append((f"giải thích, trang {page + 1}", p.until(p.s.time + 6)))
+        assert (p.s.state, p.s.page) == (EXPLAIN, page), (key, p.s.state, p.s.page)
+    return out
 
 
 def visitor(key: str, session: Session):

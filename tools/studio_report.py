@@ -22,6 +22,7 @@ import json
 import os
 import platform
 import random
+import subprocess
 import sys
 import threading
 import time
@@ -52,6 +53,15 @@ def machine() -> dict:
     return {"system": f"{platform.system()} {platform.release()}", "processor": platform.machine(), "cores": os.cpu_count(),
             "python": platform.python_version(),
             "packages": {n: version(n) for n in ("numpy", "opencv-contrib-python", "moderngl", "glfw", "mediapipe")}}
+
+
+def revision() -> str | None:
+    """The commit of this folder, with a + if files were changed after it. None: this is no checkout (a ZIP file)."""
+    try:
+        said = subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--abbrev=12", "--dirty=+"], capture_output=True, text=True)
+    except OSError:
+        return None
+    return said.stdout.strip() or None if (ROOT / ".git").exists() else None
 
 
 # ------------------------------------------------ what the system says about this process
@@ -132,7 +142,7 @@ def pace(a) -> dict:
             print(f"{key:9} {TIERS[tier - 1].name:9} {n['fps']} fps, p50 {n['p50']} p95 {n['p95']} p99 {n['p99']} worst {n['worst']} ms, "
                   f"{n['late']} of {n['pictures']} over 40 ms")
             _end(studio)
-    return {"clock": "wall time", "input": "written trace, in real time", "seconds": a.seconds, "scenes": out,
+    return {"clock": "wall time", "input": "written trace, in real time", "seconds": a.seconds, "scenes": out, "picture": "1280x720", "renderer": a.renderer,
             "what": "ms between two submissions; the whole program, with the panel of the operator"}
 
 
@@ -273,7 +283,8 @@ def soak(a) -> dict:
               "handles": [warm[0]["handles"], warm[-1]["handles"], max(x["handles"] for x in warm)],
               "graphics": [warm[0]["graphics"], warm[-1]["graphics"]], "log": log}
     print(json.dumps({k: v for k, v in result.items() if k != "log"}, indent=1))
-    return {"clock": "wall time", "input": f"written traces in real time, keys by chance (seed {a.seed})", "result": result}
+    return {"clock": "wall time", "input": f"written traces in real time, keys by chance (seed {a.seed})", "picture": "1280x720",
+            "result": result}
 
 
 def camera(a) -> dict:
@@ -282,6 +293,8 @@ def camera(a) -> dict:
     from livewall.studio.inputs.camera import Camera
     if (a.webcam is None) == (a.picture is None):
         raise SystemExit("camera: --picture FILE or --webcam N")
+    if a.picture:
+        _Still(a.picture)                                     # no picture, no result
     out = {}
     for key in _scenes(a):
         what = Session(key, 1, Look(0.17)).scene.needs
@@ -311,13 +324,16 @@ def camera(a) -> dict:
         print(key, out[key])
         _end(studio)
     return {"clock": "wall time", "input": "a STILL PICTURE played as a webcam with 30 pictures per second" if a.picture else "a real webcam",
-            "seconds": a.seconds, "what": "delay: arrival of the camera's picture -> submission of ours, ms", "result": out}
+            "seconds": a.seconds, "picture": "1280x720", "renderer": a.renderer, "what": "delay: arrival of the camera's picture -> submission of ours, ms", "result": out}
 
 
 class _Still:
     def __init__(self, file):
         import cv2
-        img = cv2.imdecode(np.fromfile(file, np.uint8), cv2.IMREAD_COLOR)
+        try:
+            img = cv2.imdecode(np.fromfile(file, np.uint8), cv2.IMREAD_COLOR)
+        except (OSError, cv2.error):
+            img = None
         if img is None:
             raise SystemExit(f"{file}: not a picture")
         self.img = cv2.resize(img, (round(img.shape[1] * 720 / img.shape[0]), 720))
@@ -385,8 +401,10 @@ def main() -> int:
     file = folder / f"{a.part}-{time.strftime('%Y%m%d-%H%M%S')}.json"
     result = PARTS[a.part](a)
     folder.mkdir(parents=True, exist_ok=True)
-    words = [w if a.picture is None or w != a.picture else "<picture>" for w in sys.argv[1:]]
-    about = {"command": "tools/studio_report.py " + " ".join(words), "machine": machine()}
+    said = {k: v for k, v in vars(a).items() if k not in ("part", "out") and v != p.get_default(k)}
+    said |= {"picture": "<picture>"} if a.picture else {}     # no name and no folder of anybody
+    words = [w for k, v in said.items() for w in (f"--{k}", ",".join(map(str, v)) if isinstance(v, list) else str(v))]
+    about = {"command": " ".join(["tools/studio_report.py", a.part, *words]), "revision": revision(), "machine": machine()}
     file.write_text(json.dumps(about | result, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"written: {file}")
     return 0
