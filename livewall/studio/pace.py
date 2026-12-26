@@ -59,6 +59,9 @@ class Run:
         self.uses = []                                        # (submitted, arrival -> step, arrival -> submission, purpose, hands)
         self.notes: list[tuple[float, str]] = []              # what changed, and when
         self.left_out = 0
+        self.darks = []                                       # of every B that made the wall dark, seconds to the hand-over of the
+                                                              # first dark picture: since the program took the key, and since it
+                                                              # had looked for keys the last time before: longer it cannot be
 
     def picture(self, now: float, work: float, still: bool, changed: bool, tier: int, seen: int, report: bool = False) -> None:
         if len(self.at) >= self.KEEP:
@@ -119,6 +122,7 @@ class Run:
                "camera picture to step": spread([u[1] for u in uses]), "camera picture to submission": spread([u[2] for u in uses]),
                "to submission by purpose": {p: spread([u[2] for u in uses if u[3] == p]) for p in sorted({u[3] for u in uses})},
                "hands used in the warm-up": len(self.uses) - len(uses),
+               "key to dark picture": spread([a for a, _ in self.darks]), "key to dark picture, at most": spread([b for _, b in self.darks]),
                "what changed": [(round(t - begin, 1), what) for t, what in self.notes]}
         return out | ({"left out": f"{self.left_out} pictures after the first {self.KEEP}"} if self.left_out else {})
 

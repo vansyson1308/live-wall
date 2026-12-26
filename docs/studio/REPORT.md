@@ -109,7 +109,9 @@ warm-up. The new count at commit 2239208, the old one at 853c0ad.
   picture, in the last run 29 to 41). Two hours earlier, at commit bfa7099, one run gave 135 to 185 ms for two hands and 138 ms for the body, with 17 to 29 pictures/s.
 - The target of 80 ms is missed in every scene here, before and now.
 - The two ways of counting differ where hands come and go: an empty answer or one that is thrown away made a "delay" before, and does not now. With two hands
-  that are always there, as here, nearly every answer is used.
+  that are always there, as here, 93 to 98 % of the answers are used, in `field` 82 %; nearly all others were overtaken by a newer one before a step asked.
+  Used of all answers, both runs, warm-up included: `field` 452/552, 460/558; `waves` 532/554, 529/558; `light` 541/553, 540/554; `orbits` 543/562, 541/562;
+  `shoal` 539/565, 522/561; `symmetry` 551/571, 539/564; `garden` 491/515, 493/512.
 - With `--hands 2` the command also says how large a part of the time every expected hand was there and how many answers a second were used for each. It
   cannot know how many hands are in view, so without the number it writes `null` and why.
 
@@ -308,6 +310,49 @@ Repaired and tested with O and U.
 The force and the ring of the hand are gone then. In `field` and `waves` its light fades for another half second; it moves nothing.
 
 With Penumbra (real engine, sender killed): hands gone after 200 to 217 ms, wall black after 400 to 417 ms (`integrations/penumbra/studio/README.md`).
+
+## The dark wall and the way out, while a question is made
+```
+python tools/studio_report.py keys --renderer gl --times 6
+python tools/studio_report.py keys --renderer cpu --times 4
+```
+E begins the making of a question: up to 853c0ad that was one piece of work inside one picture, and a B or Q pressed meanwhile waited for the end of it.
+Now a question is made in pieces: a picture gives it 25 ms and the end of the piece that was begun, the picture with the key E twice that. Of all keys since the last
+picture Q counts first, then B. Real time, the whole program with the window of the laptop on the virtual screen and **no window for the wall**, nothing else running,
+lowest step, seed 1. The key is put where the window's own keys are taken from, by another
+thread at a time that was set: at the same moment as E, or up to 0.6 s after it. "B": until the first dark picture has been handed over, and that picture
+is read back: every pixel of it is black. "Q": until all windows are closed. Median / longest, in ms, before → after. Before: the same measurement on
+bfa7099, whose keys are those of 853c0ad. After: #72.
+
+| OpenGL, 6 times | B with E | B after E | Q after E | E → the question is there |
+|---|---|---|---|---|
+| field | 18 / 23 → 16 / 18 | 50 / 91 → 58 / 63 | 28 / 76 → 40 / 55 | 86 / 597 → 83 / 621 |
+| waves | 407 / 434 → 16 / 23 | 120 / 375 → 56 / 66 | 139 / 446 → 44 / 60 | 436 / 604 → 599 / 724 |
+| light | 21 / 32 → 16 / 23 | 42 / 52 → 29 / 42 | 24 / 47 → 15 / 38 | 80 / 608 → 70 / 591 |
+| orbits | 19 / 21 → 16 / 21 | 26 / 49 → 26 / 47 | 31 / 44 → 36 / 42 | 66 / 590 → 77 / 599 |
+| shoal | 265 / 288 → 16 / 30 | 65 / 213 → 56 / 77 | 62 / 271 → 40 / 77 | 297 / 590 → 419 / 636 |
+| symmetry | 21 / 28 → 16 / 19 | 49 / 57 → 47 / 53 | 31 / 50 → 22 / 33 | 75 / 595 → 77 / 610 |
+| garden | 125 / 138 → 17 / 18 | 68 / 178 → 42 / 64 | 80 / 129 → 38 / 71 | 178 / 636 → 178 / 614 |
+
+| Processor, 4 times, longest only | B with E | B after E | Q after E |
+|---|---|---|---|
+| field | 27 → 16 | 164 → 129 | 156 → 167 |
+| waves | 400 → 16 | 434 → 56 | 364 → 39 |
+| light | 21 → 16 | 92 → 78 | 59 → 70 |
+| orbits | 19 → 17 | 92 → 73 | 95 → 72 |
+| shoal | 330 → 18 | 335 → 88 | 362 → 88 |
+| symmetry | 23 → 18 | 92 → 93 | 86 → 89 |
+| garden | 122 → 17 | 189 → 108 | 161 → 189 |
+
+What is left is the picture that was being drawn when the key came, and the dark one. With the processor alone one picture takes 60 to 100 ms here, so two of
+them are up to about 190 ms. The price: the question of `waves` and `shoal` comes about 0.1 to 0.2 s later than before, because the pictures go on meanwhile.
+"E → the question is there" is an upper limit: in half of the times it was looked for only after the dark picture of a B that came up to 0.55 s after E, hence the
+longest values near 600 ms in every scene. B held down keeps the wall dark: repeats of the key count as the same press, also when a picture takes longer than the
+time between two of them (tried with the real OpenCV window and the repeats of the X server, a picture every 0.25 s). GLFW, the window with OpenGL, hands out no
+repeats. A wall that is dark opens with a short press; held down longer it goes dark again.
+
+Not in it: the way from a real key through Windows to the program, and from the hand-over to the light on the wall. A projector's own picture delay comes on
+top. No program can make a wall dark that hangs in a driver: the button Blank or AV mute of the projector stays the last resort (`docs/STUDIO.md`, section 5).
 
 ## Every scene 20 times
 ```

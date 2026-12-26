@@ -305,23 +305,33 @@ class Garden(Scene):
         return None
 
     # ------------------------------------------------ the lesson
-    def ask(self) -> Question:
+    def asking(self):
         """The newest tree is taken back to a young stem, set upright, and stands there twice: the same seed, the same wood, the
         same water. Only the light differs. The answer is the way of the tip that comes nearest to what the model grows."""
         mother = self.plants[-1]
         young = _young(mother)
         places = ASPECT / 2 - APART, ASPECT / 2 + APART
         suns = (0.105, 0.40), (ASPECT - 0.105, 0.40)
-        self.lesson = w = {"seed": mother.seed, "young": young, "places": places, "suns": suns, "waters": (1.0, 1.0),
+        w = {"seed": mother.seed, "young": young, "places": places, "suns": suns, "waters": (1.0, 1.0),
                            "page": None, "t": 0.0, "grown": 0.0}
-        w["ways"] = {k: tuple(self._way(w, i, turn) for i in (0, 1)) for k, turn in (("to", 1.0), ("on", 0.0), ("off", -1.0))}
+        w["ways"] = {}
+        for k, turn in ("to", 1.0), ("on", 0.0), ("off", -1.0):
+            both = []
+            for i in (0, 1):
+                both.append(self._way(w, i, turn))
+                yield
+            w["ways"][k] = tuple(both)
         words = {"to": "Cong về phía nắng", "on": "Mọc thẳng", "off": "Cong tránh nắng"}
         order = [("on", "to", "off"), ("off", "on", "to"), ("to", "off", "on")][mother.seed % 3]
-        true = [self._tree(w, i, 4.0, w["waters"][i]).tip[0] for i in (0, 1)]
+        true = []
+        for i in (0, 1):
+            true.append(self._tree(w, i, 4.0, w["waters"][i]).tip[0])
+            yield
         miss = [sum(math.dist(w["ways"][k][i][-1], true[i]) for i in (0, 1)) for k in order]
         w["order"] = order
         options = tuple(Option(words[k], tuple(map(float, w["ways"][k][0][-1])), s) for k, s in zip(order, SHAPES))
         self._plant_pair(w)
+        self.lesson = w
         return Question("Hai cây giống nhau, cùng lượng nước, nhưng ánh sáng đến từ hai phía khác nhau thì ngọn cây sẽ ra sao?",
                         options, miss.index(min(miss)), None, "Mỗi mẩu mới mọc nghiêng thêm một chút về phía nắng.",
                         {k: v for k, v in w.items() if k != "pair"})
@@ -879,3 +889,8 @@ def _label(f: Frame, words: str, at, colour, alpha: float = 1.0, cap: float = 0.
 def _ease(t: float) -> float:
     t = min(max(t, 0.0), 1.0)
     return t * t * (3 - 2 * t)
+
+
+def warm(seed: int) -> None:
+    """Before the wall is lit: what is computed once."""
+    _forest()

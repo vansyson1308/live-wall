@@ -71,6 +71,19 @@ def test_a_body_is_as_old_as_a_hand_may_be_and_is_not_counted_as_there_after_tha
     assert h.step(11.1, 1 / 120).hands and (h.observed(11.1), h.observed(11.3)) == (1, 0)
 
 
+def test_who_is_only_held_or_gone_in_the_newest_answer_is_not_counted_as_there():
+    h = Hub()
+    h.take(sample(1, 10.0, 10.01, Hand(1, (.3, .4)), Hand(2, (1.3, .4))))
+    h.step(10.02, 1 / 120)
+    assert h.observed(10.02) == 2
+    h.take(sample(2, 10.03, 10.04, Hand(1, (.3, .4), seen=False), Hand(2, (1.3, .4))))          # and no step, as while a question is made
+    assert h.observed(10.05) == 1
+    h.take(Observation(3, 10.06, 10.07, CAMERA, body=Body({"nose": (.5, .5)})))
+    h.step(10.08, 1 / 120)
+    h.take(nobody(4, 10.09, 10.10))
+    assert h.observed(10.11) == 0
+
+
 def test_times_in_the_wrong_order_are_not_used():
     h = Hub()
     assert not h.take(sample(1, 1.0, 0.9)), "the answer came before the picture"
@@ -368,6 +381,45 @@ def test_after_a_long_wait_no_hand_is_pinned_where_it_was_before(wall):
     s.windows.keys = ["p"]
     turn(.02)
     assert len(s.session.hub.pins) == 1
+
+
+def test_a_hand_on_the_wall_can_be_pinned_when_the_model_is_slow(wall):
+    """An answer 110 ms after its picture, 25 pictures a second: the answer that the last step used is too old when P comes, and
+    the next one lies ready."""
+    s, clock, turn = wall
+    turn(.04, sample(1, clock.now - .075, clock.now + .035))
+    for _ in range(3):
+        turn(.04)
+    assert s.session.last_controls.hands and clock.now + .04 - s.session.hub.seen.captured > .25
+    s.windows.keys = ["p"]
+    turn(.04, sample(2, clock.now - .09, clock.now + .03))
+    assert len(s.session.hub.pins) == 1 and s.session.hub.ledger.totals(CAMERA)["answers"] == 2
+
+
+@pytest.mark.parametrize("stood", [.03, .40, 5.0])
+@pytest.mark.parametrize("newest, where", [
+    ((), None), ((Hand(1, (1.3, .7)),), (1.3, .7)), ((Hand(7, (1.3, .7)),), None), ((Hand(1, (.33, .44), seen=False),), None),
+    ((Hand(1, (.33, .44), seen=False), Hand(2, (1.3, .7))), (1.3, .7))])
+def test_a_hand_is_pinned_where_the_newest_answer_has_it_or_not_at_all(wall, newest, where, stood):
+    """The window stood still, an answer lies ready, and P is the first key. The step has only the place from before."""
+    s, clock, turn = wall
+    both = Hand(1, (.33, .44)), Hand(2, (1.2, .7))
+    turn(.02, sample(1, clock.now, clock.now + .01, *both[:max(len(newest), 1)]))
+    clock.now += stood
+    s.windows.keys = ["p"]
+    turn(.02, Observation(2, clock.now - .01, clock.now, CAMERA, newest))
+    assert [h.xy for h in s.session.hub.pins.values()] == ([where] if where else []), s.session.said
+    assert all(h.pinned and h.seen for h in s.session.hub.pins.values())
+
+
+def test_p_is_no_key_of_the_setup_of_the_reach(wall):
+    s, clock, turn = wall
+    s.do("reach")
+    s.source.out = sample(1, clock.now, clock.now + .01)
+    s.do("pin")
+    turn(.02)
+    n = s.session.hub.ledger.totals(CAMERA)
+    assert not s.session.hub.pins and (n["answers"], n["superseded"]) == (1, 1) and not s.session.last_controls.hands
 
 
 def test_an_answer_that_waits_when_the_setup_of_the_reach_begins_is_used_by_no_step(wall):

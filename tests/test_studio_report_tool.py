@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from livewall.studio.pace import TIERS
+from livewall.studio.render_cpu import CPU
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -83,22 +84,22 @@ def test_a_short_soak_counts_what_it_shows_and_presses_keys(tool, monkeypatch, t
 
 @pytest.mark.parametrize("ends", [None, "key", "window"])
 def test_a_run_that_is_ended_by_somebody_is_not_a_whole_one(tool, monkeypatch, tmp_path, ends):
-    """Q, or the window that is closed, 1.2 s after the beginning of a run of 2 + 0.5 s."""
+    """Q, or the window that is closed, 0.3 s before the end of a run of 2 + 0.5 s: so short a piece is missing, and it is said."""
     from livewall.studio import window_cv
     begin = []
 
     class Until(Nowhere):
         def poll(self):
             begin.append(time.perf_counter())
-            late = begin[-1] - begin[0] > 1.2
+            late = begin[-1] - begin[0] > 2.2
             return ["q"] if ends == "key" and late else [], None, []
 
-        gone = property(lambda self: ends == "window" and begin[-1] - begin[0] > 1.2)
+        gone = property(lambda self: ends == "window" and begin[-1] - begin[0] > 2.2)
     monkeypatch.setattr(window_cv, "Windows", Until)
     d = run(tool, monkeypatch, tmp_path, "pace", "--renderer", "cpu", "--scene", "field", "--tiers", "4", "--seconds", "0.5")
     row, = d["scenes"].values()
     assert row["complete"] is (ends is None) and row["wanted s"] == 2.5
-    assert row["seconds"] == pytest.approx(1.2 if ends else 2.5, abs=.5) and (row["steady"]["samples"] > 0) is (ends is None)
+    assert 1.7 < row["seconds"] < 2.5 if ends else 2.4 < row["seconds"] < 3.0
 
 
 @pytest.mark.parametrize("words", [["--picture", "C:/Users/somebody/me.jpg"], ["--picture=C:/Users/somebody/me.jpg"]])
@@ -166,3 +167,26 @@ def test_a_webcam_that_stops_is_told_in_the_result(tool, monkeypatch, tmp_path):
     assert f["answers"]["used"] == 0 and f["camera picture to submission"]["p95"] is None and "0 samples" in f["camera picture to submission"]["why"]
     assert f["held up"]["all hands %"] is None and "--hands" in f["held up"]["why"]
     assert d["result"]["waves"]["not measured"].startswith("Không mở được camera 0")
+
+
+class Drawn(Nowhere):
+    """Windows that draw their picture and show it to nobody."""
+    def __init__(self, title, tier):
+        super().__init__(title, tier)
+        self.renderer = CPU((160, 90), 1.0, False)
+
+    def present(self, frame, image, box, sheet=None):
+        self.renderer.draw(frame)
+
+    def close(self):
+        self.closed = True
+        self.gone = True
+
+
+def test_the_keys_during_a_question(tool, monkeypatch, tmp_path):
+    from livewall.studio import window_cv
+    monkeypatch.setattr(window_cv, "Windows", Drawn)
+    d = run(tool, monkeypatch, tmp_path, "keys", "--scene", "light", "--renderer", "cpu", "--times", "1")
+    row = d["scenes"]["light"]
+    assert d["clock"] == "wall time" and [row[k]["samples"] for k in ("B with E", "B after E", "Q after E", "E to the question")] == [1, 1, 1, 2]
+    assert all(0 < row[k]["max"] < 5000 for k in ("B with E", "B after E", "Q after E"))

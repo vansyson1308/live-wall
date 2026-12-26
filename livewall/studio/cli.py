@@ -130,7 +130,7 @@ def _windows(a, box, sender=None) -> int:
     from livewall.studio.engine import Look, Session
     from livewall.studio.inputs.mouse import Mouse
     from livewall.studio.pace import TIERS, Governor
-    from livewall.studio.scenes import ORDER, make
+    from livewall.studio.scenes import ORDER, make, warm
     from livewall.studio.tours import Loop
 
     first = ORDER[0] if a.scene == "all" else a.scene
@@ -138,13 +138,14 @@ def _windows(a, box, sender=None) -> int:
         print("Cảnh này dùng bàn tay: camera chạy phần nhận dạng bàn tay. Cả thân người chỉ dùng ở cảnh Gương đối xứng (phím 6)")
     look = Look(1.0, a.calm, min(max(a.brightness, 0.15), 1.6))
 
-    def camera(what: str):
+    def camera(what: str, later: bool = True):
         from livewall.studio.inputs.camera import Camera
-        return Camera(a.webcam or 0, what, not a.no_mirror).start()
+        return Camera(a.webcam or 0, what, not a.no_mirror).start(later)
     source = windows = None
     try:
         if a.input in ("hands", "pose"):                      # first, so that what is missing is said before a window opens
-            source = camera(make(first).needs)
+            source = camera(make(first).needs, later=False)
+        warm(a.seed)                                          # before the wall is covered
         windows = _open(a, box)
         fast = windows.name == "gl"
         governor = Governor((a.quality or (1 if fast else 4)) - 1, a.quality is not None)

@@ -100,14 +100,19 @@ class Hub:
 
     # ------------------------------------------------ pinned hands
     def pin(self, id: int | None = None, now: float | None = None) -> int | None:
-        """Leave a source where this hand (or the first one) is. None if there is no hand, or no room for another. now: a hand
-        of a camera that has grown too old since the last step (the window stood still) is none. A pointer is still there."""
-        hand = self.hands.get(id) if id is not None else next(iter(self.hands.values()), None)
-        if hand is None or len(self.pins) >= HANDS or now is not None and self.seen.source == CAMERA and not self.fresh(now):
+        """Leave a source where this hand (or the first one) is. None if there is no hand, or no room for another. A hand of a
+        camera has to be seen in the newest answer, and is where it is there: since the last step the window may have stood
+        still for a while. now: that answer must not be too old then. A pointer is where it was."""
+        there = self.hands
+        if there and self.seen.source == CAMERA:
+            newest = {self._names.get(h.id): h for h in self.seen.hands if h.seen} if now is None or self.fresh(now) else {}
+            there = {i: newest[i] for i in self.hands if i in newest}
+        id = next(iter(there), None) if id is None else id
+        if id not in there or len(self.pins) >= HANDS:
             return None
         self._next_pin += 1
-        self.pins[self._next_pin] = replace(hand, id=self._next_pin, v=(0.0, 0.0), pinned=True, side=None)
-        self._from[hand.id] = hand.xy
+        self.pins[self._next_pin] = replace(there[id], id=self._next_pin, v=(0.0, 0.0), pinned=True, side=None)
+        self._from[id] = there[id].xy
         return self._next_pin
 
     def unpin(self) -> bool:
@@ -121,8 +126,12 @@ class Hub:
         return fresh(self.seen, now)
 
     def observed(self, now: float) -> int:
-        """Hands that count now and were seen in the newest answer (or one body): none that is held, pinned or too old."""
-        return (sum(h.seen for h in self.hands.values()) or int(self.body is not None)) if self.fresh(now) else 0
+        """Hands that count now and were seen in the newest answer (or one body): none that is held, pinned or too old, and
+        none of the last step that the newest answer has no longer: while a question is made there is no step."""
+        if not self.fresh(now):
+            return 0
+        return min(*(sum(h.seen for h in hands) for hands in (self.hands.values(), self.seen.hands))) or int(
+            None not in (self.body, self.seen.body))
 
     def _counted(self, seen) -> dict[int, Hand]:
         """The hands that there is room for, by their ids here. Who counted in the last step goes on counting."""

@@ -10,10 +10,15 @@ of the scene: it is asked at every step, so the same script gives the same scene
 
 States: EXPLORE -next-> PREDICT -next, after an answer or `skip`-> EXPLAIN page 0, 1, ... -next-> EXPLORE. What is drawn in
 the last two comes from the snapshot that the scene made in ask(). The simulation of EXPLORE stands still meanwhile.
+
+A question may take a second to compute. With `patience` (the window sets it) it is made in pieces, a few milliseconds in every
+picture: until it is there the state is EXPLORE, the scene and its time stand still, and only a dark wall, a pause, a reset,
+another scene and the way out are listened to. A reset or another scene drops what was begun: nothing of it can come later.
 """
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, replace
 
 from livewall.studio import lesson
@@ -30,6 +35,7 @@ STATE_VI = {EXPLORE: "Khám phá", PREDICT: "Dự đoán", EXPLAIN: "Giải thí
 INVITE_AGAIN = 12.0                                           # seconds without a hand
 BACK = 0.6                                                    # seconds: see _where_it_rested
 AWHILE = 0.5                                                  # seconds: a hand that is lost for less was there all the time
+ASKING = "Đang chuẩn bị câu hỏi, đợi một chút"
 
 
 @dataclass(frozen=True)
@@ -52,6 +58,9 @@ class Session:
         self.away = False                                     # the pointer is not on the picture: it chooses nothing there
         self.hushed = False                                   # something else is written where the invitation would be
         self._now = None                                      # the clock of the program, if it has one
+        self.patience: float | None = None                    # seconds of computing in one picture; None: until it is done
+        self.timer = time.perf_counter                        # what it is measured with
+        self.asking = None                                    # the question that is being made
         self.switch(key)
 
     # ------------------------------------------------ scenes
@@ -61,12 +70,14 @@ class Session:
         self._fresh_start()
 
     def reset(self) -> None:
+        if self.asking is not None:                           # a look that waited for the question
+            self._dress()
         self.scene.reset()
         self._fresh_start()
 
     def _fresh_start(self) -> None:
         self.state, self.page = EXPLORE, 0
-        self.question = self.answer = self.over = None
+        self.question = self.answer = self.over = self.asking = None
         self.text, self.rest, self.at_place = "", 0.0, None
         self.since = self.time                                # when this state or page began
         self.shown = self.time                                # when this scene began: it comes out of the dark
@@ -78,6 +89,10 @@ class Session:
 
     def set_look(self, **change) -> None:
         self.look = replace(self.look, **change)
+        if self.asking is None:                               # else when the question is there: it is made from a scene that stands still
+            self._dress()
+
+    def _dress(self) -> None:
         self.scene.calm = self.look.calm
         self.scene.set_amount(self.look.amount)
 
@@ -95,8 +110,11 @@ class Session:
             self.paused = self.clock.paused = not self.paused
             if not self.paused:
                 self.hub.forget(pins=False)                   # what the hands did meanwhile does not count
+                self.said = ASKING if self.asking is not None else self.said
         elif self.paused:
             self.said = "Đang tạm dừng: bấm Space để chạy tiếp"
+        elif self.asking is not None:
+            self.said = ASKING
         elif name in ("next", "skip"):
             self._next(name == "skip")
         elif name == "choose" and self.state == PREDICT and int(arg) < len(self.question.options):
@@ -128,10 +146,8 @@ class Session:
         if self.state == EXPLORE:
             if skip:
                 return
-            self.question, self.answer = self.scene.ask(), None
-            self.text = self.question.text
-            self._enter(PREDICT)
-            self.said = self.question.note
+            self.asking, self.said = self.scene.asking(), ASKING
+            self._prepare()
         elif self.state == PREDICT:
             if self.answer is None and not skip:
                 self.said = "Lớp chưa chọn. Chọn hộ lớp ở đây, hoặc bấm S để bỏ qua"
@@ -148,6 +164,20 @@ class Session:
             self.question = self.answer = None
             self.text, self.alone, self.busy = "", 0.0, 0.0
             self._enter(EXPLORE)
+
+    def _prepare(self) -> None:
+        """Go on with the question for as long as there is patience, and ask it when it is there."""
+        end = None if self.patience is None else self.timer() + self.patience
+        try:
+            next(self.asking)
+            while end is None or self.timer() < end:
+                next(self.asking)
+        except StopIteration as done:
+            self.asking, self.question, self.answer = None, done.value, None
+            self.text = self.question.text
+            self._dress()
+            self._enter(PREDICT)
+            self.said = self.question.note
 
     def look_again(self) -> None:
         """The hands have been doing something else, for instance the setup of their reach: where one lies now is no choice."""
@@ -169,12 +199,19 @@ class Session:
         if source is not None and not script:
             at = clock() if clock else now                    # the pointer is there now, not when this picture was begun
             self.hub.take(source.poll(at), clock() if clock else now)
+        if self.asking is not None and not self.paused:
+            self._prepare()
+        if self.asking is not None:
+            self.clock.dropped += max(elapsed, 0.0)
+            return 0
         steps = self.clock.due(elapsed)
         for i in range(steps):
             if script:
                 self.hub.take(source.poll(self.time), self.time)
                 for cue in source.cues(self.time):
                     self.do(cue)
+                if self.asking is not None:                   # the trace goes on at this very moment when the question is there
+                    return i
             self._step(self.time if script else clock() if clock else now)
             self.time += DT
         return steps
