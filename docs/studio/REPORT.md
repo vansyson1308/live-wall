@@ -23,10 +23,10 @@ with the new ones. Every result file names its commit, and whether the tree was 
 |---|---|---|
 | A visible answer near the hand within 2 pictures, against the same seed without a hand | picture 1 in every scene, 3 seeds each | met (written traces) |
 | 60 pictures/s at 1280 × 720 | 12 to 26 with OpenGL in the highest step | **missed on this machine** |
-| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 16 to 21 | without a camera met in six scenes with OpenGL, missed in `garden` and with the processor alone. With a camera (below, "From the camera to the picture") missed in most scenes: 20 to 34 pictures/s with two hands, 95 % 39 to 63 ms; only `light` keeps both limits, and `orbits` with one hand |
-| Camera picture → our picture submitted, p95 ≤ 80 ms | bfa7099, only pictures whose hands were used: two hands 135 to 185 ms, body 138 ms. Up to 853c0ad, every answer: two hands 114 to 150 ms, one hand 123 ms, body 91 to 116 ms | **missed on this machine**, by either count |
-| Hand of a silent source gone ≤ 250 ms after its last answer | bfa7099: 217 to 233 ms at 60 pictures/s; up to 272 ms where drawing one picture takes the processor about 60 ms | met at normal rates, missed when drawing is that slow |
-| No hand is used that is older than 250 ms, counted from its camera picture (round 6) | bfa7099: the oldest at its first use 174 ms with answers that come 150 ms late; an older one is dropped by rule (`AGE` in `livewall/studio/hub.py`) | met: a rule of the program, tested with written clocks and here |
+| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 16 to 21 | without a camera met in six scenes with OpenGL, missed in `garden` and with the processor alone. With two hands in front of a camera (2239208, two runs, below "From the camera to the picture"): 25 to 39 pictures/s, 95 % 34 to 50 ms; both limits kept in both runs only by `light` and `orbits`, in one of two by `waves`, `shoal` and `symmetry`, in none by `field` and `garden`. In a slower hour (bfa7099) 17 to 29, all missed |
+| Camera picture → our picture submitted, p95 ≤ 80 ms | 2239208, only pictures whose hands were used: two hands 91 to 128 ms, body 101 and 108 ms; in a slower hour (bfa7099) 135 to 185 and 138 ms. Up to 853c0ad, another count: two hands 114 to 150 ms, one hand 123 ms, body 91 to 116 ms | **missed on this machine**, by either count |
+| Hand of a silent source gone ≤ 250 ms after its last answer | 2239208: 217 ms at 60 pictures/s; 220 to 252 ms where drawing one picture takes the processor about 60 ms (bfa7099, a slower hour: up to 272) | met at normal rates, missed by up to one picture when drawing is that slow |
+| No hand is used that is older than 250 ms, counted from its camera picture (round 6) | 2239208: the oldest at its first use 179 ms with answers that come 150 ms late, 126 ms with the real model; an older one is dropped by rule (`AGE` in `livewall/studio/hub.py`) | met: a rule of the program, tested with written clocks and here |
 | Every scene 20 times, no growth | memory after 20 rounds is that after 4 rounds, to 0.2 MB, in all 7 scenes; 1 thread of Python, 4 handles | met (accelerated) |
 | 30 minutes, mixed scenes, without a graphics card | once with each renderer: no fault, no number that is not finite, no growth of memory after 5 minutes, threads of Python, handles and textures constant | met |
 
@@ -58,7 +58,7 @@ python tools/studio_report.py pace --renderer gl
 15 s of each scene's own trace in real time, the whole program with the panel of the operator, nothing else running. "Highest" and "lowest" are
 the first and the last of the four steps between which the program moves by itself. The picture is 1280 × 720 in all of them. In the lowest one
 the light is computed at half the width and height, with a sixth of the particles and without the soft glow; words and lines stay sharp.
-The table is from the code of #67. Since round 6 the same command leaves out a warm-up of 4 s, gives the warm-up, changes of the quality and standstills
+The table is from the code of #67. Since round 6 the same command leaves out a warm-up of 2 s (`camera`: 4 s, the model has to wake up), gives the warm-up, changes of the quality and standstills
 their own rows, counts the time that was really measured, and writes `null` and why where there are too few samples for a percentile.
 Each cell: pictures per second; gap between two pictures at 50 % / 95 % / 99 % / longest, in ms.
 
@@ -84,26 +84,31 @@ A still photograph played as a webcam with 30 pictures/s; the real landmark mode
 camera: its own delay, its blur and a dark room are missing.
 
 ### Since round 6: only what was used has a delay
-Up to 853c0ad every answer of the model gave a delay when the next picture of ours was handed over: also an empty one, one that a newer answer had
-overtaken, and one that was thrown away because it was too old. Now each camera picture has one fate, and it is counted (`livewall/studio/ledger.py`):
+Up to 853c0ad the newest answer of the model gave a delay when the next picture of ours was handed over, whether a hand in it was used or not: also an
+empty answer, and one that was thrown away because it was too old. Now each camera picture has one fate, and it is counted (`livewall/studio/ledger.py`):
 refused, nobody in it, only hands that were held over a gap, too old, overtaken by a newer one before anything asked for it, on a source that it had
 pinned, or used by a step of the scene. Only a used one has a delay, once, and only if the picture that it went into was not dark: from the arrival of the camera's picture to the moment at which the first picture of ours that shows it was
 handed to the system. That is still not the moment at which it is seen on a wall.
 
-One run of 15 s after 4 s of warm-up for each scene, lowest step, OpenGL without a graphics card, photograph with two hands (`symmetry`: a body), nothing
-else running, 2026-12-26. The old code ran first. One run each, so nothing here says that one of the two is quicker.
+Two runs of each version in turn (old, new, new, old), 15 s after 4 s of warm-up for each scene, lowest step, OpenGL without a graphics card, photograph with
+two hands (`symmetry`: a body), nothing else running, 2026-12-26. Each cell: first run; second run. "Used": camera pictures whose hands a step used, after the
+warm-up. The new count at commit 2239208, the old one at 853c0ad.
 
-| Scene | bfa7099: delay, ms, 50 % / 95 % / 99 % / longest | pictures used | our pictures/s (95 % of the gaps, ms) | 853c0ad, old count: 50 % / 95 % | pictures/s (95 %) |
+| Scene | New: delay, ms, 50 % / **95 %** / longest | used | pictures/s (95 % of the gaps, ms) | Old count: 50 % / 95 % | pictures/s (95 %) |
 |---|---|---|---|---|---|
-| field | 132 / **173** / 196 / 224 | 303 | 17 (74) | 128 / 165 | 18 (67) |
-| waves | 105 / **144** / 170 / 190 | 420 | 24 (56) | 106 / 139 | 23 (55) |
-| light | 98 / **135** / 168 / 182 | 442 | 29 (45) | 95 / 125 | 29 (44) |
-| orbits | 106 / **143** / 167 / 184 | 430 | 25 (53) | 100 / 135 | 25 (51) |
-| shoal | 113 / **150** / 179 / 201 | 382 | 21 (60) | 109 / 144 | 22 (59) |
-| symmetry | 110 / **138** / 149 / 162 | 444 | 24 (53) | 109 / 135 | 25 (51) |
-| garden | 125 / **185** / 208 / 237 | 342 | 22 (58) | 110 / 150 | 23 (53) |
+| field | 91 / **128** / 158; 87 / **120** / 159 | 358; 367 | 25 (50); 26 (47) | 125 / 161; 82 / 115 | 19 (68); 27 (46) |
+| waves | 69 / **102** / 121; 72 / **104** / 141 | 426; 418 | 31 (39); 31 (41) | 107 / 144; 70 / 101 | 23 (54); 31 (40) |
+| light | 65 / **99** / 134; 65 / **94** / 133 | 427; 427 | 39 (35); 39 (34) | 94 / 128; 65 / 94 | 30 (43); 40 (34) |
+| orbits | 66 / **91** / 116; 69 / **100** / 128 | 432; 426 | 34 (37); 32 (39) | 98 / 132; 65 / 91 | 27 (49); 34 (37) |
+| shoal | 69 / **102** / 124; 72 / **109** / 133 | 427; 412 | 32 (39); 30 (41) | 86 / 127; 69 / 100 | 27 (48); 32 (39) |
+| symmetry | 66 / **101** / 122; 76 / **108** / 120 | 434; 426 | 33 (39); 30 (41) | 81 / 116; 65 / 91 | 28 (44); 33 (39) |
+| garden | 91 / **122** / 163; 91 / **121** / 158 | 388; 389 | 30 (42); 29 (41) | 93 / 126; 85 / 116 | 28 (44); 31 (41) |
 
-- The target of 80 ms is missed in every scene here, and by more than the old count said: the old one mixed in answers that no picture waited for.
+- **Neither version is quicker.** The first run of the old one fell into slow minutes of this rented computer (the model needed 35 to 54 ms for a
+  picture, in the last run 29 to 41). Three hours earlier, at commit bfa7099, one run gave 135 to 185 ms for two hands and 138 ms for the body, with 17 to 29 pictures/s.
+- The target of 80 ms is missed in every scene here, before and now.
+- Counted both ways in one and the same run, the two numbers were nearly the same here (209.5 and 209.6 ms, 165.0 and 165.0): with two hands that are always
+  there most answers are used. They differ where hands come and go: an empty answer or one that is thrown away made a "delay" before, and does not now.
 - With `--hands 2` the command also says how large a part of the time every expected hand was there and how many answers a second were used for each. It
   cannot know how many hands are in view, so without the number it writes `null` and why.
 
@@ -269,16 +274,30 @@ test), nothing else running. Two limits in the program, whichever is reached fir
 the answer is about. Up to 853c0ad there was only the first, so an answer that came late about an old picture could hold a hand for longer than
 250 ms after the picture; now an answer about a picture older than that is not used at all.
 
-| Commit bfa7099 | answers 50 ms after their picture | answers 150 ms after their picture |
+| Commit 2239208, two runs | answers 50 ms after their picture | answers 150 ms after their picture |
 |---|---|---|
-| 60 pictures/s | 217 to 233 ms | 117 ms |
-| as fast as the processor draws 960 × 540 | 228 to 272 ms | 132 to 198 ms |
+| 60 pictures/s | 217 ms | 117 ms |
+| as fast as the processor draws 960 × 540 | 220 to 252 ms | 118 to 162 ms |
 
-Up to 853c0ad: 236 to 237 ms at 60 pictures/s and 237 to 286 ms as fast as the processor draws, in the same hour; 228 to 244 and 240 to 407 ms while other
+853c0ad in the same half hour: 235 to 236 ms at 60 pictures/s and 224 to 289 ms as fast as the processor draws; 228 to 244 and 240 to 407 ms while other
 programs kept the 4 cores more than busy.
 
-The price: a model that needs more than about 110 ms for a picture can no longer hold a hand all the time, because the next answer comes too late. The
-program then says that this computer is too slow for hands and offers the mouse.
+**The price.** A model that needs more than about 110 ms for a picture can no longer hold a hand all the time, because the next answer comes too late. A hand
+that is lost and found again has a new name: it does not go on with a pinch that it had before. Written clocks, 57 s, a hand that is always there, a camera
+with 30 pictures/s, the classes `Hub` and `Camera.slow` of commit 2239208; up to 853c0ad none of these hands was lost:
+
+| The model needs | the hand is there | lost in 10 s | the panel says "too slow for hands" |
+|---|---|---|---|
+| always 110 ms or less | 100 % | 0 | up to 6 % of the time |
+| always 120 ms, 60 (25) of our pictures/s | 98 % (82 %) | 12 (43) | always |
+| 90 ms, varying by 20 % | 100 % | 0 | never |
+| 100 ms, varying by 20 % | 99 to 100 % | 2 | 54 % of the time |
+| 110 ms, varying by 20 % | 95 to 97 % | 12 to 13 | 99 % |
+| 130 ms, varying by 20 % | 73 to 79 % | 51 to 55 | always |
+
+**One thing goes back on purpose.** On a page of the explanation a hand that has gone leaves its place behind for 0.6 s (`_where_it_rested` in
+`livewall/studio/engine.py`): what it carried goes back to where the hand last rested, for instance the point to be moved on page 3 of `field`. That is no use of
+an old picture of the camera as a new one, and it is the same as before round 6; no other thing in the program moves for a hand that is gone.
 
 The force and the ring of the hand are gone then. In `field` and `waves` its light fades for another half second; it moves nothing.
 

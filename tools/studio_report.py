@@ -43,8 +43,8 @@ from livewall.studio.reach import Reach  # noqa: E402
 from livewall.studio.scenes import ORDER  # noqa: E402
 
 METRIC = ("since round 6: a camera picture counts once, when a hand or body that was seen in it is in one of our pictures for the first "
-          "time, and only if a step used it; an answer that was too old, a dark picture or one that stands still count nothing. Up to "
-          "853c0ad every answer counted, used or not: numbers of before and after are not to be compared")
+          "time, and only if a step used it; an empty answer, one that was too old, a dark picture or one that stands still count nothing. "
+          "Up to 853c0ad the newest answer counted, used or not, and the warm-up with it: it is another number")
 
 WARM = 2.0                                                    # seconds
 KINDS = "Texture", "Buffer", "Framebuffer", "Renderbuffer", "VertexArray", "Program"
