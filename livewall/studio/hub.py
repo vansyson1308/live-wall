@@ -9,7 +9,8 @@ An answer is worth something until STALE seconds after it came, and never longer
 whatever happened in between, a slow detector, a slow question or a slow window, no hand moves anything that is older. After
 that every hand of the source is lost, whether the camera was pulled out, the detector hangs or a person went away: a scene
 never keeps a force that nobody holds. A hand that is held over a gap (`seen=False`) is as old as the picture that last had it.
-After `forget`, for another scene, a reset, the end of a pause or of a dark wall, only pictures count that came later.
+After `forget`, for another scene, a reset, the end of a pause or of a dark wall, only what was seen in a later picture counts: neither
+an answer to an earlier one, nor a hand that a later one only holds.
 What became of every answer is written down in `ledger` (ledger.py).
 
 A hand that is lost has not let go: its id goes to `lost`, not to `released`. One that comes back has a new id and starts
@@ -121,7 +122,7 @@ class Hub:
         if id not in there or len(self.pins) >= HANDS:
             return None
         self._next_pin += 1
-        self.pins[self._next_pin] = replace(there[id], id=self._next_pin, v=(0.0, 0.0), pinned=True, side=None)
+        self.pins[self._next_pin] = replace(there[id], id=self._next_pin, v=(0.0, 0.0), pinned=True, side=None, sure=True)
         self._from[id] = there[id].xy
         return self._next_pin
 
@@ -168,7 +169,7 @@ class Hub:
         self._now = now
         o, fresh = self.seen, self.fresh(now)
         use = fresh and not self.dark and o.captured >= self._after and o.seq > self._seq
-        aims = self._counted([h for h in o.hands if h.at is None or now - h.at <= AGE + 1e-9] if use else ())
+        aims = self._counted([h for h in o.hands if h.at is None or now - h.at <= AGE + 1e-9 and h.at >= self._after] if use else ())
         k = 1.0 if o is None or o.source != CAMERA else 1 - math.exp(-dt / GLIDE)
         hands = {}
         for id, aim in aims.items():

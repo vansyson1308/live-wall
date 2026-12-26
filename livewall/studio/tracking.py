@@ -9,8 +9,10 @@ for BRIDGE seconds of looking, marked `seen=False`: its light does not jump, but
 comes back has a new id.
 
 A pinch is only what was seen from its beginning to its end: an open hand, then the pinch, then the open hand again, and every
-picture between those two. A hand that was missing in one, or that came so near to the other that they may have changed places
-(`sure=False`), has let go of nothing. Its pinch is broken off (`breaks`), and there is none before it was seen open again.
+picture between those two. A hand that was missing in one, or that may be another hand (`sure=False`: the two came so near that
+they may have changed places, or a pinched hand is suddenly elsewhere), has let go of nothing. Its pinch is broken off, and
+there is none before it was seen open again. Only its pinch and its ink are broken off: where the hand is, it goes on pulling
+and pushing, for that is the same whichever of the two it is.
 
 Jitter is smoothed with a filter whose cut-off rises with the speed (Casiez, Roussel, Vogel 2012, "1 Euro filter"): a still
 hand stands still, a fast one is hardly delayed. Nothing is predicted for the picture; the prediction in `_match` only says
@@ -30,7 +32,8 @@ FASTEST = 6.0                    # canvas units a second: nobody moves a hand fa
 SMALL = 0.035                    # palm, share of the camera picture's height: smaller ones are people further back
 PINCH_ON, PINCH_OFF = 0.30, 0.45                              # thumb tip to index tip in the picture, in palms
 SETTLE_ON, SETTLE_OFF = 0.05, 0.08                            # seconds that it has to last
-DOUBT = 0.12                                                  # canvas units: how much worse the other way round has to fit
+DOUBT, SLOWER = 0.12, 0.05       # canvas units: how much worse the other way round has to fit; more if pictures are longer apart (s)
+JUMP, JUMPS = 0.03, 1.6          # canvas units, and a second: as far as a pinched hand may be from where it is expected
 
 
 @dataclass(frozen=True)
@@ -80,9 +83,9 @@ class _Track:
         self._open = raw.gap is not None and raw.gap >= PINCH_OFF                             # seen open since the last break
 
     def lose(self, seen: bool) -> None:
-        """Not in this picture, or in doubt. An open hand that is only missing has begun nothing that could be broken off."""
-        if seen or self.pinch:
-            self.breaks, self._open = self.breaks + 1, False
+        """Not in this picture, or in doubt. An open hand that is only missing may come back pinched: that is still a pinch."""
+        self.breaks += seen or self.seen                      # once for a gap, not for every picture of it
+        self._open = self._open and not (seen or self.pinch)
         self.seen, self.sure, self.pinch, self._since = seen, self.sure and not seen, False, None
 
     def take(self, raw: Raw, now: float) -> None:
@@ -163,15 +166,19 @@ class Tracker:
 
     def _doubt(self, i: int, best: dict[int, int], raw: list[Raw], now: float) -> bool:
         """Could hand i as well be another one? It could if it fits nearly as well when the two hands are exchanged, or if one
-        hand is there for two tracks, or two for this one (but not one hand that was found twice)."""
+        hand is there for two tracks, or two for this one (but not one hand that was found twice). And one that was pinched is
+        in doubt if it is too far from where it was going: another hand may have been found in its place."""
         def cost(i, j):
             c = self.tracks[i].cost(raw[j], now)
             return math.inf if c is None else c
-        j = best[i]
+        j, t = best[i], self.tracks[i]
+        doubt = DOUBT * max(1.0, (now - t.at) / SLOWER)
+        if t.pinch and cost(i, j) > JUMP + JUMPS * (now - t.at):
+            return True
         for k in range(len(self.tracks)):
-            if k != i and (cost(i, best[k]) + cost(k, j) - cost(i, j) - cost(k, best[k]) if k in best else cost(k, j) - cost(i, j)) < DOUBT:
+            if k != i and (cost(i, best[k]) + cost(k, j) - cost(i, j) - cost(k, best[k]) if k in best else cost(k, j) - cost(i, j)) < doubt:
                 return True
-        return any(j2 not in best.values() and math.dist(raw[j2].xy, raw[j].xy) > 0.05 and cost(i, j2) - cost(i, j) < DOUBT
+        return any(j2 not in best.values() and math.dist(raw[j2].xy, raw[j].xy) > 0.05 and cost(i, j2) - cost(i, j) < doubt
                    for j2 in range(len(raw)))
 
     def hands(self) -> tuple[Hand, ...]:

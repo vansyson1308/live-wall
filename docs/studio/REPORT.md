@@ -317,25 +317,49 @@ python tools/studio_report.py commits --times 60
 ```
 A pinch and a letting go plant a tree in `garden` and launch a planet in `orbits`. Written attempts, 60 of each kind and scene: the numbers that a detector
 gives (30 a second, uneven, trembling, 40 to 90 ms late), through the real tracker, hub and scene, on a clock of their own (accelerated). No hand of a
-person, no camera. "Made by mistake": a tree or a planet that nobody let go of. Before: the hands of 853c0ad, after: those of #73. Of 60:
+person, no camera. "By mistake": a tree or a planet that nobody let go of. "Called off": a pinch that the scene had been told of ended because its hand was out of
+sight or in doubt; the hand may try again. Before: the hands of 853c0ad, after: those of #73. Of 60:
 
-| Attempt | `orbits`: made | made by mistake | `garden`: made | made by mistake |
-|---|---|---|---|---|
-| open, pinched, moved, open: always seen | 60 → 60 | 0 | 60 → 60 | 0 |
-| the same, the hand is missing in 5 % of the pictures | 60 → **25** | 0 | 25 → **25** | 0 |
-| the same, missing in 15 % | 60 → **3** | 0 | 4 → **3** | 0 |
-| gone at the end of the pinch, back open | | **5** → 0 | | 0 |
-| it comes in pinched, and opens | | **60** → 0 | | **60** → 0 |
-| gone for good while pinched; never quite closed; an open hand passes it | | 0 | | 0 |
+| Attempt | `orbits`: made | by mistake | `garden`: made | by mistake | called off, both scenes |
+|---|---|---|---|---|---|
+| open, pinched, moved, open: always seen | 60 → 60 | 0 | 60 → 60 | 0 | 0 |
+| the same, the hand is missing in 5 % of the pictures | 60 → **26** | 0 | 26 → **26** | 0 | 0 → 34 |
+| the same, missing in 15 % | 60 → **4** | 0 | 5 → **4** | 0 | 0 → 54 |
+| gone at the end of the pinch, back open | | **6** → 0 | | 0 | 49 → 55 |
+| gone for good while pinched | | 0 | | 0 | 56 → 56 |
+| it comes in pinched, and opens | | **60** → 0 | | **60** → 0 | 0 |
+| never quite closed | | 0 | | 0 | 0 |
+| two hands, one pinched, meet quickly (2 heights of the wall a second) and part again | | **20** → 0 | | **20** → 0 | 60 → 60 |
+| the pinched hand goes, and in the same picture an open one is found 0.08 to 0.45 heights of the wall away | | **31** → 1 | | **31** → 1 | 29 → 59 |
+
+With fewer pictures a second (`--fps 15`, `--fps 10`) the hand has more time to be elsewhere, and the last row does not get to zero: 58 → 9 of 60 at 15, 53 → 20 at
+10 (the row before it 53 → 0 and 55 → 0, always seen 60 of 60 at both). **A limit: with a slow camera and a second person's open hand close by, a pinched hand that is
+lost can still be taken for that one.** One player at a time in `orbits` and `garden`, at 25 pictures a second or more, does not meet it. At 10 a second one gap of
+60 falls between two pictures ("gone at the end": 1 before, 1 after): in no picture was the hand missing.
 
 What is counted as made in the second and third row had a gap in the middle of the pinch before, and nobody could know what the hand did there. Now a
-pinch that was not seen from its beginning to its end is broken off. That is the price: **a detector that loses the hand often lets few pinches
+pinch that was not seen from its beginning to its end is broken off. That is the first price: **a detector that loses the hand often lets few pinches
 through.** Nobody has to guess what happened, and G, F and X do the same with a key.
+
+The second price: while the other hand is near, a pinch is broken off although both hands are seen. 1500 written pinches at each rate with an open hand at rest
+somewhere (a script of the review, not in the repository). Not made, by how near the two came, in heights of the wall:
+
+| Pictures a second | nearer than 0.05 | 0.05 to 0.10 | 0.10 to 0.15 | 0.15 to 0.20 | further |
+|---|---|---|---|---|---|
+| 30 | 179 of 179 | 66 of 233 | 0 of 263 | 0 of 278 | 0 of 547 |
+| 15 | 164 of 165 | 187 of 222 | 19 of 276 | 0 of 264 | 0 of 573 |
+| 10 | 155 of 157 | 218 of 218 | 214 of 271 | 23 of 309 | 0 of 545 |
+
+So: keep the other hand down, or a fifth of the wall's height away.
+
+A hand that is only in doubt goes on pulling, pushing and choosing by resting: what it does by being somewhere is the same whichever of the two it is. Only its pinch
+and its ink end.
 
 How often does the detector lose a pinching hand? Films made of licensed photographs of hands (an open hand, a pinching one, an open one, each still),
 through the real model: 48 pairs, 33 of them made a planet or a tree after the change (before: 48 in `orbits`, 32 in `garden`), none was made before the hand
 opened. In 12 of the 15 that made nothing the model had lost the hand in exactly the picture in which one photograph takes the place of the other,
-which no real hand does. So this number is neither good nor bad news about a real hand. It has to be counted in front of the wall: 20 pinches, at least 18
+which no real hand does. (Counted once, before the last changes to the limits above, with a script that is not in the repository, as the photographs are not.) So this
+number is neither good nor bad news about a real hand. It has to be counted in front of the wall: 20 pinches, at least 18
 of them made (`docs/STUDIO.md`, section 5, says what a player can do).
 
 ## The dark wall and the way out, while a question is made

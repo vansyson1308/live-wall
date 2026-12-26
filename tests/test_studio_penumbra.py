@@ -237,6 +237,15 @@ def test_numbers_that_go_round_and_numbers_that_are_none():
         penumbra.packet(session=1, seq=1, epoch=1, name=3)
 
 
+def test_a_hand_that_is_not_in_the_picture_pulls_nothing_there_either():
+    s, told = Session("field", 1, LOW), []
+    for i, seen in enumerate((True, True, False, True)):
+        s.hub.take(Observation(i + 1, 50 + i / 30, 50 + i / 30, CAMERA, (Hand(1, (0.5, 0.5), seen=seen),)))
+        s.advance(None, 1 / 30, 50 + i / 30 + .01)
+        told.append(penumbra.tell(s, 50 + i / 30 + .01))
+    assert [p["a_on"] for p in told] == [1] * 4 and [p["a_s"] > .9 for p in told] == [True, True, False, True] and told[2]["a_s"] == 0
+
+
 def test_the_age_of_the_hands_is_the_age_of_the_answer():
     s = Session("field", 1, LOW)
     s.hub.take(Observation(1, 50.0, 50.03, CAMERA, (Hand(1, (0.5, 0.5)),)))

@@ -323,7 +323,7 @@ class Waves(Scene):
         w = self.lesson
         w["beat"] = min(max((-1.0 if w["turned"] else 1.0), w["beat"] - 2 / TURN), w["beat"] + 2 / TURN)
         if w["page"] == 3:
-            if c.hands:
+            if c.hands and c.hands[0].seen:
                 aim = np.clip(c.hands[0].point, (0.06, 0.22), (ASPECT - 0.06, 0.84))
                 w["probe"] = w["probe"] + (aim - w["probe"]) * (1 - math.exp(-DT / 0.06))
             if abs(w["probe"][0] - ASPECT / 2) > 0.08:        # the columns stay on the other side, and do not flutter

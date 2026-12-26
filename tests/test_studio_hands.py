@@ -1,4 +1,4 @@
-"""A hand that is lost, late or in doubt does nothing. The real tracker, hub, scenes and program, a clock that is set by hand,
+"""A hand that is lost or late does nothing, and one in doubt lets go of nothing. The real tracker, hub, scenes and program, a clock that is set by hand,
 answers that are written here. Every rule is also tried the other way: what a hand really does still happens."""
 import math
 import random
@@ -81,7 +81,7 @@ def test_an_open_hand_that_is_missing_before_it_pinches_can_still_pinch():
     for key in MADE:
         for long in (1, 2, 3):
             made, told = through(make(key, seed=1), film([.8] * 8 + [None] * long + [.1] * 10 + [.8] * 10))
-            assert made == 1 and told == ["began", "pressed", "released", "lost"], "lost: only at the end, when the film is over"
+            assert made == 1 and told == ["began", "broken", "pressed", "released", "lost"], "lost: only at the end, when the film is over"
         assert through(make(key, seed=1), film([.8] * 8 + [None] * 6 + [.1] * 10 + [.8] * 10))[0] == 0, "gone: another hand comes, and pinched"
 
 
@@ -194,6 +194,55 @@ def test_one_hand_where_two_were_and_two_where_one_was_may_be_either(apart, unsu
         assert (h.seen, h.sure, h.breaks) == (True, not unsure, int(unsure)), (first, then)
 
 
+@pytest.mark.parametrize("fps, apart, unsure", [(30, .22, False), (10, .22, True), (10, .34, False), (15, .17, False), (15, .13, True)])
+def test_the_slower_the_pictures_the_wider_the_doubt(fps, apart, unsure):
+    """0.12, and from 0.05 s between two pictures on in proportion: 0.16 at 15 pictures a second, 0.24 at 10."""
+    a, b, t = (.50, .5), (.50 + apart, .5), Tracker()
+    for i in range(8):
+        hands = t.update([Raw(p, p, .8) for p in ((a, b) if i < 7 else (a,))], i / fps)
+    assert next(h for h in hands if h.id == 1).sure is not unsure
+
+
+@pytest.mark.parametrize("fps, far, sure", [(30, .07, True), (30, .10, False), (15, .12, True), (15, .15, False), (10, .17, True), (10, .21, False)])
+def test_a_pinched_hand_that_is_suddenly_elsewhere_may_be_another_one(fps, far, sure):
+    """0.03, and 1.6 a second between the pictures: 0.083, 0.137 and 0.19. An open hand may jump: it has nothing to let go of."""
+    for gap in (.1, .8):
+        t = Tracker()
+        for i in range(12):
+            t.update([Raw((.5, .5), gap=.8 if i < 4 else gap)], i / fps)
+        assert t.hands()[0].pinch is (gap == .1)
+        h, = t.update([Raw((.5 + far, .5), gap=.8)], 12 / fps)
+        assert h.id == 1 and (h.sure, h.breaks) == ((True, 0) if sure or gap == .8 else (False, 1))
+
+
+@pytest.mark.parametrize("key", MADE)
+def test_an_open_hand_that_is_found_in_the_place_of_a_pinched_one_lets_go_of_nothing(key):
+    """The pinched hand goes out of the picture, and in the same picture another one is found 0.12 away."""
+    for other in ((.45, .28), (.57, .4)):
+        pictures = film([.8] * 8 + [.1] * 12) + [((20 + i) / 30, [Raw(other, other, .8)]) for i in range(15)]
+        made, told = through(make(key, seed=1), pictures)
+        assert made == 0 and "pressed" in told and "released" not in told, other
+
+
+@pytest.mark.parametrize("fps", [30, 15, 10])
+def test_a_pinched_hand_may_be_moved_quickly(fps):
+    """0.4 units in 0.4 s, from rest to rest, and open right after it."""
+    for key in MADE:
+        def at(t):
+            u = min(max((t - .9) / .4, 0), 1)
+            return .5 + .4 * (10 * u ** 3 - 15 * u ** 4 + 6 * u ** 5), .45
+        pictures = [(i / fps, [Raw(at(i / fps), at(i / fps), .1 if .5 <= i / fps < 1.4 else .8)]) for i in range(2 * fps)]
+        assert through(make(key, seed=1), pictures)[0] == 1, key
+
+
+def test_an_open_hand_that_was_missing_is_told_as_broken_once():
+    """So a pen is lifted there, also if the window skipped the picture. A pinch may follow (the test further up)."""
+    t, said = Tracker(), []
+    for at, raw in film([.8, .8, None, None, .8, .8, .8, None, .8]):
+        said += [h.breaks for h in t.update(raw, at)]
+    assert said == [0, 0, 1, 1, 1, 1, 1, 2, 2]
+
+
 def test_fingers_that_are_only_a_little_apart_are_not_open():
     """Between PINCH_ON and PINCH_OFF nothing is known: a fist looks like that. A pinch begins with a hand that was open."""
     for key in MADE:
@@ -232,7 +281,7 @@ def test_the_pen_is_lifted_when_the_wrists_may_have_changed_places():
 # ------------------------------------------------ a hand that is held over a gap moves nothing
 def state(s):
     return {"field": lambda: s.x, "waves": lambda: s.pond.now, "shoal": lambda: s.school.x, "light": lambda: s.stage.at,
-            "orbits": lambda: np.array([s.count, len(s.planets)]), "garden": lambda: np.array(s.sun), "symmetry": lambda: np.array(
+            "orbits": lambda: np.r_[s.count, len(s.planets), s.dust_d.ravel()], "garden": lambda: np.array(s.sun), "symmetry": lambda: np.array(
                 [sum(len(k.xy) for k in s.strokes)])}[s.key]().copy()
 
 
@@ -253,8 +302,22 @@ def test_a_hand_that_is_not_in_the_picture_moves_nothing(key):
         assert np.mean(np.abs(held - other).max(1) > 1e-6) < .002
     else:
         assert np.array_equal(held, other)
-    if key in ("field", "waves", "shoal"):
+    if key in ("field", "waves", "shoal", "orbits"):
         assert not np.array_equal(held, seen), "and one that is seen moves it"
+
+
+@pytest.mark.parametrize("key", ["field", "waves"])
+def test_on_the_last_page_a_hand_that_is_not_in_the_picture_carries_nothing(key):
+    s = Session(key, seed=1, look=Look(.17))
+    s.do("next"), s.do("skip")
+    while s.page < s.scene.pages - 1:
+        s.do("next")
+    at = tuple(s.scene.lesson["probe"])
+    for seen in (False, True):
+        for _ in range(30):
+            s.scene.explain_step(Controls((Hand(1, (at[0] + .2, at[1]), seen=seen),)))
+        moved = math.dist(s.scene.lesson["probe"], at)
+        assert (moved > .1) is seen and (moved == 0 or seen)
 
 
 def play(s, steps, *hands, **events):
@@ -313,6 +376,23 @@ def test_no_ink_from_a_hand_that_may_be_the_other_one():
 
 
 # ------------------------------------------------ nothing goes over from before
+def test_a_hand_that_is_only_held_after_a_change_is_none():
+    """It was seen before the change. The pictures after it are empty, and the tracker holds it for a moment."""
+    t, h = Tracker(), Hub()
+    for i in range(8):                                        # 0.12 s: in 5, 6 and 7
+        h.take(Observation(i + 1, i / 30, i / 30 + .01, CAMERA, t.update([Raw((.5, .5), gap=.8)] if i < 5 else [], i / 30)))
+        if i == 5:
+            assert h.step(i / 30 + .02, DT).hands, "without a change it counts"
+        if i == 4:
+            h.step(i / 30 + .02, DT)
+        if i == 5:
+            h.forget()
+        if i > 5:
+            assert t.hands() and not h.step(i / 30 + .02, DT).hands
+    h.take(Observation(10, .30, .31, CAMERA, t.update([Raw((.5, .5), gap=.8)], .30)))
+    assert h.step(.32, DT).began, "and it begins anew when it is seen again"
+
+
 def test_after_a_change_only_pictures_count_that_came_later():
     def one(seq, captured, result):
         return Observation(seq, captured, result, CAMERA, (Hand(1, (.5, .5)),))

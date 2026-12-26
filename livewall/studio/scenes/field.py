@@ -346,7 +346,7 @@ class Field(Scene):
         self.question_step()                                  # the operator may be quicker
         w = self.lesson
         w["t"] += DT
-        if w["page"] == 3 and c.hands:
+        if w["page"] == 3 and c.hands and c.hands[0].seen:
             at, k = np.array(w["probe"]), 1 - math.exp(-DT / 0.08)
             w["probe"] = tuple(at + (np.clip(c.hands[0].point, (0.05, 0.16), (ASPECT - 0.05, 0.84)) - at) * k)
 

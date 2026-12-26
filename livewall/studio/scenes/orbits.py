@@ -337,7 +337,7 @@ class Orbits(Scene):
         v += (d * F(-9.0) - v * F(3.2)) * F(DT)
         lit = self.dust_lit[:n]
         lit *= F(math.exp(-DT / 0.5))
-        for h in c.hands:
+        for h in (h for h in c.hands if h.seen):
             at = self._dust(n) - (np.float32(h.point) - np.float32(STAR))
             r2 = (at * at).sum(1)
             near = np.exp(-r2 / F(0.075 ** 2))

@@ -36,8 +36,8 @@ class Hand:
     pinned: bool = False                          # put down by the operator: it stays without a hand
     score: float = 1.0                            # how sure the detector is, 0..1
     seen: bool = True                             # False: not in this picture, still held at its last place (0.12 s)
-    sure: bool = True                             # False: so near to the other hand that the two may have changed places
-    breaks: int = 0                               # how often it was not seen in a picture, or not sure, since it is followed
+    sure: bool = True                             # False: it may be another hand (tracking.py). Its pinch and its ink end there
+    breaks: int = 0                               # how often it went out of sight or was not sure since it is followed
     at: float | None = None                       # arrival of the picture in which it was really seen; None: that of its answer
 
     @property
