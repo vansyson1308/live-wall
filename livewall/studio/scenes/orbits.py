@@ -614,10 +614,10 @@ class Orbits(Scene):
         for h in self.rings.values():                         # the same law at the distance of the hand
             if h.shine > 0.1 and h.r > 1.2 * HIT:
                 x, y = STAR[0] + h.at[0], STAR[1] + h.at[1]
-                box = _free(min(max(x, 0.2), ASPECT - 0.2) - 0.152, y + (0.028 if y < 0.8 else -0.074), 0.304, 0.047, taken)
+                box = _free(min(max(x, 0.2), ASPECT - 0.2) - 0.168, y + (0.028 if y < 0.8 else -0.074), 0.336, 0.047, taken)
                 taken.append(box)
                 f.plate(box, NIGHT, 0.80 * h.shine * come, corner=0.012)
-                f.text(f"1 vòng: {_vi((h.r / AU) ** 1.5)} năm", (box[0] + 0.152, box[1] + 0.034), 0.028, IVORY, h.shine * come)
+                f.text(f"1 vòng: {_vi((h.r / AU) ** 1.5)} năm", (box[0] + 0.168, box[1] + 0.034), 0.028, IVORY, h.shine * come)
 
     # ------------------------------------------------ the lesson's picture
     def draw_question(self, f: Frame) -> None:

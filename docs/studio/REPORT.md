@@ -138,7 +138,7 @@ Real time, real windows, written traces of all seven scenes one after the other,
 |---|---|
 | Pictures | 22,197; median 12.3 per second, median of the 95 % gap 156 ms, longest gap 1.5 s |
 | Memory | 233.8 MB after 5 minutes, most 239.7 MB, 233.5 MB at the end |
-| Trend | −0.6 MB per hour over minutes 5 to 30. It goes up and down by 5 MB with the scenes, so the slope of a part means nothing |
+| Trend | −0.6 MB per hour over minutes 5 to 30. It goes up and down with the scenes, between 221 and 240 MB, so the slope of a part means nothing |
 | Threads of Python, handles | 1 and 7, from minute 5 to the end |
 | Faults | none; 323 keys pressed by chance |
 
