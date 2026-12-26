@@ -83,11 +83,13 @@ QUESTIONS.md (what was tried, numbers, why the gate may be wrong) and switch wor
 protected file to get unstuck. When done: write `docs/HANDOFF.md` (gate table, how to run the demo
 on a webcam and on a projector, known limits) and stop.
 
-## Backlog — after round 4
+## Backlog — after round 5
 Round 4 (E1 film comparison, A1 first size, A3 wood wall, and the commands for a visit) is done, A2 was tried and not
 merged: table and numbers in `docs/PROGRESS.md`. Hardware results come first: if there is a `reports/HW_<date>.md`, its
 problems are the first items of the next round. Q-26…Q-29 are answered in `docs/QUESTIONS.md`.
 Proposal of the lead: no more tracking work on drawn scenes until there are filmed ones.
+Round 5 (Studio, lessons in light: `livewall/studio/`, `docs/STUDIO.md`) is done and is no measurement: it stays out of the
+measuring commands, the bench and the gates. What it still needs are the physical tests in `docs/HANDOFF.md`, A4.
 
 Not now: walk mode, photo input, second ball-like objects.
 
