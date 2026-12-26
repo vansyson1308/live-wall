@@ -47,7 +47,7 @@ Rồi:
 & $py -m livewall studio --scene field --input hands --webcam 0
 ```
 1. Webcam nhìn **về phía người chơi**, không nhìn vào tường.
-2. Trong khoảng 20 giây đầu, vươn tay thoải mái ra bốn phía. Đứng, ngồi hay chỉ dùng một tay đều được. **E**: xong. **S**: bỏ qua. **R**: làm lại.
+2. Lúc đầu hình hiện mũi tên: vươn tay thoải mái ra bốn phía. Đứng, ngồi hay chỉ dùng một tay đều được. Đủ bốn phía thì hình tự chuyển, chậm nhất là sau 20 giây. Khi mũi tên còn trên hình: **E** xong sớm, **S** bỏ qua, **R** làm lại. Mũi tên đã mất thì **E** là đặt câu hỏi: lỡ bấm thì **R**.
 3. Đưa tay sang phải. Vòng sáng phải đi sang phải. Nếu đi ngược thì bấm **M** một lần.
 
 Hình của webcam chỉ hiện nhỏ trên laptop để căn chỗ đứng. Nó không lên tường, không được lưu, không được gửi đi đâu.

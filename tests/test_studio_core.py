@@ -622,6 +622,27 @@ def test_buttons_do_not_cover_each_other_or_leave_the_window(size):
             assert x + w <= X or X + W <= x or y + h <= Y or Y + H <= y
 
 
+@pytest.mark.parametrize("size", [(1240, 680), (1000, 600)])
+def test_the_button_for_a_dark_wall_is_there_in_every_scene_and_state(size):
+    boxes = panel.layout(*size)
+    for key in ORDER:
+        s = Session(key, 1, LOW)
+        source = s.scene.rehearsal()
+        for state in (EXPLORE, PREDICT, EXPLAIN):
+            for _ in range(30 * 20):
+                if s.state == state:
+                    break
+                s.advance(source, 1 / 30, 0.0)
+            assert s.state == state, key
+            _, buttons = panel.draw(boxes, panel.View(**look(scene=key, state=state, options=tuple(o.text for o in s.question.options) if s.question
+                                                             else (), pages=s.scene.pages, actions=s.scene.actions)))
+            rects = [r[:4] for r in buttons.rects]
+            assert {f"act:{a.key}" for a in s.scene.actions} | {"black", "quit"} <= {r[4] for r in buttons.rects}
+            for i, (x, y, w, h) in enumerate(rects):
+                assert x >= 0 and y >= 0 and x + w <= size[0] and y + h <= size[1] and h >= 15, (key, state, buttons.rects[i])
+                assert all(x + w <= X or X + W <= x or y + h <= Y or Y + H <= y for X, Y, W, H in rects[:i]), (key, state, buttons.rects[i])
+
+
 def test_no_scene_takes_a_key_that_is_taken():
     for key in ORDER:
         own = [a.key for a in Session(key, 1, LOW).scene.actions]

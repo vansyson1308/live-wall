@@ -26,7 +26,7 @@ Bản đã kiểm: `main` ở `2d9ab806` (PR #69) và PR ngay sau đó (chỉ c�
 
 **Bằng bàn tay thật**, sau khi đã đóng hết lệnh đo: bấm đúp `Studio.cmd`, chọn `3`. Lần đầu nó hỏi rồi tải thêm 14 MB từ Google: làm việc này ở nơi có mạng. Webcam nhìn về phía người chơi, không nhìn vào tường. Đừng dùng webcam đang đo.
 
-Khoảng 20 giây đầu chưa có ánh sáng theo tay: hình hiện mũi tên và một vòng nhỏ, mời vươn tay ra bốn phía để máy biết tầm với. Bấm **E** khi xong, **S** để bỏ qua. Sau đó hai vòng sáng đi theo hai tay.
+Lúc đầu chưa có ánh sáng theo tay: hình hiện mũi tên và một vòng nhỏ, mời vươn tay ra bốn phía để máy biết tầm với. Đủ bốn phía thì hình **tự chuyển**, chậm nhất là sau 20 giây, rồi hai vòng sáng đi theo hai tay. Không cần bấm gì. **S** là bỏ qua bước này. Phím **E** chỉ kết thúc sớm khi mũi tên còn trên hình; mũi tên đã mất mà bấm **E** thì hình đứng yên và hiện câu hỏi: bấm **R** để chơi lại.
 
 ## A2. Bảy cảnh
 | Phím | Cảnh | Học gì | Thẻ giáo viên |
@@ -47,12 +47,12 @@ Mỗi cảnh đi qua ba bước trên cùng một bức tường: Khám phá, D�
 | 1 Vũ điệu lực hút | PASS | PASS | PASS (tay mở) | NOT RUN | NOT RUN | PASS | PASS |
 | 2 Mặt hồ biết hát | PASS | PASS | PASS (tay mở) | NOT RUN | NOT RUN | PASS | PASS |
 | 3 Xưởng pha ánh sáng | PASS | PASS | PASS (tay mở) | NOT RUN | NOT RUN | PASS | PASS |
-| 4 Vườn quỹ đạo | PASS | PASS | PASS (chụm rồi thả) | NOT RUN | NOT RUN | PASS | PASS |
+| 4 Vườn quỹ đạo | PASS | PASS | PASS (chụm rồi thả: 24 trên 24) | NOT RUN | NOT RUN | PASS | PASS |
 | 5 Đàn cá dưới trăng | PASS | PASS | PASS (tay mở) | NOT RUN | NOT RUN | PASS | PASS |
 | 6 Gương đối xứng | PASS | PASS | PASS (thân người) | NOT RUN | NOT RUN | PASS | PASS |
-| 7 Khu rừng từ nét vẽ | PASS | PASS | PASS (chụm rồi thả) | NOT RUN | NOT RUN | PASS | PASS |
+| 7 Khu rừng từ nét vẽ | PASS | PASS | PASS (chụm rồi thả: 21 trên 24) | NOT RUN | NOT RUN | PASS | PASS |
 
-- *Chuột*: một phiên kiểm tra tự động điều khiển con trỏ qua chương trình thật trên Linux: chơi, đặt câu hỏi, bấm đáp án, xem hết các trang. Chưa có người nào cầm chuột.
+- *Chuột*: các phiên kiểm định tự động điều khiển con trỏ qua chương trình thật trên Linux: chơi, đặt câu hỏi, bấm đáp án, xem hết các trang. Chưa có người nào cầm chuột.
 - *Kiểm tra tự động*: `--self-test` chạy hết một lượt bài học bằng chuyển động viết sẵn, so với lần chạy cùng hạt giống mà không có tay: hình đổi ngay ở khung đầu tiên. Chỗ đổi nằm ngay tay ở cảnh 1 đến 5, cách tay một phần mười chiều cao hình ở cảnh 7. Cảnh 6 thì không đo chỗ.
 - *Model thật trên ảnh tĩnh*: ảnh chụp tay người thật có giấy phép dùng, phát như một webcam vào đúng chương trình và đúng cảnh. **Không phải** một bàn tay đang cử động trước camera. Cảnh 1, 2, 3, 5: hai tay mở được thấy ở mọi hình. Cảnh 4 và 7: 24 đoạn phim ghép từ ảnh tay mở và tay chụm; thả tay ra thì hành tinh bay đi 24 trên 24 lần, cây mọc 21 trên 24 lần. Cảnh 6: một ảnh thấy cả người, đủ 13 trên 13 khớp.
 - *Cảnh 6 bằng chuột* chỉ có nét vẽ và ảnh của nó, không có hình người: thân người cần camera.
@@ -63,6 +63,7 @@ Chạy lại ở máy của anh (không cần cửa sổ, không cần camera):
 ```powershell
 .\.venv-studio\Scripts\python.exe -m livewall studio --self-test --headless --out studio-check
 ```
+Chạy lần nữa thì đặt tên thư mục khác: chương trình không ghi đè.
 
 Số đo trên máy ảo 4 nhân, **không có card đồ họa**. Tốc độ và độ trễ từ camera đo lúc không có gì khác chạy cùng; dòng "mất tay" và dòng "30 phút" đo lúc máy đang bận việc khác. Đầy đủ: `docs/studio/REPORT.md`. Đây là mục tiêu kỹ thuật của Studio, không phải AC.
 
@@ -77,7 +78,7 @@ Số đo trên máy ảo 4 nhân, **không có card đồ họa**. Tốc độ v
 | Chạy 30 phút liền, bảy cảnh | không lỗi, bộ nhớ không tăng dần | đạt (chuyển động viết sẵn, không có camera) |
 
 ## A4. Thử với thiết bị thật, sau khi đã đóng buổi đo (R4)
-Người lớn làm trước, chưa có học sinh. Làm theo thứ tự, dừng ở bước hỏng. Trước bước 6: cắm máy chiếu, bấm Windows + P, chọn Mở rộng (Extend). Các lệnh, gõ ở thư mục của Studio:
+Hai người lớn làm trước, chưa có học sinh: một người chơi, một người ngồi ở laptop bấm phím. Làm theo thứ tự, dừng ở bước hỏng. Xong một lệnh thì bấm **Q** rồi mới gõ lệnh sau, vì lệnh trước còn giữ camera. Webcam thứ hai thì thay `--webcam 0` bằng `--webcam 1`. Các lệnh, gõ ở thư mục của Studio:
 
 Bước 1 và 2, bằng chuột:
 ```powershell
@@ -87,6 +88,17 @@ Bước 3 đến 6, bằng tay, trên laptop:
 ```powershell
 .\.venv-studio\Scripts\python.exe -m livewall studio --scene field --input hands --webcam 0
 ```
+
+**Trước bước 7**, dọn chỗ rồi mới cắm máy chiếu (hình vẽ: `docs/STUDIO.md`, mục 3):
+- webcam đặt thấp, sát tường, dưới hình, nhìn ra người chơi;
+- máy chiếu treo cao hoặc lệch một bên, để người chơi đứng ngoài luồng sáng. Không ai nhìn vào ống kính, kể cả khi quay người;
+- không có dây cáp ở chỗ bước chân, sau lưng người chơi trống: bước 9 phải lùi;
+- tìm nút Blank hoặc AV mute của máy chiếu và bấm thử;
+- cắm máy chiếu, bấm Windows + P, chọn Mở rộng (Extend). Xem số của màn hình bằng lệnh này, số đó đứng sau `--display`:
+```powershell
+.\.venv-studio\Scripts\python.exe -m livewall studio --doctor
+```
+
 Bước 7 đến 9, bằng tay, ra máy chiếu:
 ```powershell
 .\.venv-studio\Scripts\python.exe -m livewall studio --scene field --input hands --webcam 0 --display 1
@@ -94,18 +106,18 @@ Bước 7 đến 9, bằng tay, ra máy chiếu:
 
 | # | Làm gì | Phải thấy | Nếu không |
 |---|---|---|---|
-| 1 | Lệnh thứ nhất, di chuột | Ánh sáng theo chuột, không giật. Dòng cuối bảng điều khiển ghi số hình/giây | Dưới 30: cắm sạc, đóng chương trình khác, thêm `--quality 4` vào cuối lệnh |
+| 1 | Lệnh của bước 1, di chuột | Ánh sáng theo chuột, không giật. Dòng cuối bảng điều khiển ghi số hình/giây | Dưới 30: cắm sạc, đóng chương trình khác, thêm `--quality 4` vào cuối lệnh |
 | 2 | Bấm **E**, chọn một đáp án, bấm **E** tới hết | Câu hỏi, đáp án, bốn trang giải thích | Chụp màn hình bằng điện thoại, ghi cảnh số mấy |
-| 3 | Lệnh thứ hai, đứng cách webcam 2 m, vươn tay ra bốn phía rồi bấm **E** | Trước **E**: mũi tên và một vòng nhỏ. Sau **E**: hai vòng sáng theo hai tay, tay sang phải thì vòng sang phải | Ngược: **M**. Laptop ghi "chưa thấy tay": thêm đèn, tránh ngược sáng |
+| 3 | Lệnh của bước 3, đứng cách webcam 2 m, vươn tay ra bốn phía, chờ hình tự chuyển | Mũi tên và một vòng nhỏ, chậm nhất 20 giây sau là hai vòng sáng theo hai tay. Tay sang phải thì vòng sang phải | Ngược: **M**. Hiện câu hỏi: đã bấm **E** muộn, bấm **R**. Laptop ghi "chưa thấy tay": thêm đèn, tránh ngược sáng |
 | 4 | Bấm phím **4**. Chụm ngón cái và ngón trỏ, kéo ra, thả | Mũi tên theo tay khi chụm, hành tinh bay đi khi thả | Chụm rõ hơn: hai đầu ngón chạm nhau, ba ngón kia xòe, bàn tay hướng về webcam. Vẫn không được: **G**, **F**, **X** phóng thay cho tay |
 | 5 | Bấm phím **1**, bước ra khỏi hình | Vòng sáng biến mất ngay, ánh sáng trôi tự do | Bấm **R**, ghi lại |
-| 6 | Rút dây webcam khi đang chơi | Laptop báo trong vòng 2 giây, phím vẫn chạy; **U** để dùng chuột, cắm lại rồi **O** | Bấm **Q** |
-| 7 | Lệnh thứ ba, trả lời `c` | Hình lên máy chiếu (máy chiếu không phải 16:9 thì có viền đen), laptop giữ bảng điều khiển. **B**: tường đen ngay | Hiện nhầm màn hình: **B**, **Q**, chạy `--doctor` |
+| 6 | Rút dây webcam khi đang chơi (webcam gắn sẵn trong laptop: bỏ qua bước này) | Laptop báo sau khoảng 2 giây, phím vẫn chạy; **U** để dùng chuột, cắm lại rồi **O** | Bấm **Q** |
+| 7 | Lệnh của bước 7, trả lời `c`, vươn tay ra bốn phía như ở bước 3 | Hình lên máy chiếu (máy chiếu không phải 16:9 thì có viền đen), laptop giữ bảng điều khiển. **B**: tường đen ngay | Hiện nhầm màn hình: **B**, **Q**, chạy lại lệnh `--doctor` ở trên, sửa số sau `--display` |
 | 8 | Rút dây HDMI rồi cắm lại, bấm **W** | Hình **không** nhảy sang laptop; **W** mở lại tường | Dùng nút Blank của máy chiếu |
-| 9 | Phím **6**, lùi ra cho webcam thấy cả vai và hai cổ tay | Bóng sáng theo thân người, cổ tay để lại nét, bên kia trục là hình đối xứng | Laptop ghi khớp nào bị khuất. Bóng một tay nhảy sang tay kia: lỗi đã biết, xem A5 |
+| 9 | Phím **6**, chờ vài giây cho camera đổi cách nhìn, lùi ra cho webcam thấy cả vai và hai cổ tay | Bóng sáng theo thân người, cổ tay để lại nét, bên kia trục là hình đối xứng | Laptop ghi khớp nào bị khuất. Bóng một tay nhảy sang tay kia: lỗi đã biết, xem A5 |
 | 10 | Quay 240 hình/giây tay và tường cùng lúc (`docs/STUDIO.md`, mục 8) | Độ trễ từ tay tới ánh sáng: chưa ai biết số này | |
 
-Đo tốc độ trên laptop của anh, ghi vào thư mục `studio-report`. Lệnh đầu khoảng 4 phút, không cần ai. Lệnh sau khoảng 3 phút, cần một người giơ tay trước webcam suốt lúc đo:
+Đo tốc độ trên laptop của anh, ghi vào thư mục `studio-report`. Lệnh đầu khoảng 4 phút, không cần ai. Lệnh sau khoảng 3 phút, cần một người giơ tay trước webcam suốt lúc đo; không mở được webcam thì nó nói lý do và không ghi báo cáo:
 ```powershell
 .\.venv-studio\Scripts\python.exe tools\studio_report.py pace
 ```
@@ -118,7 +130,7 @@ Bước 7 đến 9, bằng tay, ra máy chiếu:
 - **Động tác chụm ngón** (cần cho cảnh 4 và 7, có tác dụng ở các cảnh khác): mới thử trên ảnh. Bản đầu bỏ sót hơn một nửa số lần chụm, bản này thấy 93 đến 100 %. **Nắm tay** có thể bị nhận là chụm (khoảng 1 trong 3 ảnh): dặn người chơi xòe tay khi không muốn chụm.
 - **Đứng xa webcam**: bản đầu gần như không thấy tay ở cách 2 m, đúng chỗ hướng dẫn bảo đứng. Bản này thấy trên ảnh thu nhỏ tới cỡ của 2,7 m với tay người lớn; tay trẻ em nhỏ hơn, tương đương khoảng 2 m. Tay thứ hai có khi hiện chậm hơn tay thứ nhất tới gần 1 giây. Đổi lại, thỉnh thoảng nó nhận nhầm một vật màu da là tay (1 trong 164 ảnh). Tay của người ngồi phía sau, cách webcam dưới khoảng 4 m (ước tính), cũng có thể được nhận: để lớp ngồi xa hơn hoặc lệch khỏi tầm nhìn của webcam.
 - **Cảnh 6**: khi một cổ tay bị khuất sau cổ tay kia, bóng của nó có thể vẽ nhầm vào chỗ tay kia. Chưa sửa.
-- **Cảnh 5**: khoảng 1 trong 25 lần hỏi, sau 2 giây cả đàn chưa kịp đổi hướng, nên câu trả lời đúng là "chỉ một phần". Ngay trước câu hỏi, hình đứng yên khoảng 0,3 giây, máy bận thì tới gần 4 giây: không phải treo. Hình và lời khớp nhau, nhưng thầy cô nên biết trước.
+- **Cảnh 5**: khoảng 1 trong 25 lần hỏi, sau 2 giây cả đàn chưa kịp đổi hướng, nên câu trả lời đúng là "chỉ một phần". Ngay trước câu hỏi, hình đứng yên thường dưới 1 giây, lâu nhất 1,5 giây (60 lần trên máy ảo), máy bận thì tới gần 3 giây: không phải treo. Hình và lời khớp nhau, nhưng thầy cô nên biết trước.
 - **Cảnh 7**: đáp án đúng lần nào cũng như nhau. Cả lớp đã chơi một lần thì lần sau không còn là đoán.
 - **Tay bị camera mất dấu liên tục** (hơn khoảng một phần ba số hình): ở trang cuối của cảnh 3, một vật sáng có thể tự về chỗ cũ.
 - **Tốc độ**: trên máy ảo không đạt mục tiêu 60 hình/giây và 80 ms (số ở A3). Laptop thật thế nào thì phải đo.
@@ -137,7 +149,7 @@ git clone https://github.com/vansyson1308/live-wall.git live-wall-r4
 ```powershell
 git -C live-wall-r4 checkout 0ce45fb3
 ```
-Gỡ Studio: xóa thư mục của nó và `%LOCALAPPDATA%\livewall\studio`.
+Gỡ Studio: xóa thư mục của nó và `%LOCALAPPDATA%\livewall\studio`. Một thư viện đi kèm (matplotlib) còn để lại tệp nhớ tên phông chữ trong thư mục người dùng: để đó không sao.
 
 ## A7. Vòng này đã làm gì
 | PR | Kết quả |
@@ -147,21 +159,27 @@ Gỡ Studio: xóa thư mục của nó và `%LOCALAPPDATA%\livewall\studio`.
 | #67 | Cảnh 4 đến 7, trong đó cảnh 6 dùng nhận dạng cả thân người |
 | #68 | Penumbra cho cảnh 1 (tùy chọn), đo tốc độ và chạy lâu, công cụ vẽ lại mọi hình, báo cáo `docs/studio/REPORT.md` |
 | #69 | Nhìn tay: thấy động tác chụm, thấy tay ở cách 2 m và trong phòng tối |
-| #70 | Bản bàn giao này; mọi lệnh đo cũ chạy lại (số ở dưới) |
+| #70 | Bản bàn giao này, và hai lỗi nhỏ tìm ra khi thử nó: nút tắt sáng tường bị cắt ở cảnh 4 (cửa sổ nhỏ thì ở sáu cảnh), và lệnh đo không báo khi thiếu webcam. Năm lệnh kiểm tra của dự án chạy lại trên mã cuối (kết quả ở dưới) |
 
-Mỗi PR có một phiên duyệt mã và một phiên kiểm định độc lập, và CI xanh ở đúng bản được gộp. Đó là các phiên làm việc tự động khác, **không phải người**. Họ đã bắt được lỗi thật, ví dụ:
+Mỗi PR từ #65 đến #69 có một phiên duyệt mã và một phiên kiểm định độc lập, và CI xanh ở đúng bản được gộp. PR #70 phải qua đúng các bước đó mới được gộp; kết quả ghi trong lời của lần gộp. Đó là các phiên làm việc tự động khác, **không phải người**. Họ đã bắt được lỗi thật, ví dụ:
 - hai tay chung một mặt nước làm đáp án của cảnh 2 sai;
 - ở cảnh 3, đèn tự bay vào vòng khi tay đã rời đi;
 - ở cảnh 5, lời nói chỉ tính 2 giây nhưng không ghi ra, nên cả lớp thấy hình trái với đáp án;
-- khi Penumbra vẽ theo nhịp của một màn hình nhanh hơn 60 Hz một chút, tường chớp đen vài phút một lần;
+- khi Penumbra vẽ theo nhịp của một màn hình nhanh hơn 60 Hz một chút, tường chớp đen cứ khoảng một phút một lần;
+- không mở được webcam mà lệnh đo tốc độ vẫn ghi ra một báo cáo;
 - hướng dẫn thử Penumbra thiếu một gói, nên bước đầu tiên không chạy được;
 - bản đầu của chính tài liệu này ghi PASS cho nhận dạng tay ở cảnh 4 và 7, trong khi model thật chưa hề thấy động tác chụm ngón. Thử ra thì hỏng thật: sót hơn một nửa số lần chụm, và gần như không thấy tay ở cách 2 m, đúng chỗ hướng dẫn bảo đứng. PR #69 sửa cả hai.
 
-Phiên viết mã cũng tự tìm ra một lỗi nặng: để trang "diện tích bằng nhau" của cảnh 4 quá 38 giây thì chương trình dừng. Tất cả đã sửa, mỗi lỗi có một bài kiểm tra.
+Phiên viết mã cũng tự tìm ra một lỗi nặng: để trang "diện tích bằng nhau" của cảnh 4 quá 38 giây thì chương trình dừng. Tất cả đã sửa, mỗi lỗi của chương trình có một bài kiểm tra.
 
 Không chỉ tiêu nào (AC) bị đổi, thêm hay tính theo Studio. Bench của phần đo, trước vòng này (`0ce45fb3`) và ở mã cuối cùng, hạt giống 0, 2000 và 1000: cả sáu lần đều 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP_MACHINE(PASS), 8 chờ phần cứng. Từng chỉ tiêu cho đúng cùng một số, trừ bốn số đo thời gian (AC-3.1, 3.2, 4.5, 5.7).
 
-**Còn một câu chờ anh trả lời** (từ vòng 4, mục 9 của phần B): số của AC-6.1 tính theo ảnh rộng 1280 (đang làm như vậy, tôi đề nghị giữ) hay theo đúng cỡ ảnh đang dùng?
+## A8. Đang chờ anh
+1. **Số của AC-6.1** (từ vòng 4, mục 9 của phần B): tính theo ảnh rộng 1280 (đang làm như vậy, tôi đề nghị giữ) hay theo đúng cỡ ảnh đang dùng? Cũng ở mục đó còn hai điểm nhỏ của Q-26.
+2. **Trước khi cho lớp dùng tay** (Q-30): Google mô tả hai model nhìn tay và nhìn người là để giải trí và nghiên cứu, cấm dùng để theo dõi hay nhận ra ai. Studio không làm hai việc bị cấm và không lưu hình nào. Anh có thấy một giờ học nằm trong phạm vi đó không? Nếu không, bảy cảnh vẫn chạy bằng chuột, không cần model; riêng cảnh 6 khi đó không có hình người.
+3. **So các số của bốn hành tinh ở cảnh 4 một lần** với trang của NASA (Q-30, đường dẫn ở A5).
+
+Không câu nào chặn việc thử ở A4.
 
 # Phần B. Buổi đo (bàn giao của vòng 4, 24 và 25/12/2026)
 

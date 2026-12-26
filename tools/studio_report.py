@@ -302,6 +302,16 @@ def camera(a) -> dict:
             source = Camera(0, what, capture=lambda i, size: _Still(a.picture)).start()
         else:
             source = Camera(a.webcam, what).start()
+        while source.reason and not source.lost and source.silent(time.monotonic()) < 60:
+            time.sleep(0.02)                                  # its first answer, or why there is none
+        if source.reason:
+            why = source.reason if source.lost else "Camera không trả lời trong 60 giây"
+            source.close()
+            if not out:
+                raise SystemExit(f"Chưa đo được gì, không ghi báo cáo. {why}")
+            out[key] = {"model": what, "not measured": why}
+            print(key, out[key])
+            continue
         studio = _studio(a, key, a.tiers[-1] - 1, source)
         studio.run(4.0)
         studio.pace = app.Pace()
@@ -319,7 +329,8 @@ def camera(a) -> dict:
         if what == "pose" and studio.session.last_controls.body:
             came["not seen"] = list(studio.session.last_controls.body.missing)
         got = {k: round((source.count[k] - count[k]) / a.seconds, 1) for k in count}
-        out[key] = {"model": what} | came | n | {"per second": got, "detector ms p50 p95": [round(1000 * float(np.percentile(source.took, q)), 1) for q in (50, 95)]
+        stopped = {"stopped before its end": source.reason} if source.lost else {}
+        out[key] = {"model": what} | stopped | came | n | {"per second": got, "detector ms p50 p95": [round(1000 * float(np.percentile(source.took, q)), 1) for q in (50, 95)]
                          if source.took else None, "tier": TIERS[a.tiers[-1] - 1].name}
         print(key, out[key])
         _end(studio)
