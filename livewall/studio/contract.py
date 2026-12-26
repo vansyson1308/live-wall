@@ -36,6 +36,7 @@ class Hand:
     pinned: bool = False                          # put down by the operator: it stays without a hand
     score: float = 1.0                            # how sure the detector is, 0..1
     seen: bool = True                             # False: not in this picture, still held at its last place (0.12 s)
+    at: float | None = None                       # arrival of the picture in which it was really seen; None: that of its answer
 
     @property
     def point(self) -> tuple[float, float]:

@@ -3,10 +3,11 @@
     hub.take(observation)            the newest answer, if there is one; older or repeated ones are refused
     controls = hub.step(now, dt)     the hands that count now, and what happened to them since the last step
 
-An answer is worth something until STALE seconds after it came. After that every hand of the source is lost, whether the
-camera was pulled out, the detector hangs or a person went away: a scene never keeps a force that nobody holds. A slow
-detector is not a silent one: it has a new answer before the last one is that old. An answer about a picture older than AGED
-says nothing about now, and is not used at all.
+An answer is worth something until STALE seconds after it came, and never longer than AGE after the picture that it is about:
+whatever happened in between, a slow detector, a slow question or a slow window, no hand moves anything that is older. After
+that every hand of the source is lost, whether the camera was pulled out, the detector hangs or a person went away: a scene
+never keeps a force that nobody holds. A hand that is held over a gap (`seen=False`) is as old as the picture that last had it.
+What became of every answer is written down in `ledger` (ledger.py).
 
 A hand that is lost has not let go: its id goes to `lost`, not to `released`. One that comes back has a new id and starts
 anew, also if its source still calls it by the old one: what it does then is never joined to what it did before.
@@ -23,13 +24,20 @@ import math
 from dataclasses import replace
 
 from livewall.studio.contract import ASPECT, CAMERA, NOTHING, Controls, Hand, Observation
+from livewall.studio.ledger import Ledger
 
 STALE = 0.21                                                  # and one more picture: gone after 0.25 s at 30 pictures a second
-AGED = 0.60
+AGE = 0.25                                                    # from the arrival of the picture to the step that uses it
+AHEAD = 0.05                                                  # an answer that came while this picture was made; more: another clock
 AWAY = 0.08                                                   # canvas units
 GLIDE = 0.020
 HANDS = 2
 PIN = 1_000_000                                               # ids of pinned hands begin here
+
+
+def fresh(o: Observation | None, now: float) -> bool:
+    """Is this answer worth anything now?"""
+    return o is not None and o.valid and -AHEAD <= now - o.result <= STALE + 1e-9 and now - o.captured <= AGE + 1e-9
 
 
 class Hub:
@@ -38,7 +46,8 @@ class Hub:
         self.hands: dict[int, Hand] = {}
         self.pins: dict[int, Hand] = {}
         self.body = None
-        self.refused = {"old": 0, "not valid": 0, "too late": 0}
+        self.ledger = Ledger()
+        self.purpose = "explore"                              # what the hands of the next step are for: the state of the lesson
         self._next_pin = PIN
         self._from: dict[int, tuple[float, float]] = {}       # hands that lie on a pinned source, and where that is
         self._names: dict[int, int] = {}                      # what the source calls a hand -> its id here
@@ -51,14 +60,16 @@ class Hub:
         """True if o is new and is used from now on."""
         if o is None or o is self.seen:
             return False
-        if self.seen is not None and (o.seq <= self.seen.seq or o.captured < self.seen.captured):
-            self.refused["old"] += 1
+        if self.seen is not None and o.seq <= self.seen.seq:
+            self.ledger.again(o)
+            return False
+        if not o.captured <= o.result or self.seen is not None and o.captured < self.seen.captured:
+            self.ledger.refused(o)
             return False
         if not all(math.isfinite(v) for h in o.hands for v in (*h.xy, *h.point, *h.v)) or not all(
                 math.isfinite(v) for xy in (o.body.joints.values() if o.body else ()) for v in xy):
             o = replace(o, hands=(), body=None, valid=False, reason="Nguồn gửi số hỏng")
-        if not o.valid:
-            self.refused["not valid"] += 1
+        self.ledger.came(o)
         self.seen = o
         return True
 
@@ -71,6 +82,7 @@ class Hub:
 
     def new_source(self) -> None:
         self.forget()
+        self.ledger.new_source()
         self.seen, self._names = None, {}
 
     # ------------------------------------------------ pinned hands
@@ -92,8 +104,11 @@ class Hub:
     # ------------------------------------------------ out
     def fresh(self, now: float) -> bool:
         """Is the newest answer worth anything now?"""
-        o = self.seen
-        return o is not None and o.valid and now - o.result <= STALE and o.result - o.captured <= AGED
+        return fresh(self.seen, now)
+
+    def observed(self, now: float) -> int:
+        """Hands that count now and were seen in the newest answer (or one body): none that is held, pinned or too old."""
+        return (sum(h.seen for h in self.hands.values()) or int(self.body is not None)) if self.fresh(now) else 0
 
     def _counted(self, seen) -> dict[int, Hand]:
         """The hands that there is room for, by their ids here. Who counted in the last step goes on counting."""
@@ -118,9 +133,7 @@ class Hub:
 
     def step(self, now: float, dt: float) -> Controls:
         o, use = self.seen, self.fresh(now)
-        if o is not None and o.valid and not use and self.hands:
-            self.refused["too late"] += 1
-        aims = self._counted(o.hands if use else ())
+        aims = self._counted([h for h in o.hands if h.at is None or now - h.at <= AGE + 1e-9] if use else ())
         k = 1.0 if o is None or o.source != CAMERA else 1 - math.exp(-dt / GLIDE)
         hands = {}
         for id, aim in aims.items():
@@ -131,6 +144,7 @@ class Hub:
                 aim, xy=_toward(old.xy, aim.xy, k), tip=aim.tip if old.tip is None or aim.tip is None else
                 _toward(old.tip, aim.tip, k))
         self.hands, self.body = hands, o.body if use else None
+        self.ledger.asked(now, use, sum(h.seen for h in hands.values()) or int(self.body is not None), self.purpose)
         every = {**self.pins, **hands}
         pinching = {id for id, h in every.items() if h.pinch}
         began, lost = every.keys() - self._told, self._told - every.keys()

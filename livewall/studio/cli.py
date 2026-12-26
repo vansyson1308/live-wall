@@ -164,7 +164,7 @@ def _windows(a, box, sender=None) -> int:
             windows.close()                                   # first: a camera that hangs must not keep the wall lit
             windows = None
             studio.close()
-        print(_words(studio.pace.numbers()))
+        print(_words(studio.pace.run.numbers()))
         return 0
     finally:
         if source is not None:
@@ -189,9 +189,11 @@ def _open(a, box):
 
 
 def _words(n: dict) -> str:
-    if not n["fps"]:
+    """The whole run in one line: every picture, also the slow ones after a change."""
+    a, camera = n["all"], n["camera picture to submission"]
+    if not a["fps"]:
         return "chưa có hình nào"
-    text = f"{n['fps']} hình/giây; khoảng cách giữa hai hình p50 {n['p50']} ms, p95 {n['p95']} ms, p99 {n['p99']} ms, dài nhất " \
-           f"{n['worst']} ms; {n['late']} hình chậm hơn 40 ms"
-    return text + (f"; từ lúc hình camera đến máy tới lúc gửi hình đi p95 {n['delay p95']} ms (chưa tính camera và máy chiếu)"
-                   if n["delay p95"] else "")
+    text = f"{n['pictures']} hình trong {n['seconds']:.0f} giây, {a['fps']} hình/giây; khoảng cách giữa hai hình p50 {a['p50']} ms, p95 {a['p95']} ms, " \
+           f"p99 {a['p99']} ms, dài nhất {a['max']} ms; {a['over 40 ms %']} % chậm hơn 40 ms"
+    return text + (f"; từ lúc hình camera đến máy tới lúc gửi hình đi p95 {camera['p95']} ms trên {camera['samples']} lần thấy tay (chưa tính "
+                   "camera và máy chiếu)" if camera["p95"] else "")

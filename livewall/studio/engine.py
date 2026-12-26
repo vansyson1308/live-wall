@@ -159,8 +159,9 @@ class Session:
         self.hub.forget(pins=False)                           # a hand that held on to something begins anew
 
     # ------------------------------------------------ time
-    def advance(self, source, elapsed: float, now: float) -> int:
-        """Everything up to this picture. Returns the number of steps."""
+    def advance(self, source, elapsed: float, now: float, clock=None) -> int:
+        """Everything up to this picture. Returns the number of steps. clock: read again at every step, because the steps before
+        it took time too, and a hand grows old meanwhile. Without it all of them happen at `now`."""
         script = source is not None and source.kind == SCRIPT
         if source is not None and not script:
             self.hub.take(source.poll(now))
@@ -170,11 +171,12 @@ class Session:
                 self.hub.take(source.poll(self.time))
                 for cue in source.cues(self.time):
                     self.do(cue)
-            self._step(self.time if script else now)
+            self._step(self.time if script else clock() if clock else now)
             self.time += DT
         return steps
 
     def _step(self, now: float) -> None:
+        self.hub.purpose = self.state
         c = self.last_controls = self.hub.step(now, DT)
         if any(not h.pinned for h in c.hands) or c.body:
             self.alone, self.busy = 0.0, self.busy + DT
