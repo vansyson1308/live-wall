@@ -132,6 +132,12 @@ Smoke test of every stage: `python -m livewall studio --self-test --headless` (n
 - Stop rule: A1, A2 and A3 of round 4 are three tracking hypotheses in a row that move no gate (the clips they mend are in none of the bench's seeds). Tracking stopped there; the next one needs filmed pictures.
 
 ## Follow-ups (not started; each is its own hypothesis)
+Round 5 (Studio; none of them is a gate):
+- With hardware first: 60 pictures/s and 80 ms from the camera to the picture are missed on a computer without a graphics card, hands more than bodies; `garden` is the slowest in the lowest step (95 % of the gaps 48 ms).
+- shoal: before its question the picture stands still, about 0.3 s, up to 3.8 s on a very busy computer: the program plays the two seconds several times. The class is not told that it is thinking.
+- symmetry: a wrist that the camera does not see while its hand is close to the other wrist is drawn at the wrong arm. The middle answer is right in 36 of 60 drawn lessons, `garden` has always the same right answer: a class that plays often may learn the place of the answer.
+- orbits: names of two planets can lie on each other in the Solar System view. The sizes and periods there are those of the NASA fact sheet as remembered; the page could not be opened from here.
+- Penumbra: the first step of a player (reaching out) is on the laptop only; a source that is pinched is almost lost in its own glow.
 Round 4:
 - track, first size (#53): a ball carried in front of a large round motif is still lost to it in 3 of 20 drawn clips; a small orange mark left at the hand can be followed after a release; 43 of the 53 clips that begin with
   a scrap still miss 0.12 in speed, often because the ball is first seen 20–34 frames in; a scrap of 0.75 or more still fixes the size; the colour is still learnt from the scrap. Rare: 1 in 900 S2 clips.
@@ -210,4 +216,5 @@ Round 2:
 ## Next
 1. The owner's first visit: `docs/BUOI_DO.md`, results in `reports/HW_<date>.md` (from `reports/HW_TEMPLATE.md`). Its problems come first.
 2. Q-26 to Q-29 are answered (QUESTIONS.md, 2026-12-25); the 1280 px of Q-26 are still to be confirmed by the owner, and two small points of it are open (QUESTIONS.md); the wording for `docs/DECISIONS.md` is in HANDOFF.md, section 9. After the measurements the owner tries Penumbra once on the laptop (Q-29).
-3. With real pictures: hands of different colour, a ball that comes out from behind an arm, throws and swings for the lesson. No more tracking on drawn scenes before that.
+3. Studio: the physical tests in HANDOFF.md, A4, after the measurements are closed. Windows, a webcam, a graphics card, a projector and a class have never been tried.
+4. With real pictures: hands of different colour, a ball that comes out from behind an arm, throws and swings for the lesson. No more tracking on drawn scenes before that.

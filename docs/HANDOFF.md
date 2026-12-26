@@ -1,4 +1,4 @@
-# HANDOFF: vòng 5, Studio (25/12/2026)
+# HANDOFF: vòng 5, Studio (25 và 26/12/2026)
 
 Đọc tệp này trước. **Phần A** là Studio, làm trong vòng này. **Phần B** là buổi đo của vòng 4, vẫn nguyên giá trị. Đi đo thì mở `docs/BUOI_DO.md`. Đã thử gì, còn gì: `docs/PROGRESS.md`.
 
@@ -56,7 +56,7 @@ Chạy lại ở máy của anh (không cần cửa sổ, không cần camera):
 .\.venv-studio\Scripts\python.exe -m livewall studio --self-test --headless --out studio-check
 ```
 
-Số đo trên máy ảo 4 nhân, **không có card đồ họa**, không chương trình nào khác chạy cùng. Đầy đủ: `docs/studio/REPORT.md`. Đây là mục tiêu kỹ thuật của Studio, không phải AC.
+Số đo trên máy ảo 4 nhân, **không có card đồ họa**. Tốc độ và độ trễ từ camera đo lúc không có gì khác chạy cùng; ba dòng cuối đo lúc máy đang bận việc khác. Đầy đủ: `docs/studio/REPORT.md`. Đây là mục tiêu kỹ thuật của Studio, không phải AC.
 
 | Mục tiêu | Đo được | Kết quả |
 |---|---|---|
@@ -122,13 +122,15 @@ Gỡ Studio: xóa thư mục của nó và `%LOCALAPPDATA%\livewall\studio`.
 Mỗi PR có một phiên duyệt mã và một phiên kiểm định độc lập, và CI xanh ở đúng bản được gộp. Đó là các phiên làm việc tự động khác, **không phải người**. Họ đã bắt được lỗi thật, ví dụ:
 - hai tay chung một mặt nước làm đáp án của cảnh 2 sai;
 - ở cảnh 3, đèn tự bay vào vòng khi tay đã rời đi;
-- ở cảnh 5, lời nói chỉ tính 2 giây nhưng không ghi ra, nên cả lớp thấy hình trái với đáp án.
+- ở cảnh 5, lời nói chỉ tính 2 giây nhưng không ghi ra, nên cả lớp thấy hình trái với đáp án;
+- khi Penumbra vẽ theo nhịp của một màn hình nhanh hơn 60 Hz một chút, tường chớp đen vài phút một lần;
+- hướng dẫn thử Penumbra thiếu một gói, nên bước đầu tiên không chạy được.
 
 Em cũng tự tìm ra một lỗi nặng: để trang "diện tích bằng nhau" của cảnh 4 quá 38 giây thì chương trình dừng. Tất cả đã sửa, mỗi lỗi có một bài kiểm tra.
 
 Không chỉ tiêu nào (AC) bị đổi, thêm hay tính theo Studio. Bench của phần đo trước và sau: 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP, 8 chờ phần cứng.
 
-**Còn một câu chờ anh trả lời** (từ vòng 4, mục 9 của phần B): số của AC-6.1 tính theo ảnh rộng 1280 (đang làm, tôi đề nghị giữ) hay theo đúng cỡ ảnh đang dùng?
+**Còn một câu chờ anh trả lời** (từ vòng 4, mục 9 của phần B): số của AC-6.1 tính theo ảnh rộng 1280 (đang làm, em đề nghị giữ) hay theo đúng cỡ ảnh đang dùng?
 
 # Phần B. Buổi đo (bàn giao của vòng 4, 24 và 25/12/2026)
 
@@ -159,7 +161,7 @@ Bản đã kiểm: main `3b22e2c`. Bench: 67 PASS, 0 FAIL, 0 MISSING, 3 SKIP(PAS
 | AC-6.1 đến 6.8 | chưa có số nào | thiết bị thật; AC-6.6 cần ba phòng |
 
 ## 2. Chạy được gì khi không cài Penumbra
-Tất cả, trừ đúng tùy chọn `replay --renderer penumbra`. Ngoài tùy chọn đó và bước cài đặt, không lệnh nào mở kết nối mạng.
+Tất cả, trừ đúng hai tùy chọn `replay --renderer penumbra` và `studio --renderer penumbra` (chỉ gửi số trong cùng máy). Ngoài hai tùy chọn đó và bước cài đặt, không lệnh nào mở kết nối mạng.
 
 | Lệnh | Làm gì | Cần thiết bị |
 |---|---|---|
