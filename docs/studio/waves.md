@@ -22,7 +22,9 @@ có chỗ gần như phẳng.
 4. Trang 4: một em đưa tay dời điểm thử, cả lớp chỉ đường tìm chỗ hiện chữ "phẳng lặng". Ghi lại số bước sóng chênh nhau.
 5. Về Khám phá rồi bấm **E** lần nữa: máy đổi luân phiên ba trường hợp, đỉnh gặp đỉnh, đỉnh gặp đáy, đáy gặp đáy, không bao giờ hai lần liền như nhau.
    Hỏi: "Lần này dấu nào đã đổi?"
-6. Muốn lớp tự tạo trường hợp đỉnh gặp đáy: ở Khám phá bấm **V** (nguồn 2 chậm nửa nhịp), giữ yên hai nguồn chừng ba giây, rồi **E**.
+6. Muốn lớp tự tạo trường hợp đỉnh gặp đáy: ở Khám phá bấm **V** (nguồn 2 chậm nửa nhịp), giữ yên hai nguồn chừng **sáu giây**, rồi **E**. Bấm E sớm
+   hơn thì máy có thể tự dựng lại mặt nước, và tường ghi rõ điều đó. Nếu câu ngay trước đã là đỉnh gặp đáy thì máy hỏi trường hợp khác trước:
+   vẫn để V, xong câu đó thì giữ yên sáu giây rồi bấm E lần nữa.
 7. Quay về Khám phá, dựng tường có khe (phím N hai lần) và xem gợn xòe ra sau khe.
 
 **Quan sát mong đợi**

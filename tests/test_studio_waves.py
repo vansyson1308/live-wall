@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -357,6 +358,34 @@ def test_the_class_can_build_crest_meets_trough_itself():
     q = s.question
     assert q.snapshot["real"] and q.staged == "" and q.right == w.FLAT and told(q) in (("đỉnh (+)", "đáy (–)"), ("đáy (–)", "đỉnh (+)"))
     assert "(+1) + (–1) = 0" in s.scene.explain(0)
+
+
+@pytest.mark.parametrize("places", [((0.60, 0.54), (1.18, 0.50)), ((0.5, 0.4), (1.2, 0.6)), ((0.7, 0.3), (1.0, 0.75))])
+def test_the_class_builds_it_as_the_card_says_six_seconds_and_not_twice_in_a_row(places):
+    """Step 6 of docs/studio/waves.md, before and after other questions."""
+    card = " ".join((Path(__file__).parents[1] / "docs/studio/waves.md").read_text(encoding="utf-8").split())
+    assert "chừng **sáu giây**, rồi **E**" in card and "vẫn để V, xong câu đó thì giữ yên sáu giây rồi bấm E lần nữa" in card
+    s = Session("waves", 1, Look(0.17))
+
+    def asked(turn=False):
+        s.hub.new_source()
+        hands = Script([Move(0.1, 99.0, (p,)) for p in places], length=99.0, begin=s.time)
+        for step in range(7 * 60):
+            if turn and step == 60:
+                s.do("act:v")
+            s.advance(hands, 1 / 60, 0.0)
+        s.do("next")
+        q = s.question
+        s.do("skip")
+        while s.state != EXPLORE:
+            s.do("next")
+        return q.right == w.FLAT, q.staged
+    assert asked() == (False, "") and asked(turn=True) == (True, "")
+    flat, staged = asked()
+    assert not flat and staged == "hai nguồn cùng nhịp", "never the same twice in a row, and the wall says what was changed"
+    assert asked() == (True, "")
+    s.do("reset")
+    assert asked(turn=True) == (True, ""), "as the first question"
 
 
 def test_what_was_changed_for_the_question_is_written_on_the_wall():
