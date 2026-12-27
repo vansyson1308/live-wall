@@ -41,7 +41,8 @@ jobs:
         run: |
           Set-Location "$env:RUNNER_TEMP\LiveWall lớp học\bản thử"
           .\.venv-studio\Scripts\python.exe -m pip install -q pytest
-          .\.venv-studio\Scripts\python.exe -m pytest -v -rs --tb=short --maxfail=20 tests/test_studio_setup.py tests/test_studio_core.py tests/test_studio_timing.py tests/test_studio_keys.py tests/test_studio_hands.py tests/test_studio_camera.py tests/test_studio_record.py tests/test_studio_report_tool.py
+          $env:LIVEWALL_OWN_SCREEN = "1"                   # nobody sits in front of this computer
+          .\.venv-studio\Scripts\python.exe -m pytest -v -rs --tb=short --maxfail=20 tests/test_studio_setup.py tests/test_studio_core.py tests/test_studio_timing.py tests/test_studio_keys.py tests/test_studio_hands.py tests/test_studio_camera.py tests/test_studio_record.py tests/test_studio_report_tool.py tests/test_studio_window.py
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: studio-windows, path: "${{ runner.temp }}/**/check_setup.json"}

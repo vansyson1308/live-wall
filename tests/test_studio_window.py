@@ -1,9 +1,12 @@
 """The windows and the OpenGL renderer. What needs a graphics context is left out where there is none (on GitHub), and runs with
-`xvfb-run` or on a real screen. No test here takes a screen: the wall is imitated."""
+`xvfb-run` or on a real screen. No test here takes a screen, the wall is imitated: only where LIVEWALL_OWN_SCREEN=1 says that
+nobody uses the computer, one does (GitHub's Windows)."""
 import copy
+import os
 import sys
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 
@@ -92,6 +95,62 @@ def test_a_lower_quality_of_opencv_has_less_light_to_compute_and_the_same_words(
         pictures.append(w.renderer.read())
     assert sizes == [((640, 360), True), ((640, 360), True), ((480, 270), True), ((320, 180), False)]
     assert pictures[0].shape == (720, 1280, 3) and pictures[0].max() > 200 and all((p == pictures[0]).all() for p in pictures)
+
+
+def shown_by_opencv(monkeypatch, size):
+    """The windows without OpenGL, with a wall of this size, and what they give to OpenCV to show."""
+    shown, (ww, wh) = {}, size
+    monkeypatch.setattr(window_cv, "_open", lambda name: None)
+    for name in ("moveWindow", "resizeWindow", "setMouseCallback"):
+        monkeypatch.setattr(window_cv.cv2, name, lambda *a: None)
+    monkeypatch.setattr(window_cv.app, "set_fullscreen", lambda *a: None)
+    monkeypatch.setattr(window_cv.hardware, "displays", lambda: [(0, 0, 1366, 768), (1366, 0, ww, wh)])
+    monkeypatch.setattr(window_cv.cv2, "waitKeyEx", lambda ms: -1)
+    monkeypatch.setattr(window_cv.cv2, "imshow", lambda name, img: shown.setdefault(name, []).append(img.copy()))
+    monkeypatch.setattr(window_cv.app, "_close_window", lambda name: None)
+    w = window_cv.Windows("test", wall=(1366, 0, ww, wh))
+    monkeypatch.setattr(w.renderer, "draw", lambda frame: None)
+    rng = np.random.default_rng(3)
+
+    def picture():
+        made = rng.integers(0, 256, (720, 1280, 3), np.uint8)
+        monkeypatch.setattr(w.renderer, "read", lambda: made)
+        return made
+    return w, shown, picture
+
+
+@pytest.mark.parametrize("size", [(1366, 768), (1920, 1080), (1280, 720), (1280, 800), (1024, 768)])
+def test_the_wall_of_opencv_shows_the_whole_picture_each_time_and_black_beside_it(size, monkeypatch):
+    """One buffer serves all pictures: nothing of the picture before may stay, neither beside it nor when the wall opens again."""
+    w, shown, picture = shown_by_opencv(monkeypatch, size)
+    ww, wh = size
+    s = min(ww / 16, wh / 9)
+    pw, ph = round(16 * s), round(9 * s)
+    left, top, panel, box = (ww - pw) // 2, (wh - ph) // 2, np.zeros((680, 1240, 3), np.uint8), (12, 60, 924, 520)
+    for again in range(2):
+        assert shown[window_cv.WALL][-1].shape == (wh, ww, 3) and not shown[window_cv.WALL][-1].any()
+        for _ in range(3):
+            p, want = picture(), np.zeros((wh, ww, 3), np.uint8)
+            w.present(None, panel, box)
+            want[top:top + ph, left:left + pw] = cv2.resize(p, (pw, ph), interpolation=cv2.INTER_LINEAR)
+            assert (shown[window_cv.WALL][-1] == want).all()
+        w.close_wall()
+        assert w.open_wall()
+    w.present(None, None, box, np.full((520, 924, 3), 77, np.uint8))         # the help: on the laptop alone
+    assert (shown[window_cv.LAPTOP][-1][60:580, 12:936] == 77).all() and (shown[window_cv.WALL][-1] == want).all()
+
+
+@pytest.mark.parametrize("box, way", [((12, 60, 924, 520), cv2.INTER_LINEAR), ((12, 60, 640, 360), cv2.INTER_LINEAR), ((12, 60, 520, 292), cv2.INTER_AREA)])
+def test_the_small_picture_on_the_laptop_is_the_whole_one_of_the_same_moment(box, way, monkeypatch):
+    """The quick way to shrink only down to half the size: below, it would leave out points, and words would lose strokes."""
+    w, shown, picture = shown_by_opencv(monkeypatch, (1366, 768))
+    x, y, bw, bh = box
+    for _ in range(2):
+        p = picture()
+        w.present(None, np.full((680, 1240, 3), 5, np.uint8), box)
+        laptop = shown[window_cv.LAPTOP][-1]
+        assert (laptop[y:y + bh, x:x + bw] == cv2.resize(p, (bw, bh), interpolation=way)).all()
+        assert (laptop[:y] == 5).all() and (laptop[:, x + bw:] == 5).all()
 
 
 @pytest.mark.parametrize("words, light, bloom", [("--renderer cpu", (320, 180), False), ("--renderer cpu --quality 4", (320, 180), False),
@@ -238,11 +297,20 @@ def test_the_wall_has_exactly_the_pixels_of_its_screen_or_is_not_opened(grows, m
 # ------------------------------------------------ what a report says about them
 def test_the_note_of_the_windows_says_what_draws_and_on_which_screens(monkeypatch):
     w = object.__new__(window_cv.Windows)
-    w.renderer, w.size, w.wall_box = SimpleNamespace(size=(1280, 720)), (1240, 680), (1366, 0, 1280, 800)
+    w.renderer, w.size, w.wall_box, w.wall = SimpleNamespace(size=(1280, 720)), (1240, 680), (1366, 0, 1280, 800), True
+    monkeypatch.setattr(window_cv.cv2, "getWindowImageRect", lambda name: (1406, 40, 400, 250) if name == window_cv.WALL else None)
     monkeypatch.setattr(window_cv.hardware, "displays", lambda: [(0, 0, 1366, 768), (1366, 0, 1280, 800)])
     said = w.about()
     assert said["screens"] == ["1366x768", "1280x800"] and said["wall's screen"] == "1280x800" and said["picture"] == "1280x720"
     assert said["drawn by the processor"] is True and "hertz, scale" in said["not known"]
+    assert said["wall's window"] == "400x250 at 1406,40", "OpenCV says full screen of such a window too"
+    w.wall = False
+    assert w.wall_window() is None and w.about()["wall's window"] is None, "whatever OpenCV still says"
+    w.wall = True
+    monkeypatch.setattr(window_cv.cv2, "getWindowImageRect", lambda name: (-1, -1, -1, -1))
+    assert w.wall_window() is None, "that is what OpenCV says of a window that is gone"
+    monkeypatch.setattr(window_cv.cv2, "getWindowImageRect", lambda name: (_ for _ in ()).throw(window_cv.cv2.error("no window")))
+    assert w.wall_window() is None
     monkeypatch.setattr(window_cv.hardware, "displays", lambda: (_ for _ in ()).throw(ValueError("no screens")))
     assert w.about()["screens"] is None
 
@@ -256,7 +324,31 @@ def test_the_note_of_the_opengl_windows_names_the_card_that_really_draws(card, s
     w.glfw = g = Glfw(1.0)
     g.get_monitor_content_scale = lambda m: (1.5, 1.5) if m == "laptop" else (1.0, 1.0)
     w.ctx = SimpleNamespace(info={"GL_RENDERER": card, "GL_VENDOR": "somebody", "GL_VERSION": "3.3"})
-    w.renderer, w.laptop, w.wall_box = SimpleNamespace(size=(1280, 720)), "laptop window", (1366, 0, 1280, 720)
+    w.renderer, w.laptop, w.wall_box, w.wall = SimpleNamespace(size=(1280, 720)), "laptop window", (1366, 0, 1280, 720), None
+    assert w.about()["wall's window"] is None
+    w.wall, g.at = "window", (1366, 0)
     said = w.about()
+    assert said["wall's window"] == "1280x720 at 1366,0"
     assert said["card"] == card and said["drawn by the processor"] is slow and said["screens"] == 2 and said["picture"] == "1280x720"
     assert said["main screen"] == {"pixels": "1366x768", "hertz": 60, "scale": 1.5} and said["wall's screen"] == {"pixels": "1280x720", "hertz": 30, "scale": 1.0}
+
+
+@pytest.mark.skipif(os.environ.get("LIVEWALL_OWN_SCREEN") != "1", reason="it would take the screen: LIVEWALL_OWN_SCREEN=1 where nobody uses it")
+def test_a_real_full_screen_window_fills_its_screen_and_a_small_one_is_noticed():
+    """OpenCV's own answer about a real window, on the last screen of this computer."""
+    from livewall import hardware
+    box = hardware.displays()[-1]
+    w = window_cv.Windows("test", tier=TIERS[-1], wall=box)
+    try:
+        def shown(times=30):
+            for _ in range(times):
+                w.present(Frame(dark=True), np.zeros((680, 1240, 3), np.uint8), (12, 60, 924, 520))
+                w.poll()
+            return w.wall_window()
+        assert w.wall and shown() == tuple(box), w.about()
+        window_cv.app.set_fullscreen(window_cv.WALL, False)
+        cv2.resizeWindow(window_cv.WALL, 400, 225)
+        x, y, wide, high = shown()
+        assert wide < 0.9 * box[2] and high < 0.9 * box[3]
+    finally:
+        w.close()

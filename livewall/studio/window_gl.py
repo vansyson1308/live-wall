@@ -144,7 +144,7 @@ class Windows:
         g.make_context_current(self.laptop)
         g.swap_interval(0)
         end = time.perf_counter() + 1                            # a window manager needs a moment
-        while (real := (*g.get_window_pos(self.wall), *g.get_framebuffer_size(self.wall))) != (x, y, w, h) and time.perf_counter() < end:
+        while (real := self.wall_window()) != (x, y, w, h) and time.perf_counter() < end:
             g.wait_events_timeout(0.02)
         if real != (x, y, w, h):                              # it would lie over the laptop too, or show a part
             self.close_wall()
@@ -153,6 +153,10 @@ class Windows:
             return False
         self.lost_wall, self.why = False, ""
         return True
+
+    def wall_window(self) -> tuple[int, int, int, int] | None:
+        """(x, y, width, height) of what the wall's window really takes."""
+        return (*self.glfw.get_window_pos(self.wall), *self.glfw.get_framebuffer_size(self.wall)) if self.wall else None
 
     def close_wall(self) -> None:
         g = self.glfw
@@ -185,7 +189,8 @@ class Windows:
                 "drawn by the processor": any(n in card.lower() for n in ("llvmpipe", "softpipe", "gdi generic", "basic render", "swiftshader")),
                 "picture": "{}x{}".format(*self.renderer.size), "laptop window": "{}x{}".format(*g.get_framebuffer_size(self.laptop)),
                 "screens": len(g.get_monitors()), "main screen": screen(g.get_primary_monitor()),
-                "wall's screen": screen(self._screen()) if self.wall_box else None}
+                "wall's screen": screen(self._screen()) if self.wall_box else None,
+                "wall's window": "{2}x{3} at {0},{1}".format(*self.wall_window()) if self.wall else None}
 
     # ------------------------------------------------ keys and mouse
     def _listen(self, window, laptop: bool) -> None:

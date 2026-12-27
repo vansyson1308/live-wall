@@ -127,7 +127,9 @@ def test_a_run_that_is_ended_by_somebody_is_not_a_whole_one(tool, monkeypatch, t
     assert 1.7 < row["seconds"] < 2.5 if ends else 2.4 < row["seconds"] < 3.0
 
 
-def test_a_profile_says_where_the_time_of_a_picture_goes(tool, monkeypatch, tmp_path):
+@pytest.mark.parametrize("quick", [False, True])
+def test_a_profile_says_where_the_time_of_a_picture_goes(quick, tool, monkeypatch, tmp_path):
+    """On a quick computer most pictures come between two steps of the simulation, and half of them have no time in it."""
     from livewall.studio import app, window_cv
     from livewall.studio.render_cpu import CPU
 
@@ -135,11 +137,15 @@ def test_a_profile_says_where_the_time_of_a_picture_goes(tool, monkeypatch, tmp_
         def __init__(self, title, tier, wall=None):
             super().__init__(title, tier, wall)
             self.renderer = CPU((320, 180), 0.5, True)
+            if quick:
+                self.renderer.draw = lambda frame: None
 
         def present(self, frame, image, box, sheet=None):
             self.renderer.draw(frame)
     monkeypatch.setattr(window_cv, "Windows", Draws)
     monkeypatch.setattr(tool, "WARM", 0.1)
+    if quick:
+        monkeypatch.setattr(app.panel, "draw", lambda boxes, view: (None, app.panel.Buttons()))
     panel = app.panel.draw
     d = run(tool, monkeypatch, tmp_path, "profile", "--renderer", "cpu", "--scene", "light", "--seconds", "0.6", "--tiers", "4")
     assert app.panel.draw is panel, "the next run has no clocks in it"
@@ -147,7 +153,7 @@ def test_a_profile_says_where_the_time_of_a_picture_goes(tool, monkeypatch, tmp_
     stages = row["window's thread, ms a picture"]
     assert name.startswith("light ") and row["pictures"] >= 2 and list(stages) == [*tool.Stages.ORDER, "one turn"]
     assert sum(s["share %"] for k, s in stages.items() if k != "one turn") == pytest.approx(100, abs=0.6), "nothing is left out or counted twice"
-    assert stages["simulation"]["p50"] > 0 and stages["rest"]["p50"] >= 0 and "a camera picture, ms" not in row
+    assert stages["simulation"]["share %"] > 0 and stages["rest"]["p50"] >= 0 and "a camera picture, ms" not in row
 
 
 def trial(**changes) -> dict:
@@ -204,7 +210,8 @@ class Simulated:
     """The real program at 25 ms a picture on a clock of our own; a dark or a paused picture takes 10 ms. keys: {second: key}, clicks
     and hangs (how long) the same way."""
 
-    def __init__(self, tool, monkeypatch, gap=0.025, keys=None, box=(1366, 0, 1280, 720), lost=False, source=None, stop=None, clicks=None, hangs=None):
+    def __init__(self, tool, monkeypatch, gap=0.025, keys=None, box=(1366, 0, 1280, 720), lost=False, source=None, stop=None, clicks=None, hangs=None,
+                 window="the whole screen"):
         from livewall.studio import app
         from livewall.studio.inputs.mouse import Mouse
         from livewall.studio.pace import Governor
@@ -222,6 +229,7 @@ class Simulated:
                 me.begin, self.wall_box = me.t, box
                 self.keys, self.clicks, self.hangs = dict(keys or {}), dict(clicks or {}), dict(hangs or {})
                 self.wall, self.lost_wall = bool(box) and not lost, lost
+                self.wall_window = lambda: window(me.t - me.begin) if callable(window) else box if window == "the whole screen" else window
 
             def poll(self):
                 if stop is not None and me.t > me.begin + stop:
@@ -259,11 +267,22 @@ def test_a_trial_that_was_dark_paused_changed_or_not_on_the_wall_is_no_pass(tool
     for how, what in ((slow | {"keys": {3: "b"}}, "the picture was dark (second 3"), (slow | {"keys": {1: "b"}}, "the picture was dark (second 2.0"),
                       (slow | {"keys": {3: " "}}, "it was paused (second 3"), ({"keys": {3: "7"}}, "another scene (second 3"),
                       ({"keys": {3: "u"}}, "another input (second 3"), ({"lost": True}, "no picture on the wall (second 2.0"),
+                      ({"window": (1406, 40, 400, 225)}, "the wall's window did not fill its screen, 400x225 at 1406,40 instead of 1280x720 at 1366,0 (second 2.0"),
+                      ({"window": lambda t: (1366, 0, 1280, 720) if t < 4 else (1366, 0, 640, 360)}, "640x360 at 1366,0 instead of 1280x720 at 1366,0 (second 4"),
+                      ({"window": None}, "the wall's window did not fill its screen, of unknown size instead of 1280x720 at 1366,0 (second 2.0"),
                       ({"keys": {3: "l"}}, "a key or a button was used (second 3"), ({"clicks": {3: "right"}}, "a key or a button was used (second 3")):
         n = Simulated(tool, monkeypatch, **how).light()
         said = n["judged"]
         assert said["pictures a second"].startswith("PASS"), "that is why it has to be said"
         assert said["nothing else in it"].startswith("INCONCLUSIVE") and what in said["nothing else in it"], how
+
+
+def test_the_window_of_the_wall_has_to_fill_its_screen(tool):
+    box = (1366, 0, 1920, 1080)
+    assert all(tool.covers(w, box) for w in (box, (1366, 1, 1920, 1079), (1367, 1, 1918, 1078), (0, 0, 3286, 1080)))
+    assert not any(tool.covers(w, box) for w in (None, (1406, 40, 400, 225), (0, 0, 1366, 768), (1366, 0, 1920, 1040), (406, 0, 1920, 1080), (4000, 0, 1920, 1080),
+                                                 (1366, 0, 1280, 720), (1366, 0, 1920, 1055), (5000, 5000, 1920, 1080), (-9000, -9000, 1920, 1080)))
+    assert tool.covers((1366, 0, 1920, 1059), box), "98 %"
 
 
 def test_a_wall_that_stands_still_for_long_is_no_pass_however_fast_the_rest_is(tool, monkeypatch):

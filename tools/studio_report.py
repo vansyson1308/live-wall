@@ -743,6 +743,15 @@ OURS = {"slowest 10 s": 30.0, "slowest 2 s": 20.0, "late %": 5.0, "standing %": 
 STEP, REST, SMOOTH = 0.03, 5.0, 0.15                          # of the wall's height: less is trembling, s without such a step: this hand rests; s
 
 
+def covers(window, box) -> bool:
+    """Does the wall's window fill its screen? A small one costs less, and nobody at the back of the room can read it. 2 % for borders.
+    It knows the place and the size only: a window that another one covers, or that was minimized, still counts. Somebody has to look at the wall."""
+    if window is None:
+        return False
+    w, h = (min(window[i] + window[i + 2], box[i] + box[i + 2]) - max(window[i], box[i]) for i in (0, 1))
+    return w > 0 and h > 0 and w * h >= 0.98 * box[2] * box[3]
+
+
 class Watch:
     """A trial says how fast one scene is with one input, on the screens it was started for. This notes whatever else happened in
     it: a dark wall or a pause is fast on every computer, and what somebody does with a key is no longer the same trial."""
@@ -751,7 +760,7 @@ class Watch:
         self.studio, self.box, self.hands, self.first = studio, box, hands, None
         self.key, self.source, self.tour = studio.session.key, studio.source, studio.tour
         self.found: dict[str, float] = {}                     # what, and at which second it was seen first
-        self.lost = None
+        self.lost, self._filled = None, -math.inf             # when the size of the wall's window was looked at last
         self.moving = [0.0, 0.0]                              # seconds with all hands in which so many of them moved, and all seconds with all hands
         self._steps, self._last = {}, None                    # of every hand its place without the trembling, and where and when it last went a step
         poll, struck = studio.windows.poll, self._struck
@@ -778,6 +787,11 @@ class Watch:
                          ("no picture on the wall", bool(self.box) and not x.windows.wall), ("the way of the hands was being set up", bool(x.setup))):
             if so and now - self.first >= x.pace.run.warm:
                 self._note(what, now)
+        if self.box and x.windows.wall and now - self.first >= x.pace.run.warm and now - self._filled >= 1.0:
+            self._filled = now
+            if not covers(real := x.windows.wall_window(), self.box):
+                size = "of unknown size" if real is None else "{2}x{3} at {0},{1}".format(*real)
+                self._note(f"the wall's window did not fill its screen, {size} instead of " + "{2}x{3} at {0},{1}".format(*self.box), now)
         if getattr(self.source, "lost", False) and self.lost is None:                      # also if another one was opened after it
             self.lost = f"{self.source.reason} (second {now - self.first:.1f})"
         hands = {h.id: h.xy for h in s.last_controls.hands}

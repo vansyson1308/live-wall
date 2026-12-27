@@ -68,11 +68,20 @@ class Windows:
         x, y, w, h = self.wall_box
         _open(WALL)
         cv2.moveWindow(WALL, x + 40, y + 40)                  # full screen fills the screen it is on
-        cv2.imshow(WALL, np.zeros((h, w, 3), np.uint8))
+        self.whole = np.zeros((h, w, 3), np.uint8)            # one for all pictures; what the picture leaves free stays black
+        cv2.imshow(WALL, self.whole)
         self._take(50)                                        # what is pressed meanwhile is not lost
         app.set_fullscreen(WALL, True)
         self.wall, self.lost_wall, self._checked = True, False, 0
         return True
+
+    def wall_window(self) -> tuple[int, int, int, int] | None:
+        """(x, y, width, height) of what the wall's window really takes. OpenCV says "full screen" of a small one too."""
+        try:
+            x, y, w, h = cv2.getWindowImageRect(WALL) if self.wall else (0, 0, 0, 0)
+        except cv2.error:
+            return None
+        return (x, y, w, h) if w > 0 and h > 0 else None      # OpenCV says -1 of a window that is gone
 
     def close_wall(self) -> None:
         app._close_window(WALL)
@@ -105,7 +114,9 @@ class Windows:
         if panel is not None:
             self.panel = panel.copy()
         x, y, w, h = art_box
-        self.panel[y:y + h, x:x + w] = sheet if sheet is not None else cv2.resize(picture, (w, h), interpolation=cv2.INTER_AREA)
+        if sheet is None:                                     # above half the size both look the same, and this one costs a fifth
+            sheet = cv2.resize(picture, (w, h), interpolation=cv2.INTER_LINEAR if 2 * w >= picture.shape[1] else cv2.INTER_AREA)
+        self.panel[y:y + h, x:x + w] = sheet
         if self.gone:                                         # imshow would open a closed window again
             return
         cv2.imshow(LAPTOP, self.panel)
@@ -113,11 +124,13 @@ class Windows:
             _, _, ww, wh = self.wall_box
             s = min(ww / 16, wh / 9)
             pw, ph = round(16 * s), round(9 * s)
-            whole = np.zeros((wh, ww, 3), np.uint8)
             left, top = (ww - pw) // 2, (wh - ph) // 2
-            whole[top:top + ph, left:left + pw] = picture if (pw, ph) == self.renderer.size else cv2.resize(
-                picture, (pw, ph), interpolation=cv2.INTER_LINEAR)
-            cv2.imshow(WALL, whole)
+            free = self.whole[top:top + ph, left:left + pw]
+            if (pw, ph) == self.renderer.size:
+                free[:] = picture
+            else:
+                cv2.resize(picture, (pw, ph), dst=free, interpolation=cv2.INTER_LINEAR)
+            cv2.imshow(WALL, self.whole)
 
     def set_tier(self, tier) -> None:
         self.renderer.bloom = tier.bloom
@@ -132,6 +145,7 @@ class Windows:
             found = None
         return {"card": None, "drawn by the processor": True, "windows by": cv2.currentUIFramework(), "picture": "{}x{}".format(*self.renderer.size),
                 "laptop window": "{}x{}".format(*self.size), "screens": found, "wall's screen": "{2}x{3}".format(*self.wall_box) if self.wall_box else None,
+                "wall's window": "{2}x{3} at {0},{1}".format(*real) if (real := self.wall_window()) else None,
                 "not known": {"hertz, scale": "OpenCV does not say"}}
 
     def close(self) -> None:
