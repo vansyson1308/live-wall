@@ -4,6 +4,7 @@ import copy
 import sys
 from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 
@@ -92,6 +93,38 @@ def test_a_lower_quality_of_opencv_has_less_light_to_compute_and_the_same_words(
         pictures.append(w.renderer.read())
     assert sizes == [((640, 360), True), ((640, 360), True), ((480, 270), True), ((320, 180), False)]
     assert pictures[0].shape == (720, 1280, 3) and pictures[0].max() > 200 and all((p == pictures[0]).all() for p in pictures)
+
+
+@pytest.mark.parametrize("size", [(1366, 768), (1920, 1080), (1280, 720), (1280, 800), (1024, 768)])
+def test_the_wall_of_opencv_shows_the_whole_picture_each_time_and_black_beside_it(size, monkeypatch):
+    """One buffer serves all pictures: nothing of the picture before may stay, and the laptop shows the same moment."""
+    shown, (ww, wh) = {}, size
+    monkeypatch.setattr(window_cv, "_open", lambda name: None)
+    for name in ("moveWindow", "resizeWindow", "setMouseCallback"):
+        monkeypatch.setattr(window_cv.cv2, name, lambda *a: None)
+    monkeypatch.setattr(window_cv.app, "set_fullscreen", lambda *a: None)
+    monkeypatch.setattr(window_cv.hardware, "displays", lambda: [(0, 0, 1366, 768), (1366, 0, ww, wh)])
+    monkeypatch.setattr(window_cv.cv2, "waitKeyEx", lambda ms: -1)
+    monkeypatch.setattr(window_cv.cv2, "imshow", lambda name, img: shown.update({name: img.copy()}))
+    w = window_cv.Windows("test", wall=(1366, 0, ww, wh))
+    assert shown[window_cv.WALL].shape == (wh, ww, 3) and not shown[window_cv.WALL].any()
+    s = min(ww / 16, wh / 9)
+    pw, ph, rng = round(16 * s), round(9 * s), np.random.default_rng(3)
+    left, top, box = (ww - pw) // 2, (wh - ph) // 2, (12, 60, 860, 484)
+    monkeypatch.setattr(w.renderer, "draw", lambda frame: None)
+    for _ in range(3):
+        picture = cv2.GaussianBlur(rng.integers(0, 256, (720, 1280, 3), np.uint8), (0, 0), 4)
+        monkeypatch.setattr(w.renderer, "read", lambda p=picture: p)
+        w.present(None, np.zeros((680, 1240, 3), np.uint8), box)
+        wall, laptop = shown[window_cv.WALL], shown[window_cv.LAPTOP]
+        want = np.zeros((wh, ww, 3), np.uint8)
+        want[top:top + ph, left:left + pw] = cv2.resize(picture, (pw, ph), interpolation=cv2.INTER_LINEAR)
+        assert (wall == want).all()
+        small = laptop[box[1]:box[1] + box[3], box[0]:box[0] + box[2]].astype(int)
+        assert abs(small - cv2.resize(picture, box[2:], interpolation=cv2.INTER_AREA)).max() < 12
+    sheet = np.full((box[3], box[2], 3), 77, np.uint8)        # the help: on the laptop alone
+    w.present(None, None, box, sheet)
+    assert (shown[window_cv.LAPTOP][box[1]:box[1] + box[3], box[0]:box[0] + box[2]] == 77).all() and (shown[window_cv.WALL] == want).all()
 
 
 @pytest.mark.parametrize("words, light, bloom", [("--renderer cpu", (320, 180), False), ("--renderer cpu --quality 4", (320, 180), False),

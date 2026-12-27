@@ -23,7 +23,7 @@ with the new ones. Every result file names its commit, and whether the tree was 
 |---|---|---|
 | A visible answer near the hand within 2 pictures, against the same seed without a hand | picture 1 in every scene, 3 seeds each | met (written traces) |
 | 60 pictures/s at 1280 × 720 | 12 to 26 with OpenGL in the highest step | **missed on this machine** |
-| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 14 to 24 up to #76, since #77 35 to 55 with 25 to 38 ms in `light`, `field` and `waves`, 29.9 to 52 with 28 to 55 ms in the others | without a camera met in six scenes with OpenGL, missed in `garden`; since #77 met with the processor alone in `light`, `field`, `waves`, `orbits` and `symmetry`, missed in `shoal` and `garden`. With two hands in front of a camera (2239208, two runs, below "From the camera to the picture"): 25 to 39 pictures/s, 95 % 34 to 50 ms; both limits kept in both runs only by `light` and `orbits`, in one of two by `waves`, `shoal` and `symmetry`, in none by `field` and `garden`. In a slower hour (bfa7099) 17 to 29, all missed |
+| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 14 to 24 up to #76, since #77 35 to 55 with 25 to 38 ms in `light`, `field` and `waves`, 29.9 to 52 with 28 to 55 ms in the others | without a camera met in six scenes with OpenGL, missed in `garden`; since #77 met with the processor alone in `light`, `field`, `waves`, `orbits` and `symmetry`, missed in `shoal` and `garden`; with a window for the wall too, `waves` misses it with the processor alone (since #79: 28 to 32 pictures/s, 40 to 49 ms). With two hands in front of a camera (2239208, two runs, below "From the camera to the picture"): 25 to 39 pictures/s, 95 % 34 to 50 ms; both limits kept in both runs only by `light` and `orbits`, in one of two by `waves`, `shoal` and `symmetry`, in none by `field` and `garden`. In a slower hour (bfa7099) 17 to 29, all missed |
 | Camera picture → our picture submitted, p95 ≤ 80 ms | 2239208, only pictures whose hands were used: two hands 91 to 128 ms, body 101 and 108 ms; in a slower hour (bfa7099) 135 to 185 and 138 ms. Up to 853c0ad, another count: two hands 114 to 150 ms, one hand 123 ms, body 91 to 116 ms | **missed on this machine**, by either count |
 | Hand of a silent source gone ≤ 250 ms after its last answer | 2239208: 217 ms at 60 pictures/s; 220 to 252 ms where the processor draws as fast as it can (bfa7099, a slower hour: up to 272) | met at normal rates, missed by up to one picture when drawing is that slow |
 | No hand is used that is older than 250 ms, counted from its camera picture (round 6) | 2239208: the oldest at its first use 179 ms with answers that come 150 ms late, 126 ms with the real model; an older one is dropped by rule (`AGE` in `livewall/studio/hub.py`) | met: a rule of the program, tested with written clocks and here |
@@ -126,6 +126,24 @@ Then every step with `pace`, 10 s each, three runs (the four scenes that are on 
 So here the three first lessons keep 30 pictures a second and 40 ms in the lowest step, in which the program begins with this renderer and which it does not leave by itself. No camera, no
 trials of 120 s, no window on a wall: not the pilot's measurement. `waves` has little room: in one of five further runs of the command by the independent qc 95 % of the gaps were at 41 ms, in the other four at
 32 to 35.
+
+**With a window for the wall too, since #79.** All numbers above are without one. A second window costs: the picture is brought to the projector's size and handed to the window system once more. With OpenGL
+that was not to be seen here (two runs each way: `light` 42 to 43 pictures/s with and without, `field` 30 to 33, `waves` 34 to 37). With the processor alone it took 4 to 8 pictures a second, and `waves`
+fell below 30 (28 and 29, 48 and 44 ms). Two savings that change no value on the wall: one buffer for all pictures, into which the picture is brought to size directly, where each picture had a new one of 3 to 6 MB and a copy more (1.3 → 0.6 ms a picture
+at 1366 × 768, 4.0 → 0.9 ms at 1920 × 1080); and the small picture on the laptop is shrunk the plain way (`INTER_LINEAR`), which looks the same there (1.9 → 0.3 ms, with or without a wall).
+```
+python tools/studio_report.py pilot --renderer cpu --seconds 20 --trials 1 --display 1
+```
+Old (c41e5f0a) and new in turn, three runs each, two imitated screens on one virtual display. Pictures per second; 95 % of the gaps, ms. The two sizes of the wall are from different hours, so compare only along a row:
+
+| Scene | Wall 1366 × 768, old → **new** | Wall 1920 × 1080, old → **new** |
+|---|---|---|
+| light | 37, 40, 34; 38, 34, 41 → **42, 42, 39; 34, 34, 37** | 33, 36, 35; 44, 38, 39 → **41, 45, 49; 36, 32, 29** |
+| field | 34, 31, 30; 40, 41, 46 → **39, 36, 34; 35, 38, 45** | 26, 29, 32; 52, 44, 42 → **35, 39, 40; 41, 36, 34** |
+| waves | 26, 27, 25; 51, 48, 53 → **31, 28, 28; 42, 48, 49** | 24, 24, 28; 54, 53, 43 → **32, 32, 31; 40, 41, 41** |
+
+So with the processor alone and a wall, `waves` still misses here: 40 ms in five of six runs, 30 pictures/s in two. `field` misses the 40 ms in two of six. This is a virtual display, which the same four cores
+draw as well; what a real projector on Windows costs is not known. One trial of 20 s, not the pilot's three of 120 s.
 
 **What was wrong at first:** the first version of #77 reached only the measuring tool. The program never told its window at which step it begins, and this renderer stays where it began, so the
 command drew as much light as before while `pace` showed two to three times the speed. The independent review and the qc found it by running the command. Now the program tells it, a test goes through
