@@ -69,7 +69,7 @@ $py = ".\.venv-studio\Scripts\python.exe"
 ```
 4. Đọc câu hỏi trong cửa sổ lệnh. Đúng là máy chiếu thì gõ `c` rồi Enter.
 
-Tường chỉ có hình và câu ngắn. Nút bấm, trạng thái camera và cảnh báo ở trên laptop. **B** tắt sáng tường ở hình kế tiếp, kể cả khi máy đang chuẩn bị câu hỏi, và giữ tắt cho tới khi bấm lại, kể cả khi đổi cảnh, mất camera hay cắm lại máy chiếu. Giữ **B** lâu thì tường vẫn tối; muốn mở lại thì bấm ngắn một lần. Thoát hẳn rồi mở lại Studio thì tường sáng bình thường. **Trước khi có lớp, tìm nút Blank hoặc AV mute trên điều khiển của máy chiếu và bấm thử:** đó là đường lui khi chương trình bị treo.
+Tường chỉ có hình và câu ngắn. Nút bấm, trạng thái camera và cảnh báo ở trên laptop. **B** tắt sáng tường ở hình kế tiếp, kể cả khi máy đang chuẩn bị câu hỏi, và giữ tắt cho tới khi bấm lại, kể cả khi đổi cảnh, mất camera hay cắm lại máy chiếu. Giữ **B** lâu thì tường vẫn tối; muốn mở lại thì bấm ngắn một lần. (Với cửa sổ OpenCV, bàn phím phải lặp phím từ 4 lần mỗi giây trở lên, như cài đặt thường của Windows; an toàn nhất là bấm **B** một cái rồi thả.) Trong lúc máy chuẩn bị câu hỏi, các phím của bài (**E**, **S**, **P** và phím riêng của cảnh) bấm vào bị bỏ qua, laptop ghi "Đang chuẩn bị câu hỏi"; bấm lại khi câu hỏi đã hiện. Thoát hẳn rồi mở lại Studio thì tường sáng bình thường. **Trước khi có lớp, tìm nút Blank hoặc AV mute trên điều khiển của máy chiếu và bấm thử:** đó là đường lui khi chương trình bị treo.
 
 ### Hai cách đặt camera: đừng nhầm
 ```

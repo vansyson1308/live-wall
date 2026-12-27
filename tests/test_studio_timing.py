@@ -409,7 +409,12 @@ def test_a_hand_is_pinned_where_the_newest_answer_has_it_or_not_at_all(wall, new
     s.windows.keys = ["p"]
     turn(.02, Observation(2, clock.now - .01, clock.now, CAMERA, newest))
     assert [h.xy for h in s.session.hub.pins.values()] == ([where] if where else []), s.session.said
-    assert all(h.pinned and h.seen for h in s.session.hub.pins.values())
+    assert all(h.pinned and h.seen and h.sure for h in s.session.hub.pins.values())
+    if where and len(newest) == 1:                            # the hand still lies on what it has pinned: it is no second source there
+        turn(.02, sample(3, clock.now, clock.now + .005, Hand(1, (1.31, .7))))
+        assert [h.pinned for h in s.session.last_controls.hands] == [True]
+        turn(.02, sample(4, clock.now, clock.now + .005, Hand(1, (1.0, .4))))
+        assert sorted(h.pinned for h in s.session.last_controls.hands) == [False, True], "it went away from there and counts again"
 
 
 def test_p_is_no_key_of_the_setup_of_the_reach(wall):

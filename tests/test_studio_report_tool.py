@@ -273,7 +273,7 @@ def test_a_webcam_that_stops_is_told_in_the_result(tool, monkeypatch, tmp_path):
 
 class Drawn(Nowhere):
     """Windows that draw their picture and show it to nobody."""
-    def __init__(self, title, tier):
+    def __init__(self, title, tier, wall=None):
         super().__init__(title, tier)
         self.renderer = CPU((160, 90), 1.0, False)
 

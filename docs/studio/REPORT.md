@@ -406,7 +406,7 @@ picture Q counts first, then B. Real time, the whole program with the window of 
 lowest step, seed 1. The key is put where the window's own keys are taken from, by another
 thread at a time that was set: at the same moment as E, or up to 0.6 s after it. "B": until the first dark picture has been handed over, and that picture
 is read back: every pixel of it is black. "Q": until all windows are closed. Median / longest, in ms, before → after. Before: the same measurement on
-bfa7099, whose keys are those of 853c0ad. After: #72.
+bfa7099, whose keys are those of 853c0ad. After: #72, at an earlier state of that work with the same code for the making of questions.
 
 | OpenGL, 6 times | B with E | B after E | Q after E | E → the question is there |
 |---|---|---|---|---|
@@ -432,7 +432,8 @@ What is left is the picture that was being drawn when the key came, and the dark
 them are up to about 190 ms. The price: the question of `waves` and `shoal` comes about 0.1 to 0.2 s later than before, because the pictures go on meanwhile.
 "E → the question is there" is an upper limit: in half of the times it was looked for only after the dark picture of a B that came up to 0.55 s after E, hence the
 longest values near 600 ms in every scene. B held down keeps the wall dark: repeats of the key count as the same press, also when a picture takes longer than the
-time between two of them (tried with the real OpenCV window and the repeats of the X server, a picture every 0.25 s). GLFW, the window with OpenGL, hands out no
+time between two of them (tried with the real OpenCV window and the repeats of the X server, a picture every 0.25 s). A keyboard that repeats less
+than about 4 times a second would open it again. GLFW, the window with OpenGL, hands out no
 repeats. A wall that is dark opens with a short press; held down longer it goes dark again.
 
 Not in it: the way from a real key through Windows to the program, and from the hand-over to the light on the wall. A projector's own picture delay comes on
@@ -526,6 +527,36 @@ Then what a class does: seeds 1 to 12, 8 s of the scene's own trace, a question,
   lowest step and looked at by the program's author, a program itself: accents whole, no words on each other, no answer before the class has chosen, marks
   with a shape beside every colour. **No person has looked, no class, and nobody from the last row of a room.**
 - Whether anybody learns more from it was not tested and is not said.
+
+## The same installation every time
+```
+python3.11 tools/check_setup.py "<a new folder>/LiveWall lớp học/bản thử"          # about 700 MB, needs the network
+```
+On 853c0ad `Studio.cmd` started whatever stood in `.venv-studio` as soon as `ready.txt` and `python.exe` were there: also after a setup that had been stopped,
+with a file missing, or with the packages of another version. Now both `Studio.cmd` and the setup look first whether the note is that of this version, of this lock
+file and of this Python (3.11, 64 bit), and whether every file that the packages have written is still there and has its length. That takes 0.2 s here and no
+network. What is whole is left alone; what is not is repaired from the lock file, whose checksums `pip` compares.
+
+The command copies the project into a folder with spaces and accents and breaks it there. On this computer (Linux, Python 3.11.18): 24 of 24 steps. A first setup
+(19 s), a second start without a network, an old note, another list of packages, a file that is gone with and without a network, a setup that was stopped, models that
+are missing, that are fetched once and never again, one changed bit in a model, a window with a trace, a camera that is not there, and the packing for a computer
+without a network. **On Windows it runs in `.github/workflows/studio-windows.yml`, on a computer without a webcam, a projector or a graphics card.** That it passes
+there says that the installation works, and nothing about a classroom.
+
+## What stands behind a number
+Every run of `tools/studio_report.py` writes a new file with a note (`livewall/studio/record.py`): the commit, what was changed since, one checksum of all files that
+the Studio uses (the same from Git and from a ZIP file), the command, the system, processor, memory, power supply, the graphics card that really drew, the screens
+with their size, rate and scaling, the camera with what was asked of it and what it gives, the versions of the packages, the checksums of the models, the steps of
+quality with their times, how long it warmed up, and how long it really ran. What the system does not say is null, with the reason. A run that was ended early says
+`complete: false` and is kept. `--doctor` shows the first twelve characters of the same checksum. No name of the computer, no folder, no serial number.
+
+`pilot` is the measurement for the real laptop: three trials of 120 s of `light`, `field` and `waves`, each after 10 s of warming up, judged at the end with PASS,
+FAIL or INCONCLUSIVE. The goal of the highest step (60 pictures per second at 1280 × 720) is written beside the minimum of the pilot (30) and never mixed with it.
+Here it was only tried for a short time, to see that it works: this computer has no graphics card, and its numbers say nothing about the pilot.
+
+`profile` says where the time of a picture goes, stage by stage: keys, simulation, the picture as data, the panel, drawing,
+handing over, and with a camera the detector and the way of a camera's picture. Its table for this computer comes with the candidate, measured with nothing else
+running.
 
 ## What is not known
 Windows; a real webcam; a graphics card; a projector; two hours in a warm laptop; more than one person in the picture; a hand that moves by itself
