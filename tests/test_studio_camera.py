@@ -4,6 +4,7 @@ import threading
 import time
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 
@@ -234,6 +235,31 @@ def test_a_camera_that_is_pulled_out_says_so_and_is_released(cam):
     assert "Mất camera" in c.reason and not c.poll(0).valid
     c.close()
     assert shot.released
+
+
+def test_a_camera_that_opens_and_gives_nothing_is_not_called_pulled_out(cam):
+    """What Windows does when it forbids desktop programs the camera: it opens, and no picture comes."""
+    shot = Shot(0, 0.001)
+    c = cam(lambda p, t: [hand()], shot)
+    assert wait(lambda: c.lost)
+    assert c.reason.startswith("Camera 3 không cho hình nào") and "Mất camera" not in c.reason and not c.poll(0).valid
+    c.close()
+    assert shot.released
+
+
+def test_the_mode_is_what_the_camera_says_and_a_driver_that_says_nothing_breaks_nothing(cam):
+    class Says(Shot):
+        def get(self, what):
+            return {cv2.CAP_PROP_FRAME_WIDTH: 640.0, cv2.CAP_PROP_FRAME_HEIGHT: 480.0, cv2.CAP_PROP_FPS: 15.0,
+                    cv2.CAP_PROP_FOURCC: float(cv2.VideoWriter_fourcc(*"MJPG"))}[what]
+
+        def getBackendName(self):
+            return "DSHOW"
+    c = cam(lambda p, t: [], Says())
+    assert wait(lambda: c.mode)
+    assert c.mode == {"size": "640x480", "pictures a second, says the driver": 15.0, "through": "DSHOW", "format": "MJPG"}
+    d = cam(lambda p, t: [hand()])
+    assert wait(lambda: d.poll(0) and d.poll(0).hands) and d.mode is None
 
 
 def test_a_camera_that_does_not_open_and_a_detector_that_breaks_are_told_apart(cam):

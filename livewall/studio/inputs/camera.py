@@ -31,6 +31,7 @@ WRIST, THUMB, KNUCKLE, INDEX, MIDDLE, RING, LITTLE = 0, 4, 5, 8, 9, 13, 17
 POSE = dict(zip(JOINTS, (0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28)))
 COME, STAY = 0.65, 0.5                                        # how visible a joint has to be: one that was missing, one that was not
 SILENT = 15                                                   # reads without a picture until the camera counts as gone
+ASK = "Đóng chương trình khác dùng camera, xem quyền Camera của Windows, hoặc chọn số khác"         # one line of the panel
 DARK = 140                                                    # almost all of a picture is below this (of 255): it is made lighter
 
 
@@ -48,6 +49,7 @@ class Camera:
         self.name = f"Camera {index}: {'bàn tay' if what == 'hands' else 'dáng người'}"
         self.reason = "Đang mở camera…"                       # None: running
         self.lost = False                                     # it stopped, or never began
+        self.asked, self.mode = "{}x{}".format(*size), None   # for a report: what was wanted, what the driver says that it delivers
         self.count = {"pictures": 0, "answers": 0, "dropped": 0}
         self.answered = deque(maxlen=120)                     # times of the last answers
         self.took = deque(maxlen=240)                         # seconds from a picture's arrival to its answer
@@ -134,8 +136,9 @@ class Camera:
                 return
         cap = (self._capture or _open)(self.index, self._size)
         if cap is None:
-            self._fail(f"Không mở được camera {self.index}. Đóng chương trình khác đang dùng camera, hoặc chọn số khác")
+            self._fail(f"Không mở được camera {self.index}. {ASK}")
             return
+        self.mode = _mode(cap)
         try:
             missed = 0
             while not self._stop.is_set():
@@ -143,7 +146,8 @@ class Camera:
                 if not ok or picture is None:
                     missed += 1
                     if missed >= SILENT:
-                        self._fail("Mất camera. Cắm lại dây rồi bấm Thử lại, hoặc chuyển sang chuột")
+                        self._fail("Mất camera. Cắm lại dây rồi bấm Thử lại, hoặc chuyển sang chuột" if self.count["pictures"] else
+                                   f"Camera {self.index} không cho hình nào. {ASK}")     # so it looks if Windows forbids it
                         return
                     time.sleep(0.01)
                     continue
@@ -236,6 +240,18 @@ def _open(index: int, size):
         return None
     request_camera(cap, *size)
     return cap
+
+
+def _mode(cap) -> dict | None:
+    """Often not what it was asked for."""
+    import cv2
+    try:
+        four = int(cap.get(cv2.CAP_PROP_FOURCC)) & 0xFFFFFFFF
+        return {"size": f"{cap.get(cv2.CAP_PROP_FRAME_WIDTH):.0f}x{cap.get(cv2.CAP_PROP_FRAME_HEIGHT):.0f}",
+                "pictures a second, says the driver": cap.get(cv2.CAP_PROP_FPS), "through": cap.getBackendName(),
+                "format": "".join(c for c in four.to_bytes(4, "little").decode("latin-1") if c.isalnum()) or None}
+    except (AttributeError, ValueError, cv2.error):           # no camera of OpenCV, or a driver that says nothing
+        return None
 
 
 def _thumbnail(picture, mirror: bool):

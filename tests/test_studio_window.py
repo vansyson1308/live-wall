@@ -182,3 +182,30 @@ def test_the_wall_has_exactly_the_pixels_of_its_screen_or_is_not_opened(grows, m
     assert bool(w.wall) == (grows == 1.0) == (g.closed == []) and w.lost_wall == (grows != 1.0)
     assert ("1920×1080" in w.why) == (grows != 1.0)
     assert w.hertz == (30 if grows == 1.0 else 60), "the wall sets the pace while it is there"
+
+
+# ------------------------------------------------ what a report says about them
+def test_the_note_of_the_windows_says_what_draws_and_on_which_screens(monkeypatch):
+    w = object.__new__(window_cv.Windows)
+    w.renderer, w.size, w.wall_box = SimpleNamespace(size=(1280, 720)), (1240, 680), (1366, 0, 1280, 800)
+    monkeypatch.setattr(window_cv.hardware, "displays", lambda: [(0, 0, 1366, 768), (1366, 0, 1280, 800)])
+    said = w.about()
+    assert said["screens"] == ["1366x768", "1280x800"] and said["wall's screen"] == "1280x800" and said["picture"] == "1280x720"
+    assert said["drawn by the processor"] is True and "hertz, scale" in said["not known"]
+    monkeypatch.setattr(window_cv.hardware, "displays", lambda: (_ for _ in ()).throw(ValueError("no screens")))
+    assert w.about()["screens"] is None
+
+
+@pytest.mark.parametrize("card, slow", [("NVIDIA GeForce RTX 3050/PCIe/SSE2", False), ("llvmpipe (LLVM 15.0.7, 256 bits)", True),
+                                        ("GDI Generic", True), ("Microsoft Basic Render Driver", True)])
+def test_the_note_of_the_opengl_windows_names_the_card_that_really_draws(card, slow):
+    pytest.importorskip("moderngl")
+    from livewall.studio import window_gl
+    w = object.__new__(window_gl.Windows)
+    w.glfw = g = Glfw(1.0)
+    g.get_monitor_content_scale = lambda m: (1.5, 1.5) if m == "laptop" else (1.0, 1.0)
+    w.ctx = SimpleNamespace(info={"GL_RENDERER": card, "GL_VENDOR": "somebody", "GL_VERSION": "3.3"})
+    w.renderer, w.laptop, w.wall_box = SimpleNamespace(size=(1280, 720)), "laptop window", (1366, 0, 1280, 720)
+    said = w.about()
+    assert said["card"] == card and said["drawn by the processor"] is slow and said["screens"] == 2 and said["picture"] == "1280x720"
+    assert said["main screen"] == {"pixels": "1366x768", "hertz": 60, "scale": 1.5} and said["wall's screen"] == {"pixels": "1280x720", "hertz": 30, "scale": 1.0}

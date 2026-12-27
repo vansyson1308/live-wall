@@ -406,7 +406,7 @@ picture Q counts first, then B. Real time, the whole program with the window of 
 lowest step, seed 1. The key is put where the window's own keys are taken from, by another
 thread at a time that was set: at the same moment as E, or up to 0.6 s after it. "B": until the first dark picture has been handed over, and that picture
 is read back: every pixel of it is black. "Q": until all windows are closed. Median / longest, in ms, before → after. Before: the same measurement on
-bfa7099, whose keys are those of 853c0ad. After: #72.
+bfa7099, whose keys are those of 853c0ad. After: #72, at an earlier state of that work with the same code for the making of questions.
 
 | OpenGL, 6 times | B with E | B after E | Q after E | E → the question is there |
 |---|---|---|---|---|
@@ -432,7 +432,8 @@ What is left is the picture that was being drawn when the key came, and the dark
 them are up to about 190 ms. The price: the question of `waves` and `shoal` comes about 0.1 to 0.2 s later than before, because the pictures go on meanwhile.
 "E → the question is there" is an upper limit: in half of the times it was looked for only after the dark picture of a B that came up to 0.55 s after E, hence the
 longest values near 600 ms in every scene. B held down keeps the wall dark: repeats of the key count as the same press, also when a picture takes longer than the
-time between two of them (tried with the real OpenCV window and the repeats of the X server, a picture every 0.25 s). GLFW, the window with OpenGL, hands out no
+time between two of them (tried with the real OpenCV window and the repeats of the X server, a picture every 0.25 s). A keyboard that repeats less
+than about 4 times a second would open it again. GLFW, the window with OpenGL, hands out no
 repeats. A wall that is dark opens with a short press; held down longer it goes dark again.
 
 Not in it: the way from a real key through Windows to the program, and from the hand-over to the light on the wall. A projector's own picture delay comes on
@@ -509,9 +510,11 @@ Then what a class does: seeds 1 to 12, 8 s of the scene's own trace, a question,
   question. A class that comes back tomorrow sees question 1 again, then the others in the same order.
 - Can a class be right by habit? The independent check asked 210 questions in each of the four scenes, seven in a row with 30 other seeds. The same words as last
   time were never right. The same place as last time: `light` 13 %, the others never. Always one place: `light` 34 %, `field` 50 %, `waves` 33 %, `garden` 40 % (a
-  third is chance). **The cases take turns, and that can be learned**: in `waves` the place after the last one was right every time, in `field` the middle every other time.
+  third is chance; that is with places that change from question to question: `garden` has 49 % if nobody touches the wall and 54 % with the scene's own trace, because
+  then two places mostly take turns). **The cases take turns, and that can be learned**: in `waves` the place after the last one was right every time, in `field` the middle every other time.
 - **The words of the question name the case, so nobody needs the picture**: a rule that only matches words ("lệch về phía bên phải" with "Về nguồn bên phải")
-  was right in every question of `field`, `waves` and `garden`, and in 93 % of `light`. A right choice alone does not show that somebody has understood. That is what the page "Vì sao?" is for.
+  was right in every question of `field`, `waves` and `garden`, and in 93 % of `light` (there: take
+  the choice that is not brown, white, dark or "vẫn …"). A right choice alone does not show that somebody has understood. That is what the page "Vì sao?" is for.
 - With the keys too: V, N, F or A pressed by the class before every question, three rounds, three seeds: never the same question twice in a row. (V in
   `waves` did bring crest and trough twice in the first version of this.)
 - No law was bent for this. In `field` the marked point stands in the middle, or off it to one side; in `waves` the two waves are both crests, crest and
@@ -527,7 +530,59 @@ Then what a class does: seeds 1 to 12, 8 s of the scene's own trace, a question,
   with a shape beside every colour. **No person has looked, no class, and nobody from the last row of a room.**
 - Whether anybody learns more from it was not tested and is not said.
 
+## The same installation every time
+```
+python3.11 tools/check_setup.py "<a new folder>/LiveWall lớp học/bản thử"          # about 700 MB, needs the network
+```
+On 853c0ad `Studio.cmd` started whatever stood in `.venv-studio` as soon as `ready.txt` and `python.exe` were there: also with a file missing, with the packages of
+another version, or after the list of packages had changed. (A setup that was stopped was already noticed then.) Now both `Studio.cmd` and the setup look first whether the note is that of this version, of this lock
+file and of this Python (3.11, 64 bit), and whether every file that the packages have brought, program or data, is still there and has its length. Two bytes exchanged in a file of the same length are only
+found when the setup itself runs, and a list of a package's files that was cut off exactly at the end of a line is not found at all. The look at every start takes 0.2 s here and no
+network. What is whole is left alone; what is not is repaired from the lock file, whose checksums `pip` compares.
+
+The command copies the project into a folder with spaces and accents and breaks it there. On this computer (Linux, Python 3.11.18): 24 of 24 steps. A first setup
+(19 s), a second start without a network, an old note, another list of packages, a program and a data file that are gone with and without a network, a setup that was stopped, models that
+are missing, that are fetched once and never again, one changed bit in a model, a window with a trace, a camera that is not there, and the packing for a computer
+without a network. "Without a network" is here: `pip` and the fetching of the models are sent to an address where nobody listens; the computer itself still had one. **On Windows it runs in `.github/workflows/studio-windows.yml`, on a computer without a webcam, a projector or a graphics card, with nobody in front of it.** There
+(Windows Server 2025, build 26100, not the Windows 10 or 11 of a laptop; Python 3.11.9) 25 of 25 steps passed the first time, with `Studio.cmd` started as by a double click: the installation took 28 s, the check 0.3 s. Eight of the 22 files of the Studio's own tests run there after
+it (the setup, the core, times, keys, hands, the camera's part, this report and its note); the first time one of them failed, because it took the packages for files of the project where `.venv-studio` lies in the project's folder, on Linux too. The test was wrong, not the program. That all this
+passes says that the installation works, and nothing about a classroom: the window that was opened there was drawn by a processor, 15 pictures a second.
+
+## What stands behind a number
+Every run of `tools/studio_report.py` writes a new file with a note (`livewall/studio/record.py`): the commit, what was changed since, which files of the program are not in it, one checksum of all files that
+the Studio uses (the same from Git and from a ZIP file), the command, the system, processor, memory, power supply, the graphics card that really drew, the screens
+with their size, rate and scaling, the camera with what was asked of it and what it gives, the versions of the packages, the checksums of the models, the steps of
+quality with their times, how long it warmed up, and how long it really ran. What the system does not say is null, with the reason. A run that was ended early, by
+Ctrl+C or by an error, writes its file too, with `complete: false` and what it had measured until then. Whether the folder takes a file is tried before the first picture; the commit and the checksum are those of the
+moment at which the program began, and if a file of it is another one at the end, that is said and there is no PASS. In what a driver says when it fails, a path is told without its folders, the home folder and the project's in every way of writing them, others as far as their form can be known; what follows a Windows folder without a file name goes too, up to the next colon or quote. `--doctor` shows the first twelve characters of the same checksum. No name of the computer, no folder, no serial number.
+
+`pilot` is the measurement for the real laptop: three trials of 120 s of `light`, `field` and `waves`, each after 10 s of warming up, on the wall, judged at the end
+with PASS, FAIL or INCONCLUSIVE, for the profile that it names (mouse, or so many hands; `--hands` without a camera is refused). The numbers are compared before
+they are rounded. The limits with a number in the order (30 pictures a second, 40 ms, with hands 80 ms, 90 % of the pictures, 10 answers a second and hand, 250 ms) stand in the file apart
+from ours, which say what the order means by "sustain", "no hangs" and "real moving hands":
+
+| Ours | What the order's numbers alone called good |
+|---|---|
+| at least 30 pictures a second in the slowest 10 s | 100 s at 60, then 20 s at 15 |
+| at least 20 in the slowest 2 s | one time of 6 s at 10 |
+| at most 5 % of the time in pictures that stood for more than 60 ms | 6 s at 10 a second in every 29 s, or 0.8 s in every 4 s |
+| at most 1 % of the time in pictures that stood for more than 100 ms, and none for more than 500 ms | 0.9 s of standing after every 1.1 s; 3.5 pictures a second for 54 of 120 s |
+| all hands for 90 % of the time, not only of the pictures | nobody in front of the camera for those 54 s |
+| so many hands as were promised have moved in the last 5 s (0.03 of the wall's height or more, after smoothing over 0.15 s, so that trembling does not count; a hand that has just come has not moved yet) for 75 % of the time that all are seen; else INCONCLUSIVE, for it is not the computer that failed | a hand that lies there, or a thing that is taken for one, also when the camera loses it now and then |
+
+What still passes: short slow pieces that together take less than 5 % of the time, and pictures of 40 to 60 ms as long as they are not more than one in twenty (this is the order's p95), alone, in one piece or in pieces that come back: 7 s in a row at 20 a second, twice in a trial; 1 s at 17 in every 6.6 s. A computer that is only
+just quick enough fails by one hang of half a second, through the slowest 10 s. A screen with 24 or 30 pictures a second (they are 29.97) cannot pass: set it to 60. How
+fast the pictures come in the 10 s of warming up is written down and not judged; a key, and a camera that stops, count there too. The longest time without all hands is told beside the trial. PASS needs all nine trials whole, with nothing missing. It is never PASS if a key or
+a button was used, if the picture was dark or paused, if the scene, the input or the screen of the wall changed, without `--display`, or with a still picture instead of
+a webcam: all of that is fast on every computer. A camera that stops is a FAIL, also if another one was opened after it. The goal of the highest step (60 pictures per
+second at 1280 × 720, all the time in that step) is written beside each trial, and is no part of the verdict.
+Here it was only tried for a short time, to see that it works: this computer has no graphics card, and its numbers say nothing about the pilot.
+
+`profile` says where the time of a picture goes, stage by stage: keys, simulation, the picture as data, the panel, drawing,
+handing over, and with a camera the detector and the way of a camera's picture. Its table for this computer comes with the candidate, measured with nothing else
+running.
+
 ## What is not known
-Windows; a real webcam; a graphics card; a projector; two hours in a warm laptop; more than one person in the picture; a hand that moves by itself
+A Windows laptop with somebody in front of it, two screens and 150 %; a real webcam; a graphics card; a projector; two hours in a warm laptop; more than one person in the picture; a hand that moves by itself
 in front of the real model, with sleeves, gloves, or skin close to the colour behind it. The soak has no real camera: `camera` above ran for
 seconds, not for 30 minutes. All delays end where a picture is handed to the system: what the graphics card, the cable and the projector add was never measured.
