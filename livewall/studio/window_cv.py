@@ -78,9 +78,10 @@ class Windows:
     def wall_window(self) -> tuple[int, int, int, int] | None:
         """(x, y, width, height) of what the wall's window really takes. OpenCV says "full screen" of a small one too."""
         try:
-            return tuple(cv2.getWindowImageRect(WALL)) if self.wall else None
+            x, y, w, h = cv2.getWindowImageRect(WALL) if self.wall else (0, 0, 0, 0)
         except cv2.error:
             return None
+        return (x, y, w, h) if w > 0 and h > 0 else None      # OpenCV says -1 of a window that is gone
 
     def close_wall(self) -> None:
         app._close_window(WALL)
@@ -113,7 +114,7 @@ class Windows:
         if panel is not None:
             self.panel = panel.copy()
         x, y, w, h = art_box
-        if sheet is None:                                     # above half the size both look the same, and this one costs a sixth
+        if sheet is None:                                     # above half the size both look the same, and this one costs a fifth
             sheet = cv2.resize(picture, (w, h), interpolation=cv2.INTER_LINEAR if 2 * w >= picture.shape[1] else cv2.INTER_AREA)
         self.panel[y:y + h, x:x + w] = sheet
         if self.gone:                                         # imshow would open a closed window again

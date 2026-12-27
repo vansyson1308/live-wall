@@ -223,7 +223,7 @@ class Simulated:
                 me.begin, self.wall_box = me.t, box
                 self.keys, self.clicks, self.hangs = dict(keys or {}), dict(clicks or {}), dict(hangs or {})
                 self.wall, self.lost_wall = bool(box) and not lost, lost
-                self.wall_window = lambda: box if window == "the whole screen" else window
+                self.wall_window = lambda: window(me.t - me.begin) if callable(window) else box if window == "the whole screen" else window
 
             def poll(self):
                 if stop is not None and me.t > me.begin + stop:
@@ -262,6 +262,7 @@ def test_a_trial_that_was_dark_paused_changed_or_not_on_the_wall_is_no_pass(tool
                       (slow | {"keys": {3: " "}}, "it was paused (second 3"), ({"keys": {3: "7"}}, "another scene (second 3"),
                       ({"keys": {3: "u"}}, "another input (second 3"), ({"lost": True}, "no picture on the wall (second 2.0"),
                       ({"window": (1406, 40, 400, 225)}, "the wall's window did not fill its screen, 400x225 at 1406,40 instead of 1280x720 at 1366,0 (second 2.0"),
+                      ({"window": lambda t: (1366, 0, 1280, 720) if t < 4 else (1366, 0, 640, 360)}, "640x360 at 1366,0 instead of 1280x720 at 1366,0 (second 4"),
                       ({"window": None}, "the wall's window did not fill its screen, of unknown size instead of 1280x720 at 1366,0 (second 2.0"),
                       ({"keys": {3: "l"}}, "a key or a button was used (second 3"), ({"clicks": {3: "right"}}, "a key or a button was used (second 3")):
         n = Simulated(tool, monkeypatch, **how).light()
@@ -274,7 +275,8 @@ def test_the_window_of_the_wall_has_to_fill_its_screen(tool):
     box = (1366, 0, 1920, 1080)
     assert all(tool.covers(w, box) for w in (box, (1366, 1, 1920, 1079), (1367, 1, 1918, 1078), (0, 0, 3286, 1080)))
     assert not any(tool.covers(w, box) for w in (None, (1406, 40, 400, 225), (0, 0, 1366, 768), (1366, 0, 1920, 1040), (406, 0, 1920, 1080), (4000, 0, 1920, 1080),
-                                                 (1366, 0, 1280, 720)))
+                                                 (1366, 0, 1280, 720), (1366, 0, 1920, 1055), (5000, 5000, 1920, 1080), (-9000, -9000, 1920, 1080)))
+    assert tool.covers((1366, 0, 1920, 1059), box), "98 %"
 
 
 def test_a_wall_that_stands_still_for_long_is_no_pass_however_fast_the_rest_is(tool, monkeypatch):
