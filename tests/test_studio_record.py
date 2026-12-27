@@ -33,7 +33,8 @@ def test_the_same_program_has_the_same_number_from_git_and_from_a_zip_file(copy)
     assert said["code"] == want and said["commit"] is None and "ZIP" in said["why"]
 
 
-@pytest.mark.parametrize("name", ["livewall/studio/scenes/field.py", "livewall/projector_lock.py", "scripts/studio.lock", "Studio.cmd", "tools/studio_report.py"])
+@pytest.mark.parametrize("name", ["livewall/studio/scenes/field.py", "livewall/projector_lock.py", "scripts/studio.lock", "Studio.cmd", "tools/studio_report.py",
+                                  "livewall/studio/font/atlas.json", "livewall/studio/font/atlas.png"])
 def test_another_program_has_another_number(copy, name):
     (copy / name).write_bytes((copy / name).read_bytes() + b"\n# one word more\n")
     assert record.code(copy) != record.code()
@@ -45,9 +46,18 @@ def test_every_file_that_a_running_studio_loads_is_in_the_number_and_the_referee
            "print(json.dumps([getattr(m, '__file__', None) for n, m in sys.modules.items() if n.split('.')[0] == 'livewall']))")
     done = subprocess.run([sys.executable, "-c", ask], cwd=ROOT, capture_output=True, text=True, check=True)
     loaded = {Path(f).resolve().relative_to(ROOT).as_posix() for f in json.loads(done.stdout) if f}
-    counted = {f.relative_to(ROOT).as_posix() for p in record.TESTED for f in ROOT.glob(p)}
-    assert "livewall/studio/engine.py" in loaded <= counted
-    assert not [f for f in loaded if f.startswith(tuple(f"livewall/{x}" for x in record.REFEREE))]
+    assert "livewall/studio/engine.py" in loaded <= set(record.files())
+    assert not [f for f in record.files() if f.startswith(tuple(f"livewall/{x}" for x in record.REFEREE))]
+
+
+def test_every_other_file_that_a_lesson_opens_is_in_the_number():
+    """Seen by Python itself: which files of this project does a lesson open, drawn once?"""
+    ask = ("import json, sys; seen = []; sys.addaudithook(lambda e, a: seen.append(str(a[0])) if e == 'open' else None); "
+           "from livewall.studio import selftest; from livewall.studio.render_cpu import CPU; "
+           "selftest.response('light', CPU((320, 180)), 1); print(json.dumps(seen))")
+    done = subprocess.run([sys.executable, "-c", ask], cwd=ROOT, capture_output=True, text=True, check=True)
+    ours = {p.relative_to(ROOT).as_posix() for f in json.loads(done.stdout.splitlines()[-1]) if ROOT in (p := Path(ROOT, f).resolve()).parents and p.is_file()}
+    assert "livewall/studio/font/atlas.png" in ours and not {f for f in ours if "__pycache__" not in f} - set(record.files())
 
 
 def test_a_change_that_is_not_in_the_commit_is_named(tmp_path):
@@ -62,10 +72,14 @@ def test_a_change_that_is_not_in_the_commit_is_named(tmp_path):
     git("add", ".")
     git("commit", "-qm", "one")
     clean = record.revision(root)
-    assert clean["changed files"] == [] and len(clean["commit"]) >= 40 and len(clean["tree"]) >= 40
+    assert clean["changed files"] == clean["files that are not in the commit"] == [] and len(clean["commit"]) >= 40 and len(clean["tree"]) >= 40
     file.write_text("x = 2\n")
     dirty = record.revision(root)
     assert dirty["changed files"] == ["livewall/studio/a.py"] and dirty["commit"] == clean["commit"] and dirty["code"] != clean["code"]
+    (root / "livewall" / "studio" / "mới.py").write_text("y = 1\n")
+    (root / "thư riêng.txt").write_text("nobody's business\n")
+    new = record.revision(root)
+    assert new["files that are not in the commit"] == ["livewall/studio/mới.py"] and "thư" not in json.dumps(new, ensure_ascii=False)
 
 
 def test_what_is_not_known_is_said_and_nothing_is_guessed(monkeypatch):
@@ -100,5 +114,14 @@ def test_windows_that_tell_nothing_do_not_stop_a_measurement():
     def broken():
         raise RuntimeError("no context")
     w = SimpleNamespace(name="OpenGL", wall=None, lost_wall=False, about=broken)
-    assert record.windows(w) == {"renderer": "OpenGL", "wall": False, "wall lost": False}
+    assert record.windows(w) == {"renderer": "OpenGL", "wall": False, "wall lost": False, "why": "the window does not say what draws, and on which screens"}
     assert record.windows(None)["renderer"] is None
+
+
+@pytest.mark.skipif(sys.platform not in ("win32", "linux"), reason="the two systems whose words are known")
+def test_this_computer_says_what_it_is():
+    """On Windows it is the registry and two calls of the kernel; a mistake in them would only show as a missing number."""
+    said = record.machine()
+    assert len(said["processor"]) > 3 and 1 < said["memory GB"] < 10_000 and "processor" not in said.get("not known", {})
+    if sys.platform == "win32":
+        record._power()                                       # a server may not know it, but the question itself has no fault

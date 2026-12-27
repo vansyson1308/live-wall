@@ -4,10 +4,12 @@ import json
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from livewall.studio.contract import CAMERA
 from livewall.studio.pace import TIERS
 from livewall.studio.render_cpu import CPU
 
@@ -38,6 +40,15 @@ def test_an_answer_to_a_hand_and_a_silent_source(tool, monkeypatch, tmp_path):
     for name, row in d["result"].items():
         limit = 210 if " 50 ms" in name else 100               # 250 ms after the picture, and its answer came 150 after it
         assert len(row["ms"]) == 1 and limit - 1 <= row["most"] < 2000 and row["oldest at first use"] <= 250
+
+
+def test_a_computer_that_never_has_a_hand_is_said_and_stops_nothing(tool, monkeypatch, tmp_path):
+    """Every answer comes 300 ms after its picture, as when many programs run at once: older than a hand may be."""
+    held = tool.Held
+    monkeypatch.setattr(tool, "Held", lambda late: held(0.3))
+    monkeypatch.setattr(tool, "PATIENCE", 1.2)
+    d = run(tool, monkeypatch, tmp_path, "silence", "--scene", "light")
+    assert all(n["ms"] == [] and n["most"] is None and "too slow" in n["not measured"]["light"] for n in d["result"].values())
 
 
 def test_attempts_are_counted_and_what_was_called_off(tool, monkeypatch, tmp_path):
@@ -140,29 +151,171 @@ def test_a_profile_says_where_the_time_of_a_picture_goes(tool, monkeypatch, tmp_
 
 def trial(**changes) -> dict:
     """The numbers of one trial that meets every goal by a little."""
-    n = {"complete": True, "seconds": 130.0, "wanted s": 130.0, "after the warm-up": {"fps": 30.0, "p95": 40.0},
-         "camera picture to submission": {"p95": 80.0}, "oldest answer at a step ms": 250,
-         "held up": {"all hands %": 90.0, "answers a second and hand": 10.0}}
-    return n | changes
+    exact = {"fps": 30.0, "p95 ms": 40.0, "delay p95 ms": 80.0, "oldest ms": 250.0, "all hands %": 90.0, "answers a second and hand": 10.0}
+    n = {"complete": True, "seconds": 130.0, "wanted s": 130.0, "after the warm-up": {}, "camera picture to submission": {}, "held up": {}, "disturbed": []}
+    return n | {k: v for k, v in changes.items() if k in n or k == "stopped before its end"} | {"exact": exact | {k: v for k, v in changes.items() if k in exact}}
 
 
 def test_a_trial_is_judged_at_the_limits_and_a_missing_number_is_no_pass(tool):
     said = tool.judge(trial(), 2)
-    assert len(said) == 7 and all(v.startswith("PASS") for v in said.values())
-    assert len(tool.judge(trial(), None)) == 3, "a mouse has no camera to judge"
-    for change, name in (({"after the warm-up": {"fps": 29.99, "p95": 40.0}}, "pictures a second"),
-                         ({"after the warm-up": {"fps": 30.0, "p95": 40.1}}, "ms between two pictures, p95"),
-                         ({"camera picture to submission": {"p95": 80.1}}, "ms from the camera's picture to ours, p95"),
-                         ({"oldest answer at a step ms": 251}, "oldest answer that a step used, ms"),
-                         ({"held up": {"all hands %": 89.9, "answers a second and hand": 10.0}}, "pictures with all hands, %"),
-                         ({"held up": {"all hands %": 90.0, "answers a second and hand": 9.9}}, "answers used a second and hand"),
+    assert len(said) == 8 and all(v.startswith("PASS") for v in said.values())
+    assert len(tool.judge(trial(), None)) == 4, "a mouse has no camera to judge"
+    for change, name in (({"fps": 29.9996}, "pictures a second"), ({"p95 ms": 40.0004}, "ms between two pictures, p95"),
+                         ({"delay p95 ms": 80.01}, "ms from the camera's picture to ours, p95"), ({"oldest ms": 250.3}, "oldest answer that a step used, ms"),
+                         ({"all hands %": 89.99}, "pictures with all hands, %"), ({"answers a second and hand": 9.99}, "answers used a second and hand"),
                          ({"complete": False, "stopped before its end": "Mất camera"}, "whole trial")):
         said = tool.judge(trial(**change), 2)
         assert [k for k, v in said.items() if v.startswith("FAIL")] == [name], change
-    said = tool.judge(trial(**{"camera picture to submission": {"p95": None, "why": "3 samples"}, "oldest answer at a step ms": None}), 1)
+        assert all(str(v) in said[name] for v in change.values() if v is not False), "the number that failed is told, not one that looks like the limit"
+    said = tool.judge(trial(**{"camera picture to submission": {"p95": None, "why": "3 samples"}, "delay p95 ms": None, "oldest ms": None}), 1)
     assert said["ms from the camera's picture to ours, p95"] == "INCONCLUSIVE: 3 samples"
     assert said["oldest answer that a step used, ms"].startswith("INCONCLUSIVE")
     assert tool.judge(trial(seconds=128.9), None)["whole trial"].startswith("INCONCLUSIVE: its first picture came late"), "a shorter sample is no pass"
+    assert tool.judge(trial(disturbed=["it was paused (second 11.0)"]), None)["nothing else in it"] == "INCONCLUSIVE: it was paused (second 11.0)"
+
+
+GOOD = {"scene": "all", "trials": 3, "seconds": 120.0, "picture": None}
+
+
+@pytest.mark.parametrize("a, box, bad, want", [
+    ({}, True, None, "PASS"), ({}, True, "FAIL: 29.0", "FAIL"), ({}, True, "INCONCLUSIVE: 3 samples", "INCONCLUSIVE"), ({}, False, None, "INCONCLUSIVE"),
+    ({"scene": "light"}, True, None, "INCONCLUSIVE"), ({"scene": "orbits"}, True, None, "INCONCLUSIVE"), ({"trials": 2}, True, None, "INCONCLUSIVE"),
+    ({"seconds": 119.0}, True, None, "INCONCLUSIVE"), ({"picture": "a.jpg"}, True, None, "INCONCLUSIVE"), ({"scene": "light"}, True, "FAIL: 29.0", "FAIL")])
+def test_only_the_whole_pilot_without_a_gap_is_a_pass(tool, a, box, bad, want):
+    a = SimpleNamespace(**GOOD | a)
+    judged = [{"whole trial": "PASS", "pictures a second": "PASS: 60, needs >= 30"} for _ in range(a.trials * (3 if a.scene == "all" else 1))]
+    if bad:
+        judged[-1]["pictures a second"] = bad
+    said, why = tool.verdict(a, judged, (0, 0, 1280, 720) if box else None)
+    assert said == want and bool(why) == (a != SimpleNamespace(**GOOD) or not box)
+    assert tool.verdict(a, judged[:-1], (0, 0, 1280, 720))[0] != "PASS", "a trial that is not there is no pass"
+
+
+class Simulated:
+    """The real program at 25 ms a picture on a clock of our own; a dark or a paused picture takes 10 ms. keys: {second: key}."""
+
+    def __init__(self, tool, monkeypatch, gap=0.025, keys=None, box=(1366, 0, 1280, 720), lost=False, source=None, stop=None):
+        from livewall.studio import app
+        from livewall.studio.inputs.mouse import Mouse
+        from livewall.studio.pace import Governor
+        self.t, clock = 100.0, lambda: self.t
+        monkeypatch.setattr(tool, "time", SimpleNamespace(perf_counter=clock, sleep=lambda s: None))
+        monkeypatch.setattr(app.panel, "draw", lambda boxes, view: (None, app.panel.Buttons()))
+        me = self
+
+        class W(Nowhere):
+            def __init__(self):
+                super().__init__("", None)
+                self.begin, self.left, self.wall_box = me.t, dict(keys or {}), box
+                self.wall, self.lost_wall = bool(box) and not lost, lost
+
+            def poll(self):
+                now = [k for s, k in self.left.items() if me.t >= self.begin + s]
+                self.left = {s: k for s, k in self.left.items() if me.t < self.begin + s}
+                if stop is not None and me.t > self.begin + stop:
+                    raise KeyboardInterrupt
+                return now, None, []
+
+            def present(self, frame, *_):
+                me.t += 0.010 if me.studio.session.black or me.studio.session.paused else gap
+
+        def studio(a, key, tier, given=None):
+            me.studio = app.Studio(tool.Session(key, 1, tool.Look(0.17)), given or source or Mouse(), W(), setup=False, governor=Governor(0, False), clock=clock)
+            tool.OPEN[:] = [me.studio]
+            return me.studio
+        monkeypatch.setattr(tool, "_studio", studio)
+        monkeypatch.setattr(tool, "WARMUP", 2.0)
+        self.tool, self.a = tool, SimpleNamespace(**GOOD | {"seconds": 6.0, "webcam": None, "hands": None, "renderer": "gl", "box": box, "ask": False, "sofar": {}})
+
+    def light(self) -> dict:
+        self.a.scene, self.a.trials = "light", 1
+        return self.tool.pilot(self.a)["trials"]["light 1"]
+
+
+def test_a_trial_that_was_dark_paused_changed_or_not_on_the_wall_is_no_pass(tool, monkeypatch):
+    slow = {"gap": 0.045}
+    assert (tool.WARMUP, tool.LIMITS["fps"], tool.LIMITS["p95 ms"], tool.LIMITS["delay p95 ms"], tool.SIXTY) == (10.0, 30.0, 40.0, 80.0, 59.5)
+    n = Simulated(tool, monkeypatch).light()
+    assert 1.9 < n["warm-up"]["seconds"] < 2.1 and 5.9 < n["after the warm-up"]["seconds"] < 6.1
+    assert n["judged"] == {
+        "whole trial": "PASS", "nothing else in it": "PASS", "pictures a second": "PASS: 40.0, needs >= 30", "ms between two pictures, p95": "PASS: 25.0, needs <= 40"}
+    assert Simulated(tool, monkeypatch, **slow).light()["judged"]["pictures a second"].startswith("FAIL: 22.2")
+    for how, what in ((slow | {"keys": {3: "b"}}, "the picture was dark (second 3"), (slow | {"keys": {1: "b"}}, "the picture was dark (second 2.0"),
+                      (slow | {"keys": {3: " "}}, "it was paused (second 3"), ({"keys": {3: "7"}}, "another scene (second 3"),
+                      ({"keys": {3: "u"}}, "another input (second 3"), ({"lost": True}, "no picture on the wall (second 2.0"),
+                      ({"keys": {3: "l"}}, "a key or a button was used (second 3")):
+        n = Simulated(tool, monkeypatch, **how).light()
+        said = n["judged"]
+        assert said["pictures a second"].startswith("PASS"), "that is why it has to be said"
+        assert said["nothing else in it"].startswith("INCONCLUSIVE") and what in said["nothing else in it"], how
+
+
+def test_a_camera_that_stopped_is_a_fail_also_when_another_one_was_opened(tool, monkeypatch):
+    class Eye:
+        kind, what, name, mode, mirror, index, shape, reach = CAMERA, "hands", "Camera 0", None, True, 0, 16 / 9, tool.Reach()
+        reason, lost = None, False
+        count, took = {"pictures": 0, "answers": 0, "dropped": 0}, []
+
+        def poll(self, now):
+            return None
+
+        silent = slow = picture = lambda self, *a: None if a == () else 0.0
+
+        def stop(self):
+            pass
+
+        close, alive = stop, False
+    old, new = Eye(), Eye()
+    monkeypatch.setattr(tool, "NOTE", dict(tool.NOTE))
+    sim = Simulated(tool, monkeypatch, source=old)
+    sim.a.hands = 2
+    watched, look = [], tool.Watch.look
+
+    def looks(self, now):
+        look(self, now)
+        watched.append(self)
+        if now > 104 and not old.lost:
+            old.reason, old.lost = "Mất camera", True
+        elif now > 106 and self.studio.source is old:
+            self.studio.source = new
+    monkeypatch.setattr(tool.Watch, "look", looks)
+    n = tool._seen(sim.a, "light", None, old, 2.0, 6.0, lambda studio: tool.Watch(studio, sim.a.box))
+    said = tool.judge(n, 2)
+    assert said["whole trial"].startswith("FAIL: Mất camera (second 4") and "another input" in said["nothing else in it"]
+
+
+def test_the_goal_of_60_is_told_beside_the_verdict_and_only_for_the_highest_quality(tool, monkeypatch):
+    def goal(**how):
+        return Simulated(tool, monkeypatch, **how).light()
+    at_40, at_60 = goal(), goal(gap=1 / 59.94)
+    name = "goal of 60 pictures a second at the highest quality"
+    assert at_40[name]["reached"] is False and at_40[name]["fps"] == 40.0 and at_60[name]["reached"] is True
+    assert set(at_60["judged"]) == set(at_40["judged"]) and not [k for k in at_60["judged"] if "60" in k]
+    watch = tool.Watch(sim := Simulated(tool, monkeypatch).tool._studio(None, "light", None), None)
+    run = sim.pace.run
+    for i in range(100):
+        run.picture(i / 60, 0.0, False, False, int(i > 50), 0)
+    assert watch.said(0.0, 2.0, None)[name] | {"fps": 60} == {"reached": False, "fps": 60, "highest quality all the time": False, "note": "no part of the verdict"}
+
+
+def test_a_run_that_is_stopped_or_fails_keeps_what_it_has_measured(tool, monkeypatch, tmp_path):
+    def broken(a):
+        a.sofar["light 1"] = {"judged": {"whole trial": "PASS"}}
+        tool.OPEN[:] = [SimpleNamespace(pace=tool.Pace(), windows=Nowhere("", None), source=None, close=lambda: None)]
+        raise ends
+    monkeypatch.setitem(tool.PARTS, "pilot", broken)
+    for n, ends in enumerate((KeyboardInterrupt(), OSError("the screen is gone"))):
+        out = tmp_path / str(n)
+        monkeypatch.setattr(sys, "argv", ["studio_report.py", "pilot", "--out", str(out)])
+        if n:
+            with pytest.raises(OSError, match="the screen is gone"):
+                tool.main()
+        else:
+            assert tool.main() == 130
+        d = json.loads(next(out.glob("pilot-*.json")).read_text(encoding="utf-8"))
+        assert d["complete"] is False and d["ended by"] == ("OSError" if n else "Ctrl+C") and d["verdict"] == "INCONCLUSIVE"
+        assert list(d["until then"]) == ["light 1"] and d["what was running"]["pictures"] == 0 and d["windows"]["renderer"] == "nowhere" and "revision" in d
+        assert "the screen" not in json.dumps(d), "what an error says may hold a folder"
 
 
 def test_a_pilot_that_is_too_short_says_so_and_never_passes(tool, monkeypatch, tmp_path, capsys):
@@ -173,9 +326,9 @@ def test_a_pilot_that_is_too_short_says_so_and_never_passes(tool, monkeypatch, t
     d = run(tool, monkeypatch, tmp_path, "pilot", "--renderer", "cpu", "--seconds", "0.8", "--trials", "2")
     r = d
     assert list(r["trials"]) == ["light 1", "light 2", "field 1", "field 2", "waves 1", "waves 2"] and r["profile"] == "mouse"
-    assert r["verdict"] == "INCONCLUSIVE" and r["why"] == ["2 trials of 0.8 s: the pilot needs 3 of 120 s"]
+    assert r["verdict"] == "INCONCLUSIVE" and r["why"][0] == "2 trials of 0.8 s: the pilot needs 3 of 120 s" and len(r["why"]) == 2
     one = r["trials"]["field 2"]
-    assert one["complete"] and 0.7 < one["after the warm-up"]["seconds"] < 1.5 and len(one["judged"]) == 3
+    assert one["complete"] and 0.7 < one["after the warm-up"]["seconds"] < 1.5 and len(one["judged"]) == 4
     assert "KẾT LUẬN: INCONCLUSIVE" in capsys.readouterr().out and d["camera"] is None and d["windows"]["renderer"] == "nowhere"
 
 

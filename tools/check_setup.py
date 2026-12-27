@@ -106,8 +106,9 @@ def breaking(c: Copy) -> None:
 
     site = next(p.parent for p in (c.root / ".venv-studio").rglob("scipy") if (p / "__init__.py").exists())
     (site / "scipy" / "__init__.py").unlink()
+    (site / "matplotlib" / "mpl-data" / "matplotlibrc").unlink()                             # no program; without it MediaPipe does not start
     code, said = c.check()
-    c.step("a file that is gone is noticed", code == 1 and "scipy" in said, said)
+    c.step("a file that is gone is noticed, also one that is no program", code == 1 and "matplotlib, scipy" in said, said)
     code, said = c.start(network=False)
     c.step("without a network it says so and is not called ready", not c.ready.exists() and "Có mạng không?" in said, said)
     code, said = c.start()

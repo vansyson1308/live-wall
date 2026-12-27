@@ -34,6 +34,7 @@ TIERS = (Tier("cao", 1.0, 1.0, 4, True), Tier("vừa", 0.6, 1.0, 2, True), Tier(
 WARMUP, STEADY, CHANGE, STILL, REPORT = range(5)              # what a wait between two pictures belongs to
 CHANGING = 0.5                                                # seconds after a change that still belong to it
 SLOW, SMOOTH = 0.040, 0.020                                   # seconds between two pictures: the least a pilot needs, 60 a second
+COUNTS = STEADY, CHANGE, STILL                                # everything but the warm-up and the report's own work
 NEED = {"p50": 5, "p95": 20, "p99": 100}                      # samples; with fewer, a percentile is only the largest one
 
 
@@ -94,30 +95,52 @@ class Run:
         share = {f"over {round(1000 * limit)} ms %": round(100 * float(np.mean(w > limit)), 2) if len(w) else None for limit in (SMOOTH, SLOW)}
         return {"seconds": round(total, 3), "fps": round(len(w) / total, 2) if total else None} | spread(w) | share
 
-    def coverage(self, begin: float, end: float, hands: int) -> dict:
-        """Between two times in which somebody held up `hands` hands: in how many pictures did all of them count, seen in an
-        answer that was not too old, and how many different answers a second did one hand get?"""
+    def exact(self, begin: float = 0.0, end: float = 0.0, hands: int | None = None) -> dict:
+        """What is judged, before anything is rounded: 40.04 ms is more than 40. None: too few samples."""
+        def p95(seconds):
+            return 1000 * float(np.percentile(seconds, 95)) if len(seconds) >= NEED["p95"] else None
+        w, first = self.waits(*COUNTS), self.at[0] if self.at else 0.0
+        out = {"fps": len(w) / float(w.sum()) if len(w) and w.sum() else None, "p95 ms": p95(w)}
+        if hands:
+            held = self._held(begin, end, hands)
+            out |= {"delay p95 ms": p95([u[2] for u in self.uses if u[0] - first >= self.warm]),
+                    "oldest ms": 1000 * max(u[1] for u in self.uses) if self.uses else None,
+                    "all hands %": held and held[1], "answers a second and hand": held and held[2]}
+        return out
+
+    def _held(self, begin: float, end: float, hands: int) -> tuple | None:
+        """(pictures between two times, % of them with all hands, answers a second and hand, longest time without all of them)"""
         at = np.array(self.at)
         inside = (at >= begin) & (at <= end)
         n, seen = int(inside.sum()), np.array(self.seen)[inside]
         if n < NEED["p95"] or end <= begin or hands < 1:
-            return {"pictures": n, "all hands %": None, "answers a second and hand": None, "longest without ms": None,
-                    "why": f"{n} pictures in the interval, needs {NEED['p95']}"}
+            return None
         longest = without = 0.0
         last = begin
         for t, s in zip([*at[inside], end], [*seen, 0]):
             without = 0.0 if s >= hands else without + t - last
             longest, last = max(longest, without), t
         got = sum(min(u[4], hands) for u in self.uses if begin <= u[0] <= end)
-        return {"pictures": n, "seconds": round(end - begin, 3), "hands": hands, "all hands %": round(100 * float(np.mean(seen >= hands)), 1),
-                "answers a second and hand": round(got / hands / (end - begin), 1), "longest without ms": round(1000 * longest)}
+        return n, 100 * float(np.mean(seen >= hands)), got / hands / (end - begin), longest
+
+    def coverage(self, begin: float, end: float, hands: int) -> dict:
+        """Between two times in which somebody held up `hands` hands: in how many pictures did all of them count, seen in an
+        answer that was not too old, and how many different answers a second did one hand get?"""
+        held = self._held(begin, end, hands)
+        if held is None:
+            n = sum(begin <= t <= end for t in self.at)
+            return {"pictures": n, "all hands %": None, "answers a second and hand": None, "longest without ms": None,
+                    "why": f"{n} pictures in the interval, needs {NEED['p95']}"}
+        n, share, often, longest = held
+        return {"pictures": n, "seconds": round(end - begin, 3), "hands": hands, "all hands %": round(share, 1),
+                "answers a second and hand": round(often, 1), "longest without ms": round(1000 * longest)}
 
     def numbers(self) -> dict:
         begin = self.at[0] if self.at else 0.0
         uses = [u for u in self.uses if u[0] - begin >= self.warm]                         # as the pictures: after the warm-up
         tiers = [(round(t - begin, 1), int(q) + 1) for i, (t, q) in enumerate(zip(self.at, self.tier)) if i == 0 or q != self.tier[i - 1]]
         out = {"pictures": len(self.at), "seconds": round(self.at[-1] - begin, 3) if self.at else 0.0, "all": self.pictures(),
-               "after the warm-up": self.pictures(STEADY, CHANGE, STILL), "steady": self.pictures(STEADY), "changes": self.pictures(CHANGE),
+               "after the warm-up": self.pictures(*COUNTS), "steady": self.pictures(STEADY), "changes": self.pictures(CHANGE),
                "standing still": self.pictures(STILL), "warm-up": self.pictures(WARMUP), "the report's own": self.pictures(REPORT), "work": spread(self.work), "quality": tiers,
                "camera picture to step": spread([u[1] for u in uses]), "camera picture to submission": spread([u[2] for u in uses]),
                "to submission by purpose": {p: spread([u[2] for u in uses if u[3] == p]) for p in sorted({u[3] for u in uses})},

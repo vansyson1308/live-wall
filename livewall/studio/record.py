@@ -21,27 +21,30 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = "numpy", "opencv-contrib-python", "moderngl", "glfw", "mediapipe"
-TESTED = "livewall/**/*.py", "livewall/studio/font/*.ttf", "scripts/*studio*", "tools/studio_report.py", "Studio.cmd"
+TESTED = "livewall/**/*.py", "livewall/studio/font/atlas.*", "scripts/*studio*", "tools/studio_report.py", "Studio.cmd"
 REFEREE = "synth/", "metrics/", "bench.py", "feasibility.py"    # the studio cannot reach them, and nothing here reads them
 UNKNOWN = "the system does not say"
 
 
 # ------------------------------------------------ the program
+def files(root: Path = ROOT) -> list[str]:
+    """Every file that a run of the studio uses."""
+    names = {f.relative_to(root).as_posix() for p in TESTED for f in root.glob(p) if f.is_file()}
+    return sorted(n for n in names if not n.startswith(tuple(f"livewall/{x}" for x in REFEREE)))
+
+
 def code(root: Path = ROOT) -> str:
-    """Of every file that a run of the studio uses."""
     whole = hashlib.sha256()
-    for name in sorted({f.relative_to(root).as_posix() for p in TESTED for f in root.glob(p) if f.is_file()}):
-        if name.startswith(tuple(f"livewall/{x}" for x in REFEREE)):
-            continue
+    for name in files(root):
         data = (root / name).read_bytes()
-        if not name.endswith(".ttf"):
+        if not name.endswith(".png"):
             data = data.replace(b"\r\n", b"\n")
         whole.update(f"{name} {hashlib.sha256(data).hexdigest()}\n".encode())
     return whole.hexdigest()
 
 
 def revision(root: Path = ROOT) -> dict:
-    """The commit, and which files were changed after it. `code` alone if this is no checkout (a ZIP file)."""
+    """The commit, which files were changed after it, and which files of the program it does not have at all. `code` alone if this is no checkout (a ZIP file)."""
     out = {"code": code(root)}
     if not (root / ".git").exists():
         return out | {"commit": None, "why": "no Git here: a ZIP file? `code` says which program it is"}
@@ -50,7 +53,9 @@ def revision(root: Path = ROOT) -> dict:
         return subprocess.run(["git", "-C", str(root), *words], capture_output=True, text=True, encoding="utf-8", check=True).stdout
     try:
         changed = [line[3:] for line in git("status", "--porcelain", "--untracked-files=no").splitlines()]
-        return out | {"commit": git("rev-parse", "HEAD").strip(), "tree": git("rev-parse", "HEAD^{tree}").strip(), "changed files": changed}
+        new = sorted(set(git("-c", "core.quotepath=off", "ls-files", "--others").splitlines()) & set(files(root)))
+        return out | {"commit": git("rev-parse", "HEAD").strip(), "tree": git("rev-parse", "HEAD^{tree}").strip(), "changed files": changed,
+                      "files that are not in the commit": new}
     except (OSError, subprocess.CalledProcessError) as e:
         return out | {"commit": None, "why": f"git: {type(e).__name__}"}
 
@@ -128,7 +133,7 @@ def windows(w) -> dict:
         return {"renderer": None, "why": "nothing was drawn in a window"}
     out = {"renderer": w.name, "wall": bool(w.wall), "wall lost": bool(w.lost_wall)}
     tell = getattr(w, "about", None)
-    return out | (_asked(tell) or {} if tell else {})
+    return out | (_asked(tell) or {"why": "the window does not say what draws, and on which screens"} if tell else {})
 
 
 def camera(source) -> dict | None:
@@ -136,7 +141,8 @@ def camera(source) -> dict | None:
     if source is None or getattr(source, "kind", "") != "camera":
         return None
     what, mode = getattr(source, "what", None), getattr(source, "mode", None)
-    out = {"looks for": what, "number": getattr(source, "index", None), "mode": mode, "mirror": getattr(source, "mirror", None)}
+    out = {"looks for": what, "number": getattr(source, "index", None), "asked for": getattr(source, "asked", None), "mode": mode,
+           "mirror": getattr(source, "mirror", None)}
     from livewall.studio import models
     if what in models.ALL:
         m = models.ALL[what]

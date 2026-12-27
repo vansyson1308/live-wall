@@ -18,9 +18,9 @@ pause
 where py >nul 2>nul
 if errorlevel 1 goto nopython
 py -3.11 -c "pass" >nul 2>nul
-if errorlevel 1 goto nopython
+if %errorlevel% neq 0 goto nopython
 py -3.11 scripts\setup_studio.py
-if errorlevel 1 goto end
+if %errorlevel% neq 0 goto end
 :run
 ".venv-studio\Scripts\python.exe" -m livewall studio --menu
 goto end

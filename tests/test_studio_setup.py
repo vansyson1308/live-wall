@@ -221,14 +221,19 @@ def test_the_look_finds_a_file_that_is_gone_shorter_or_changed_and_no_half_remov
         at = tmp_path / f"{info or name}-1.0.dist-info"
         at.mkdir()
         (at / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n")
-        (at / "RECORD").write_text(f"{name}.py,sha256={sha},{len(good)}\n{name}.txt,sha256={sha},3\n{at.name}/RECORD,,\n")
+        (tmp_path / f"{name}.txt").write_bytes(good)
+        (at / "RECORD").write_text(f"{name}.py,sha256={sha},{len(good)}\n{name}.txt,sha256={sha},{len(good)}\n{at.name}/RECORD,,\n"
+                                   f"__pycache__/{name}.pyc,,\n")
         return PathDistribution(at)
     all_ = [package("Good.One"), package("gone", None), package("short", b"x"), package("changed", b"x = 2\n"), package("stopped", info="~topped")]
+    package("data")
+    (tmp_path / "data.txt").unlink()                          # no program, but without it a package may not start either
+    all_.append(PathDistribution(tmp_path / "data-1.0.dist-info"))
     monkeypatch.setattr(setup, "distributions", lambda: all_)
     found = setup.look()
-    assert found["packages"] == dict.fromkeys(("good-one", "gone", "short", "changed"), "1.0") and found["works"] is None
-    assert found["torn"] == ["gone", "short"], "at every start: names and sizes, a text file is not looked at"
-    assert setup.look(deep=True)["torn"] == ["changed", "gone", "short"], "the setup reads them too"
+    assert found["packages"] == dict.fromkeys(("good-one", "gone", "short", "changed", "data"), "1.0") and found["works"] is None
+    assert found["torn"] == ["data", "gone", "short"], "at every start: names and sizes. What Python itself writes is not looked at"
+    assert setup.look(deep=True)["torn"] == ["changed", "data", "gone", "short"], "the setup reads them too"
 
 
 def test_check_says_why_and_changes_nothing(made, monkeypatch, capsys):
@@ -278,7 +283,7 @@ def test_the_launcher_is_plain_and_changes_no_protection_of_windows():
     assert lines[look - 1].startswith("if not exist") and lines[look + 1] == "if %errorlevel% equ 0 goto run", "also a negative code is a no"
     assert look < lines.index("pause") < lines.index("py -3.11 scripts\\setup_studio.py"), "nothing is installed before somebody pressed a key"
     after = code[code.index("py -3.11 scripts\\setup_studio.py\r\n"):].splitlines()
-    assert after[1] == "if errorlevel 1 goto end" and after[2] == ":run", "what went wrong is the last thing to be read"
+    assert after[1] == "if %errorlevel% neq 0 goto end" and after[2] == ":run", "what went wrong is the last thing to be read"
     for label in re.findall(r"goto (\w+)", code):
         assert f"\r\n:{label}\r\n" in code
 

@@ -210,7 +210,7 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 
 **Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây khi không dùng camera, còn 25 đến 39 khi máy theo hai bàn tay, và 17 đến 29 vào lúc máy ảo chậm hơn; ở mức cao nhất chỉ 12 đến 26, không dùng camera; từ camera tới hình là 91 đến 128 ms với hai bàn tay (95 % số hình camera được dùng), 101 và 108 ms với thân người, lúc máy ảo chậm là 135 đến 185 ms. Trước vòng 6 cách đếm khác, nên các số cũ (114 đến 150 ms) không so được với số này. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người (cũng theo cách đếm cũ). Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
 
-Đo trên máy của anh (tắt các chương trình khác trước; `$py` như ở mục 1). Mỗi cảnh trong ba bài đầu ba lượt, mỗi lượt 10 giây làm nóng và 120 giây tính, khoảng 20 phút; cuối cùng lệnh ghi PASS, FAIL hay INCONCLUSIVE:
+Đo trên máy của anh (tắt các chương trình khác trước; `$py` như ở mục 1). Mỗi cảnh trong ba bài đầu ba lượt, mỗi lượt 10 giây làm nóng và 120 giây tính, khoảng 20 phút; cuối cùng lệnh ghi PASS, FAIL hay INCONCLUSIVE. **Trong lúc đo đừng bấm phím hay nút nào**: có phím, tường tối, tạm dừng, đổi cảnh hoặc mất màn hình tường thì lượt đó không thể là PASS. Mục tiêu 60 hình/giây được ghi riêng và không tính vào kết luận:
 ```powershell
 & $py tools/studio_report.py pilot --display 1
 ```
@@ -218,7 +218,7 @@ Với bàn tay (chỉ người lớn đã đồng ý; một người giơ hai ta
 ```powershell
 & $py tools/studio_report.py pilot --display 1 --webcam 0 --hands 2
 ```
-Mức cao nhất và thấp nhất của cả bảy cảnh: `pace --renderer gl`. Mỗi lần chạy ghi một tệp mới trong `studio-report`: đã chạy đúng bản mã nào, máy, card đồ họa, màn hình, camera. Lần hỏng cũng giữ lại. Không hình nào được lưu, chỉ có số. Bảng của máy ảo: [studio/REPORT.md](studio/REPORT.md).
+Mức cao nhất và thấp nhất của cả bảy cảnh: `pace --renderer gl`. Mỗi lần chạy ghi một tệp mới trong `studio-report`: đã chạy đúng bản mã nào, máy, card đồ họa, màn hình, camera. Lần hỏng hoặc bị dừng giữa chừng (Ctrl+C) cũng có tệp, kèm số của các lượt đã xong. Không hình nào được lưu, chỉ có số. Bảng của máy ảo: [studio/REPORT.md](studio/REPORT.md).
 
 **Đo độ trễ thật từ tay tới ánh sáng** (tùy chọn): không phần mềm nào tự biết được số này.
 1. Điện thoại quay 240 hình/giây, đặt sao cho **bàn tay thật và vòng sáng trên tường cùng ở trong hình**.

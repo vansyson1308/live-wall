@@ -532,26 +532,30 @@ Then what a class does: seeds 1 to 12, 8 s of the scene's own trace, a question,
 ```
 python3.11 tools/check_setup.py "<a new folder>/LiveWall lớp học/bản thử"          # about 700 MB, needs the network
 ```
-On 853c0ad `Studio.cmd` started whatever stood in `.venv-studio` as soon as `ready.txt` and `python.exe` were there: also after a setup that had been stopped,
-with a file missing, or with the packages of another version. Now both `Studio.cmd` and the setup look first whether the note is that of this version, of this lock
-file and of this Python (3.11, 64 bit), and whether every file that the packages have written is still there and has its length. That takes 0.2 s here and no
+On 853c0ad `Studio.cmd` started whatever stood in `.venv-studio` as soon as `ready.txt` and `python.exe` were there: also with a file missing, with the packages of
+another version, or after the list of packages had changed. (A setup that was stopped was already noticed then.) Now both `Studio.cmd` and the setup look first whether the note is that of this version, of this lock
+file and of this Python (3.11, 64 bit), and whether every file that the packages have brought, program or data, is still there and has its length. Two bytes exchanged in a file of the same length are only
+found when the setup itself runs. That takes 0.2 s here and no
 network. What is whole is left alone; what is not is repaired from the lock file, whose checksums `pip` compares.
 
 The command copies the project into a folder with spaces and accents and breaks it there. On this computer (Linux, Python 3.11.18): 24 of 24 steps. A first setup
-(19 s), a second start without a network, an old note, another list of packages, a file that is gone with and without a network, a setup that was stopped, models that
+(19 s), a second start without a network, an old note, another list of packages, a program and a data file that are gone with and without a network, a setup that was stopped, models that
 are missing, that are fetched once and never again, one changed bit in a model, a window with a trace, a camera that is not there, and the packing for a computer
 without a network. **On Windows it runs in `.github/workflows/studio-windows.yml`, on a computer without a webcam, a projector or a graphics card.** That it passes
 there says that the installation works, and nothing about a classroom.
 
 ## What stands behind a number
-Every run of `tools/studio_report.py` writes a new file with a note (`livewall/studio/record.py`): the commit, what was changed since, one checksum of all files that
+Every run of `tools/studio_report.py` writes a new file with a note (`livewall/studio/record.py`): the commit, what was changed since, which files of the program are not in it, one checksum of all files that
 the Studio uses (the same from Git and from a ZIP file), the command, the system, processor, memory, power supply, the graphics card that really drew, the screens
 with their size, rate and scaling, the camera with what was asked of it and what it gives, the versions of the packages, the checksums of the models, the steps of
-quality with their times, how long it warmed up, and how long it really ran. What the system does not say is null, with the reason. A run that was ended early says
-`complete: false` and is kept. `--doctor` shows the first twelve characters of the same checksum. No name of the computer, no folder, no serial number.
+quality with their times, how long it warmed up, and how long it really ran. What the system does not say is null, with the reason. A run that was ended early, by
+Ctrl+C or by an error, writes its file too, with `complete: false` and what it had measured until then. `--doctor` shows the first twelve characters of the same checksum. No name of the computer, no folder, no serial number.
 
-`pilot` is the measurement for the real laptop: three trials of 120 s of `light`, `field` and `waves`, each after 10 s of warming up, judged at the end with PASS,
-FAIL or INCONCLUSIVE. The goal of the highest step (60 pictures per second at 1280 × 720) is written beside the minimum of the pilot (30) and never mixed with it.
+`pilot` is the measurement for the real laptop: three trials of 120 s of `light`, `field` and `waves`, each after 10 s of warming up, on the wall, judged at the end
+with PASS, FAIL or INCONCLUSIVE. The numbers are compared before they are rounded. PASS needs all nine trials whole, with nothing missing. It is never PASS if a key or
+a button was used, if the picture was dark or paused, if the scene, the input or the screen of the wall changed, without `--display`, or with a still picture instead of
+a webcam: all of that is fast on every computer. A camera that stops is a FAIL, also if another one was opened after it. The goal of the highest step (60 pictures per
+second at 1280 × 720, all the time in that step) is written beside each trial, and is no part of the verdict.
 Here it was only tried for a short time, to see that it works: this computer has no graphics card, and its numbers say nothing about the pilot.
 
 `profile` says where the time of a picture goes, stage by stage: keys, simulation, the picture as data, the panel, drawing,

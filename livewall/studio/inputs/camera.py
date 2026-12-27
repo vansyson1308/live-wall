@@ -49,7 +49,7 @@ class Camera:
         self.name = f"Camera {index}: {'bàn tay' if what == 'hands' else 'dáng người'}"
         self.reason = "Đang mở camera…"                       # None: running
         self.lost = False                                     # it stopped, or never began
-        self.mode = None                                      # what the driver says that it delivers, for a report
+        self.asked, self.mode = "{}x{}".format(*size), None   # for a report: what was wanted, what the driver says that it delivers
         self.count = {"pictures": 0, "answers": 0, "dropped": 0}
         self.answered = deque(maxlen=120)                     # times of the last answers
         self.took = deque(maxlen=240)                         # seconds from a picture's arrival to its answer

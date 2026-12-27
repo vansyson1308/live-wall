@@ -4,9 +4,11 @@ name: studio-windows
 on:
   push:
     branches: [main]
-    paths: ["livewall/studio/**", "scripts/**", "tools/check_setup.py", "tests/test_studio_*", "Studio.cmd", ".github/workflows/studio-windows.yml"]
+    paths: ["livewall/studio/**", "livewall/*.py", "scripts/**", "tools/check_setup.py", "tools/studio_report.py", "tests/test_studio_*", "Studio.cmd",
+            ".github/workflows/studio-windows.yml"]
   pull_request:
-    paths: ["livewall/studio/**", "scripts/**", "tools/check_setup.py", "tests/test_studio_*", "Studio.cmd", ".github/workflows/studio-windows.yml"]
+    paths: ["livewall/studio/**", "livewall/*.py", "scripts/**", "tools/check_setup.py", "tools/studio_report.py", "tests/test_studio_*", "Studio.cmd",
+            ".github/workflows/studio-windows.yml"]
 permissions: {contents: read}
 concurrency:
   group: studio-windows-${{ github.ref }}
@@ -39,7 +41,7 @@ jobs:
         run: |
           Set-Location "$env:RUNNER_TEMP\LiveWall lớp học\bản thử"
           .\.venv-studio\Scripts\python.exe -m pip install -q pytest
-          .\.venv-studio\Scripts\python.exe -m pytest -q --maxfail=20 tests/test_studio_setup.py tests/test_studio_core.py tests/test_studio_timing.py tests/test_studio_keys.py tests/test_studio_hands.py tests/test_studio_camera.py
+          .\.venv-studio\Scripts\python.exe -m pytest -q --maxfail=20 tests/test_studio_setup.py tests/test_studio_core.py tests/test_studio_timing.py tests/test_studio_keys.py tests/test_studio_hands.py tests/test_studio_camera.py tests/test_studio_record.py tests/test_studio_report_tool.py
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: studio-windows, path: "${{ runner.temp }}/**/check_setup.json"}

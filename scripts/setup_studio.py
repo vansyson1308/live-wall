@@ -36,7 +36,6 @@ READY = VENV / "ready.txt"                                    # written last: St
 SETUP = 2                                                     # goes up when this script makes something that it did not make before
 WANTED = (3, 11)
 ONE = "opencv-contrib-python"                                 # MediaPipe asks for this one; it has windows too
-CODE = ".py", ".pyd", ".so", ".dll"
 OWN = "pip", "setuptools"                                     # they come with Python, no lock names them
 
 
@@ -69,7 +68,7 @@ def look(deep: bool = False) -> dict:
         if not name or os.path.basename(at).startswith("~"):  # pip was stopped while it took this one out
             continue
         packages[name] = d.version
-        if d.files is None or not all(_whole(f, deep) for f in d.files if f.suffix in CODE):
+        if d.files is None or not all(_whole(f, deep) for f in d.files if "__pycache__" not in f.parts):
             torn.append(name)
     works = None
     if deep:
