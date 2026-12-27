@@ -510,9 +510,11 @@ Then what a class does: seeds 1 to 12, 8 s of the scene's own trace, a question,
   question. A class that comes back tomorrow sees question 1 again, then the others in the same order.
 - Can a class be right by habit? The independent check asked 210 questions in each of the four scenes, seven in a row with 30 other seeds. The same words as last
   time were never right. The same place as last time: `light` 13 %, the others never. Always one place: `light` 34 %, `field` 50 %, `waves` 33 %, `garden` 40 % (a
-  third is chance). **The cases take turns, and that can be learned**: in `waves` the place after the last one was right every time, in `field` the middle every other time.
+  third is chance; that is with places that change from question to question: `garden` has 49 % if nobody touches the wall and 54 % with the scene's own trace, because
+  then two places mostly take turns). **The cases take turns, and that can be learned**: in `waves` the place after the last one was right every time, in `field` the middle every other time.
 - **The words of the question name the case, so nobody needs the picture**: a rule that only matches words ("lệch về phía bên phải" with "Về nguồn bên phải")
-  was right in every question of `field`, `waves` and `garden`, and in 93 % of `light`. A right choice alone does not show that somebody has understood. That is what the page "Vì sao?" is for.
+  was right in every question of `field`, `waves` and `garden`, and in 93 % of `light` (there: take
+  the choice that is not brown, white, dark or "vẫn …"). A right choice alone does not show that somebody has understood. That is what the page "Vì sao?" is for.
 - With the keys too: V, N, F or A pressed by the class before every question, three rounds, three seeds: never the same question twice in a row. (V in
   `waves` did bring crest and trough twice in the first version of this.)
 - No law was bent for this. In `field` the marked point stands in the middle, or off it to one side; in `waves` the two waves are both crests, crest and
@@ -553,8 +555,8 @@ Ctrl+C or by an error, writes its file too, with `complete: false` and what it h
 
 `pilot` is the measurement for the real laptop: three trials of 120 s of `light`, `field` and `waves`, each after 10 s of warming up, on the wall, judged at the end
 with PASS, FAIL or INCONCLUSIVE, for the profile that it names (mouse, or so many hands; `--hands` without a camera is refused). The numbers are compared before
-they are rounded. A picture that stands still for more than a second fails the trial, however good the average is: this limit is ours, the order only says "no hangs". What
-happens in the 10 s of warming up is written down and not judged. A camera that is silent for a while is judged only by the 90 % of the pictures that must have all
+they are rounded. A picture that stands still for more than a second fails the trial, however good the average is: this limit is ours, the order only says "no hangs". How
+fast the pictures come in the 10 s of warming up is written down and not judged; a key, and a camera that stops, count there too. A camera that is silent for a while is judged only by the 90 % of the pictures that must have all
 hands; the longest time without them is told beside the trial. PASS needs all nine trials whole, with nothing missing. It is never PASS if a key or
 a button was used, if the picture was dark or paused, if the scene, the input or the screen of the wall changed, without `--display`, or with a still picture instead of
 a webcam: all of that is fast on every computer. A camera that stops is a FAIL, also if another one was opened after it. The goal of the highest step (60 pictures per

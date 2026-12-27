@@ -19,7 +19,7 @@ hạt đi về phía đó. Lúc mới mở Studio, và sau phím **R**, câu "�
 6. Bấm **E**: hạt **bay từ ngoài vào**, qua đúng điểm giữa rồi bay ra, lặp lại mãi. "Ở giữa lực bằng 0 rồi, sao nó không dừng?"
 7. Bấm **E**: đưa tay dời hạt thử. Cho hai em tìm chỗ mũi tên trắng ngắn nhất, rồi giải thích vì sao ở đó.
 8. Bấm **E** để về Khám phá, rồi **E** lần nữa để hỏi câu kia. Hỏi lớp: "Lần này hạt nằm ở đâu, so với lần trước?" (Ở giữa, hay lệch về một
-   phía.) Hai tay gần nhau quá thì máy còn dời cả hai nguồn ra xa cho dễ thấy, và dưới cùng của tường ghi "dời hai nguồn".
+   phía.) Hai tay gần nhau quá thì máy còn dời cả hai nguồn ra xa cho dễ thấy, và dưới cùng của tường ghi "dời hai nguồn" (hoặc "đặt cả hai nguồn", nếu tay đã rời tường).
 
 Ở câu hạt lệch, thứ tự các trang là: hạt lệch và mũi tên tổng của nó; đặt hạt về chính giữa, tổng = 0; hạt bay qua điểm giữa; tự dời hạt thử.
 
