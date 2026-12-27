@@ -15,8 +15,11 @@ CAP = 0.034
 SAFE = 0.055                                                  # nothing is written closer to an edge
 DARK = (0.012, 0.018, 0.045)
 DWELL = 0.9                                                   # seconds a hand rests on a choice
-PLATE_H, PLATE_Y = 0.094, 0.845
-GUESS_CAP = 0.028
+PLATE_H, PLATE_Y = 0.090, 0.820
+GUESS_CAP, GUESS_Y = 0.028, 0.845
+STAGED_CAP, STAGED_Y = 0.026, 0.955                       # the marks over its letters stay clear of the plates
+REASON = "Vì sao? Nói với bạn bên cạnh."                      # between the choice and the explanation, after the question
+EXAMPLE = "Ví dụ dựng lại"
 FADE = 12                                                     # steps of the dark band's soft edge: the processor draws them flat
 
 
@@ -26,10 +29,17 @@ def lines(words: str) -> list[str]:
 
 
 def wrap(words: str, cap: float, room: float) -> list[str]:
-    """Lines not wider than room, as even as possible. A number stays with the word after it."""
-    if text.width(words, 1.0) * cap <= room:
+    """Lines not wider than room: a sentence on each of two if that goes, else as even as possible. A number stays with the
+    words around it, a bracket with the one before."""
+    def fits(line):
+        return text.width(line, 1.0) * cap <= room
+
+    if fits(words):
         return [words]
-    split = re.split(r"(?<!\d) ", words)
+    ends = [m.end() for m in re.finditer(r"[.?] ", words)]
+    if two := [(words[:n - 1], words[n:]) for n in ends if fits(words[:n - 1]) and fits(words[n:])]:
+        return list(min(two, key=lambda x: max(text.width(line, 1.0) for line in x)))
+    split = re.split(r"(?<!\d) (?![\d(])", words)
     for lines in range(2, 5):
         aim = text.width(words, 1.0) * cap / lines * 1.03
         out, line = [], ""
@@ -42,7 +52,7 @@ def wrap(words: str, cap: float, room: float) -> list[str]:
             else:
                 line = longer
         out.append(line)
-        if len(out) <= lines and all(text.width(o, 1.0) * cap <= room for o in out):
+        if len(out) <= lines and all(map(fits, out)):
             return out
     return out
 
@@ -126,10 +136,28 @@ def guessed(f: Frame, q: Question, answer: Answer | None, alpha: float) -> None:
         return
     o = q.options[answer.choice]
     words, cap, w = guess(o.text), GUESS_CAP, guess_width(o.text)
-    x, y = (ASPECT - w) / 2, 0.880
+    x, y = (ASPECT - w) / 2, GUESS_Y
     f.plate((x, y, w, 0.068), DARK, 0.75 * alpha, corner=0.02)
     f.shape(o.shape, (x + 0.036, y + 0.034), 0.0125, TURQUOISE, alpha)
     f.text(words, (x + 0.070, y + 0.034 + cap / 2), cap, IVORY, alpha, "start")
+
+
+def why(question: str) -> str:
+    """What was asked stays there while the class says why: its last sentence is the question."""
+    return f"{question.split('. ')[-1]} {REASON}"
+
+
+def rebuilt(what: str, page: bool = False) -> str:
+    """page: of the explanation. It changes something itself, so there the list of what was changed before would be wrong."""
+    return "" if not what else EXAMPLE if page else f"{EXAMPLE}: {what}"
+
+
+def staged(f: Frame, what: str, alpha: float = 1.0, page: bool = False) -> None:
+    """Under the choices: what the class sees is an example that the program has built, or changed so that it can be asked about."""
+    if words := rebuilt(what, page):
+        wide = text.width(words, 1.0) * STAGED_CAP + 0.05
+        f.plate(((ASPECT - wide) / 2, STAGED_Y - 0.036, wide, 0.047), DARK, 0.70 * alpha, corner=0.012)
+        f.text(words, (ASPECT / 2, STAGED_Y), STAGED_CAP, MIST, alpha)
 
 
 def pulse(seconds: float) -> float:

@@ -1,4 +1,4 @@
-// What the Studio says at the moment, and whether it still says it. The answer is 29 texels that go round through a
+// What the Studio says at the moment, and whether it still says it. The answer is 30 texels that go round through a
 // tex.feedback (in0), so this shader remembers. The other shaders read only these texels, never the channels themselves: a
 // channel keeps its last number when the sender is gone, and takes a late packet like any other.
 //
@@ -31,6 +31,7 @@
 //  22  row, shape and width of the guess, number of choices        23, 24, 25  each choice: x, width, row, shape
 //  26  choice under a hand, chosen one, part of the resting time, number of hands to draw      27  their x, y, x, y
 //  28  foot of the words "sum = 0": x, y, they are there; the lights move (also in a question, until they stand)
+//  29  the middle between the sources: x, y, it is marked, because the probe lies beside it; row of what the Studio changed
 //
 // @param proto int = 0
 // @param check int = 0
@@ -91,12 +92,13 @@
 // @param o3 vec4 = [0, 0, 0, 0]
 // @param pick vec4 = [0, 0, 0, 0]
 // @param cursors vec4 = [0, 0, 0, 0]
+// @param beside vec4 = [0, 0, 0, 0]
 // @group limits
 // @param stale float = 0.2 0.05..2 -- seconds without a packet until no hand counts any more
 // @param hold float = 0.4 0.05..2 -- seconds without a packet until the wall is black
 // @param max_lag float = 0.25 0.05..2 -- a packet that came this much later than the quickest one does not count
 // @param max_hz float = 200 1..10000 -- more packets than this in a second of the show clock: the clock stands
-const VERSION = 1;
+const VERSION = 2;
 const COUNT = 16777216;
 const MARK = 16777215.0;
 const BURST = 100.0;            // a busy computer reads the packets long after the time that its picture stands for
@@ -136,14 +138,14 @@ fn total() -> i32 {
     n = one_(two_(n, vec2f(f32(params.one_cut), f32(params.two_cut))), f32(params.sum_cut));
     n = four(four(n, params.say), params.guess);
     n = four(four(four(n, params.o1.zwxy), params.o2.zwxy), params.o3.zwxy);
-    n = four(four(n, params.pick), params.cursors);
+    n = four(four(four(n, params.pick), params.cursors), params.beside.zxyw);
     return i32(n >> 8u);
 }
 
 // Nothing that the Studio could say is outside of these limits (livewall/studio/penumbra.py, FIELDS)
 fn possible() -> bool {
     let places = max(max(abs(params.a), abs(params.b)), max(vec4f(abs(params.p.xy), abs(params.q.xy)), abs(vec4f(params.probe, params.grain))));
-    let lines = max(max(max(abs(params.way), abs(params.one)), max(abs(params.two), abs(params.sum))), abs(vec4f(params.zero, params.zero)));
+    let lines = max(max(max(abs(params.way), abs(params.one)), max(abs(params.two), abs(params.sum))), abs(vec4f(params.zero, params.beside.xy)));
     let strong = max(vec4f(params.a_more.x, params.b_more.x, params.p.z, params.q.z), vec4f(0.0));
     return all(places.xy <= vec2f(3.0)) && all(places.zw <= vec2f(32.0)) && all(lines <= vec4f(3.0)) && all(strong <= vec4f(8.0))
         && all(abs(vec4f(params.a_more.yz, params.b_more.yz)) <= vec4f(600.0)) && params.bright >= 0.0 && params.bright <= 2.0
@@ -177,6 +179,7 @@ fn told(i: i32, moving: bool) -> vec4f {
         case 26: { r = params.pick; }
         case 27: { r = params.cursors; }
         case 28: { r = vec4f(params.zero, f32(params.zero_on), f32(params.moving)); }
+        case 29: { r = params.beside; }
         default: {}
     }
     return select(r, old(i), i >= 7 && i <= 12 && !moving);          // when the lights stand, their sources stand too

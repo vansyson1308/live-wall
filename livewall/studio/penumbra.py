@@ -32,7 +32,7 @@ from livewall.studio import lesson, text
 from livewall.studio.contract import SCRIPT
 from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT
 
-VERSION, PORT, SCENE = 1, 7015, "field"
+VERSION, PORT, SCENE = 2, 7015, "field"
 COUNT = udp.COUNT
 SHAPES = "circle", "square", "triangle", "diamond"
 STATES = EXPLORE, PREDICT, EXPLAIN
@@ -64,6 +64,7 @@ for _s in PLATES:
 FIELDS |= {"over": (0, 3), "chosen": (0, 3), "rest": (0.0, 1.0), "cursors": (0, 2)}
 for _s in ("c1", "c2"):
     FIELDS |= {f"{_s}_x": FAR, f"{_s}_y": FAR}
+FIELDS |= {"mid_on": FLAG, "mid_x": FAR, "mid_y": FAR, "staged_row": (0, 99)}
 UNREAD = {"check", "reset", "fresh", "fresh_ms"}              # the receiver has no use for the last three: they are for people
 
 
@@ -101,18 +102,24 @@ def _phrases():
     yield "Chuyển động mẫu"
     yield "tổng = 0"
     yield "×2"
+    yield make(SCENE).invite
+    yield "giữa"
+    yield lesson.EXAMPLE
     for at in (((0.5, 0.5), (1.3, 0.5)), ((0.9, 0.25), (0.9, 0.75))):
         scene = make(SCENE)
-        yield scene.invite
-        scene.last = list(at)
-        q = scene.ask()
-        yield q.text
-        for o in q.options:
-            yield o.text
-            yield lesson.guess(o.text)
-        for _ in range(2):
-            yield from (scene.explain(page) for page in range(scene.pages))
-            scene.act("v")
+        for _ in range(4):                                    # the middle, beside it, the middle, on the other side of it
+            scene.last = list(at)
+            q = scene.ask()
+            yield q.text
+            yield lesson.why(q.text)
+            for o in q.options:
+                yield o.text
+                yield lesson.guess(o.text)
+            for _ in range(2):
+                yield from (scene.explain(page) for page in range(scene.pages))
+                scene.act("v")
+            scene.resume()
+    yield from (lesson.rebuilt(what) for what in scene.changes() if what)
 
 
 @lru_cache(maxsize=1)
@@ -161,12 +168,13 @@ def _lesson(s, t: float) -> dict:
     scene, q = s.scene, s.question
     (px, py, ps), (qx, qy, qs) = scene.strengths()
     marks = scene.marks(s.page if s.state == EXPLAIN else None, t)
-    say, lines = find(s.text)
+    say, lines = find(s.saying())
     out = {"p_x": px, "p_y": py, "p_s": ps, "q_x": qx, "q_y": qy, "q_s": qs, "still": marks["still"], "say": say, "lines": lines,
            **_two("probe", scene.lesson["probe"])}
-    for name in ("grain", "zero"):
-        if marks[name]:
-            out |= {f"{name}_on": 1, **_two(name, marks[name])}
+    for name, at in (("grain", marks["grain"]), ("zero", marks["zero"]), ("mid", marks["centre"])):
+        if at:
+            out |= {f"{name}_on": 1, **_two(name, at)}
+    out["staged_row"] = find(lesson.rebuilt(q.staged, s.state == EXPLAIN))[0]
     for name, mark, pair in (("way", None, _ends(marks["way"])), ("one", "a", marks["a"]), ("two", "b", marks["b"]),
                              ("sum", "sum", marks["sum"])):
         if pair:

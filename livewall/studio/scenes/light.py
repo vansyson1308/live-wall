@@ -13,7 +13,7 @@ Colour never tells alone: the red lamp has rays around its edge, the green one b
 part of the light, like the cut metal in front of a stage lamp.
 
 What is art: the grain of the wall, the beams in the air, the shine around a disc (only where no disc is) and the dust, that
-is white and shows the light it floats in. The paint of page 3 is a second small model: every coat gives back only a part of
+is white and shows the light it floats in. The paint of the third question is a second small model: every coat gives back only a part of
 the light that falls on it, so the parts are multiplied.
 """
 from __future__ import annotations
@@ -45,6 +45,7 @@ LANTERNS = np.array([(0.40, -0.30), (1.38, -0.30), (0.89, -0.34)])              
 STILL, REST, PICK = 0.03, 1.5, 0.8                            # not farther than this, for so long: put down, or picked up
 AWAY = 0.5                       # seconds without the hand before a lamp goes back
 LEAVE = 0.24                     # so far from a lamp that was put down a hand is free for the next one
+MET = 0.4                       # seconds over each other, and the class has seen the mixture
 SAME = 0.75                      # a channel with this share of the brightest one counts as just as strong
 MIX = {(1, 0, 0): "đỏ", (0, 1, 0): "xanh lá", (0, 0, 1): "xanh dương", (1, 1, 0): "vàng", (1, 0, 1): "hồng tím",
        (0, 1, 1): "xanh lơ", (1, 1, 1): "trắng"}
@@ -52,12 +53,15 @@ BETWEEN = {("đỏ", "vàng"): "cam", ("đỏ", "hồng tím"): "hồng đậm",
            ("xanh lá", "xanh lơ"): "xanh ngọc", ("xanh dương", "xanh lơ"): "xanh da trời", ("xanh dương", "hồng tím"): "tím"}
 PALE = {"hồng đậm": "hồng", "xanh nõn chuối": "xanh nõn nhạt"}
 PAIRS = ((RED, GREEN), (RED, BLUE), (GREEN, BLUE))
+ASKED = ((RED, BLUE), (GREEN, BLUE), (RED, GREEN))            # the class begins with red and green, so that comes last
+PLANS = {"first": ("sum", "apart", "again"), "off": ("left", "other"), "next": ("sum", "white", "paint", "make")}
 WRONG = {(RED, GREEN): ("nâu", "trắng"), (RED, BLUE): ("trắng", "nâu"), (GREEN, BLUE): ("vàng", "trắng")}
 PAINT = np.array([(0.80, 0.10, 0.07), (0.16, 0.52, 0.12), (0.09, 0.15, 0.62)])             # what a coat gives back
 
 GROUP, SIDE = np.array([0.60, 0.535]), 0.215                  # the middle of three discs in a lesson, and how far apart
 AROUND = SIDE / math.sqrt(3) * np.array([(-math.sqrt(3) / 2, -0.5), (math.sqrt(3) / 2, -0.5), (0.0, 1.0)])
-START = np.array([(0.30, 0.36), (0.93, 0.36), (0.61, 0.82)])  # page 4: the lamps wait around the target
+START = np.array([(0.30, 0.36), (0.93, 0.36), (0.61, 0.82)])  # the last page of three lamps: they wait around the target
+APART = np.array([(-0.26, -0.10), (0.26, 0.10)])              # from the ring: nothing of either disc falls into it, nor of its marks
 LEFT, CARD = np.array([0.50, 0.50]), (1.03, 0.25, 0.50, 0.50)
 
 
@@ -344,14 +348,15 @@ def percent(share: float) -> str:
 
 
 class Light(Scene):
-    key, title, invite = "light", "Xưởng pha ánh sáng", "Đưa tay dời một vệt sáng"
-    pages = 5
+    key, title = "light", "Xưởng pha ánh sáng"
     actions = (Action("a", "Đèn đỏ: 100, 50, 20, tắt"), Action("d", "Đèn xanh lá: 100, 50, 20, tắt"),
                Action("f", "Đèn xanh dương: 100, 50, 20, tắt"), Action("n", "Hiện hoặc ẩn tên màu"))
 
     def reset(self) -> None:
         rng = np.random.default_rng([self.seed, 3])
-        self.stage, self.lesson = Stage(), None
+        self.stage, self.lesson = Stage(HOME, (1.0, 1.0, 0.0)), None                       # blue comes with the first question
+        self.trial, self.last = 0, None                       # questions so far, and the pair of the last one
+        self.order = list(ASKED)                              # the pair that was asked about longest ago comes first
         self.turn = 0.0                                       # of the edge marks
         self.names = False
         self.quiet = 60.0
@@ -361,6 +366,15 @@ class Light(Scene):
         self.drift = np.stack([rng.uniform(-0.012, 0.012, n), rng.uniform(-0.016, 0.004, n)], 1)
         self.push = np.zeros((n, 2))
         self.speck = np.stack([rng.uniform(0.0013, 0.0034, n), rng.uniform(0.25, 1.0, n) ** 2, rng.uniform(0, 6.28, n)], 1)
+
+    @property
+    def invite(self) -> str:
+        """To lay two lamps over each other that burn now, rather two that have not met yet."""
+        burn = [p for p in PAIRS if all(self.stage.want[k] > 0 for k in p)]
+        if not burn:
+            return "Đưa tay vào để dời đèn"
+        i, j = min(burn, key=lambda p: self.met.get(p, 0) >= MET)
+        return f"Đưa đèn {NAMES[i]} chồng lên đèn {NAMES[j]}"
 
     # ------------------------------------------------ explore
     def step(self, c: Controls) -> None:
@@ -394,56 +408,127 @@ class Light(Scene):
             self.names = not self.names
             return "Đang hiện tên màu" if self.names else "Đã ẩn tên màu"
         if key in KEYS:
-            if self.lesson and self.lesson["page"] != 4:
+            if self.lesson and not self._own():
                 return "Đổi độ sáng được lúc Khám phá, hoặc ở trang cuối"
             return (self.lesson["stage"] if self.lesson else self.stage).dim(KEYS.index(key))
         return None
 
     # ------------------------------------------------ the lesson
+    @property
+    def pages(self) -> int:
+        return len(self.lesson["plan"] if self.lesson else PLANS["first"])
+
+    def _page(self) -> str | None:
+        w = self.lesson
+        return None if w is None or w["page"] is None else w["plan"][w["page"]]
+
+    def _own(self) -> bool:
+        """The pages on which the class moves the lamps."""
+        return self._page() in ("again", "make")
+
     def ask(self) -> Question:
-        """About two lamps that the class has not laid over each other yet, red and green first. They are asked about apart,
-        at full light and with the third one dark, at the places where the class left them if there is room for the words."""
-        i, j = next((p for p in PAIRS if self.met.get(p, 0) < 0.4), PAIRS[0])
+        """In turn: what two lamps make that the class has not laid over each other yet, and what is left when one of them is
+        switched off. Red and blue first, then without the red one, then green and blue."""
+        rng = np.random.default_rng([self.seed, 3, self.trial])
+        q = self._ask_off(rng) if self.trial % 2 else self._ask_pair(rng)
+        self.trial += 1
+        return q
+
+    def _ask_pair(self, rng) -> Question:
+        """The two are asked about apart, at full light and with the third one dark, at the places where the class left them if
+        there is room for the words."""
+        i, j = min(self.order, key=lambda p: self.met.get(p, 0) >= MET)
+        self.order.remove((i, j))
+        self.order.append((i, j))
         k = 3 - i - j
-        spots, moved = _apart(self.stage.at[i], self.stage.at[j])
+        spots = _apart(self.stage.at[i], self.stage.at[j])
         s = Stage(HOME, [float(n != k) for n in range(3)])
         s.at[[i, j]] = spots
         first, second = (i, j) if spots[0][0] <= spots[1][0] else (j, i)
         group = np.zeros((3, 2))
         group[[first, second, k]] = GROUP + AROUND
         s.at[k] = group[k]
-        meet = Stage(group, s.level).lamps()                  # as page 0 will show it
-        total = lights(GROUP, meet)
+        total = lights(GROUP, Stage(group, s.level).lamps())  # as the first page will show it
         name = colour_name(total)
-        words = sorted((name, *WRONG[i, j]))
         self.lesson = {"stage": s, "page": None, "pair": (i, j), "third": k, "order": (first, second), "group": group,
-                       "card": 0.0}
-        where = tuple(np.mean(spots, 0).tolist())
-        self.met[i, j] = 1.0
-        dim = not self.stage.level[i] == self.stage.level[j] == 1
-        did = ["dời hai đèn cho vừa hình"] * moved + ["cho hai đèn sáng hết mức"] * dim
-        return Question(f"Ánh sáng {NAMES[i]} chồng lên ánh sáng {NAMES[j]} sẽ thành màu gì?",
-                        tuple(Option(w[0].upper() + w[1:], where, shape)
-                              for w, shape in zip(words, ("triangle", "circle", "square"))), words.index(name), None,
-                        f"Ánh sáng cộng vào nhau: chỗ chồng nhận cả phần {NAMES[i]} lẫn phần {NAMES[j]}.",
-                        {"pair": (i, j), "places": [tuple(p) for p in s.at[[i, j]].tolist()], "sum": total.tolist(),
-                         "name": name, "real": not did}, "Để hỏi, máy đã " + " và ".join(did) if did else "")
+                       "card": 0.0, "off": None, "plan": PLANS["next" if self.trial else "first"]}
+        self.met[i, j], self.last = 1.0, (i, j)
+        return self._question(f"Ánh sáng {NAMES[i]} chồng lên ánh sáng {NAMES[j]} sẽ thành màu gì?", (name, *WRONG[i, j]), rng,
+                              tuple(np.mean(spots, 0).tolist()),
+                              f"Ánh sáng cộng vào nhau: chỗ chồng nhận cả phần {NAMES[i]} lẫn phần {NAMES[j]}.", total,
+                              self._moved((i, j), spots) + self._switched(i, j, k))
+
+    def _ask_off(self, rng) -> Question:
+        """The two of the last question lie over each other, and one of them goes out. If the class has laid them into the ring
+        itself, they stay where they are."""
+        i, j = self.last
+        k, off = 3 - i - j, self.last[self.trial // 2 % 2]
+        first, second = (i, j) if self.stage.at[i][0] <= self.stage.at[j][0] else (j, i)
+        group = np.zeros((3, 2))
+        group[[first, second, k]] = GROUP + AROUND
+        old = self.stage.at[[i, j]]
+        if max(math.dist(p, GROUP) for p in old) < FULL - 0.02 and math.dist(*old) > 0.15:                    # and both are seen
+            group[[i, j]] = old
+        s = Stage(group, [float(n != k) for n in range(3)])
+        both = colour_name(lights(GROUP, s.lamps()))
+        left = lights(GROUP, Stage(group, [float(n not in (k, off)) for n in range(3)]).lamps())
+        name = colour_name(left)
+        self.lesson = {"stage": s, "page": None, "pair": (i, j), "third": k, "order": (first, second), "group": group,
+                       "card": 0.0, "off": off, "plan": PLANS["off"]}
+        return self._question(f"Hai đèn {NAMES[i]} và {NAMES[j]} chồng nhau thành màu {both}. Tắt đèn {NAMES[off]} thì trong vòng tròn "
+                              "còn màu gì?", (name, f"vẫn {both}", "tối hẳn"), rng, tuple(GROUP.tolist()),
+                              f"Tắt đèn {NAMES[off]} chỉ bớt phần {NAMES[off]}, phần {name} vẫn tới tường.", left,
+                              self._moved((i, j), group[[i, j]]) + self._switched(i, j, k))
+
+    def _moved(self, pair, places) -> list[str]:
+        """Which of the two lamps do not lie where the class left them."""
+        gone = [k for k, p in zip(pair, places) if math.dist(p, self.stage.at[k]) > 1e-6]
+        return [f"dời {'hai đèn' if len(gone) == 2 else f'đèn {NAMES[gone[0]]}'}"] if gone else []
+
+    def _switched(self, i: int, j: int, k: int) -> list[str]:
+        """What the question changed at the lamps of the class: both full, the third one dark. Short: it is one line of the wall."""
+        now = self.stage.want
+        on, dim = [n for n in (i, j) if now[n] == 0], any(0 < now[n] < 1 for n in (i, j))
+        lit = "cả hai sáng hết mức" if dim else "bật hai đèn" if len(on) == 2 else f"bật đèn {NAMES[on[0]]}" if on else ""
+        return [lit] * bool(lit) + [f"tắt đèn {NAMES[k]}"] * bool(now[k] > 0)
+
+    def _question(self, words: str, colours, rng, where, because: str, light, did: list[str]) -> Question:
+        """colours: the right one first. In which place it stands comes from the seed and the number of the question: in three
+        questions it has stood in all three."""
+        w, order = self.lesson, (1 + rng.permutation(2)).tolist()
+        order.insert(np.random.default_rng([self.seed, 4, self.trial // 3]).permutation(3)[self.trial % 3], 0)
+        options = tuple(Option(colours[n][0].upper() + colours[n][1:], where, shape)
+                        for n, shape in zip(order, ("triangle", "circle", "square")))
+        done = ", ".join(did)
+        return Question(words, options, order.index(0), None, because,
+                        {"pair": w["pair"], "off": w["off"], "places": [tuple(p) for p in w["stage"].at[list(w["pair"])].tolist()],
+                         "sum": light.tolist(), "name": colours[0], "real": not did},
+                        f"Để hỏi, máy đã đổi: {done}" if did else "", done)
 
     def explain(self, page: int) -> str:
         """Every page says which lamps burn and where they go. The stage of the page before goes on, so nothing jumps."""
         w = self.lesson
-        s, (i, j), k = w["stage"], w["pair"], w["third"]
-        w["page"], s.goal, s.pull = page, w["group"], 5.0
-        burns = {0: (i, j), 1: (i, j, k), 2: (j, k), 3: (i, j), 4: (i, j, k)}[page]
+        s, (i, j), k, what = w["stage"], w["pair"], w["third"], w["plan"][page]
+        w["page"], s.goal, s.pull, s.homing = page, w["group"].copy(), 5.0, False
+        rest = i + j - w["off"] if w["off"] is not None else None
+        burns = {"white": (i, j, k), "make": (i, j, k), "left": (rest,), "other": (w["off"],)}.get(what, (i, j))
         s.want = np.array([float(n in burns) for n in range(3)])
         total = colour_name(lights(GROUP, Stage(w["group"], s.want).lamps()))
-        if page == 0:
+        if what == "sum":
             return f"Thành màu {total}. Hai ánh sáng cộng vào nhau, nên chỗ chồng sáng hơn từng đèn."
-        if page == 1:
+        if what == "apart":
+            s.goal[list(w["order"])] = GROUP + APART
+            return f"Chỉ đổi một điều: dời hai đèn ra xa. Không còn chỗ chồng, nên không còn màu {total}."
+        if what == "again":
+            s.goal[list(w["order"])], s.pull, s.homing = GROUP + APART, 4.0, True
+            return f"Đến lượt lớp: đưa cả hai đèn vào vòng tròn để làm lại màu {total}."
+        if what == "left":
+            return f"Còn màu {total}. Tắt đèn {NAMES[w['off']]} chỉ bớt phần {NAMES[w['off']]}, phần {total} vẫn tới tường."
+        if what == "other":
+            return f"Làm ngược lại: bật đèn {NAMES[w['off']]}, tắt đèn {NAMES[rest]}. Trong vòng tròn còn màu {total}."
+        if what == "white":
             return f"Chỉ thêm một điều: bật đèn {NAMES[k]}. Chỗ cả ba chồng nhau thành màu {total}."
-        if page == 2:
-            return f"Giờ chỉ tắt đèn {NAMES[i]}. Màu trắng mất phần {NAMES[i]}, còn lại {total}."
-        if page == 3:
+        if what == "paint":
             s.goal = w["group"] - GROUP + LEFT + (0, AROUND[2][1] / 2)
             return "Màu vẽ thì khác: mỗi lớp màu giữ lại bớt ánh sáng, nên chỗ chồng sẫm đi."
         s.goal, s.pull, s.homing = START.copy(), 4.0, True
@@ -452,8 +537,8 @@ class Light(Scene):
     def explain_step(self, c: Controls) -> None:
         w = self.lesson
         s = w["stage"]
-        s.step(replace(c, hands=tuple(h for h in c.hands if h.id)) if w["page"] == 4 else NOTHING)
-        w["card"] = min(max(w["card"] + (DT if w["page"] == 3 else -DT) / 0.5, 0.0), 1.0)
+        s.step(replace(c, hands=tuple(h for h in c.hands if h.id)) if self._own() else NOTHING)
+        w["card"] = min(max(w["card"] + (DT if self._page() == "paint" else -DT) / 0.5, 0.0), 1.0)
         self._float(s)
 
     def resume(self) -> None:
@@ -494,8 +579,9 @@ class Light(Scene):
         if self.names and not w:
             self._draw_names(f, s, percents=True)
 
-    def _draw_names(self, f: Frame, s: Stage, percents: bool = False, room=(0.0, 0.0, ASPECT, 1.0)) -> None:
-        """In every disc, on the side away from the others: most of all from the nearest one. room: where nothing else is."""
+    def _draw_names(self, f: Frame, s: Stage, percents: bool = False, room=(0.0, 0.0, ASPECT, 1.0), ring: float = 0.0) -> None:
+        """In every disc, on the side away from the others: most of all from the nearest one. room: where nothing else is. ring: how
+        wide the ring is that no name may lie on."""
         lamps, burns, told = s.lamps(), [k for k in range(3) if s.level[k] > 0.1], []
         for k in burns:
             away = 1e-3 * AROUND[k]                           # three discs at one place: each name still has its own side
@@ -507,31 +593,37 @@ class Light(Scene):
             half = 0.013 * len(NAMES[k])
             x = min(max(x, room[0] + half + 0.03), room[2] - half - 0.03)
             y = min(max(y, room[1] + 0.05), room[3] - (0.10 if percents else 0.06))
+            if ring and abs(x - GROUP[0]) < half + ring and abs(y - GROUP[1]) < ring + 0.030:                   # over it or under it
+                side = 1 if s.at[k][1] > GROUP[1] or any(y0 < GROUP[1] and abs(x - x0) < half + half0 for x0, y0, half0 in told) else -1
+                y = GROUP[1] + side * (ring + 0.030)
             for (x0, y0, half0) in told:                      # one lamp on another: the names one below the other
                 if abs(x - x0) < half + half0 and abs(y - y0) < 0.05 + 0.05 * percents:
-                    y = y0 + (0.05 + 0.05 * percents) * (1 if y0 < 0.5 else -1)
+                    y = y0 + (0.05 + 0.05 * percents) * (1 if (y0 > GROUP[1] if ring else y0 < 0.5) else -1)
             told.append((x, y, half))
             _write(f, NAMES[k], (x, y + 0.014), 0.030, lights((x, y), lamps))
             if percents:
                 _write(f, percent(s.want[k]), (x, y + 0.060), 0.026, lights((x, y + 0.046), lamps))
 
     def draw_question(self, f: Frame) -> None:
-        self._draw_names(f, self.lesson["stage"])
+        ring = 0.055 if self.lesson["off"] is not None else 0.0
+        self._draw_names(f, self.lesson["stage"], ring=ring)
+        if ring:
+            f.ring(GROUP, ring, 0.0040, NIGHT, over=True)
 
     def draw_page(self, f: Frame, page: int, seconds: float) -> None:
         w = self.lesson
         s, here = w["stage"], lights(GROUP, w["stage"].lamps())
-        if page == 3:
+        if self._page() == "paint":
             show = min(max(seconds - 0.8, 0) / 0.4, 1)
             f.text("ánh sáng: cộng thêm", (LEFT[0], 0.845), 0.032, IVORY, show)
             f.text("màu vẽ: giữ bớt lại", (CARD[0] + CARD[2] / 2, 0.845), 0.032, IVORY, show)
             return
-        self._draw_names(f, s, room=(0.0, 0.19, 1.12, 1.0))
+        self._draw_names(f, s, room=(0.0, 0.19, 1.12, 0.90), ring=0.070 if self._own() else 0.020)          # over the guess of the class and the line of what was built
         self._draw_sum(f, here, (*w["pair"], w["third"]))
-        white = min(here) > SAME * max(here) > 0.1
-        if page == 4:
+        burns = here[s.want > 0]
+        if self._own():
             f.ring(GROUP, 0.055, 0.0040, NIGHT if max(here) > 0.3 else IVORY, over=True)
-            if white:
+            if min(burns, default=0) > SAME * max(here) > 0.1:                             # done: all of them are in the ring
                 f.ring(GROUP, 0.070, 0.0040, NIGHT, over=True)
         else:
             f.ring(GROUP, 0.020, 0.0030, NIGHT if max(here) > 0.3 else MIST, over=True)
@@ -559,8 +651,8 @@ class Light(Scene):
 
     @staticmethod
     def rehearsal() -> Script:
-        red = ((0.42, 0.46), (0.50, 0.70), (0.68, 0.64), (0.66, 0.50), *[(0.66, 0.50)] * 5)
-        green = ((1.36, 0.44), (1.30, 0.66), (1.12, 0.48), *[(1.12, 0.48)] * 4)
+        red = ((0.42, 0.46), (0.50, 0.70), (0.68, 0.64), (0.76, 0.50), *[(0.76, 0.50)] * 5)
+        green = ((1.36, 0.44), (1.30, 0.66), (1.02, 0.48), *[(1.02, 0.48)] * 4)
         return Script([Move(1.2, 8.6, red), Move(4.0, 8.6, green)],
                       [(8.5, "next"), (10.6, "choose:0"), (11.6, "next"), (15.2, "next")], 19.0)
 
@@ -574,8 +666,8 @@ class Light(Scene):
 SCENE = Light
 
 
-def _apart(a, b) -> tuple[np.ndarray, bool]:
-    """Two places near a and b where both discs are whole, clear of the words, and do not touch. True: they had to move."""
+def _apart(a, b) -> np.ndarray:
+    """Two places near a and b where both discs are whole, clear of the words, and do not touch."""
     low, high = np.array([FAR + 0.03, 0.46]), np.array([ASPECT - FAR - 0.03, 0.55])
     old = np.array([a, b], float)
     new = np.clip(old, low, high)
@@ -583,7 +675,7 @@ def _apart(a, b) -> tuple[np.ndarray, bool]:
         middle = np.clip(new.mean(0), low + (FAR + 0.01, 0), high - (FAR + 0.01, 0))
         side = (FAR + 0.01) * (1 if old[0][0] <= old[1][0] else -1)
         new = np.array([middle - (side, 0), middle + (side, 0)])
-    return new, bool(np.abs(new - old).max() > 1e-6)
+    return new
 
 
 def _mark(f: Frame, at, radius: float, r: float, part: float = 1.0) -> None:

@@ -7,14 +7,21 @@
 ## 3 phút
 1. Mời một em giơ tay. Các đốm sáng cong về phía tay. Hỏi: "Đốm gần tay và đốm xa tay, đốm nào bị kéo mạnh hơn?"
 2. Mời tay thứ hai (hoặc bấm **P** để ghim tay đầu, rồi đưa tay sang chỗ khác).
-3. Bấm **E**. Đọc to: "Hai nguồn mạnh bằng nhau. Ở giữa, một hạt đang đứng yên sẽ bắt đầu đi về đâu?" Cả lớp chọn, bằng tay hoặc giơ ngón.
+3. Bấm **E**. Đọc to câu hỏi: "Hai nguồn mạnh bằng nhau. Ở chính giữa, một hạt đang đứng yên sẽ bắt đầu đi về đâu?" Cả lớp chọn, bằng tay hoặc giơ
+   ngón. Tường hỏi tiếp "Vì sao?": mời một em nói lý do trước khi bấm tiếp.
 4. Bấm **E**. Hai mũi tên bằng nhau, ngược chiều, tổng = 0.
+
+Máy đổi luân phiên hai câu hỏi. Lần sau hạt nằm **lệch về một phía**, có vạch và chữ "giữa" để thấy nó không ở giữa: nguồn ở gần kéo mạnh hơn, nên
+hạt đi về phía đó. Lúc mới mở Studio, và sau phím **R**, câu "ở chính giữa" luôn ra trước. (Mở bằng `--seed` khác thì thứ tự khác.)
 
 ## 10 phút
 5. Trước khi bấm **E** lần nữa, hỏi: "Nếu chỉ một nguồn mạnh gấp đôi thì sao?" Rồi bấm. Mũi tên của nguồn kia giữ nguyên chiều dài: chỉ một điều đã đổi. Bấm **V** để nhân đôi nguồn bên kia và so sánh.
 6. Bấm **E**: hạt **bay từ ngoài vào**, qua đúng điểm giữa rồi bay ra, lặp lại mãi. "Ở giữa lực bằng 0 rồi, sao nó không dừng?"
 7. Bấm **E**: đưa tay dời hạt thử. Cho hai em tìm chỗ mũi tên trắng ngắn nhất, rồi giải thích vì sao ở đó.
-8. Bấm **E** để về Khám phá và thử lại với hai tay ở chỗ khác.
+8. Bấm **E** để về Khám phá, rồi **E** lần nữa để hỏi câu kia. Hỏi lớp: "Lần này hạt nằm ở đâu, so với lần trước?" (Ở giữa, hay lệch về một
+   phía.) Hai tay gần nhau quá thì máy còn dời cả hai nguồn ra xa cho dễ thấy, và dưới cùng của tường ghi "dời hai nguồn".
+
+Ở câu hạt lệch, thứ tự các trang là: hạt lệch và mũi tên tổng của nó; đặt hạt về chính giữa, tổng = 0; hạt bay qua điểm giữa; tự dời hạt thử.
 
 **Quan sát mong đợi:** ở chính giữa hai nguồn bằng nhau, mũi tên tổng biến mất. Lệch khỏi giữa một chút **trên đường nối hai nguồn**, mũi tên tổng chỉ về nguồn gần hơn. Lệch sang hai bên đường nối thì mũi tên tổng chỉ ngược về đường nối.
 
@@ -35,4 +42,6 @@
 - Mũi tên, câu trả lời và đường bay của hạt thử tính từ đúng công thức đó, không có ma sát.
 - Các đốm sáng thì có thêm phần cho đẹp: chúng được kéo về chỗ cũ, bị cản, xoay quanh tay và già đi. Đừng dùng đốm sáng để đo.
 - Chiều dài mũi tên được phóng to cho dễ nhìn, và cùng **một tỉ lệ cho cả câu hỏi**, từ lúc hỏi tới bước cuối. Sát một nguồn, lực lớn gấp nhiều lần nên mũi tên không đủ chỗ: nó bị cắt ngắn và có **hai vạch ngang** ở chỗ cắt.
-- Mới có một tay (hoặc chưa có tay nào) khi bấm **E**: Studio tự đặt nguồn còn thiếu ở phía đối diện, và nói điều đó trên laptop.
+- Mới có một tay (hoặc chưa có tay nào) khi bấm **E**: Studio tự đặt nguồn còn thiếu ở phía đối diện. Tay vừa rút ra thì máy đặt lại hai nguồn ở chỗ
+  cũ. Hai tay quá gần nhau hoặc quá sát mép thì máy dời nguồn; hai nguồn mạnh khác nhau thì máy chỉnh cho bằng nhau. Khi đó dưới cùng của tường ghi "Ví
+  dụ dựng lại: …" và nói đã đổi gì, vì hình không còn đúng như lớp vừa làm.

@@ -437,7 +437,7 @@ def test_a_question_in_pieces_is_the_question_at_once_and_touches_nothing_before
         for _ in range(20):
             s.advance(trace, 1 / 30, 0.0)
     assert state(parts.scene) == state(whole.scene) and parts.text == whole.text
-    assert n > {"shoal": 200, "waves": 200, "garden": 6}.get(key, 0)
+    assert n > {"shoal": 200, "waves": 200, "garden": 3}.get(key, 0)
 
 
 @pytest.mark.parametrize("key", ("shoal", "waves", "garden"))
@@ -454,7 +454,7 @@ def test_no_piece_is_much_of_the_whole(key):
             t = time.perf_counter()
         runs.append([*took, time.perf_counter() - t])
     share = np.min(runs, axis=0) / np.sum(np.min(runs, axis=0))
-    assert share.max() < {"shoal": .035, "waves": .08, "garden": .3}[key], "0.15 for the 9 of `garden`, 0.02 for the hundreds of the others"
+    assert share.max() < {"shoal": .035, "waves": .08, "garden": .4}[key], "0.25 for the 4 of `garden`, 0.02 for the hundreds of the others"
 
 
 def test_a_reset_of_the_school_is_the_same_school_and_does_not_wait_for_it():

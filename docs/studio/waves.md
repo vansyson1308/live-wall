@@ -10,21 +10,30 @@ có chỗ gần như phẳng.
 
 1. Mời một em lướt tay trên mặt hồ, rồi giữ yên tay chừng nửa giây: đầu ngón tay thành một nguồn gợn đều.
 2. Mời thêm một tay nữa giữ yên ở chỗ khác. Chờ khoảng ba giây cho hai chùm gợn gặp nhau.
-3. Bấm **E**. Đọc câu hỏi, cả lớp giơ tay chọn, rồi xem trang trả lời.
+3. Bấm **E**. Câu hỏi nói về **một điểm và một thời điểm**: ở A, ngay lúc hình đứng yên, gợn 1 là đỉnh (+) hay đáy (−), gợn 2 là gì. Hai cột bên
+   cạnh cho thấy từng gợn; cột tổng là dấu "?". Cả lớp chọn: cao hơn hẳn, gần như phẳng, hay trũng sâu hơn. Tường hỏi tiếp "Vì sao?": mời một em
+   nói lý do, rồi mới bấm **E**.
 
 ## 10 phút
 
-1. Làm như trên. Ở trang trả lời, cho các em đọc ba cột tại A và tại B: gợn 1, gợn 2, tổng.
-2. Trước khi sang trang 2, hỏi: "Nếu nguồn 2 chậm nửa nhịp thì A và B ra sao?" Sau đó mới bấm **E** để kiểm tra.
-3. Trang 3 thay nguồn 2 bằng một bức tường. So với trang 2: ba cột giống nhau.
+1. Làm như trên. Ở trang trả lời, cho các em đọc phép cộng có dấu ở A, ví dụ (+1) + (−1) = 0, rồi tự đọc ba cột ở B.
+2. Trang 2 chỉ đổi nhịp của nguồn 2. Trước khi bấm **E**, hỏi: "Nếu nguồn 2 đổi nhịp thì A và B ra sao?"
+3. Trang 3 thay nguồn 2 bằng một bức tường: gợn dội lại giống như từ một nguồn 2 chậm nửa nhịp.
 4. Trang 4: một em đưa tay dời điểm thử, cả lớp chỉ đường tìm chỗ hiện chữ "phẳng lặng". Ghi lại số bước sóng chênh nhau.
-5. Quay về Khám phá, dựng tường có khe (phím N hai lần) và xem gợn xòe ra sau khe.
+5. Về Khám phá rồi bấm **E** lần nữa: máy đổi luân phiên ba trường hợp, đỉnh gặp đỉnh, đỉnh gặp đáy, đáy gặp đáy, không bao giờ hai lần liền như nhau.
+   Hỏi: "Lần này dấu nào đã đổi?"
+6. Muốn lớp tự tạo trường hợp đỉnh gặp đáy: ở Khám phá bấm **V** (nguồn 2 chậm nửa nhịp), giữ yên hai nguồn chừng **sáu giây**, rồi **E**. Bấm E sớm
+   hơn thì máy có thể tự dựng lại mặt nước, và tường ghi rõ điều đó. Nếu câu ngay trước đã là đỉnh gặp đáy thì máy hỏi trường hợp khác trước:
+   vẫn để V, xong câu đó thì giữ yên sáu giây rồi bấm E lần nữa. Hai tay cần ở gần giữa hình, ngang nhau, cách nhau chừng nửa đến ba phần tư chiều
+   cao tường. Nếu tường ghi "dời hai nguồn" thì chờ thêm không giúp gì: đưa hai tay vào gần giữa hơn rồi làm lại.
+7. Quay về Khám phá, dựng tường có khe (phím N hai lần) và xem gợn xòe ra sau khe.
 
 **Quan sát mong đợi**
 
 - Giữa hai nguồn có những dải nước dâng hạ mạnh, xen với những dải gần như đứng yên.
-- Ở A (xa hai nguồn như nhau) hai cột cùng dấu, tổng cao gấp đôi. Ở B (xa nguồn 2 hơn nửa bước sóng) hai cột trái dấu,
-  tổng gần bằng không.
+- Hai nguồn cùng nhịp: ở A (xa hai nguồn như nhau) hai cột cùng dấu, tổng gấp đôi, cao gấp đôi nếu là đỉnh, sâu gấp đôi nếu là đáy. Ở B (xa
+  nguồn 2 hơn nửa bước sóng) hai cột trái dấu, tổng gần bằng không.
+- Nguồn 2 chậm nửa nhịp: ngược lại, A gần như phẳng và B mạnh.
 - Đổi nhịp một nguồn thì chỗ cao và chỗ phẳng đổi vai cho nhau.
 - Lá trên mặt nước nhấp nhô tại chỗ, không trôi theo gợn.
 
@@ -45,8 +54,8 @@ nhịp sau thì sao?" (Phẳng; nửa nhịp sau vẫn phẳng, vì cả hai cù
 
 Phím riêng: **N** đặt tường, mở khe, bỏ tường. **D** dời tường sang nấc kế tiếp. **V** cho nguồn 2 chậm nửa nhịp.
 
-Nếu lúc bấm **E** chưa đủ hai nguồn giữ yên, hoặc đang có tường, cảnh tự dựng hai nguồn vừa với màn hình từ mặt nước lặng, gần
-chỗ các tay vừa đứng.
+Nếu lúc bấm **E** chưa đủ hai nguồn giữ yên, đang có tường, hoặc nhịp không đúng trường hợp sẽ hỏi, cảnh tự dựng hai nguồn vừa với màn hình từ mặt
+nước lặng, gần chỗ các tay vừa đứng. Tay đong đưa làm hai gợn cao thấp lệch nhau rõ thì cũng vậy. Khi đó dưới cùng của tường ghi "Ví dụ dựng lại: …" và nói máy đã đổi gì.
 
 ## Mô hình đơn giản hóa ở đâu
 

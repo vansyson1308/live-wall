@@ -9,21 +9,22 @@ mọc** đổi hướng, phần gỗ cũ thì không.
 ## 3 phút
 1. Mời một em xòe tay: bàn tay là mặt trời, hạt giữa rừng thức dậy. Cho em đưa nắng từ từ sang một bên.
 2. Chụm ngón (hoặc giữ nút trái), kéo từ dưới lên rồi thả: nét vẽ thành một thân cây, cành lá mọc dần theo nó.
-3. Bấm **E**. Đọc to: "Hai cây giống nhau, cùng lượng nước, nhưng ánh sáng đến từ hai phía khác nhau thì ngọn cây sẽ ra sao?" Cả
-   lớp chọn. Mỗi lựa chọn có một đường chấm trên hình.
-4. Bấm **E**. Hai cây lớn trong cùng một khoảng thời gian. Mỗi ngọn cong về phía nắng của nó.
+3. Bấm **E**. Studio trồng lại cây mới nhất thành **hai cây non giống hệt nhau**, đã mọc với nắng ở một bên. Giờ nắng của cây 1 đổi chỗ, nắng của cây 2
+   ở yên. Đọc to câu hỏi: "… Ngọn cây 1 sẽ mọc tới đâu?" Trên hình có ba chỗ đánh dấu. Lớp chọn; tường hỏi tiếp "Vì sao?".
+4. Bấm **E**. Hai cây lớn trong cùng một khoảng thời gian. Phần mới của cây 1 cong về phía nắng mới; thân cũ của hai cây vẫn y hệt nhau.
 
 ## 10 phút
-5. Trước khi bấm **E**: "Nếu cây bên phải chỉ được một nửa nước thì điều gì đổi, điều gì vẫn giữ?" Rồi bấm. Đếm vạch trên thân:
+5. Trước khi bấm **E**: "Nếu cây 1 chỉ được một nửa nước thì điều gì đổi, điều gì vẫn giữ?" Rồi bấm. Đếm vạch trên thân:
    các vạch cách đều nhau, cây một giọt nước có số vạch chỉ bằng nửa.
 6. Bấm **E**: hai cây chung một mặt trời. Một em dời nắng sang trái, chờ, rồi sang phải. Cả lớp chỉ vào chỗ thân bắt đầu đổi hướng.
 7. Hỏi: "Nhìn hình dáng thân cây, em đoán nắng đã đi qua những đâu?"
 8. Bấm **E** về Khám phá. Hai em: một em làm nắng, một em xòe tay làm mưa trên cây nào em muốn cho lớn thêm.
+9. Bấm **E** để hỏi lại. Lần này nắng đổi sang chỗ khác, nên chỗ đúng cũng khác. Phía của nắng lúc đầu lấy theo chỗ mặt trời lớp vừa để lại.
 
 **Quan sát mong đợi:** thân cây như một cuốn nhật ký: đoạn cũ giữ nguyên hướng cũ, đoạn mới cong về phía nắng lúc nó mọc. Ít nước hơn
 thì ngắn hơn, nhưng vẫn cong theo cùng một đường.
 
-**Hiểu lầm hay gặp:** "Cả cây quay người về phía nắng." Vạch ngang "chỗ bắt đầu mọc" cho thấy bên dưới vạch không có gì đổi.
+**Hiểu lầm hay gặp:** "Cả cây quay người về phía nắng." Vạch ngang "thân cũ, tới vạch này" cho thấy bên dưới vạch không có gì đổi.
 
 **Câu hỏi phân biệt hiểu với đoán:** "Một cây đã cao, ngả hẳn sang trái. Ta chuyển đèn sang phải và chờ. Cây sẽ có hình gì?" Trả lời
 hiểu bài: hình chữ S, phần dưới vẫn ngả trái, phần mới mọc cong sang phải. Trả lời đoán: cả cây ngả sang phải.
@@ -45,6 +46,7 @@ nét sau. Rừng có nhiều nhất sáu cây; cây già nhất nhường chỗ.
   chịu trọng lực, nhiệt độ, chất khoáng, cách chăm sóc, và mỗi loài một khác.
 - **Thời gian tua nhanh.** Vài giây trên tường không ứng với một số ngày nào của cây thật. Đừng dùng cảnh để đoán tốc độ lớn, mùa thu
   hoạch hay sức khỏe của cây.
+- Hai cây của câu hỏi là **ví dụ dựng lại**: cùng một cây của lớp được cắt về lúc non và trồng hai lần. Dưới cùng của tường có ghi điều đó.
 - Khi không có nắng, cây trong cảnh mọc thẳng tiếp. Cây thật thiếu sáng lâu ngày sẽ vàng và yếu đi; cảnh không cho thấy điều đó.
 - Vị trí cành, lá, độ dày của gỗ, rễ sáng, sương và rừng phía sau là phần trang trí. Cành cũng ngả về nắng nhưng yếu hơn thân, để dễ
   nhìn. Bài học chỉ đọc ở thân chính.

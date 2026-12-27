@@ -139,6 +139,9 @@ def story(tmp_path_factory, small):
     show("chosen", 2, s.key("choose:1"))
     for page in range(4):
         show(f"page {page}", 4, s.key("next"))
+    show("beside", 7, s.hands((1.9, 1.9)), s.key("next", "next"))
+    show("beside, why", 2, s.key("choose:0"))
+    show("beside, answer", 5, s.key("next"))
     show("black", 2, s.key("black"))
     show("light again", 3, s.key("black", "reset"))
     run.ask("chan.read", "last", path="/packets")
@@ -168,13 +171,16 @@ def fine(img) -> np.ndarray:
     return (cv2.GaussianBlur(img, (0, 0), 2.0) - cv2.GaussianBlur(img, (0, 0), 8.0))[:round(0.19 * H)].ravel()
 
 
-def letters(run, name, of) -> float:
-    """How much the head of the picture `name` of Penumbra looks like the sentence that the Studio itself writes at `of`."""
+def letters(run, name, of, foot=False) -> float:
+    """How much the head of the picture `name` of Penumbra looks like the sentence that the Studio itself writes at `of`. foot: the
+    line under the choices, what was built for the question."""
     f = paint.Frame()
-    f.over = [o for o in run.lesson.kept[of]["frame"].over if isinstance(o, paint.Text) and o.at[1] < 0.19]
+    f.over = [o for o in run.lesson.kept[of]["frame"].over if isinstance(o, paint.Text) and (o.at[1] > 0.93 if foot else o.at[1] < 0.19)]
+    assert f.over, (of, foot)
     r = CPU((W, H))
     r.draw(f)
-    return float(np.corrcoef(fine(r.read().max(2)), fine(run.image(name).max(2)))[0, 1])
+    at = (lambda img: fine(img[-round(0.09 * H):])) if foot else fine
+    return float(np.corrcoef(at(r.read().max(2)), at(run.image(name).max(2)))[0, 1])
 
 
 def test_the_project_loads_whole_and_opens_no_display(story):
@@ -237,7 +243,7 @@ def test_a_pause_of_the_lesson_stands_still_and_is_not_silence(story):
 
 
 def test_the_question_and_every_page_stand_on_the_wall_as_in_the_studio(story):
-    pages = ["question", *(f"page {i}" for i in range(4))]
+    pages = ["question", "chosen", *(f"page {i}" for i in range(4)), "beside", "beside, answer"]
     seen = np.array([[letters(story, name, of) for of in pages] for name in pages])
     others = seen - 2 * np.eye(len(pages))
     assert (np.diag(seen) > 0.8).all() and (np.diag(seen) > others.max(1) + 0.1).all(), seen.round(2)
@@ -254,6 +260,18 @@ def test_the_arrows_are_the_ones_of_the_studio(story):
             (x0, y0), (x1, y1) = marks[name]
             r, g, _ = img[round((y0 + 0.6 * (y1 - y0)) * H), round((x0 + 0.6 * (x1 - x0)) * H)]
             assert max(r, g) > 0.3 and (r > g) == warm, (page, name, r, g)
+
+
+def test_the_question_beside_the_middle_marks_the_middle_and_says_what_was_built(story):
+    lesson, img = story.lesson.kept["beside"]["lesson"], story.image("beside")
+    (ax, ay), (bx, by) = lesson["a"], lesson["b"]
+    (mx, my), length = ((ax + bx) / 2, (ay + by) / 2), math.dist((ax, ay), (bx, by))
+    u = (ay - by) / length, (bx - ax) / length                                   # across the line between the sources
+    mark = [img[round((my + k * u[1]) * H), round((mx + k * u[0]) * H)].max() for k in (-0.02, 0.0, 0.02)]
+    assert min(mark) > 0.4 and math.dist(lesson["probe"], (mx, my)) > 0.08, mark
+    assert letters(story, "beside, why", "beside, why") > 0.8
+    for name in ("beside", "beside, answer"):
+        assert letters(story, name, name, foot=True) > 0.7, name
 
 
 def test_the_choice_is_marked(story):
@@ -278,7 +296,7 @@ STEPS = [                        # packets (session, seq, x, more), one after an
     ("one packet of a later session does not", [(6, 1, 0.9)], 0.375),
     ("its second one takes over", [(6, 2, 0.5)], 0.5),
     ("and the session before is too old now", [(5, 14, 0.9), (5, 15, 0.9)], 0.5),
-    ("another version of the format does not count", [(6, 3, 0.9, {"studio": 2}), (6, 4, 0.9, {"studio": 2})], 0.5),
+    ("another version of the format does not count", [(6, 3, 0.9, {"studio": 3}), (6, 4, 0.9, {"studio": 3})], 0.5),
     ("a packet whose sum is wrong does not", [(6, 5, 0.9, {"check": 77})], 0.5),
     ("a place that there cannot be does not", [(6, 6, 0.9, {"b_y": 40.0})], 0.5),
     ("the count and the clock go on at 0 after their end", [(7, LAST - 1, 0.6), (7, LAST, 0.6), (7, 0, 0.75)], 0.75),
@@ -364,7 +382,7 @@ def quick(tmp_path_factory, small):
 def _quick(run):
     post = Post(run.port)
     run.ask("node.set", path="/receiver", params={"hold": 60.0, "stale": 60.0})                    # not about time yet
-    names = ["-"] * (29 * 4)
+    names = ["-"] * (30 * 4)
     for name, at in {"seen_seq": 1, "going": 11, "live": 12, "a_x": 28, "a_on": 32}.items():
         names[at] = name
     run.ask("node.create", path="/look", kind="chan.from_tex", params={"layout": "texels", "names": " ".join(names)})

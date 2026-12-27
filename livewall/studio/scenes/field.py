@@ -29,6 +29,7 @@ MIDDLE = np.array([[0.33, 0.29], [ASPECT - 0.33, 0.76]])     # of the place betw
 MOVED = 0.01                                                  # a source that the question puts further from its hand is told
 SETTLE, WAY = 1.5, 0.5           # seconds that the lights still move in a question whose sources are not where they were
 FLY, PAUSE = 1.2, 0.9            # seconds until the grain of page 2 comes in, and between two flights
+ASIDE = 0.30                     # of the way from the middle to a source: where the grain of the other question lies
 LEFT, STAY, RIGHT = 0, 1, 2
 
 
@@ -100,13 +101,18 @@ class Field(Scene):
         self.sources: dict[int, Source] = {}
         self.time, self.quiet, self.last = 0.0, 9.0, []
         self.fresh, self.stood = True, 0.0
-        self.double = RIGHT
+        self.double, self.trial = RIGHT, 0
         self.lesson, self.move, self.ways = None, 0.0, {}
         self.set_amount(self.amount)
 
     def set_amount(self, amount: float) -> None:
         super().set_amount(amount)
         self._n = max(int(STARS * amount), 1200)
+
+    @staticmethod
+    def changes() -> list[str]:
+        """All that a question can say about what is not as the class left it."""
+        return [_changed(added, moved, weak) for added in range(3) for moved in range(3 - added) for weak in (False, True)]
 
     # ------------------------------------------------ explore
     def step(self, c: Controls) -> None:
@@ -231,13 +237,19 @@ class Field(Scene):
             return None
         self.double = LEFT if self.double == RIGHT else RIGHT
         name = self._names()[0 if self.double == LEFT else 1]
+        if self.lesson and self.lesson["aside"]:
+            return f"Lần hỏi hạt ở chính giữa, nguồn {name} sẽ mạnh gấp đôi"
         return f"Nguồn mạnh gấp đôi: {name}" if self.lesson and self.lesson["page"] == 1 else \
             f"Ở trang 2 của phần giải thích, nguồn {name} sẽ mạnh gấp đôi"
 
     # ------------------------------------------------ the lesson
     def ask(self) -> Question:
-        """Two equal sources where the hands are, or were until a moment ago. A missing one is put opposite, and the
-        snapshot says so. If they are not what the lights have moved by, the lights move by them first (`question_step`)."""
+        """Two equal sources where the hands are, or were until a moment ago. A missing one is put opposite. The wall says what
+        is not as the class left it. If they are not what the lights have moved by, the lights move by them first (`question_step`).
+        In turn the grain rests in the middle, where the two pulls cancel, and nearer to one of them, where they do not."""
+        turn = self.seed + self.trial
+        aside = 0 if turn % 2 else 1 if turn // 2 % 2 else -1                              # -1: nearer to the first source
+        least = 0.64 if aside else 0.45
         places, added = list(self.last), 2 - len(self.last)
         live = [s for s in self.sources.values() if s.held][:2]
         if not places:
@@ -249,36 +261,50 @@ class Field(Scene):
         there = [np.array(p, float) for p in places]
         a, b = (np.clip(p, *ROOM) for p in there)
         middle = (a + b) / 2
-        if math.hypot(*(b - a)) < 0.45:                       # so close that nothing can be drawn between them: apart
+        if math.hypot(*(b - a)) < least:                      # so close that nothing can be drawn between them: apart
             u = (b - a) / (math.hypot(*(b - a)) or 1.0) if (a != b).any() else np.array([1.0, 0.0])
-            a, b = middle - u * 0.225, middle + u * 0.225
+            steep = (ROOM[1] - ROOM[0])[1] / least                # one above the other there is less room: then aslant
+            if abs(u[1]) > steep:
+                u = np.copysign((math.sqrt(1 - steep * steep), steep), u)
+            a, b = middle - u * least / 2, middle + u * least / 2
         shift = np.clip(middle, *MIDDLE) - middle
         a, b = a + shift, b + shift
         shift = np.maximum(ROOM[0] - np.minimum(a, b), 0) + np.minimum(ROOM[1] - np.maximum(a, b), 0)
         a, b = a + shift, b + shift                           # both of them clear of the words, however the pair stands
-        moved = max((math.dist(p, q) for p, q in zip((a, b), there[:2 - added])), default=0.0) > MOVED
+        added = added if live else 2                          # no hand is there now: the program puts both
+        moved = sum(math.dist(p, q) > MOVED for p, q in zip((a, b), there[:2 - added]))
         if moved or len(live) < 2 or any(abs(s.strength - 1) > 0.15 for s in live):
             self._settle(live, there, (a, b))
         a, b = sorted((tuple(a), tuple(b)), key=lambda p: p[0] if abs(a[0] - b[0]) >= abs(a[1] - b[1])
                       else p[1])
-        half = math.dist(a, b) / 2
-        self.lesson = {"a": a, "b": b, "s": (PULL, PULL), "probe": tuple((np.array(a) + b) / 2), "added": added,
-                       "page": None, "upright": abs(a[0] - b[0]) < abs(a[1] - b[1]), "t": 0.0,
-                       # one length scale for all arrows of this question: twice the pull at the middle just has room
-                       "scale": min(max(half - CORE - 0.03, 0.15), 0.28) / (2 * float(pull((half, 0), [(0, 0, PULL)])[0, 0, 0] * -1))}
+        half, middle = math.dist(a, b) / 2, (np.array(a) + b) / 2
+        near = (1 - ASIDE) * half
+        # one length scale for all arrows of this question: twice the pull at the middle, or the longest one, just has room
+        most = float(-pull((near, 0), [(0, 0, PULL)])[0, 0, 0]) if aside else 2 * float(-pull((half, 0), [(0, 0, PULL)])[0, 0, 0])
+        room = min(max(near - CORE - 0.03, 0.10), 0.28) if aside else min(max(half - CORE - 0.03, 0.15), 0.28)
+        self.lesson = {"a": a, "b": b, "s": (PULL, PULL), "spot": tuple(middle + ASIDE * aside * (np.array(b) - middle)),
+                       "aside": aside, "probe": None, "added": added, "page": None, "upright": abs(a[0] - b[0]) < abs(a[1] - b[1]),
+                       "t": 0.0, "scale": room / most}
+        self.lesson["probe"] = self.lesson["spot"]
+        self.trial += 1
         names, probe = self._names(), self.lesson["probe"]
         force = self._sum(probe)
         right = STAY if np.hypot(*force) < 1e-9 else LEFT if force @ (np.array(a) - probe) > 0 else RIGHT
-        return Question("Hai nguồn mạnh bằng nhau. Ở giữa, một hạt đang đứng yên sẽ bắt đầu đi về đâu?",
+        weak = any(abs(s.strength - 1) > 0.15 for s in live)
+        where = f"Lệch về phía {names[max(aside, 0)]}" if aside else "Ở chính giữa"
+        return Question(f"Hai nguồn mạnh bằng nhau. {where}, một hạt đang đứng yên sẽ bắt đầu đi về đâu?",
                         (Option(f"Về nguồn {names[0]}", a, "triangle"), Option("Vẫn đứng yên", probe, "circle"),
                          Option(f"Về nguồn {names[1]}", b, "square")), right, None,
+                        "Nguồn ở gần kéo mạnh hơn: tổng hai lực hướng về phía nó." if aside else
                         "Hai lực bằng nhau, ngược chiều: chúng triệt tiêu.", dict(self.lesson),
                         ("Hai tay quá gần nhau hoặc quá sát mép: Studio dời hai nguồn vào chỗ thấy rõ" if moved else
                          "Có tay đang chụm mạnh hơn: trong câu hỏi Studio cho hai nguồn mạnh bằng nhau"
-                         if any(abs(s.strength - 1) > 0.15 for s in live) else "",
+                         if weak else "",
                          "Mới có một tay: Studio tự đặt nguồn thứ hai" + (", và dời nguồn kia vào chỗ thấy rõ" if moved else
                                                                           " ở phía đối diện"),
-                         "Chưa có tay nào: Studio tự đặt cả hai nguồn")[added])
+                         "Tay không còn ở đó: Studio đặt lại hai nguồn ở chỗ cũ" if self.last else
+                         "Chưa có tay nào: Studio tự đặt cả hai nguồn")[added],
+                        _changed(added, moved, weak))
 
     def _settle(self, live: list[Source], there, places) -> None:
         """The two sources of the question take over: from the hands to their places, or new there."""
@@ -328,12 +354,17 @@ class Field(Scene):
         across = across / np.hypot(*across)
         across = across if across[1] < 0 else -across
         text = "Hai lực bằng nhau, ngược chiều: cộng lại bằng 0. Hạt vẫn đứng yên."
-        if page == 1:
+        near = self._names()[max(w["aside"], 0)]
+        if w["aside"] and page == 0:
+            w["probe"] = w["spot"]
+            text = f"Nguồn {near} ở gần hơn nên kéo mạnh hơn. Tổng hai lực hướng về đó, hạt bắt đầu đi về đó."
+            w["path"] = self._fall(w["spot"])
+        elif w["aside"] and page == 1:
+            text = "Chỉ đổi một điều: đặt hạt vào chính giữa. Hai lực bằng nhau, ngược chiều: tổng bằng 0."
+        elif page == 1:
             w["s"] = (2 * PULL, PULL) if self.double == LEFT else (PULL, 2 * PULL)
             text = f"Chỉ đổi một điều: nguồn {self._names()[0 if self.double == LEFT else 1]} mạnh gấp đôi. Hạt đi về phía đó."
-            way = path(middle, (0.0, 0.0), self._pair(), 2.6)
-            there = np.flatnonzero(np.minimum(*(np.hypot(*(way - p).T) for p in (w["a"], w["b"]))) < CORE)
-            w["path"] = way[:there[0]] if len(there) else way                   # it ends where the grain reaches a source
+            w["path"] = self._fall(middle)
         elif page == 2:
             room = min(middle[1] - 0.17, 0.95 - middle[1]) / max(abs(across[1]), 0.05)
             w["path"] = way_through(middle, across, self._pair(), min(max(room, 0.10), 0.20))
@@ -341,6 +372,12 @@ class Field(Scene):
         elif page == 3:
             text = "Đưa tay dời hạt thử. Ở đâu hai lực triệt tiêu?"
         return text
+
+    def _fall(self, at) -> np.ndarray:
+        """The way of a grain that is let go at rest. It ends where it reaches a source."""
+        way = path(at, (0.0, 0.0), self._pair(), 2.6)
+        there = np.flatnonzero(np.minimum(*(np.hypot(*(way - p).T) for p in (self.lesson["a"], self.lesson["b"]))) < CORE)
+        return way[:there[0]] if len(there) else way
 
     def explain_step(self, c: Controls) -> None:
         self.question_step()                                  # the operator may be quicker
@@ -428,6 +465,7 @@ class Field(Scene):
     # ------------------------------------------------ arrows
     def draw_question(self, f: Frame) -> None:
         self._marks(f, 0.5)
+        self._centre(f, self.marks(None, 0)["centre"])
         self._grain(f, self.lesson["probe"])
 
     def _marks(self, f: Frame, alpha: float) -> None:
@@ -436,6 +474,14 @@ class Field(Scene):
         u = (q - p) / np.hypot(*(q - p))
         for k in np.arange(CORE * 1.5, np.hypot(*(q - p)) - CORE * 1.5, 0.028):
             f.disc(p + u * k, 0.0018, IVORY, 0.5 * alpha, over=True)
+
+    def _centre(self, f: Frame, at) -> None:
+        """A stroke across the line between the sources, half-way: the grain does not lie there."""
+        if at is not None:
+            (ax, ay), (bx, by) = self.lesson["a"], self.lesson["b"]
+            across = np.array([ay - by, bx - ax]) / math.dist((ax, ay), (bx, by)) * 0.030
+            f.line([np.array(at) - across, np.array(at) + across], 0.0024, IVORY, 0.85, over=True)
+            f.text("giữa", (at[0] + 0.045 * (abs(across[0]) > abs(across[1])), at[1] + 0.066), 0.026, IVORY)
 
     def _grain(self, f: Frame, at) -> None:
         f.disc(at, 0.0125, (0.02, 0.03, 0.08), 0.9, over=True)
@@ -452,13 +498,15 @@ class Field(Scene):
         """What question (page None) and explanation draw over the frozen sky, as places: for `draw_page`, and for a picture
         that another program makes. way: from where to where the grain has moved. a, b, sum: (start, tip) of the arrows,
         cut: those that would be longer than LONGEST. still: there is no sum to draw. grain: None between two flights.
-        zero: the middle of the foot of the words "tổng = 0"."""
+        zero: the middle of the foot of the words "tổng = 0". centre: the middle between the sources, if the grain is not there."""
         w = self.lesson
-        out = {"grain": tuple(w["probe"]), "way": None, "a": None, "b": None, "sum": None, "still": False, "cut": (), "zero": None}
+        out = {"grain": tuple(w["probe"]), "way": None, "a": None, "b": None, "sum": None, "still": False, "cut": (), "zero": None,
+               "centre": tuple((np.array(w["a"]) + w["b"]) / 2) if w["aside"] and page in (None, 0) else None}
         if page is None:
             return out
         way = w["path"]
-        if page == 1:
+        falls = page == (0 if w["aside"] else 1)
+        if falls:
             here = min(int(max(w["t"] - 1.6, 0) * 480), len(way) - 1)
             out |= {"grain": tuple(way[here]), "way": way[:here + 1]}
         elif page == 2:                                       # again and again: one that has flown away has not stopped
@@ -472,7 +520,7 @@ class Field(Scene):
             u = show[name] / max(long[name], 1e-9)
             start = probe + u * 0.022 + np.array([-u[1], u[0]]) * 0.020 * off * (same if page == 3 else 1)
             out[name] = tuple(start), tuple(start + u * min(long[name], LONGEST) * _ease(seconds / 0.7))
-        if page in (0, 2) and seconds > 1.0:
+        if page in (0, 1, 2) and not falls and seconds > 1.0:
             off = np.array((0.180, 0.0) if w["upright"] else (0.0, 0.092))
             if page == 2:                                     # half-way between the arrows and the flight, below them
                 u = (np.array(w["b"]) - w["a"]) / math.dist(w["a"], w["b"])
@@ -495,8 +543,9 @@ class Field(Scene):
                 f.text(f"×{s:.0f}", (x, y + 0.013), 0.026, IVORY)
         if show["way"] is not None and len(show["way"]) > 3:
             f.line(show["way"][::6], 0.0022, IVORY, 0.75, over=True)
-        if page == 1:
+        if page < 2:
             self._grain(f, w["probe"])
+        self._centre(f, show["centre"])
         for name, colour, r in (("a", TURQUOISE, 0.0042), ("b", CORAL, 0.0042), ("sum", IVORY, 0.0072)):
             if show[name]:
                 f.arrow(*show[name], r, colour)
@@ -526,6 +575,13 @@ class Field(Scene):
 
 
 SCENE = Field
+
+
+def _changed(added: int, moved: int, weak: bool) -> str:
+    """added: sources without a hand. moved, weak: what was done to those of the hands."""
+    return ", ".join(filter(None, (["", "thêm một nguồn", "đặt cả hai nguồn"][added],
+                                   ["", "dời nguồn kia" if added else "dời một nguồn", "dời hai nguồn"][moved],
+                                   "chỉnh hai nguồn mạnh bằng nhau" if weak and added < 2 else "")))
 
 
 def _ease(t: float) -> float:

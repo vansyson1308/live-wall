@@ -31,8 +31,13 @@ BEND = 0.15                      # a tip that grows this far in light from the s
 SPEED, REACH = 0.21, 0.33        # units a second with full water; units that one filling of water is enough for
 NEAR = 0.05                      # closer to the sun than this, light comes from everywhere
 PLANTS, LONGEST = 6, 0.80        # trees at the same time; length of a drawn trunk
-APART, HIGH = 0.42, 0.16         # the two trees of the lesson: from the middle, and how high they are at the start
-SHAPES = "circle", "triangle", "square"
+APART, HIGH, BEFORE = 0.42, 0.10, 0.07                        # the two trees of the lesson: from the middle; how high they stand
+                                                              # upright, and how far they grew in the first light: their old wood
+LEFT, ABOVE, RIGHT = range(3)                                 # where a sun stands, seen from its tree; and the choices in this order
+SUNS = np.array([(-0.365, 0.40), (0.0, 0.25), (0.365, 0.40)])                             # x from the tree, and y
+SIDES = "bên trái", "ngay phía trên", "bên phải"
+GROWS = 4.0                      # seconds of growing until the tip is where the choice is
+SHAPES = "triangle", "circle", "square"
 WOOD, GOLD = np.float32([0.60, 0.40, 0.27]), np.float32([1.0, 0.66, 0.28])
 DEEP, LIME, WATER = np.float32([0.010, 0.085, 0.050]), np.float32([0.52, 0.80, 0.13]), np.float32([0.05, 0.62, 0.60])
 
@@ -206,6 +211,7 @@ class Garden(Scene):
         self.showers: list[tuple] = []                        # from the button: (x, y, when)
         self.asleep = True
         self.lesson, self.back = None, 9.0
+        self.trial, self.before = 0, ABOVE if self.seed % 3 else None                      # questions so far; what the last one had
         self._sow(_shoot(ASPECT / 2, 0.095))
         rng = np.random.default_rng([self.seed, 7, 1])
         self.motes = rng.uniform(0, 1, (110, 5))
@@ -306,48 +312,52 @@ class Garden(Scene):
 
     # ------------------------------------------------ the lesson
     def asking(self):
-        """The newest tree is taken back to a young stem, set upright, and stands there twice: the same seed, the same wood, the
-        same water. Only the light differs. The answer is the way of the tip that comes nearest to what the model grows."""
-        mother = self.plants[-1]
-        young = _young(mother)
+        """The newest tree, cut back to young wood, stands there twice: the same seed, the same water, the same first light from
+        one side, so the same old wood. Then the sun of the left one goes to the other side, or over it, and that of the right one
+        stays. The choices are the three places that the model reaches from this wood with a sun on the left, above, on the
+        right; the answer is the one that is nearest to where the left tree grows."""
+        mother, turn = self.plants[-1], self.seed + self.trial
+        was = RIGHT if turn % 2 else LEFT
+        if self.light > 0.05 and abs(self.sun[0] - mother.xy[0, 0, 0]) > 0.10:             # the side the class had it on
+            was = RIGHT if self.sun[0] > mother.xy[0, 0, 0] else LEFT
+        now = LEFT + RIGHT - was
+        if self.before in (None, now):                        # not twice the same answer
+            now = ABOVE
+        middle = np.array((ASPECT / 2, 0.0))                  # in the picture: a tip at its edge does not grow
+        young = Plant(mother.seed, _young(mother) + middle)
+        for _ in range(round((HIGH + BEFORE - young.length[0]) / 0.002)):
+            young.extend(0.002, SUNS[was] + middle, 1.0)
         places = ASPECT / 2 - APART, ASPECT / 2 + APART
-        suns = (0.105, 0.40), (ASPECT - 0.105, 0.40)
-        w = {"seed": mother.seed, "young": young, "places": places, "suns": suns, "waters": (1.0, 1.0),
-                           "page": None, "t": 0.0, "grown": 0.0}
-        w["ways"] = {}
-        for k, turn in ("to", 1.0), ("on", 0.0), ("off", -1.0):
-            both = []
-            for i in (0, 1):
-                both.append(self._way(w, i, turn))
-                yield
-            w["ways"][k] = tuple(both)
-        words = {"to": "Cong về phía nắng", "on": "Mọc thẳng", "off": "Cong tránh nắng"}
-        order = [("on", "to", "off"), ("off", "on", "to"), ("to", "off", "on")][mother.seed % 3]
-        true = []
-        for i in (0, 1):
-            true.append(self._tree(w, i, 4.0, w["waters"][i]).tip[0])
+        w = {"seed": mother.seed, "young": young.stem - middle, "places": places, "was": was, "now": now,
+             "suns": tuple((places[i] + float(SUNS[k][0]), float(SUNS[k][1])) for i, k in enumerate((now, was))),
+             "waters": (1.0, 1.0), "page": None, "t": 0.0, "grown": 0.0, "ways": []}
+        for k in (LEFT, ABOVE, RIGHT):
+            w["ways"].append(self._way(w, (places[0] + SUNS[k][0], SUNS[k][1])))
             yield
-        miss = [sum(math.dist(w["ways"][k][i][-1], true[i]) for i in (0, 1)) for k in order]
-        w["order"] = order
-        options = tuple(Option(words[k], tuple(map(float, w["ways"][k][0][-1])), s) for k, s in zip(order, SHAPES))
+        true = self._tree(w, w["suns"][0], w["waters"][0]).tip[0]
+        miss = [math.dist(way[-1], true) for way in w["ways"]]
+        options = tuple(Option(words, tuple(map(float, way[-1])), shape)
+                        for words, way, shape in zip(("Lệch sang trái", "Lên gần thẳng", "Lệch sang phải"), w["ways"], SHAPES))
         self._plant_pair(w)
-        self.lesson = w
-        return Question("Hai cây giống nhau, cùng lượng nước, nhưng ánh sáng đến từ hai phía khác nhau thì ngọn cây sẽ ra sao?",
-                        options, miss.index(min(miss)), None, "Mỗi mẩu mới mọc nghiêng thêm một chút về phía nắng.",
-                        {k: v for k, v in w.items() if k != "pair"})
+        self.lesson, self.trial, self.before = w, self.trial + 1, now
+        return Question(f"Hai cây giống hệt nhau, đã mọc với nắng {SIDES[was]}. Giờ nắng của cây 1 "
+                        f"{'lên' if now == ABOVE else 'dời sang'} {SIDES[now]}. Ngọn cây 1 sẽ mọc tới đâu?",
+                        options, miss.index(min(miss)), None, "Chỉ phần mới mọc cong về phía nắng mới, thân cũ giữ nguyên dáng.",
+                        {k: v for k, v in w.items() if k != "pair"}, "Để hỏi, Studio trồng lại cây mới nhất thành hai cây non",
+                        "trồng lại cây mới nhất thành hai cây non giống nhau")
 
     @staticmethod
-    def _tree(w: dict, i: int, seconds: float, water: float, turn: float = 1.0) -> Plant:
-        """Tree i of the lesson, after so many seconds of growing. turn: 1 as the model says; 0 no light; -1 the other way."""
-        p = Plant(w["seed"], w["young"] + (w["places"][i], 0.0), water)
-        for _ in range(round(30 * seconds)):
-            p.grow(1 / 30, w["suns"][i], turn)
+    def _tree(w: dict, sun, water: float) -> Plant:
+        """The left tree of the lesson, when it has grown in this light."""
+        p = Plant(w["seed"], w["young"] + (w["places"][0], 0.0), water)
+        for _ in range(round(30 * GROWS)):
+            p.grow(1 / 30, sun, 1.0)
         return p
 
-    def _way(self, w: dict, i: int, turn: float, water: float = 1.0) -> np.ndarray:
-        """Only the new part of the stem."""
-        p = self._tree(w, i, 4.0, water, turn)
-        return np.concatenate([[w["young"][-1] + (w["places"][i], 0.0)], p.stem[len(_knots(w["young"])[0]):]])
+    def _way(self, w: dict, sun) -> np.ndarray:
+        """Only the new part of its stem."""
+        p = self._tree(w, sun, 1.0)
+        return np.concatenate([[w["young"][-1] + (w["places"][0], 0.0)], p.stem[len(_knots(w["young"])[0]):]])
 
     def _plant_pair(self, w: dict) -> None:
         w["pair"] = [Plant(w["seed"], w["young"] + (x, 0.0), water) for x, water in zip(w["places"], w["waters"])]
@@ -355,13 +365,12 @@ class Garden(Scene):
 
     def explain(self, page: int) -> str:
         w = self.lesson
-        w.update(page=page, t=0.0, waters=(1.0, 0.5) if page == 1 else (1.0, 1.0))
+        w.update(page=page, t=0.0, waters=(0.5, 1.0) if page == 1 else (1.0, 1.0))
         self._plant_pair(w)
         if page == 0:
-            return "Phần mới mọc cong dần về phía nắng. Phần thân đã mọc thì đứng yên."
+            return "Phần mới mọc cong về phía nắng mới. Phần thân đã mọc thì đứng yên, vẫn giống hệt cây 2."
         if page == 1:
-            w["last"] = w["ways"]["to"][1]
-            return "Chỉ đổi một điều: cây bên phải được một nửa nước. Nó vẫn nghiêng về nắng, nhưng mọc ngắn hơn."
+            return "Chỉ đổi một điều: cây 1 được một nửa nước. Nó vẫn cong về phía nắng, nhưng mọc ngắn hơn."
         w.update(sun=[ASPECT / 2, 0.34], rest=0.0)
         return "Giờ hai cây chung một mặt trời, đủ nước như nhau. Đưa tay dời nắng: chỉ phần mới mọc đổi hướng."
 
@@ -380,7 +389,7 @@ class Garden(Scene):
             k, (x, y) = 1 - math.exp(-DT / 0.06), _sky(hand.xy)
             w["sun"] = [w["sun"][0] + (x - w["sun"][0]) * k, w["sun"][1] + (y - w["sun"][1]) * k]
         for p in w["pair"]:                                   # here water does not run out: 0.10 units a second
-            if p.length[0] < HIGH + 0.52 and p.open[0]:
+            if p.length[0] < HIGH + BEFORE + 0.51 and p.open[0]:
                 p.extend(0.10 * DT, w["sun"], 1.0)
             else:
                 w["rest"] += DT / 2
@@ -531,12 +540,26 @@ class Garden(Scene):
     def draw_question(self, f: Frame) -> None:
         w = self.lesson
         self._wall(f)
-        for k, shape in zip(w["order"], SHAPES):
-            for way in w["ways"][k]:
-                _dotted(f, way[:-2], IVORY, 0.75)
-                f.disc(way[-1], 0.026, (0.02, 0.02, 0.02), 0.6, over=True)
-                f.shape(shape, way[-1], 0.0165, IVORY, r=0.0028)
+        self._moved(f, 1.0)
+        for way, shape in zip(w["ways"], SHAPES):
+            _dotted(f, way[:-2], IVORY, 0.75)
+            f.disc(way[-1], 0.026, (0.02, 0.02, 0.02), 0.6, over=True)
+            f.shape(shape, way[-1], 0.0165, IVORY, r=0.0028)
         self._same(f, 1.0)
+
+    def _moved(self, f: Frame, alpha: float) -> None:
+        """The names of the trees, where the sun of the first one was, and that the other one has stayed."""
+        w = self.lesson
+        at = np.array((w["places"][0] + SUNS[w["was"]][0], SUNS[w["was"]][1]))
+        f.ring(at, 0.024, 0.0022, GOLD, 0.8 * alpha, over=True)
+        f.line([at - 0.017, at + 0.017], 0.0022, GOLD, 0.8 * alpha, over=True)
+        for name, x in zip(("cây 1", "cây 2"), w["places"]):
+            _label(f, name, (x - 0.095, SOIL - 0.016), IVORY, alpha)
+        _label(f, "nắng lúc trước", (at[0], at[1] - 0.045), MIST, alpha)          # over the suns: under them the tips and the clock are
+        x, y, away = *w["suns"][1], 0.36 * 0.027 * len("nắng ở yên") + 0.03
+        if abs(x - ASPECT / 2) < away:                        # on its own side of the wall between the trees
+            x = ASPECT / 2 + math.copysign(away, w["places"][1] - ASPECT / 2)
+        _label(f, "nắng ở yên", (x, y - 0.055), MIST, alpha)
 
     def _wall(self, f: Frame) -> None:
         """Between the two trees, so that each has its own light."""
@@ -554,6 +577,7 @@ class Garden(Scene):
         w = self.lesson
         if page < 2:
             self._wall(f)
+            self._moved(f, 1.0)
             self._same(f, 1.0)
         come = _ease((seconds - 0.2) / 0.5)
         m = len(_knots(w["young"])[0])
@@ -567,22 +591,23 @@ class Garden(Scene):
             _tick(f, old[-1], p.way[0, m - 1], 0.026, IVORY, come, 0.0026)
             u = np.array([math.sin(p.head[0]), -math.cos(p.head[0])])
             f.arrow(stem[-1], stem[-1] + 0.052 * u, 0.0034, (0.80, 1.0, 0.45), come)
-            if page == 0:                                     # as it would be in the dark
-                way = w["ways"]["on"][i]
-                n = max(len(new) - 1, 1)
-                _dotted(f, way[:n + 1], MIST, 0.8 * come)
-            if page == 1 and i == 1:
-                _dotted(f, w["last"], MIST, 0.85 * come)
+            if page == 0 and i == 0:                          # as it would be with the sun where it was
+                _dotted(f, w["ways"][w["was"]][:max(len(new), 2)], MIST, 0.8 * come)
+            if page == 1 and i == 0:
+                _dotted(f, w["ways"][w["now"]], MIST, 0.85 * come)
             if page == 2:
                 far = np.array(sun) - stem[-1]
                 if np.hypot(*far) > 0.09:
                     _dotted(f, stem[-1] + np.linspace(0.12, 0.90, 24)[:, None] * far, (1.0, 0.80, 0.45), 0.55 * come)
-        x = w["places"][0]
+        x, side = w["places"][0], -1 if w["was"] == RIGHT else 1
         if page == 0:
-            _label(f, "chỗ bắt đầu mọc", (x + 0.195, SOIL - HIGH + 0.012), IVORY, come)
-            _label(f, "nếu không có nắng", (x + 0.15, 0.300), MIST, _ease((seconds - 2.6) / 0.6))
+            _label(f, "thân cũ, tới vạch này", (x + 0.205 * side, SOIL - HIGH - BEFORE + 0.012), IVORY, come)
+            end = w["ways"][w["was"]][-1]
+            _label(f, "nếu nắng ở yên", (end[0] - 0.06 * side, end[1] + 0.17), MIST, _ease((seconds - 2.6) / 0.6))
         if page == 1:
-            _label(f, "lần trước, đủ nước", (w["places"][1] - 0.16, 0.42), MIST, _ease((seconds - 1.6) / 0.6))
+            end = w["ways"][w["now"]][-1]
+            beside = (end[0] + 0.20 * side, end[1] + 0.030) if w["now"] == ABOVE else (end[0], end[1] - 0.045)  # not over a sun
+            _label(f, "lần trước, đủ nước", beside, MIST, _ease((seconds - 1.6) / 0.6))
         _clock(f, w["grown"] % 4.5 if page == 2 else w["grown"], come)
 
     @staticmethod
@@ -630,7 +655,7 @@ def _trunk(line: list) -> np.ndarray:
 
 
 def _young(p: Plant) -> np.ndarray:
-    """The wood a tree began with, made small, set upright, around x = 0: a stem HIGH units high."""
+    """The wood a tree began with, made small, set upright, around x = 0: a stem HIGH units high, before any light."""
     xy = p.xy[0, :max(int(p.born / STEP), 2)] - p.xy[0, 0]
     a = math.atan2(xy[-1, 0], -xy[-1, 1])
     xy = xy @ np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])

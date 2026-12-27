@@ -382,7 +382,8 @@ class Orbits(Scene):
                    FALL: "Tốc độ này quá nhỏ: hành tinh rơi vào ngôi sao."}.get(kinds[1], "")
         right = {ELLIPSE: 1, CIRCLE: 0}.get(kinds[1], 2)
         return Question(f"Cùng một vị trí, phóng {more} lần thì quỹ đạo đổi thế nào?", options, right, None, because,
-                        {q: v for q, v in w.items() if q != "planets"})
+                        {q: v for q, v in w.items() if q != "planets"}, "",
+                        "dời chỗ phóng cho vừa hình" if w["moved"] else "" if source == "launch" else "chọn sẵn chỗ phóng")
 
     def explain(self, page: int) -> str:
         w = self.lesson
@@ -719,9 +720,9 @@ class Orbits(Scene):
         back = "bầu dục, còn quay về" if elements(*start)["far"] < FAR else "bầu dục, lâu mới về"
         word = {CIRCLE: "gần tròn", ELLIPSE: back, ESCAPE: "thoát, không quay về",
                 FALL: "rơi vào ngôi sao"}[kind]
-        f.plate((ASPECT / 2 - 0.42, 0.872, 0.84, 0.094), NIGHT, 0.82, corner=0.03)
-        f.shape(_mark(k) if kind != CIRCLE else "circle", (ASPECT / 2 - 0.36, 0.919), 0.0135, _ink(k))
-        f.text(f"×{_vi(k, digits)}: {word}", (ASPECT / 2 - 0.31, 0.936), 0.034, IVORY, align="start")
+        f.plate((ASPECT / 2 - 0.42, 0.818, 0.84, 0.094), NIGHT, 0.82, corner=0.03)
+        f.shape(_mark(k) if kind != CIRCLE else "circle", (ASPECT / 2 - 0.36, 0.865), 0.0135, _ink(k))
+        f.text(f"×{_vi(k, digits)}: {word}", (ASPECT / 2 - 0.31, 0.882), 0.034, IVORY, align="start")
 
     # ------------------------------------------------ for the tour and the tests
     @staticmethod

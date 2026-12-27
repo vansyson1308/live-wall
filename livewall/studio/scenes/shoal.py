@@ -339,7 +339,8 @@ class Shoal(Scene):
                         "Mỗi con theo các bạn ở gần, nên lượt đổi hướng truyền từ con này sang con khác."
                         + ("", f" Lần này, sau {LAST:.0f} giây nó chưa truyền hết đàn.", " Lần này đàn chia ra.")[right],
                         {"places": tuple(map(tuple, s.x)), "headings": tuple(s.a), "cue": w["cue"], "saw": int(w["saw"].sum()),
-                         "turned": w["turned"], "alone": w["alone"], "common": together})
+                         "turned": w["turned"], "alone": w["alone"], "common": together}, "",
+                        "gom đàn ra chỗ trống, đặt một bàn tay trước mũi")
 
     def _run(self, w: dict, on=(1, 1, 1), hand: bool = True):
         """The lesson's school from its beginning, step by step: (school, which fish the hand turns, which the edge turns)."""
@@ -589,7 +590,7 @@ class Shoal(Scene):
         if page == 1:
             rows = [("Đủ ba luật", w["whole"][gap], MIST), ("Tắt một luật", rows[0][1], CORAL)]
         wide, tall = 0.80, 0.055 * len(rows) + (0.125 if page else 0.030)
-        x, y = 0.05 if w["end"] > ASPECT / 2 else ASPECT - 0.05 - wide, (0.955 if page else 0.850) - tall
+        x, y = 0.05 if w["end"] > ASPECT / 2 else ASPECT - 0.05 - wide, (0.915 if page else 0.835) - tall
         f.plate((x, y, wide, tall), NIGHT, 0.80, corner=0.02)
         if page:
             f.text(f"Tắt luật: {NAMES[self.off].lower()}", (x + 0.025, y + 0.050), 0.031, IVORY, align="start")
@@ -623,7 +624,7 @@ class Shoal(Scene):
                     inside = np.clip(at + side * (1 if (side * (np.array((ASPECT / 2, 0.5)) - at)).sum() > 0 else -1), low, high)
                 f.text(str(k + 1), tuple(inside), 0.026, rgb)
         low = s.x[one][1] < 0.62 or s.x[one][0] > 0.9
-        x, y = 0.05, 0.725 if low else 0.23
+        x, y = 0.05, 0.690 if low else 0.23
         f.plate((x, y, 0.82, 0.225), NIGHT, 0.80, corner=0.02)
         for k, (name, rgb) in enumerate(zip(NAMES, (CORAL, TURQUOISE, IVORY))):
             base = y + 0.055 + 0.050 * k

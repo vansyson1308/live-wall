@@ -334,7 +334,8 @@ sight or in doubt; the hand may try again. Before: the hands of 853c0ad, after: 
 
 With fewer pictures a second (`--fps 15`, `--fps 10`) the hand has more time to be elsewhere, and the last row does not get to zero: 58 → 9 of 60 at 15, 53 → 20 at
 10 (the row before it 53 → 0 and 55 → 0, always seen 60 of 60 at both). **A limit: with a slow camera and a second person's open hand close by, a pinched hand that is
-lost can still be taken for that one.** One player at a time in `orbits` and `garden` does not meet it, and at 25 pictures a second or more it is seldom. At 10 a second one gap of
+lost can still be taken for that one**, and one that is found nearer than 0.08 heights of the wall always is. One player at a time in `orbits` and `garden` does not
+meet it as long as no hand moves faster than about 3 heights of the wall a second, and at 25 pictures a second or more it is seldom. At 10 a second one gap of
 60 falls between two pictures ("gone at the end": 1 before, 1 after): in no picture was the hand missing.
 
 What is counted as made in the second and third row had a gap in the middle of the pinch before, and nobody could know what the hand did there. Now a
@@ -362,16 +363,30 @@ from rest to rest (another script of the review). Not made, by the greatest spee
 | 15 | 0 | 3 | 70 | 146 |
 | 10 | 0 | 19 | 111 | 137 |
 
-If the detector also mixes up left and right all the time, it begins at 2 (15 of 150 at 30 pictures a second). So: pull slowly, less than the height of the wall in
-half a second. "60 of 60" in the first table holds for moves of that kind.
+If the detector also mixes up left and right all the time, it begins at 2 (15 of 150 at 30 pictures a second). That is the fastest moment of a move, almost
+twice its mean speed. So: pull slowly, and take a second for the height of the wall. A move over the whole height in 0.7 s or longer was made every time at every
+one of these rates; in 0.55 s 141 of 150 were not at 10 pictures a second, 51 at 15 and 1 at 25. "60 of 60" in the first table holds for slow moves.
+
+The fourth price, found by the independent check of #73: a place that trembles a lot looks like a fast move. 150 slow, clear, written pinches in each cell, at 30
+pictures a second; before, every cell was 0. The trembling is the standard deviation of the hand's place from picture to picture, in heights of the wall:
+
+| Trembling | 0.010 | 0.0125 | 0.015 | 0.0175 | 0.020 |
+|---|---|---|---|---|---|
+| Not made, of 150 | 0 | 7 | 38 | 91 | 132 |
+
+At 15 pictures a second it is almost none. How much does the real model tremble? On the 48 films of photographs described below, with written camera noise and a
+hand that stands still: 0.0007 of the wall's height for the open hand and 0.0019 for the pinched one in the median film, with the middle-sized reach (the wall is 0.6
+of the camera picture's height). In the half second after the fingers had closed it was more than 0.0125 in 4 of the 48 films; when the hand stood still again after
+its move, in none. The smallest reach (0.2) makes everything three times larger: 12 and none. A real camera, a real arm and a dark room are not in these numbers: the check on the real laptop counts the pinches that were called off.
 
 After a pause (or another change) only pictures from after the key count, and a pinch that was closed before it does nothing. One that closes just before the key can
-still be taken for a new one, because the tracker needs two pictures to call it a pinch. Launched in `orbits`, at 10, 15 and 30 pictures a second: closed in the last
+still be taken for a new one, because the tracker needs two pictures to call it a pinch. Launched in `orbits`, at 10, 15 and 30 pictures a second, answered 70, 60 and 30 ms later: closed in the last
 0.05 s before the key 34, 27 and 40 of 44; 0.05 to 0.1 s before it 8, 1 and 1 of 40; earlier 0 of 36.
 
 A hand that is only in doubt goes on pulling, pushing and choosing by resting: what it does by being somewhere is the same whichever of the two it is. Only its pinch
-and its ink end. A hand that is missing pulls and pushes nothing in the Studio's own pictures. In the optional Penumbra it pulls nothing, but it still slows
-the lights beside it until it is given up (0.12 s).
+and its ink end. A hand that is missing pulls and pushes nothing in the Studio's own pictures. In the optional Penumbra it pulls nothing, but until it is given up
+(0.12 s) it still slows the lights beside it, pushes them out of its middle, sends its first ripple, and with two hands lights still stream between them (read in its
+shaders, not measured).
 
 How often does the detector lose a pinching hand? Films made of licensed photographs of hands (an open hand, a pinching one, an open one, each still),
 through the real model: 48 pairs, 33 of them made a planet or a tree after the change (before: 48 in `orbits`, 32 in `garden`), none was made before the hand
@@ -468,6 +483,49 @@ The same with OpenGL (`--renderer gl`), again with other programs on the same co
 | Faults | none; 325 keys pressed by chance |
 
 OpenGL without a graphics card says nothing about the memory of a real one. OpenCV and the driver have threads of their own, which are not counted.
+
+## What a scene asks, and where the right answer stands
+The look that the order asks for: `scenes.make(key, seed=seed).ask()` for seeds 1 to 12. Meaning and place are counted apart: the words of the right
+answer, and which of the three choices it is.
+
+| Scene | 853c0ad: right answers | their places | Round 6: right answers | their places |
+|---|---|---|---|---|
+| light | "Vàng" 12 | 3 3 3 3 3 3 3 3 3 3 3 3 | "Hồng tím" 12 | 1 2 1 1 2 3 3 1 3 1 2 3 |
+| field | "Vẫn đứng yên" 12 | always 2 | stays 6, to the right 3, to the left 3 | 2 3 2 1 2 3 2 1 2 3 2 1 |
+| waves | "Tùy chỗ gặp" 12 | always 2 | higher 4, nearly flat 4, deeper 4 | 1 2 3 1 2 3 1 2 3 1 2 3 |
+| garden | "Cong về phía nắng" 12 | 1 2 3 1 2 3 1 2 3 1 2 3 | left 4, right 4, nearly straight 4 | 1 3 2 3 1 2 1 3 2 3 1 2 |
+| orbits, symmetry | one each | always 2 | not changed | always 2 |
+| shoal | "Có, cả đàn cùng đổi" 12 | always 1 | not changed | always 1 |
+
+Then what a class does: seeds 1 to 12, 8 s of the scene's own trace, a question, its explanation, 1 s, a question again, three questions in all.
+
+| Scene | 853c0ad: the next question had the same right place / the same right words | Round 6 |
+|---|---|---|
+| light, field, waves, garden | 24 of 24 / 24 of 24 | 0 of 24 / 0 of 24 |
+| orbits, symmetry | 24 of 24 / 24 of 24 | the same, on trial |
+| shoal | 23 of 24 / 23 of 24 | the same, on trial |
+
+- These are twelve seeds, not twelve starts: the Studio starts with seed 1 if no other is given, so every start, and every R, begins with the same
+  question. A class that comes back tomorrow sees question 1 again, then the others in the same order.
+- Can a class be right by habit? The independent check asked 210 questions in each of the four scenes, seven in a row with 30 other seeds. The same words as last
+  time were never right. The same place as last time: `light` 13 %, the others never. Always one place: `light` 34 %, `field` 50 %, `waves` 33 %, `garden` 40 % (a
+  third is chance). **The cases take turns, and that can be learned**: in `waves` the place after the last one was right every time, in `field` the middle every other time.
+- **The words of the question name the case, so nobody needs the picture**: a rule that only matches words ("lệch về phía bên phải" with "Về nguồn bên phải")
+  was right in every question of `field`, `waves` and `garden`, and in 93 % of `light`. A right choice alone does not show that somebody has understood. That is what the page "Vì sao?" is for.
+- With the keys too: V, N, F or A pressed by the class before every question, three rounds, three seeds: never the same question twice in a row. (V in
+  `waves` did bring crest and trough twice in the first version of this.)
+- No law was bent for this. In `field` the marked point stands in the middle, or off it to one side; in `waves` the two waves are both crests, crest and
+  trough, or both troughs at the point and the moment that are marked; in `garden` the sun goes to the other side or above; `light` goes on to other lamps
+  and to a lamp that goes out. The first question of `light` is the same in every run: it begins a lesson.
+- `orbits`, `shoal` and `symmetry` keep their one question. Whoever has seen it once knows the place. They are marked "thử nghiệm" on the panel.
+- What the program changed for a question stands under it, and is compared from outside: the hands or lamps before the key, and those of the question. 400
+  arrangements of the lamps, 60 of the sources in `field`, 24 in `waves`: the label named each one that was put, moved, switched or made as strong as the
+  other, and no other. The first version left some moves of the lamps and all hands that had gone some seconds before unsaid.
+- `tests/test_studio_lessons.py` holds all this, with the frozen picture of a question and that of its explanation.
+- Every step of two rounds in `light`, `field`, `waves` and `garden`, and of one round in the others, was drawn at 1280 × 720 in the highest and in the
+  lowest step and looked at by the program's author, a program itself: accents whole, no words on each other, no answer before the class has chosen, marks
+  with a shape beside every colour. **No person has looked, no class, and nobody from the last row of a room.**
+- Whether anybody learns more from it was not tested and is not said.
 
 ## What is not known
 Windows; a real webcam; a graphics card; a projector; two hours in a warm laptop; more than one person in the picture; a hand that moves by itself

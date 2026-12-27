@@ -307,4 +307,4 @@ def test_the_picture_command_knows_the_steps_of_a_lesson(monkeypatch):
     names = [name for name, _ in tool.lesson("field", 1, Nothing())]
     assert names == ["chưa có ai", "có tay", "câu hỏi", "giải thích, trang 1", "giải thích, trang 2", "giải thích, trang 3", "giải thích, trang 4"]
     assert tool.sheet([[(n, np.zeros((270, 480, 3), np.uint8)) for n in names]], "x").shape == (44 + 296, 7 * 480, 3)
-    assert [n for n, _ in tool.lesson("light", 1, Nothing())][-2:] == ["giải thích, trang 4", "giải thích, trang 5"]
+    assert [n for n, _ in tool.lesson("light", 1, Nothing())][-2:] == ["giải thích, trang 2", "giải thích, trang 3"]
