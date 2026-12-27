@@ -23,7 +23,7 @@ with the new ones. Every result file names its commit, and whether the tree was 
 |---|---|---|
 | A visible answer near the hand within 2 pictures, against the same seed without a hand | picture 1 in every scene, 3 seeds each | met (written traces) |
 | 60 pictures/s at 1280 × 720 | 12 to 26 with OpenGL in the highest step | **missed on this machine** |
-| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 14 to 24 up to #76, since #77 35 to 55 with 25 to 38 ms in `light`, `field` and `waves`, 29.9 to 52 with 28 to 55 ms in the others | without a camera met in six scenes with OpenGL, missed in `garden`; since #77 met with the processor alone in `light`, `field`, `waves`, `orbits` and `symmetry`, missed in `shoal` and `garden`; with a window for the wall too, `waves` misses it with the processor alone (since #79: 28 to 32 pictures/s, 40 to 49 ms). With two hands in front of a camera (2239208, two runs, below "From the camera to the picture"): 25 to 39 pictures/s, 95 % 34 to 50 ms; both limits kept in both runs only by `light` and `orbits`, in one of two by `waves`, `shoal` and `symmetry`, in none by `field` and `garden`. In a slower hour (bfa7099) 17 to 29, all missed |
+| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 14 to 24 up to #76, since #77 35 to 55 with 25 to 38 ms in `light`, `field` and `waves`, 29.9 to 52 with 28 to 55 ms in the others | without a camera met in six scenes with OpenGL, missed in `garden`; since #77 met with the processor alone in `light`, `field`, `waves`, `orbits` and `symmetry`, missed in `shoal` and `garden`; **missed with a window that fills a wall of 1920 × 1080** (21 to 36 pictures/s, two of 18 trials kept both limits, below "With a window that fills the wall's screen"). With two hands in front of a camera (2239208, two runs, below "From the camera to the picture"): 25 to 39 pictures/s, 95 % 34 to 50 ms; both limits kept in both runs only by `light` and `orbits`, in one of two by `waves`, `shoal` and `symmetry`, in none by `field` and `garden`. In a slower hour (bfa7099) 17 to 29, all missed |
 | Camera picture → our picture submitted, p95 ≤ 80 ms | 2239208, only pictures whose hands were used: two hands 91 to 128 ms, body 101 and 108 ms; in a slower hour (bfa7099) 135 to 185 and 138 ms. Up to 853c0ad, another count: two hands 114 to 150 ms, one hand 123 ms, body 91 to 116 ms | **missed on this machine**, by either count |
 | Hand of a silent source gone ≤ 250 ms after its last answer | 2239208: 217 ms at 60 pictures/s; 220 to 252 ms where the processor draws as fast as it can (bfa7099, a slower hour: up to 272) | met at normal rates, missed by up to one picture when drawing is that slow |
 | No hand is used that is older than 250 ms, counted from its camera picture (round 6) | 2239208: the oldest at its first use 179 ms with answers that come 150 ms late, 126 ms with the real model; an older one is dropped by rule (`AGE` in `livewall/studio/hub.py`) | met: a rule of the program, tested with written clocks and here |
@@ -123,27 +123,9 @@ Then every step with `pace`, 10 s each, three runs (the four scenes that are on 
 | symmetry | 22; 83 → **40; 37** | | |
 | garden | 23; 123 → **37; 42** | | |
 
-So here the three first lessons keep 30 pictures a second and 40 ms in the lowest step, in which the program begins with this renderer and which it does not leave by itself. No camera, no
+So here, without a window for the wall, the three first lessons keep 30 pictures a second and 40 ms in the lowest step, in which the program begins with this renderer and which it does not leave by itself. No camera, no
 trials of 120 s, no window on a wall: not the pilot's measurement. `waves` has little room: in one of five further runs of the command by the independent qc 95 % of the gaps were at 41 ms, in the other four at
 32 to 35.
-
-**With a window for the wall too, since #79.** All numbers above are without one. A second window costs: the picture is brought to the projector's size and handed to the window system once more. With OpenGL
-that was not to be seen here (two runs each way: `light` 42 to 43 pictures/s with and without, `field` 30 to 33, `waves` 34 to 37). With the processor alone it took 4 to 8 pictures a second, and `waves`
-fell below 30 (28 and 29, 48 and 44 ms). Two savings that change no value on the wall: one buffer for all pictures, into which the picture is brought to size directly, where each picture had a new one of 3 to 6 MB and a copy more (1.3 → 0.6 ms a picture
-at 1366 × 768, 4.0 → 0.9 ms at 1920 × 1080); and the small picture on the laptop is shrunk the plain way (`INTER_LINEAR`), which looks the same there (1.9 → 0.3 ms, with or without a wall).
-```
-python tools/studio_report.py pilot --renderer cpu --seconds 20 --trials 1 --display 1
-```
-Old (c41e5f0a) and new in turn, three runs each, two imitated screens on one virtual display. Pictures per second; 95 % of the gaps, ms. The two sizes of the wall are from different hours, so compare only along a row:
-
-| Scene | Wall 1366 × 768, old → **new** | Wall 1920 × 1080, old → **new** |
-|---|---|---|
-| light | 37, 40, 34; 38, 34, 41 → **42, 42, 39; 34, 34, 37** | 33, 36, 35; 44, 38, 39 → **41, 45, 49; 36, 32, 29** |
-| field | 34, 31, 30; 40, 41, 46 → **39, 36, 34; 35, 38, 45** | 26, 29, 32; 52, 44, 42 → **35, 39, 40; 41, 36, 34** |
-| waves | 26, 27, 25; 51, 48, 53 → **31, 28, 28; 42, 48, 49** | 24, 24, 28; 54, 53, 43 → **32, 32, 31; 40, 41, 41** |
-
-So with the processor alone and a wall, `waves` still misses here: 40 ms in five of six runs, 30 pictures/s in two. `field` misses the 40 ms in two of six. This is a virtual display, which the same four cores
-draw as well; what a real projector on Windows costs is not known. One trial of 20 s, not the pilot's three of 120 s.
 
 **What was wrong at first:** the first version of #77 reached only the measuring tool. The program never told its window at which step it begins, and this renderer stays where it began, so the
 command drew as much light as before while `pace` showed two to three times the speed. The independent review and the qc found it by running the command. Now the program tells it, a test goes through
@@ -151,6 +133,43 @@ the command, and the first table above is of the command.
 
 **What did not work:** drawing the light in four bands, one on each core. The numbers were the same, and it was slower, three runs in turn: `light` 21 → 18 to 20, `waves` 16 to 19 → 12 to 13
 pictures a second. It is not in the program.
+
+### With a window that fills the wall's screen
+All speeds above are without a window for the wall. The pilot has one, so this was measured before the candidate was fixed (#79): a desktop with two outputs (Xorg with its dummy driver, 1366 × 768 for the
+laptop beside the wall, openbox), the wall's window looked at from outside once in every run, and by the new code in every trial: it filled its screen. The same four cores draw the pictures, both windows and the screens.
+```
+python tools/studio_report.py pilot --renderer cpu --seconds 20 --trials 1 --display 1
+```
+Two savings where there is no graphics card, without a change of a value on the wall: one buffer serves all pictures, and the picture is brought to size directly in it, where each had a new one of 3 to 6 MB and
+one copy more (1.3 → 0.7 ms a picture at 1366 × 768, 4.4 → 1.1 ms at 1920 × 1080); the small picture on the laptop is shrunk with `INTER_LINEAR`, which looks the same there (2.1 → 0.4 ms, with or without a wall).
+
+Old (9aa8706b, the same tree as c41e5f0a) and new (b660948) in turn, three runs each, nothing else running. Pictures per second; 95 % of the gaps, ms:
+
+| Processor alone | Old | **New** |
+|---|---|---|
+| light, wall 1920 × 1080 | 25.9, 25.6, 26.7; 54, 53, 52 | **33.8, 36.0, 34.2; 44, 39.8, 41** |
+| field, wall 1920 × 1080 | 22.0, 24.9, 23.1; 68, 55, 57 | **29.2, 34.6, 30.5; 47, 38.8, 46** |
+| waves, wall 1920 × 1080 | 20.8, 22.0, 22.0; 62, 58, 60 | **24.9, 27.9, 25.2; 53, 45, 51** |
+| light, wall 1366 × 768 | 32.4, 34.0, 30.4; 42, 40.0, 47 | **40.1, 40.7, 34.5; 36, 35, 43** |
+| field, wall 1366 × 768 | 28.4, 29.5, 25.3; 49, 48, 59 | **35.8, 35.1, 29.0; 38.4, 38.2, 51** |
+| waves, wall 1366 × 768 | 24.7, 25.9, 22.2; 52, 49, 59 | **27.2, 29.3, 28.2; 49, 46, 48** |
+| light, no wall | 44.1, 42.7, 41.9; 33, 35, 35 | **52.0, 50.5, 45.2; 28, 29, 34** |
+| field, no wall | 35.7, 37.9, 36.9; 39.3, 35, 39.3 | **46.6, 41.6, 39.5; 29, 33, 37** |
+| waves, no wall | 32.4, 30.5, 27.5; 40.1, 42, 49 | **33.4, 34.2, 30.0; 41, 38, 43** |
+
+| OpenGL, lowest step it falls to (new code; what draws is the same as before) | No wall | Wall 1920 × 1080 |
+|---|---|---|
+| light | 40.7, 41.5, 39.1; 33, 31, 35 | 29.8, 24.6, 26.8; 43, 54, 47 |
+| field | 30.6, 31.8, 29.4; 45, 41, 45 | 25.2, 21.0, 23.1; 48, 59, 53 |
+| waves | 36.7, 32.8, 32.1; 35, 39, 41 | 26.0, 26.8, 23.2; 47, 46, 54 |
+
+**So on this computer a wall of 1920 × 1080 costs 20 to 33 % of the speed (1366 × 768: 13 to 22 %), and the pilot's 30 pictures/s with 95 % of the gaps within 40 ms are missed with it:** at 1920 × 1080 two of nine trials keep both with the
+processor alone and none of nine with OpenGL, at 1366 × 768 four of nine. "OpenGL" is here a program on the same cores (llvmpipe): it says nothing about a graphics card, for which one more picture
+of this size is little. Whether a Windows laptop with a projector keeps the limits is **not known**. That is what the pilot on the real computer is for. Trials of 20 s, not the pilot's three of 120 s.
+
+**What was wrong at first:** the first numbers of this pull request were taken without a window manager. OpenCV called its window for the wall full screen, but it was 400 × 225 on the screen, and with
+OpenGL there was none at all, from which it had been concluded that a wall costs nothing there. Both independent looks found it; nothing of it is kept here. `pilot` had called the small window clean.
+Now the note of every measurement says what the wall's window really takes, and a trial is inconclusive if it leaves more than 2 % of its screen free.
 
 ## From the camera to the picture
 ```
@@ -619,8 +638,8 @@ The command copies the project into a folder with spaces and accents and breaks 
 (19 s), a second start without a network, an old note, another list of packages, a program and a data file that are gone with and without a network, a setup that was stopped, models that
 are missing, that are fetched once and never again, one changed bit in a model, a window with a trace, a camera that is not there, and the packing for a computer
 without a network. "Without a network" is here: `pip` and the fetching of the models are sent to an address where nobody listens; the computer itself still had one. **On Windows it runs in `.github/workflows/studio-windows.yml`, on a computer without a webcam, a projector or a graphics card, with nobody in front of it.** There
-(Windows Server 2025, build 26100, not the Windows 10 or 11 of a laptop; Python 3.11.9) 25 of 25 steps passed the first time, with `Studio.cmd` started as by a double click: the installation took 28 s, the check 0.3 s. Eight of the 22 files of the Studio's own tests run there after
-it (the setup, the core, times, keys, hands, the camera's part, this report and its note); the first time one of them failed, because it took the packages for files of the project where `.venv-studio` lies in the project's folder, on Linux too. The test was wrong, not the program. That all this
+(Windows Server 2025, build 26100, not the Windows 10 or 11 of a laptop; Python 3.11.9) 25 of 25 steps passed the first time, with `Studio.cmd` started as by a double click: the installation took 28 s, the check 0.3 s. Nine of the 22 files of the Studio's own tests run there after
+it (the setup, the core, times, keys, hands, the camera's part, this report and its note, and since #79 the windows, one of them a real one that fills that computer's screen); the first time one of them failed, because it took the packages for files of the project where `.venv-studio` lies in the project's folder, on Linux too. The test was wrong, not the program. That all this
 passes says that the installation works, and nothing about a classroom: the window that was opened there was drawn by a processor, 15 pictures a second.
 
 ## What stands behind a number
