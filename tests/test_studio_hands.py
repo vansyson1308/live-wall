@@ -11,6 +11,7 @@ from livewall.studio.contract import CAMERA, NOTHING, Body, Controls, Hand, Obse
 from livewall.studio.engine import EXPLORE, PREDICT, Look, Session
 from livewall.studio.hub import Hub
 from livewall.studio.inputs.mouse import Mouse
+from livewall.studio.inputs.script import Move, Script
 from livewall.studio.lesson import DWELL, plates
 from livewall.studio.reach import Reach
 from livewall.studio.scenes import ORDER, make
@@ -509,10 +510,11 @@ def test_no_hand_from_before_a_change_goes_on_after_it(what, pinch):
 
 
 @pytest.mark.parametrize("key", ["orbits", "garden"])
-@pytest.mark.parametrize("closed", [.02, .05, .30])
-def test_after_a_pause_only_what_was_seen_after_the_key_counts(key, closed):
+@pytest.mark.parametrize("closed, ends", [(.02, " "), (.05, " "), (.30, " "), (.05, "r"), (.05, "the same scene")])
+def test_after_a_pause_only_what_was_seen_after_the_key_counts(key, closed, ends):
     """No step is made in a pause, so the last step is no measure for it. 30 pictures a second, each answered 90 ms later: three are
-    on their way when Space ends the pause, an open hand in the first of them. The fingers closed shortly before."""
+    on their way when a key ends the pause, an open hand in the first of them. The fingers closed shortly before."""
+    ends = {"orbits": "4", "garden": "7"}[key] if len(ends) > 1 else ends
     p, pictures = Program(key), []
     begin, end = p.now, p.now + 1.5
     for i in range(90):
@@ -521,14 +523,24 @@ def test_after_a_pause_only_what_was_seen_after_the_key_counts(key, closed):
     pressed, made, first = [], None, None
     while p.now < end + 1.2:
         p.s.source.out = next((o for o in reversed(pictures) if o.result <= p.now + .016), None)
-        space = not pressed and p.now > begin + .8 or len(pressed) == 1 and p.now >= end
-        c = p.turn(*" " * space)
-        pressed += [p.now] * space
+        now = " " if not pressed and p.now > begin + .8 else ends if len(pressed) == 1 and p.now >= end else ""
+        c = p.turn(*now)
+        pressed += [p.now] * bool(now)
         if len(pressed) == 2:
             made = p.s.session.scene.count if made is None else made
             first = first or next((h.at for h in c.hands), None)
-            assert not c.pressed
+            assert not c.pressed and not p.s.session.paused
     assert len(pressed) == 2 and first >= pressed[1] and p.s.session.scene.count == made
+
+
+@pytest.mark.parametrize("key", ["r", "  "])
+def test_the_hands_of_a_written_trace_go_on_after_a_key(key):
+    """Its hands have the time of the steps, not of the clock on the wall: that one is no measure for them."""
+    p = Program("light", Script([Move(0, 60, ((.45, .4), (.9, .5)))]))
+    for _ in range(20):
+        assert p.turn().hands
+    p.turn(*key)
+    assert [bool(p.turn().hands) for _ in range(20)][3:] == [True] * 17
 
 
 def test_no_hand_of_the_scene_goes_on_in_the_setup():

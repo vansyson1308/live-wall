@@ -474,6 +474,25 @@ def test_no_name_lies_on_the_ring_or_on_another_name(monkeypatch):
         assert bad <= (10 if three else 2), (ring, bad)
 
 
+def test_the_names_know_every_ring_that_is_drawn(monkeypatch):
+    told, rings, asks = [], [], set()
+    draw, circle = li.Light._draw_names, Frame.ring
+    monkeypatch.setattr(li.Light, "_draw_names", lambda self, f, s, *a, ring=0.0, **k: (told.append(ring), draw(self, f, s, *a, ring=ring, **k)))
+    monkeypatch.setattr(Frame, "ring", lambda self, at, r, *a, **k: (rings.append(r) if math.dist(at, li.GROUP) < 1e-6 else None, circle(self, at, r, *a, **k)))
+    for n in range(5):
+        s = asked(n)
+        s.draw_question(Frame())
+        asks.add(bool(rings))
+        assert told and told[-1] >= max(rings, default=0.0), n
+        for page in range(s.pages):
+            told.clear(), rings.clear()
+            s.explain(page)
+            s.draw_page(Frame(), page, 1.0)
+            assert not told or told[-1] >= max(rings, default=0.0), (n, page)
+        told.clear(), rings.clear()
+    assert asks == {True, False}, "both kinds of question"
+
+
 def test_the_invitation_names_two_lamps_that_burn():
     s = li.Light(1)
     assert s.invite == "Đưa đèn đỏ chồng lên đèn xanh lá"

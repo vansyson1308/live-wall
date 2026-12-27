@@ -334,7 +334,8 @@ sight or in doubt; the hand may try again. Before: the hands of 853c0ad, after: 
 
 With fewer pictures a second (`--fps 15`, `--fps 10`) the hand has more time to be elsewhere, and the last row does not get to zero: 58 → 9 of 60 at 15, 53 → 20 at
 10 (the row before it 53 → 0 and 55 → 0, always seen 60 of 60 at both). **A limit: with a slow camera and a second person's open hand close by, a pinched hand that is
-lost can still be taken for that one.** One player at a time in `orbits` and `garden` does not meet it, and at 25 pictures a second or more it is seldom. At 10 a second one gap of
+lost can still be taken for that one**, and one that is found nearer than 0.08 heights of the wall always is. One player at a time in `orbits` and `garden` does not
+meet it as long as no hand moves faster than about 3 heights of the wall a second, and at 25 pictures a second or more it is seldom. At 10 a second one gap of
 60 falls between two pictures ("gone at the end": 1 before, 1 after): in no picture was the hand missing.
 
 What is counted as made in the second and third row had a gap in the middle of the pinch before, and nobody could know what the hand did there. Now a
@@ -362,16 +363,30 @@ from rest to rest (another script of the review). Not made, by the greatest spee
 | 15 | 0 | 3 | 70 | 146 |
 | 10 | 0 | 19 | 111 | 137 |
 
-If the detector also mixes up left and right all the time, it begins at 2 (15 of 150 at 30 pictures a second). So: pull slowly, less than the height of the wall in
-half a second. "60 of 60" in the first table holds for moves of that kind.
+If the detector also mixes up left and right all the time, it begins at 2 (15 of 150 at 30 pictures a second). That is the fastest moment of a move, almost
+twice its mean speed. So: pull slowly, and take a second for the height of the wall. A move over the whole height in 0.7 s or longer was made every time at every
+one of these rates; in 0.55 s 141 of 150 were not at 10 pictures a second, 51 at 15 and 1 at 25. "60 of 60" in the first table holds for slow moves.
+
+The fourth price, found by the independent check of #73: a place that trembles a lot looks like a fast move. 150 slow, clear, written pinches in each cell, at 30
+pictures a second; before, every cell was 0. The trembling is the standard deviation of the hand's place from picture to picture, in heights of the wall:
+
+| Trembling | 0.010 | 0.0125 | 0.015 | 0.0175 | 0.020 |
+|---|---|---|---|---|---|
+| Not made, of 150 | 0 | 7 | 38 | 91 | 132 |
+
+At 15 pictures a second it is almost none. How much does the real model tremble? On the 48 films of photographs described below, with written camera noise and a
+hand that stands still: 0.0007 of the wall's height for the open hand and 0.0019 for the pinched one in the median film, with the middle-sized reach (the wall is 0.6
+of the camera picture's height). In the half second after the fingers had closed it was more than 0.0125 in 4 of the 48 films; when the hand stood still again after
+its move, in none. The smallest reach (0.2) makes everything three times larger: 12 and none. A real camera, a real arm and a dark room are not in these numbers: the check on the real laptop counts the pinches that were called off.
 
 After a pause (or another change) only pictures from after the key count, and a pinch that was closed before it does nothing. One that closes just before the key can
-still be taken for a new one, because the tracker needs two pictures to call it a pinch. Launched in `orbits`, at 10, 15 and 30 pictures a second: closed in the last
+still be taken for a new one, because the tracker needs two pictures to call it a pinch. Launched in `orbits`, at 10, 15 and 30 pictures a second, answered 70, 60 and 30 ms later: closed in the last
 0.05 s before the key 34, 27 and 40 of 44; 0.05 to 0.1 s before it 8, 1 and 1 of 40; earlier 0 of 36.
 
 A hand that is only in doubt goes on pulling, pushing and choosing by resting: what it does by being somewhere is the same whichever of the two it is. Only its pinch
-and its ink end. A hand that is missing pulls and pushes nothing in the Studio's own pictures. In the optional Penumbra it pulls nothing, but it still slows
-the lights beside it until it is given up (0.12 s).
+and its ink end. A hand that is missing pulls and pushes nothing in the Studio's own pictures. In the optional Penumbra it pulls nothing, but until it is given up
+(0.12 s) it still slows the lights beside it, pushes them out of its middle, sends its first ripple, and with two hands lights still stream between them (read in its
+shaders, not measured).
 
 How often does the detector lose a pinching hand? Films made of licensed photographs of hands (an open hand, a pinching one, an open one, each still),
 through the real model: 48 pairs, 33 of them made a planet or a tree after the change (before: 48 in `orbits`, 32 in `garden`), none was made before the hand
