@@ -1,5 +1,8 @@
 # Thẻ giáo viên · Cảnh 7: Khu rừng từ nét vẽ
 
+**Lúc này học sinh chơi bằng chuột.** Chỉ người lớn đã đồng ý đứng trước camera ([STUDIO.md](../STUDIO.md), mục 10). Chỗ nào ghi đưa tay, giơ tay thì em đó di chuột;
+chụm ngón là giữ nút trái.
+
 **Môn:** Khoa học tự nhiên, Sinh học (cây đáp lại ánh sáng và nước). **Tuổi gợi ý:** 9 đến 13. Gợi ý của người làm phần mềm,
 chưa đối chiếu với chương trình chính thức.
 

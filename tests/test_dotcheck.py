@@ -159,6 +159,23 @@ def test_too_few_dots_or_too_few_in_one_quarter_give_no_number_for_ac_6_1(seen, 
         assert "NO RESULT: " in text and "FOR AC-6.1" not in text and "within the limit" not in text
 
 
+@pytest.mark.parametrize("short", range(4))
+def test_a_thin_quarter_is_named_whichever_it_is(short):
+    seen = [6] * 4
+    seen[short] = 3
+    found = dc.summary(_dots(1.0, seen), (1280, 720))
+    assert found["ac_6_1"]["mean_px"] is None and ("top left", "top right", "bottom left", "bottom right")[short] in found["reason"]
+
+
+def test_ac_6_1_is_the_mean_of_unequal_errors_and_counts_the_width_of_every_shape():
+    """Six dots 9 px off and eighteen 1 px: their mean is 3, their median 1, their root mean square 4.6."""
+    dots = _dots(1.0)
+    for d in dots[:6]:
+        d.update(dict.fromkeys(dc.UNITS, 9.0), seen_px=[100.0, 109.0])
+    assert dc.summary(dots, (1280, 960))["ac_6_1"] == {"mean_px": 3.0, "of_a_picture_px_wide": 1280, "limit_px": 3.0, "within_limit": True}
+    assert dc.summary(dots, (640, 480))["ac_6_1"]["mean_px"] == 6.0
+
+
 def test_the_same_error_in_the_room_gives_the_same_number_for_ac_6_1_at_every_size():
     def number(width):
         size, scale = (width, width * 9 // 16), np.diag([width / W, width / W, 1.0])

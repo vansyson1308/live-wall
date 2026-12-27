@@ -1,5 +1,8 @@
 # Thẻ giáo viên · Cảnh 4: Vườn quỹ đạo
 
+**Lúc này học sinh chơi bằng chuột.** Chỉ người lớn đã đồng ý đứng trước camera ([STUDIO.md](../STUDIO.md), mục 10). Chỗ nào ghi đưa tay, giơ tay thì em đó di chuột;
+chụm ngón là giữ nút trái.
+
 **Môn:** Vật lý (lực hấp dẫn, chuyển động), Khoa học tự nhiên. **Tuổi gợi ý:** 12 đến 17. Gợi ý của người làm phần mềm, chưa đối chiếu với chương trình chính thức.
 
 **Một mục tiêu:** học sinh dự đoán được: phóng từ **cùng một vị trí**, chỉ **tốc độ** quyết định hành tinh đi vòng tròn, đi bầu dục hay bay đi mãi.
@@ -43,7 +46,7 @@ Tay bị che hoặc mất dấu khi đang kéo thì **không** phóng.
 - Hành tinh lớp phóng mờ dần sau khoảng nửa phút không ai chạm vào hình. Đó là để dọn hình, không phải vật lý.
 
 ## Số liệu của Hệ Mặt Trời
-Bán trục lớn của quỹ đạo (có thể gọi là khoảng cách trung bình tới Mặt Trời) và thời gian đi hết một vòng so với các ngôi sao, theo bảng của NASA. Chủ dự án đã đối chiếu tháng 12/2026.
+Bán trục lớn của quỹ đạo (có thể gọi là khoảng cách trung bình tới Mặt Trời) và thời gian đi hết một vòng so với các ngôi sao, theo bảng của NASA. Đã được đối chiếu độc lập tháng 12/2026.
 
 | Hành tinh | Triệu km | Ngày | Nguồn |
 |---|---|---|---|

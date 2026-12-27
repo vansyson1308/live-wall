@@ -1,5 +1,8 @@
 # Thẻ giáo viên · Cảnh 5: Đàn cá dưới trăng
 
+**Lúc này học sinh chơi bằng chuột.** Chỉ người lớn đã đồng ý đứng trước camera ([STUDIO.md](../STUDIO.md), mục 10). Chỗ nào ghi đưa tay, giơ tay thì em đó di chuột;
+chụm ngón là giữ nút trái.
+
 **Môn:** Sinh học (tập tính bầy đàn), Tin học (mô phỏng bằng luật đơn giản), Khoa học tự nhiên. **Tuổi gợi ý:** 9 đến 16. Gợi ý của người làm phần mềm, chưa đối chiếu với chương trình chính thức.
 
 **Một mục tiêu:** học sinh giải thích được: cả đàn cùng đổi hướng mà **không cần con đầu đàn**, vì mỗi con làm theo những con **ở gần** nó.

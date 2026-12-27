@@ -159,6 +159,8 @@ Round 5 (Studio; none of them is a gate):
 - orbits: names of two planets can lie on each other in the Solar System view. The sizes and periods there are those of the NASA fact sheet as remembered; the page could not be opened from here.
 - symmetry: a wrist that the camera does not see while its hand is close to the other wrist is drawn in a wrong place. The middle answer is right in 36 of 60 drawn lessons, `garden` has always the same right answer: a class that plays often may learn the place of the answer.
 - orbits: names of two planets can lie on each other in the Solar System view. The owner compared the distances and periods there with NASA's pages (Q-30); the sources are in the card.
+- symmetry: a wrist that the camera does not see while its hand is close to the other wrist is drawn in a wrong place. The middle answer is right in 36 of 60 drawn lessons, and `orbits` and `shoal` ask one question whose right answer never changes: a class that plays often may learn its place (light, field, waves and garden: mended in round 6, part D).
+- orbits: names of two planets can lie on each other in the Solar System view. The distances and periods there were compared with NASA's pages independently, says the owner's order of 2026-12-26 (Q-30); the sources are in the card.
 - Penumbra: the first step of a player (reaching out) is on the laptop only; a source that is pinched is almost lost in its own glow.
 Round 4:
 - track, first size (#53): a ball carried in front of a large round motif is still lost to it in 3 of 20 drawn clips; a small orange mark left at the hand can be followed after a release; 43 of the 53 clips that begin with

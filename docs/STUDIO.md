@@ -41,6 +41,8 @@ Studio dùng môi trường riêng `.venv-studio`, không đụng tới `.venv-d
 
 ## 2. Chơi bằng bàn tay thật
 
+**Lúc này chỉ người lớn đã đồng ý đứng trước camera. Học sinh chơi bằng chuột**, cho tới khi trường đã xem xét việc dùng camera (mục 10).
+
 Bấm đúp `Studio.cmd`, chọn `3`: lần đầu nó hỏi rồi tải model (14 MB; từ đó về sau không cần mạng).
 
 **Hoặc trong PowerShell**, ở thư mục dự án. Mỗi lần mở cửa sổ mới, gõ dòng `$py` trước. Tải model một lần:
@@ -101,6 +103,8 @@ Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
 ## 4. Một lượt chơi với lớp
 
 **Ba bài để bắt đầu, theo thứ tự này:** Xưởng pha ánh sáng (phím **3**), Vũ điệu lực hút (phím **1**), Mặt hồ biết hát (phím **2**). Trên bảng điều khiển chúng ghi "bài 1", "bài 2", "bài 3". Bốn cảnh còn lại ghi "**thử nghiệm**": chơi được, nhưng chưa nằm trong phần được kiểm tra để dạy.
+
+**Học sinh cầm chuột** (mục 10): di chuột là đưa tay, giữ nút trái là chụm ngón. Dưới đây "bàn tay", "giơ tay" cũng là nói về chuột.
 
 | Bước | Trên tường | Giáo viên |
 |---|---|---|
@@ -257,7 +261,7 @@ Penumbra bị treo thì không phần mềm nào làm đen tường được: d�
 
 ## 10. Phần mềm bên trong và quyền riêng tư
 
-- **MediaPipe 0.10.32** (Google, Apache 2.0) nhận dạng bàn tay ngay trên máy. Bản được khóa ở 0.10.32 vì trong tệp cài đặt của các bản mới hơn (từ 0.10.33 trên Windows) có mã gửi thống kê sử dụng. Khi chạy bản này trên Linux với lời gọi hệ thống được theo dõi, không có kết nối mạng nào.
+- **MediaPipe 0.10.32** (Google, Apache 2.0) nhận dạng bàn tay ngay trên máy. Bản được khóa ở 0.10.32 vì trong tệp cài đặt của các bản mới hơn (từ 0.10.33 trên Windows) có mã gửi thống kê sử dụng. Khi chạy bản này trên Linux với lời gọi hệ thống được theo dõi, không có kết nối mạng nào. Trên Windows chưa kiểm tra điều này.
 - **Model** (Google, Apache 2.0, tải từ `storage.googleapis.com/mediapipe-models`): `hand_landmarker.task` 7,8 MB, SHA-256 `fbc2a300…3607cde1`; `pose_landmarker_lite.task` 5,8 MB, SHA-256 `59929e1d…690d574a`. Mã đầy đủ nằm trong `livewall/studio/models.py`. Chúng không nằm trong kho mã.
 - **Bảng mô tả model của Google** ([bàn tay](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20(Lite_Full)%20with%20Fairness%20Oct%202021.pdf), [dáng người](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20BlazePose%20GHUM%203D.pdf), đọc ngày 26/12/2026) viết:
   - dùng để làm gì: bàn tay cho nghiên cứu và giải trí, "experimental usage"; dáng người cho giải trí. Không dùng cho quyết định liên quan tới tính mạng.

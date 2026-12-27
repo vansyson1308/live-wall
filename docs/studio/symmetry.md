@@ -1,5 +1,8 @@
 # Thẻ giáo viên · Cảnh 6: Gương đối xứng
 
+**Lúc này học sinh chơi bằng chuột.** Chỉ người lớn đã đồng ý đứng trước camera ([STUDIO.md](../STUDIO.md), mục 10). Chỗ nào ghi đưa tay, giơ tay thì em đó di chuột;
+chụm ngón là giữ nút trái.
+
 **Môn:** Toán (đối xứng trục, đối xứng tâm); hợp với giờ Mĩ thuật. **Tuổi gợi ý:** 10 đến 14. Gợi ý của người làm phần mềm,
 chưa đối chiếu với chương trình chính thức.
 

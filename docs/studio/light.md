@@ -1,5 +1,8 @@
 # Thẻ giáo viên · Cảnh 3: Xưởng pha ánh sáng
 
+**Lúc này học sinh chơi bằng chuột.** Chỉ người lớn đã đồng ý đứng trước camera ([STUDIO.md](../STUDIO.md), mục 10). Chỗ nào ghi đưa tay, giơ tay thì em đó di chuột;
+chụm ngón là giữ nút trái.
+
 **Môn:** Khoa học tự nhiên, Vật lí (ánh sáng và màu sắc), Mĩ thuật. **Tuổi gợi ý:** 9 đến 15. Gợi ý của người làm phần mềm, chưa đối
 chiếu với chương trình chính thức.
 
