@@ -721,7 +721,7 @@ def _seen(a, key: str, tier: int | None, source, warm: float, seconds: float, wa
     fates = studio.session.hub.ledger.totals(CAMERA)
     stopped = {"complete": False, "stopped before its end": source.reason} if source.lost else {}
     if watch:
-        stopped |= watch.said(begin + warm, last, a.hands)
+        stopped |= watch.said(begin + warm, last)
     since = {k: source.count[k] - count[k] for k in count}
     out = n | stopped | came | {
         "camera, since it was opened": dict(source.count), "answers": {k: fates[k] for k in ("answers", *FATES, *SHOWN, "again", "waiting")},
@@ -738,20 +738,22 @@ WARMUP = 10.0                                                 # seconds of a tri
 SIXTY = 59.5                                                  # a screen with "60" pictures a second shows 59.94
 LIMITS = {"fps": 30.0, "p95 ms": 40.0, "delay p95 ms": 80.0, "all hands %": 90.0, "answers a second and hand": 10.0, "oldest ms": 1000 * AGE}
 # What the order says without a number, "sustain", "no hangs" and "real moving hands", with numbers of ours:
-OURS = {"slowest fps": 30.0, "standing %": 1.0, "longest ms": 500.0, "all hands, % of the time": 90.0, "moved": 0.05}
+OURS = {"slowest 10 s": 30.0, "slowest 2 s": 20.0, "late %": 5.0, "standing %": 1.0, "longest ms": 500.0, "all hands, % of the time": 90.0,
+        "moving %": 75.0}
+STEP, REST = 0.03, 5.0                                        # of the wall's height: less is trembling; s without such a step: this hand rests
 
 
 class Watch:
     """A trial says how fast one scene is with one input, on the screens it was started for. This notes whatever else happened in
     it: a dark wall or a pause is fast on every computer, and what somebody does with a key is no longer the same trial."""
 
-    def __init__(self, studio, box):
-        self.studio, self.box, self.first = studio, box, None
+    def __init__(self, studio, box, hands: int | None = None):
+        self.studio, self.box, self.hands, self.first = studio, box, hands, None
         self.key, self.source, self.tour = studio.session.key, studio.source, studio.tour
         self.found: dict[str, float] = {}                     # what, and at which second it was seen first
         self.lost = None
-        self.way = [0.0, 0.0]                                 # heights of the wall that hands went, and seconds that they were seen for
-        self._hands = (0.0, {})                               # where they were a second ago: so that trembling is no way
+        self.moving = [0.0, 0.0]                              # seconds with all hands in which none rested, and all seconds with all hands
+        self._steps, self._last = {}, None                    # of every hand, where and when it last went a step: any way counts, trembling does not
         poll, struck = studio.windows.poll, self._struck
 
         def polled():
@@ -778,15 +780,16 @@ class Watch:
                 self._note(what, now)
         if getattr(self.source, "lost", False) and self.lost is None:                      # also if another one was opened after it
             self.lost = f"{self.source.reason} (second {now - self.first:.1f})"
-        if now - self._hands[0] >= 1.0:
-            before, there = self._hands[1], {h.id: h.xy for h in s.last_controls.hands if not h.pinned}
-            if both := before.keys() & there.keys() if now - self.first >= x.pace.run.warm else ():
-                self.way = [self.way[0] + sum(math.dist(before[i], there[i]) for i in both), self.way[1] + len(both) * (now - self._hands[0])]
-            self._hands = now, there
+        hands = {h.id: h.xy for h in s.last_controls.hands}
+        self._steps = {i: (xy, now) if i not in self._steps or math.dist(xy, self._steps[i][0]) >= STEP else self._steps[i] for i, xy in hands.items()}
+        if self.hands and len(hands) >= self.hands and now - self.first >= x.pace.run.warm:
+            self.moving[1] += now - self._last
+            self.moving[0] += (now - self._last) * all(now - t < REST for _, t in self._steps.values())
+        self._last = now
 
-    def said(self, begin: float, end: float, hands: int | None) -> dict:
-        run = self.studio.pace.run
-        exact = run.exact(begin, end, hands) | ({"moved": self.way[0] / self.way[1] if self.way[1] else None} if hands else {})
+    def said(self, begin: float, end: float) -> dict:
+        run, (moving, there) = self.studio.pace.run, self.moving
+        exact = run.exact(begin, end, self.hands) | ({"moving %": 100 * moving / there if there else None} if self.hands else {})
         fps = exact["fps"]
         best = bool(run.tier) and not any(t for t, p in zip(run.tier, run.phase) if p != WARMING)
         return {"exact": exact, "disturbed": [f"{what} (second {at})" for what, at in self.found.items()],
@@ -812,7 +815,9 @@ def judge(n: dict, hands: int | None) -> dict[str, str]:
     out["nothing else in it"] = f"INCONCLUSIVE: {'; '.join(n['disturbed'])}" if n["disturbed"] else "PASS"
     check("pictures a second", exact["fps"], LIMITS["fps"], True)
     check("ms between two pictures, p95", exact["p95 ms"], LIMITS["p95 ms"], False, w.get("why"))
-    check("pictures a second, slowest 10 s", exact["slowest fps"], OURS["slowest fps"], True)       # the two above do not see one bad minute,
+    check("pictures a second, slowest 10 s", exact["slowest 10 s"], OURS["slowest 10 s"], True)     # the two above do not see one bad minute,
+    check("pictures a second, slowest 2 s", exact["slowest 2 s"], OURS["slowest 2 s"], True)        # this one not what the seconds around it hide,
+    check("time in pictures that stood for more than 60 ms, %", exact["late %"], OURS["late %"], False)                     # nor how often it is so,
     check("time in pictures that stood for more than 100 ms, %", exact["standing %"], OURS["standing %"], False)            # nor many hangs,
     check("ms between two pictures, longest", exact["longest ms"], OURS["longest ms"], False)       # nor one long one
     if hands:
@@ -822,7 +827,7 @@ def judge(n: dict, hands: int | None) -> dict[str, str]:
         check("pictures with all hands, %", exact["all hands %"], LIMITS["all hands %"], True, held)
         check("time with all hands, %", exact["all hands, % of the time"], OURS["all hands, % of the time"], True, held)
         check("answers used a second and hand", exact["answers a second and hand"], LIMITS["answers a second and hand"], True, held)
-        check("way of a hand, heights of the wall a second", exact["moved"], OURS["moved"], True, "no hand was seen for two seconds", "INCONCLUSIVE")
+        check("of that, time in which every hand moved, %", exact["moving %"], OURS["moving %"], True, "all hands were never seen", "INCONCLUSIVE")
     return out
 
 
@@ -862,7 +867,7 @@ def pilot(a) -> dict:
                 else:
                     if not a.picture and a.ask:
                         input(f"\n{name}: giơ {a.hands} bàn tay trong hình của camera và dời chậm qua lại suốt {WARMUP + a.seconds:.0f} giây. Sẵn sàng thì Enter: ")
-                    out[name] = _seen(a, key, None, source, WARMUP, a.seconds, lambda studio: Watch(studio, a.box))
+                    out[name] = _seen(a, key, None, source, WARMUP, a.seconds, lambda studio: Watch(studio, a.box, a.hands))
             else:
                 studio = _studio(a, key, None)
                 studio.pace = Pace(warm=WARMUP)
@@ -875,7 +880,7 @@ def pilot(a) -> dict:
                     last = now
                     watch.look(now)
                 out[name] = (_whole(studio, WARMUP + a.seconds) | {"scene seconds dropped": round(studio.session.clock.dropped, 2)}
-                             | watch.said(begin + WARMUP, last, None))
+                             | watch.said(begin + WARMUP, last))
                 _end(studio)
             if "judged" not in out[name]:
                 out[name]["judged"] = judge(out[name], a.hands if eyes else None)
@@ -1018,7 +1023,7 @@ def main() -> int:
     about |= NOTE | {"took s": round(time.perf_counter() - begin, 1)}
     if record.code() != about["revision"]["code"]:
         about["changed while it ran"] = "a file of the program is another one now than when this began: nobody can say what was measured"
-        print("Tệp của Studio đã bị sửa trong lúc đo: số này không nói về bản nào")
+        print("Tệp của Studio đã bị sửa trong lúc đo: số này không nói về bản nào" + (", KẾT LUẬN không còn là PASS mà là INCONCLUSIVE" if result.get("verdict") == "PASS" else ""))
         result |= {"verdict": "INCONCLUSIVE"} if result.get("verdict") == "PASS" else {}
     file.write_text(json.dumps(record.nowhere(about | result), ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"written: {file}")

@@ -554,15 +554,24 @@ the Studio uses (the same from Git and from a ZIP file), the command, the system
 with their size, rate and scaling, the camera with what was asked of it and what it gives, the versions of the packages, the checksums of the models, the steps of
 quality with their times, how long it warmed up, and how long it really ran. What the system does not say is null, with the reason. A run that was ended early, by
 Ctrl+C or by an error, writes its file too, with `complete: false` and what it had measured until then. Whether the folder takes a file is tried before the first picture; the commit and the checksum are those of the
-moment at which the program began, and if a file of it is another one at the end, that is said and there is no PASS. In what a driver says when it fails, a path is told without its folders. `--doctor` shows the first twelve characters of the same checksum. No name of the computer, no folder, no serial number.
+moment at which the program began, and if a file of it is another one at the end, that is said and there is no PASS. In what a driver says when it fails, a path is told without its folders, the home folder and the project's in every way of writing them, others as far as their form can be known. `--doctor` shows the first twelve characters of the same checksum. No name of the computer, no folder, no serial number.
 
 `pilot` is the measurement for the real laptop: three trials of 120 s of `light`, `field` and `waves`, each after 10 s of warming up, on the wall, judged at the end
 with PASS, FAIL or INCONCLUSIVE, for the profile that it names (mouse, or so many hands; `--hands` without a camera is refused). The numbers are compared before
 they are rounded. The limits with a number in the order (30 pictures a second, 40 ms, with hands 80 ms, 90 % of the pictures, 10 answers a second and hand, 250 ms) stand in the file apart
-from ours, which say what the order means by "sustain", "no hangs" and "real moving hands": 30 pictures a second also in the slowest 10 s of the trial; at most 1 % of its time in pictures that stood for more than 100 ms,
-and none for more than half a second; all hands for 90 % of the time, not only of the pictures; and hands that go on average at least 0.05 of the wall's height a second (seen from second to second, so that trembling does not count; less is
-INCONCLUSIVE, for it is not the computer that failed). Without them the average and the p95 called a wall good that stood for 0.9 s after every 1.1 s, or that had 3.5 pictures a second for 54 of 120 s. A screen with 24 or 30 pictures a second (they
-are 29.97) cannot pass: set it to 60. How
+from ours, which say what the order means by "sustain", "no hangs" and "real moving hands":
+
+| Ours | What the order's numbers alone called good |
+|---|---|
+| at least 30 pictures a second in the slowest 10 s | 100 s at 60, then 20 s at 15 |
+| at least 20 in the slowest 2 s | one time of 6 s at 10 |
+| at most 5 % of the time in pictures that stood for more than 60 ms | 6 s at 10 a second in every 29 s, or 0.8 s in every 4 s |
+| at most 1 % of the time in pictures that stood for more than 100 ms, and none for more than 500 ms | 0.9 s of standing after every 1.1 s; 3.5 pictures a second for 54 of 120 s |
+| all hands for 90 % of the time, not only of the pictures | nobody in front of the camera for those 54 s |
+| every hand has moved in the last 5 s (0.03 of the wall's height or more; trembling is less) for 75 % of the time that all are seen; else INCONCLUSIVE, for it is not the computer that failed | a hand that lies there, or a thing that is taken for one |
+
+What still passes: short slow pieces that together take less than 5 % of the time, and single pictures of up to 60 ms, as long as they are not more than one in twenty (this is the order's p95). A computer that is only
+just quick enough fails by one hang of half a second, through the slowest 10 s. A screen with 24 or 30 pictures a second (they are 29.97) cannot pass: set it to 60. How
 fast the pictures come in the 10 s of warming up is written down and not judged; a key, and a camera that stops, count there too. The longest time without all hands is told beside the trial. PASS needs all nine trials whole, with nothing missing. It is never PASS if a key or
 a button was used, if the picture was dark or paused, if the scene, the input or the screen of the wall changed, without `--display`, or with a still picture instead of
 a webcam: all of that is fast on every computer. A camera that stops is a FAIL, also if another one was opened after it. The goal of the highest step (60 pictures per

@@ -34,7 +34,7 @@ TIERS = (Tier("cao", 1.0, 1.0, 4, True), Tier("vừa", 0.6, 1.0, 2, True), Tier(
 WARMUP, STEADY, CHANGE, STILL, REPORT = range(5)              # what a wait between two pictures belongs to
 CHANGING = 0.5                                                # seconds after a change that still belong to it
 SLOW, SMOOTH = 0.040, 0.020                                   # seconds between two pictures: the least a pilot needs, 60 a second
-STANDS, STRETCH = 0.100, 10.0                                 # s: a picture that stands for longer is a hang; what has to go on, goes on so long
+LATE, STANDS = 0.060, 0.100                                   # s: longer than three pictures of a screen with 60 a second; a hang
 COUNTS = STEADY, CHANGE, STILL                                # everything but the warm-up and the report's own work
 NEED = {"p50": 5, "p95": 20, "p99": 100}                      # samples; with fewer, a percentile is only the largest one
 
@@ -103,7 +103,9 @@ class Run:
         w, first = self.waits(*COUNTS), self.at[0] if self.at else 0.0
         took = float(w.sum())
         out = {"fps": len(w) / took if took else None, "p95 ms": p95(w), "longest ms": 1000 * float(w.max()) if len(w) else None,
-               "slowest fps": self._slowest(w), "standing %": 100 * float(w[w > STANDS].sum()) / took if took else None}
+               "slowest 10 s": self._slowest(w, 10.0), "slowest 2 s": self._slowest(w, 2.0)}
+        for name, limit in (("late %", LATE), ("standing %", STANDS)):                      # of the time: a p95 counts pictures, and where it is
+            out[name] = 100 * float(w[w > limit].sum()) / took if took else None            # slow there are few of them
         if hands:
             held = self._held(begin, end, hands)
             out |= {"delay p95 ms": p95([u[2] for u in self.uses if u[0] - first >= self.warm]),
@@ -112,14 +114,14 @@ class Run:
         return out
 
     @staticmethod
-    def _slowest(waits) -> float | None:
-        """Pictures a second in the slowest stretch of STRETCH seconds, wherever it begins; of all if it is shorter than that. The
+    def _slowest(waits, long: float) -> float | None:
+        """Pictures a second in the slowest stretch of so many seconds, wherever it begins; of all if there is not so much. The
         average of two minutes does not see one bad one of them."""
         t = np.concatenate(([0.0], np.cumsum(waits)))
-        if len(t) < 2 or not t[-1]:
-            return None
-        first = np.arange(np.searchsorted(t, t[-1] - STRETCH + 1e-9, "right")) if t[-1] > STRETCH else np.array([0])
-        last = np.minimum(np.searchsorted(t, t[first] + STRETCH - 1e-9), len(t) - 1) if t[-1] > STRETCH else np.array([len(t) - 1])
+        if t[-1] <= long:
+            return len(waits) / float(t[-1]) if t[-1] else None
+        first = np.arange(np.searchsorted(t, t[-1] - long + 1e-9, "right"))
+        last = np.searchsorted(t, t[first] + long - 1e-9)
         return float(np.min((last - first) / (t[last] - t[first])))
 
     def _held(self, begin: float, end: float, hands: int) -> tuple | None:

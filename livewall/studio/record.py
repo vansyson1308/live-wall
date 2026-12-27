@@ -151,20 +151,29 @@ def camera(source) -> dict | None:
     return out | ({} if mode else {"why": "the camera has not said what it delivers"})
 
 
-FOLDER = re.compile(r"""(?:\b[A-Za-z]:\\+|\\\\+)(?:[^\\/'"<>|:\r\n]+\\+)*(?P<a>[^\\/\s'"<>|:]*)       # C:\Users\An Binh\x.dll, \\server\folder
-                      |(?:\b[A-Za-z]:/|(?<![\w:/.])/(?=[^\s/'"<>|:]+/))(?:[^\s/'"<>|:]+/)*(?P<b>[^\s/'"<>|:]*)""", re.VERBOSE)
-FILE = re.compile(r".+\.(?:dll|exe|jpe?g|json|lock|onnx|png|pyc?|pyd|so|task|tflite|txt)", re.IGNORECASE)
+PATH = re.compile(r"""(?:\\\\[?.]\\)?\b[A-Za-z]:[\\/]+(?:[^\\/'"<>|:\r\n]+[\\/]+)*(?P<a>[^\\/'"<>|:\r\n]*)         # C:\Users\An Binh\x.dll is broken, C:/Users/An
+                    |\\\\+(?:[^\\/'"<>|:\r\n]+[\\/]+)*(?P<b>[^\\/'"<>|:\r\n]*)                                  # \\server\folder
+                    |(?:\bfile:/+|(?<![\w/.)])/)(?=[^\s/'"<>|:]+/)(?:[^\s/'"<>|:]+/)+(?P<c>[^\s/'"<>|:]*)""", re.VERBOSE)          # /home/an/x.so
+FILE = re.compile(r".+?\.(?:cc?|cpp|dll|exe|hpp?|jpe?g|json|lock|onnx|png|pyc?|pyd|so|task|tflite|txt)\b", re.IGNORECASE)
 
 
 def nowhere(thing):
-    """What a report holds, without the folders in what a driver or a camera said when it failed: they often have somebody's name."""
+    """What a report holds, without the folders in what a driver or a camera said when it failed: they often have somebody's name.
+    A file keeps its own name. Where a Windows path has none, nobody can say where it ends: what follows it goes too."""
     if isinstance(thing, dict):
         return {k: nowhere(v) for k, v in thing.items()}
     if isinstance(thing, (list, tuple)):
         return [nowhere(v) for v in thing]
     if not isinstance(thing, str):
         return thing
-    return FOLDER.sub(lambda m: name if FILE.fullmatch(name := m["a"] or m["b"] or "") else "<folder>", thing)
+    for folder in (ROOT, Path.home()):                        # wherever they stand, and with a blank in them
+        if len(str(folder)) > 3:
+            thing = re.sub(r"[\\/]+".join(map(re.escape, re.split(r"[\\/]+", str(folder)))) + r"(?!\w)", lambda _: "C:/~", thing, flags=re.IGNORECASE)
+
+    def told(m):
+        rest = m["a"] or m["b"] or m["c"] or ""
+        return rest if FILE.match(rest) else "<folder>" + (rest[1:] if rest.startswith("~") else "")
+    return PATH.sub(told, thing)
 
 
 def plain(words) -> str:

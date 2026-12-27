@@ -229,15 +229,15 @@ def test_the_look_finds_a_file_that_is_gone_shorter_or_changed_and_no_half_remov
     package("data")
     (tmp_path / "data.txt").unlink()                          # no program, but without it a package may not start either
     all_.append(PathDistribution(tmp_path / "data-1.0.dist-info"))
-    for name, end in (("cut", -4), ("empty", None)):          # the computer went off while the list of its files was written
-        all_.append(package(name))
+    for name, left in (("cut", lambda t: t[:-4]), ("empty", lambda t: ""), ("nameless", lambda t: "".join(t.splitlines(True)[:2]))):
+        all_.append(package(name))                            # the computer went off while the list of its files was written
         there = tmp_path / f"{name}-1.0.dist-info" / "RECORD"
-        there.write_text(there.read_text()[:end] if end else "")
+        there.write_text(left(there.read_text()))
     monkeypatch.setattr(setup, "distributions", lambda: all_)
     found = setup.look()
-    assert found["packages"] == dict.fromkeys(("good-one", "gone", "short", "changed", "data", "cut", "empty"), "1.0") and found["works"] is None
-    assert found["torn"] == ["cut", "data", "empty", "gone", "short"], "at every start: names and sizes. What Python itself writes is not looked at"
-    all_torn = ["changed", "cut", "data", "empty", "gone", "short"]
+    assert found["packages"] == dict.fromkeys(("good-one", "gone", "short", "changed", "data", "cut", "empty", "nameless"), "1.0") and found["works"] is None
+    assert found["torn"] == ["cut", "data", "empty", "gone", "nameless", "short"], "at every start: names and sizes. What Python itself writes is not looked at"
+    all_torn = ["changed", "cut", "data", "empty", "gone", "nameless", "short"]
     assert setup.look(deep=True)["torn"] == all_torn, "the setup reads them too"
     assert setup.main(["--look"]) == 0 and json.loads(capsys.readouterr().out)["torn"] == all_torn, "this is how it asks"
 
