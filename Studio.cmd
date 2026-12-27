@@ -3,6 +3,9 @@ rem LiveWall Studio: double-click. Changes nothing in Windows and nothing in .ve
 chcp 65001 >nul
 cd /d "%~dp0"
 title LiveWall Studio
+rem Another Python's own settings would put its packages before those of the studio. Only for this window.
+set "PYTHONPATH="
+set "PYTHONHOME="
 rem Is the environment there, whole, and the one of this version? Offline, about a second. "if errorlevel" would let the
 rem negative codes of a Python that cannot start pass, so the number itself is compared.
 if not exist ".venv-studio\Scripts\python.exe" goto first

@@ -229,12 +229,17 @@ def test_the_look_finds_a_file_that_is_gone_shorter_or_changed_and_no_half_remov
     package("data")
     (tmp_path / "data.txt").unlink()                          # no program, but without it a package may not start either
     all_.append(PathDistribution(tmp_path / "data-1.0.dist-info"))
+    for name, end in (("cut", -4), ("empty", None)):          # the computer went off while the list of its files was written
+        all_.append(package(name))
+        there = tmp_path / f"{name}-1.0.dist-info" / "RECORD"
+        there.write_text(there.read_text()[:end] if end else "")
     monkeypatch.setattr(setup, "distributions", lambda: all_)
     found = setup.look()
-    assert found["packages"] == dict.fromkeys(("good-one", "gone", "short", "changed", "data"), "1.0") and found["works"] is None
-    assert found["torn"] == ["data", "gone", "short"], "at every start: names and sizes. What Python itself writes is not looked at"
-    assert setup.look(deep=True)["torn"] == ["changed", "data", "gone", "short"], "the setup reads them too"
-    assert setup.main(["--look"]) == 0 and json.loads(capsys.readouterr().out)["torn"] == ["changed", "data", "gone", "short"], "this is how it asks"
+    assert found["packages"] == dict.fromkeys(("good-one", "gone", "short", "changed", "data", "cut", "empty"), "1.0") and found["works"] is None
+    assert found["torn"] == ["cut", "data", "empty", "gone", "short"], "at every start: names and sizes. What Python itself writes is not looked at"
+    all_torn = ["changed", "cut", "data", "empty", "gone", "short"]
+    assert setup.look(deep=True)["torn"] == all_torn, "the setup reads them too"
+    assert setup.main(["--look"]) == 0 and json.loads(capsys.readouterr().out)["torn"] == all_torn, "this is how it asks"
 
 
 def test_check_says_why_and_changes_nothing(made, monkeypatch, capsys):
@@ -282,6 +287,7 @@ def test_the_launcher_is_plain_and_changes_no_protection_of_windows():
     lines = code.splitlines()
     look = lines.index('".venv-studio\\Scripts\\python.exe" -B scripts\\setup_studio.py --check')
     assert lines[look - 1].startswith("if not exist") and lines[look + 1] == "if %errorlevel% equ 0 goto run", "also a negative code is a no"
+    assert max(lines.index('set "PYTHONPATH="'), lines.index('set "PYTHONHOME="')) < look, "another Python's packages would come first"
     assert look < lines.index("pause") < lines.index("py -3.11 scripts\\setup_studio.py"), "nothing is installed before somebody pressed a key"
     after = code[code.index("py -3.11 scripts\\setup_studio.py\r\n"):].splitlines()
     assert after[1] == "if %errorlevel% neq 0 goto end" and after[2] == ":run", "what went wrong is the last thing to be read"

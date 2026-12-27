@@ -11,7 +11,7 @@
     .venv-studio/bin/python tools/studio_report.py camera --picture hand.jpg    a still picture played as a webcam
     .venv-studio/bin/python tools/studio_report.py camera --webcam 0            a real one (it is opened only if you write this)
     .venv-studio/bin/python tools/studio_report.py pilot --display 1            three trials of 120 s of each core scene, judged
-    .venv-studio/bin/python tools/studio_report.py pilot --display 1 --webcam 0 --hands 2        the same with two hands held up
+    .venv-studio/bin/python tools/studio_report.py pilot --display 1 --webcam 0 --hands 2        the same with two moving hands
 
 Every part writes one JSON file into --out (default: studio-report, a new name for each run) with a note about the program, the
 machine, what drew it, the screens and the camera (livewall/studio/record.py), the command and the clock that was used. A number
@@ -33,6 +33,7 @@ import math
 import os
 import random
 import sys
+import tempfile
 import threading
 import time
 from contextlib import nullcontext, suppress
@@ -735,7 +736,9 @@ def _seen(a, key: str, tier: int | None, source, warm: float, seconds: float, wa
 CORE = "light", "field", "waves"                              # the order of the first demonstration
 WARMUP = 10.0                                                 # seconds of a trial that do not count, but are told
 SIXTY = 59.5                                                  # a screen with "60" pictures a second shows 59.94
-LIMITS = {"fps": 30.0, "p95 ms": 40.0, "longest ms": 1000.0, "delay p95 ms": 80.0, "all hands %": 90.0, "answers a second and hand": 10.0, "oldest ms": 1000 * AGE}
+LIMITS = {"fps": 30.0, "p95 ms": 40.0, "delay p95 ms": 80.0, "all hands %": 90.0, "answers a second and hand": 10.0, "oldest ms": 1000 * AGE}
+# What the order says without a number, "sustain", "no hangs" and "real moving hands", with numbers of ours:
+OURS = {"slowest fps": 30.0, "standing %": 1.0, "longest ms": 500.0, "all hands, % of the time": 90.0, "moved": 0.05}
 
 
 class Watch:
@@ -747,6 +750,8 @@ class Watch:
         self.key, self.source, self.tour = studio.session.key, studio.source, studio.tour
         self.found: dict[str, float] = {}                     # what, and at which second it was seen first
         self.lost = None
+        self.way = [0.0, 0.0]                                 # heights of the wall that hands went, and seconds that they were seen for
+        self._hands = (0.0, {})                               # where they were a second ago: so that trembling is no way
         poll, struck = studio.windows.poll, self._struck
 
         def polled():
@@ -773,10 +778,16 @@ class Watch:
                 self._note(what, now)
         if getattr(self.source, "lost", False) and self.lost is None:                      # also if another one was opened after it
             self.lost = f"{self.source.reason} (second {now - self.first:.1f})"
+        if now - self._hands[0] >= 1.0:
+            before, there = self._hands[1], {h.id: h.xy for h in s.last_controls.hands if not h.pinned}
+            if both := before.keys() & there.keys() if now - self.first >= x.pace.run.warm else ():
+                self.way = [self.way[0] + sum(math.dist(before[i], there[i]) for i in both), self.way[1] + len(both) * (now - self._hands[0])]
+            self._hands = now, there
 
     def said(self, begin: float, end: float, hands: int | None) -> dict:
         run = self.studio.pace.run
-        fps = (exact := run.exact(begin, end, hands))["fps"]
+        exact = run.exact(begin, end, hands) | ({"moved": self.way[0] / self.way[1] if self.way[1] else None} if hands else {})
+        fps = exact["fps"]
         best = bool(run.tier) and not any(t for t, p in zip(run.tier, run.phase) if p != WARMING)
         return {"exact": exact, "disturbed": [f"{what} (second {at})" for what, at in self.found.items()],
                 "goal of 60 pictures a second at the highest quality": {
@@ -789,25 +800,29 @@ def judge(n: dict, hands: int | None) -> dict[str, str]:
     time; None: the profile without a camera. These are goals of the studio, no gate of acceptance.yaml."""
     out, w, exact = {}, n["after the warm-up"], n["exact"]
 
-    def check(name, value, limit, least: bool, why=None):
+    def check(name, value, limit, least: bool, why=None, otherwise="FAIL"):
         if value is None:
             out[name] = f"INCONCLUSIVE: {why or 'no number'}"
             return
         told = value if round(value, 2) == limit else round(value, 2)                      # 40.004 is not told as 40
-        out[name] = f"{'PASS' if (value >= limit if least else value <= limit) else 'FAIL'}: {told}, needs {'>=' if least else '<='} {limit:g}"
+        out[name] = f"{'PASS' if (value >= limit if least else value <= limit) else otherwise}: {told}, needs {'>=' if least else '<='} {limit:g}"
     long = f"{n['seconds']} of {n['wanted s']} s"
     out["whole trial"] = (f"FAIL: {n.get('stopped before its end') or 'it ended before its time'}, {long}" if not n["complete"] else
                           f"INCONCLUSIVE: its first picture came late, {long}" if n["seconds"] < n["wanted s"] - 1 else "PASS")
     out["nothing else in it"] = f"INCONCLUSIVE: {'; '.join(n['disturbed'])}" if n["disturbed"] else "PASS"
     check("pictures a second", exact["fps"], LIMITS["fps"], True)
     check("ms between two pictures, p95", exact["p95 ms"], LIMITS["p95 ms"], False, w.get("why"))
-    check("ms between two pictures, longest", exact["longest ms"], LIMITS["longest ms"], False)     # the two above do not see one long hang
+    check("pictures a second, slowest 10 s", exact["slowest fps"], OURS["slowest fps"], True)       # the two above do not see one bad minute,
+    check("time in pictures that stood for more than 100 ms, %", exact["standing %"], OURS["standing %"], False)            # nor many hangs,
+    check("ms between two pictures, longest", exact["longest ms"], OURS["longest ms"], False)       # nor one long one
     if hands:
         held = n["held up"].get("why")
         check("ms from the camera's picture to ours, p95", exact["delay p95 ms"], LIMITS["delay p95 ms"], False, n["camera picture to submission"].get("why"))
         check("oldest answer that a step used, ms", exact["oldest ms"], LIMITS["oldest ms"], False, "no hand was used")
         check("pictures with all hands, %", exact["all hands %"], LIMITS["all hands %"], True, held)
+        check("time with all hands, %", exact["all hands, % of the time"], OURS["all hands, % of the time"], True, held)
         check("answers used a second and hand", exact["answers a second and hand"], LIMITS["answers a second and hand"], True, held)
+        check("way of a hand, heights of the wall a second", exact["moved"], OURS["moved"], True, "no hand was seen for two seconds", "INCONCLUSIVE")
     return out
 
 
@@ -826,7 +841,7 @@ def verdict(a, judged: list[dict], box) -> tuple[str, list[str]]:
 def pilot(a) -> dict:
     """Three separate trials of each core scene as a class sees it: the program chooses the quality, the panel is there, and with
     --display N the wall. Without a camera the lesson goes round by itself, which is the profile of the mouse. With --webcam N
-    --hands H somebody holds up H hands from the warm-up to the end of every trial."""
+    --hands H somebody moves H hands in view from the warm-up to the end of every trial."""
     eyes = a.webcam is not None or a.picture is not None
     if a.hands and not eyes:
         raise SystemExit("pilot: --hands cần thêm --webcam N. Không có hai lựa chọn này là đo chuột và bàn phím")
@@ -846,7 +861,7 @@ def pilot(a) -> dict:
                     out[name] = {"not measured": why, "judged": {"whole trial": f"INCONCLUSIVE: {why}"}}
                 else:
                     if not a.picture and a.ask:
-                        input(f"\n{name}: giơ {a.hands} bàn tay và giữ trong hình của camera {WARMUP + a.seconds:.0f} giây. Sẵn sàng thì Enter: ")
+                        input(f"\n{name}: giơ {a.hands} bàn tay trong hình của camera và dời chậm qua lại suốt {WARMUP + a.seconds:.0f} giây. Sẵn sàng thì Enter: ")
                     out[name] = _seen(a, key, None, source, WARMUP, a.seconds, lambda studio: Watch(studio, a.box))
             else:
                 studio = _studio(a, key, None)
@@ -873,9 +888,9 @@ def pilot(a) -> dict:
     results = [v.split(":")[0] for n in out.values() for v in n["judged"].values()]
     print(f"\nKẾT LUẬN cho cấu hình {profile}: {end}. {len(results)} phép kiểm: {results.count('PASS')} PASS, {results.count('FAIL')} FAIL, "
           f"{results.count('INCONCLUSIVE')} INCONCLUSIVE" + "".join(f". {w}" for w in lack) + ". Chỉ nói về tốc độ và camera của máy này")
-    return {"clock": "wall time", "input": f"{_input(a)}, {a.hands} hands held up all the time, says who started this" if eyes else "written trace, in real time",
+    return {"clock": "wall time", "input": f"{_input(a)}, {a.hands} hands moving in view all the time, says who started this" if eyes else "written trace, in real time",
             "profile": "hands" if eyes else "mouse", "seconds": a.seconds, "warm-up s": WARMUP, "picture": "1280x720", "renderer": a.renderer,
-            "metric": METRIC, "limits": LIMITS, "verdict": end, "why": lack, "trials": out,
+            "metric": METRIC, "limits of the order": LIMITS, "limits of our own": OURS, "verdict": end, "why": lack, "trials": out,
             "what": "every trial opens the windows and, if there is one, the camera anew. A trial that fails stays in the file"}
 
 
@@ -973,6 +988,17 @@ def main() -> int:
     a.seconds = a.seconds or (120.0 if a.part == "pilot" else 15.0)
     folder = Path(a.out)
     file = folder / f"{a.part}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    try:                                                      # before anybody has stood there for 20 minutes
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=folder):
+            pass
+    except OSError as e:
+        raise SystemExit(f"Chưa đo gì. Không ghi được vào thư mục {folder}: {e.strerror or e}") from None
+    while file.exists():                                      # two in the same second
+        file = file.with_name(f"{file.stem}-2.json")
+    said |= {"picture": "<picture>"} if a.picture else {}     # no name and no folder of anybody
+    words = [w for k, v in said.items() for w in (f"--{k}", ",".join(map(str, v)) if isinstance(v, list) else str(v))]
+    about = record.about(" ".join(["tools/studio_report.py", a.part, *words]))              # of the program that is loaded now
     begin, a.box, a.ask = time.perf_counter(), None, bool(sys.stdin and sys.stdin.isatty())
     a.sofar, ended = {}, None                                 # what a part has measured until now
     try:
@@ -989,11 +1015,12 @@ def main() -> int:
                 _end(OPEN[0])
         if a.part == "pilot":
             result["verdict"] = "FAIL" if any(v.startswith("FAIL") for n in a.sofar.values() for v in n.get("judged", {}).values()) else "INCONCLUSIVE"
-    folder.mkdir(parents=True, exist_ok=True)
-    said |= {"picture": "<picture>"} if a.picture else {}     # no name and no folder of anybody
-    words = [w for k, v in said.items() for w in (f"--{k}", ",".join(map(str, v)) if isinstance(v, list) else str(v))]
-    about = record.about(" ".join(["tools/studio_report.py", a.part, *words])) | NOTE | {"took s": round(time.perf_counter() - begin, 1)}
-    file.write_text(json.dumps(about | result, ensure_ascii=False, indent=1), encoding="utf-8")
+    about |= NOTE | {"took s": round(time.perf_counter() - begin, 1)}
+    if record.code() != about["revision"]["code"]:
+        about["changed while it ran"] = "a file of the program is another one now than when this began: nobody can say what was measured"
+        print("Tệp của Studio đã bị sửa trong lúc đo: số này không nói về bản nào")
+        result |= {"verdict": "INCONCLUSIVE"} if result.get("verdict") == "PASS" else {}
+    file.write_text(json.dumps(record.nowhere(about | result), ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"written: {file}")
     if ended is not None and not isinstance(ended, KeyboardInterrupt):
         raise ended

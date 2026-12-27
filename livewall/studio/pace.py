@@ -34,6 +34,7 @@ TIERS = (Tier("cao", 1.0, 1.0, 4, True), Tier("vừa", 0.6, 1.0, 2, True), Tier(
 WARMUP, STEADY, CHANGE, STILL, REPORT = range(5)              # what a wait between two pictures belongs to
 CHANGING = 0.5                                                # seconds after a change that still belong to it
 SLOW, SMOOTH = 0.040, 0.020                                   # seconds between two pictures: the least a pilot needs, 60 a second
+STANDS, STRETCH = 0.100, 10.0                                 # s: a picture that stands for longer is a hang; what has to go on, goes on so long
 COUNTS = STEADY, CHANGE, STILL                                # everything but the warm-up and the report's own work
 NEED = {"p50": 5, "p95": 20, "p99": 100}                      # samples; with fewer, a percentile is only the largest one
 
@@ -100,28 +101,41 @@ class Run:
         def p95(seconds):
             return 1000 * float(np.percentile(seconds, 95)) if len(seconds) >= NEED["p95"] else None
         w, first = self.waits(*COUNTS), self.at[0] if self.at else 0.0
-        out = {"fps": len(w) / float(w.sum()) if len(w) and w.sum() else None, "p95 ms": p95(w), "longest ms": 1000 * float(w.max()) if len(w) else None}
+        took = float(w.sum())
+        out = {"fps": len(w) / took if took else None, "p95 ms": p95(w), "longest ms": 1000 * float(w.max()) if len(w) else None,
+               "slowest fps": self._slowest(w), "standing %": 100 * float(w[w > STANDS].sum()) / took if took else None}
         if hands:
             held = self._held(begin, end, hands)
             out |= {"delay p95 ms": p95([u[2] for u in self.uses if u[0] - first >= self.warm]),
                     "oldest ms": 1000 * max(u[1] for u in self.uses) if self.uses else None,
-                    "all hands %": held and held[1], "answers a second and hand": held and held[2]}
+                    "all hands %": held and held[1], "answers a second and hand": held and held[2], "all hands, % of the time": held and held[4]}
         return out
 
+    @staticmethod
+    def _slowest(waits) -> float | None:
+        """Pictures a second in the slowest stretch of STRETCH seconds, wherever it begins; of all if it is shorter than that. The
+        average of two minutes does not see one bad one of them."""
+        t = np.concatenate(([0.0], np.cumsum(waits)))
+        if len(t) < 2 or not t[-1]:
+            return None
+        first = np.arange(np.searchsorted(t, t[-1] - STRETCH + 1e-9, "right")) if t[-1] > STRETCH else np.array([0])
+        last = np.minimum(np.searchsorted(t, t[first] + STRETCH - 1e-9), len(t) - 1) if t[-1] > STRETCH else np.array([len(t) - 1])
+        return float(np.min((last - first) / (t[last] - t[first])))
+
     def _held(self, begin: float, end: float, hands: int) -> tuple | None:
-        """(pictures between two times, % of them with all hands, answers a second and hand, longest time without all of them)"""
+        """(pictures between two times, % of them with all hands, answers a second and hand, longest time without all of them, % of the
+        time with all of them: a picture that stands for a second and has none counts there for a second)"""
         at = np.array(self.at)
         inside = (at >= begin) & (at <= end)
         n, seen = int(inside.sum()), np.array(self.seen)[inside]
         if n < NEED["p95"] or end <= begin or hands < 1:
             return None
-        longest = without = 0.0
-        last = begin
-        for t, s in zip([*at[inside], end], [*seen, 0]):
-            without = 0.0 if s >= hands else without + t - last
-            longest, last = max(longest, without), t
+        longest = without = every = 0.0
+        for s, stood in zip(seen, np.diff([begin, *at[inside][1:], end])):                  # each one until the next one comes
+            every, without = (every + stood, 0.0) if s >= hands else (every, without + stood)
+            longest = max(longest, without)
         got = sum(min(u[4], hands) for u in self.uses if begin <= u[0] <= end)
-        return n, 100 * float(np.mean(seen >= hands)), got / hands / (end - begin), longest
+        return n, 100 * float(np.mean(seen >= hands)), got / hands / (end - begin), longest, 100 * every / (end - begin)
 
     def coverage(self, begin: float, end: float, hands: int) -> dict:
         """Between two times in which somebody held up `hands` hands: in how many pictures did all of them count, seen in an
@@ -131,8 +145,8 @@ class Run:
             n = sum(begin <= t <= end for t in self.at)
             return {"pictures": n, "all hands %": None, "answers a second and hand": None, "longest without ms": None,
                     "why": f"{n} pictures in the interval, needs {NEED['p95']}"}
-        n, share, often, longest = held
-        return {"pictures": n, "seconds": round(end - begin, 3), "hands": hands, "all hands %": round(share, 1),
+        n, share, often, longest, every = held
+        return {"pictures": n, "seconds": round(end - begin, 3), "hands": hands, "all hands %": round(share, 1), "all hands, % of the time": round(every, 1),
                 "answers a second and hand": round(often, 1), "longest without ms": round(1000 * longest)}
 
     def numbers(self) -> dict:

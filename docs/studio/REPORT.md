@@ -537,15 +537,15 @@ python3.11 tools/check_setup.py "<a new folder>/LiveWall lớp học/bản thử
 On 853c0ad `Studio.cmd` started whatever stood in `.venv-studio` as soon as `ready.txt` and `python.exe` were there: also with a file missing, with the packages of
 another version, or after the list of packages had changed. (A setup that was stopped was already noticed then.) Now both `Studio.cmd` and the setup look first whether the note is that of this version, of this lock
 file and of this Python (3.11, 64 bit), and whether every file that the packages have brought, program or data, is still there and has its length. Two bytes exchanged in a file of the same length are only
-found when the setup itself runs. The look at every start takes 0.2 s here and no
+found when the setup itself runs, and a list of a package's files that was cut off exactly at the end of a line is not found at all. The look at every start takes 0.2 s here and no
 network. What is whole is left alone; what is not is repaired from the lock file, whose checksums `pip` compares.
 
 The command copies the project into a folder with spaces and accents and breaks it there. On this computer (Linux, Python 3.11.18): 24 of 24 steps. A first setup
 (19 s), a second start without a network, an old note, another list of packages, a program and a data file that are gone with and without a network, a setup that was stopped, models that
 are missing, that are fetched once and never again, one changed bit in a model, a window with a trace, a camera that is not there, and the packing for a computer
-without a network. **On Windows it runs in `.github/workflows/studio-windows.yml`, on a computer without a webcam, a projector or a graphics card, with nobody in front of it.** There
-(Windows build 26100, Python 3.11.9) 25 of 25 steps passed the first time, with `Studio.cmd` started as by a double click: the installation took 28 s, the check 0.3 s. The Studio's own tests run there after
-it; the first time one of them failed, because it took the packages for files of the project where `.venv-studio` lies in the project's folder, on Linux too. The test was wrong, not the program. That all this
+without a network. "Without a network" is here: `pip` and the fetching of the models are sent to an address where nobody listens; the computer itself still had one. **On Windows it runs in `.github/workflows/studio-windows.yml`, on a computer without a webcam, a projector or a graphics card, with nobody in front of it.** There
+(Windows Server 2025, build 26100, not the Windows 10 or 11 of a laptop; Python 3.11.9) 25 of 25 steps passed the first time, with `Studio.cmd` started as by a double click: the installation took 28 s, the check 0.3 s. Eight of the 22 files of the Studio's own tests run there after
+it (the setup, the core, times, keys, hands, the camera's part, this report and its note); the first time one of them failed, because it took the packages for files of the project where `.venv-studio` lies in the project's folder, on Linux too. The test was wrong, not the program. That all this
 passes says that the installation works, and nothing about a classroom: the window that was opened there was drawn by a processor, 15 pictures a second.
 
 ## What stands behind a number
@@ -553,13 +553,17 @@ Every run of `tools/studio_report.py` writes a new file with a note (`livewall/s
 the Studio uses (the same from Git and from a ZIP file), the command, the system, processor, memory, power supply, the graphics card that really drew, the screens
 with their size, rate and scaling, the camera with what was asked of it and what it gives, the versions of the packages, the checksums of the models, the steps of
 quality with their times, how long it warmed up, and how long it really ran. What the system does not say is null, with the reason. A run that was ended early, by
-Ctrl+C or by an error, writes its file too, with `complete: false` and what it had measured until then. `--doctor` shows the first twelve characters of the same checksum. No name of the computer, no folder, no serial number.
+Ctrl+C or by an error, writes its file too, with `complete: false` and what it had measured until then. Whether the folder takes a file is tried before the first picture; the commit and the checksum are those of the
+moment at which the program began, and if a file of it is another one at the end, that is said and there is no PASS. In what a driver says when it fails, a path is told without its folders. `--doctor` shows the first twelve characters of the same checksum. No name of the computer, no folder, no serial number.
 
 `pilot` is the measurement for the real laptop: three trials of 120 s of `light`, `field` and `waves`, each after 10 s of warming up, on the wall, judged at the end
 with PASS, FAIL or INCONCLUSIVE, for the profile that it names (mouse, or so many hands; `--hands` without a camera is refused). The numbers are compared before
-they are rounded. A picture that stands still for more than a second fails the trial, however good the average is: this limit is ours, the order only says "no hangs". How
-fast the pictures come in the 10 s of warming up is written down and not judged; a key, and a camera that stops, count there too. A camera that is silent for a while is judged only by the 90 % of the pictures that must have all
-hands; the longest time without them is told beside the trial. PASS needs all nine trials whole, with nothing missing. It is never PASS if a key or
+they are rounded. The limits with a number in the order (30 pictures a second, 40 ms, with hands 80 ms, 90 % of the pictures, 10 answers a second and hand, 250 ms) stand in the file apart
+from ours, which say what the order means by "sustain", "no hangs" and "real moving hands": 30 pictures a second also in the slowest 10 s of the trial; at most 1 % of its time in pictures that stood for more than 100 ms,
+and none for more than half a second; all hands for 90 % of the time, not only of the pictures; and hands that go on average at least 0.05 of the wall's height a second (seen from second to second, so that trembling does not count; less is
+INCONCLUSIVE, for it is not the computer that failed). Without them the average and the p95 called a wall good that stood for 0.9 s after every 1.1 s, or that had 3.5 pictures a second for 54 of 120 s. A screen with 24 or 30 pictures a second (they
+are 29.97) cannot pass: set it to 60. How
+fast the pictures come in the 10 s of warming up is written down and not judged; a key, and a camera that stops, count there too. The longest time without all hands is told beside the trial. PASS needs all nine trials whole, with nothing missing. It is never PASS if a key or
 a button was used, if the picture was dark or paused, if the scene, the input or the screen of the wall changed, without `--display`, or with a still picture instead of
 a webcam: all of that is fast on every computer. A camera that stops is a FAIL, also if another one was opened after it. The goal of the highest step (60 pictures per
 second at 1280 × 720, all the time in that step) is written beside each trial, and is no part of the verdict.

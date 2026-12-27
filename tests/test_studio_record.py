@@ -101,6 +101,16 @@ def test_no_name_of_the_computer_or_of_a_folder_is_in_a_note():
     assert '"command": "tool room.json x"' in note
 
 
+@pytest.mark.parametrize("said, told", [
+    (r"Mất camera: C:\Users\Nguyen Van A\AppData\Local\x.dll không mở được", "Mất camera: x.dll không mở được"),
+    (r"No such file: 'C:\\Users\\An\\kho\\hand_landmarker.task'", "No such file: 'hand_landmarker.task'"), (r"không ghi được vào C:\Users\An", "không ghi được vào <folder>"),
+    (r"\\server\lop hoc\a.png hỏng", "a.png hỏng"), ("C:/Users/An/x.dll", "x.dll"), ("open /home/an/kho/a.py failed", "open a.py failed"),
+    ("/home/an/kho", "<folder>"), ("tools/studio_report.py pilot --hands 2", None), ("15,08 hình/giây", None), ("AMD Radeon(TM) R7/PCIe/SSE2", None),
+    ("https://example.org/a/b.html", None), ("Mesa/X.org / llvmpipe (LLVM 17, 256 bits)", None), ("light 1: 30.0, needs >= 30", None)])
+def test_no_folder_of_anybody_is_in_what_a_report_holds(said, told):
+    assert record.nowhere({"a": [said, 3.5, None, True]}) == {"a": [told or said, 3.5, None, True]}
+
+
 def test_a_camera_is_told_with_its_mode_and_the_model_that_really_is_there(monkeypatch):
     assert record.camera(None) is None and record.camera(SimpleNamespace(kind="mouse")) is None
     eyes = SimpleNamespace(kind="camera", what="hands", index=1, mode={"size": "1280x720"}, mirror=True)

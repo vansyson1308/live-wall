@@ -151,6 +151,22 @@ def camera(source) -> dict | None:
     return out | ({} if mode else {"why": "the camera has not said what it delivers"})
 
 
+FOLDER = re.compile(r"""(?:\b[A-Za-z]:\\+|\\\\+)(?:[^\\/'"<>|:\r\n]+\\+)*(?P<a>[^\\/\s'"<>|:]*)       # C:\Users\An Binh\x.dll, \\server\folder
+                      |(?:\b[A-Za-z]:/|(?<![\w:/.])/(?=[^\s/'"<>|:]+/))(?:[^\s/'"<>|:]+/)*(?P<b>[^\s/'"<>|:]*)""", re.VERBOSE)
+FILE = re.compile(r".+\.(?:dll|exe|jpe?g|json|lock|onnx|png|pyc?|pyd|so|task|tflite|txt)", re.IGNORECASE)
+
+
+def nowhere(thing):
+    """What a report holds, without the folders in what a driver or a camera said when it failed: they often have somebody's name."""
+    if isinstance(thing, dict):
+        return {k: nowhere(v) for k, v in thing.items()}
+    if isinstance(thing, (list, tuple)):
+        return [nowhere(v) for v in thing]
+    if not isinstance(thing, str):
+        return thing
+    return FOLDER.sub(lambda m: name if FILE.fullmatch(name := m["a"] or m["b"] or "") else "<folder>", thing)
+
+
 def plain(words) -> str:
     """The command without anybody's folders: of a path only its last part is told."""
     return " ".join(re.split(r"[\\/]", w)[-1] if re.search(r"[\\/]", w) else w for w in map(str, words))

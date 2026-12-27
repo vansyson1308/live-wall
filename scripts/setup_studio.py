@@ -68,7 +68,9 @@ def look(deep: bool = False) -> dict:
         if not name or os.path.basename(at).startswith("~"):  # pip was stopped while it took this one out
             continue
         packages[name] = d.version
-        if d.files is None or not all(_whole(f, deep) for f in d.files if "__pycache__" not in f.parts):
+        files = d.files or []                                 # its list names itself and ends with a line: one that is empty or cut short does not
+        whole = any(f.name == "RECORD" for f in files) and (d.read_text("RECORD") or "").endswith("\n")
+        if not whole or not all(_whole(f, deep) for f in files if "__pycache__" not in f.parts):
             torn.append(name)
     works = None
     if deep:
