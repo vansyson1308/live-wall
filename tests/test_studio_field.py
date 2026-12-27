@@ -175,9 +175,9 @@ def test_the_sources_of_a_question_are_clear_of_the_words_and_that_is_said():
     for places, moved in ((((0.5, 0.5), (1.2, 0.55)), False), (((0.4, 0.03), (1.3, 0.04)), True), (((0.9, 0.05), (0.9, 0.97)), True),
                           (((0.8, 0.5), (0.9, 0.5)), True), (((0.05, 0.98), (0.3, 0.9)), True)):
         s = Session("field", 1, Look(0.17))
-        s.scene.last = list(places)
+        play(s, Script([Move(0.1, 99, (p, p)) for p in places]), 1.0)
         s.do("next")
-        assert bool(s.said) == moved, places
+        assert bool(s.said) == moved == ("dời" in s.question.staged), places
         w = s.scene.lesson
         for x, y in (w["a"], w["b"]):
             assert 0.09 < x < ASPECT - 0.09 and 0.21 < y < 0.80, places
@@ -186,6 +186,31 @@ def test_the_sources_of_a_question_are_clear_of_the_words_and_that_is_said():
             s.do("skip" if s.state != "explain" else "next")
         way = s.scene.lesson["path"]
         assert way[:, 1].min() > 0.165 and way[:, 1].max() < 0.955 and np.ptp(way, 0).max() > 0.2, "not behind the sentence"
+
+
+def test_the_label_names_every_source_that_the_question_has_put_moved_or_made_weaker():
+    """Compared from outside: the hands that are there when the key comes, and the sources of the question."""
+    rng, seen = np.random.default_rng(9), set()
+    for n in range(60):
+        s = Session("field", int(rng.integers(1, 40)), Look(0.17))
+        places = [tuple(p) for p in rng.uniform((0.1, 0.15), (1.7, 0.95), (rng.integers(0, 3), 2))]
+        if n % 3 == 0:                                        # where nothing has to be changed
+            places = [(0.45 + 0.1 * rng.random(), 0.5), (1.25, 0.45 + 0.1 * rng.random())]
+        strong, gone = len(places) > 0 and rng.random() < 0.4, float(rng.choice((0.0, 0.0, 1.0, 5.0, 9.0)))
+        play(s, Script([Move(0.1, 1.5, (p, p), ((0.3, 9.0),) if strong and i == 0 else ()) for i, p in enumerate(places)]), 1.49 + gone)
+        there = [x.xy for x in s.scene.sources.values() if x.held]
+        s.do("next")
+        q, said = s.question, s.question.staged
+        put = q.snapshot["a"], q.snapshot["b"]
+        kept = sum(min(math.dist(p, x) for x in put) < 0.011 for p in there)
+        assert len(there) == (0 if gone else len(places))
+        assert ("đặt cả hai nguồn" in said) == (not there) and ("thêm một nguồn" in said) == (len(there) == 1), (n, said)
+        words = {(2, 0): "dời hai nguồn", (2, 1): "dời một nguồn", (1, 0): "dời nguồn kia"}.get((len(there), kept))
+        assert (words in said) if words else "dời" not in said, (n, said, kept)
+        assert ("chỉnh hai nguồn mạnh bằng nhau" in said) == bool(strong and there), (n, said)
+        assert bool(s.said) == bool(said) and (gone != 1.0 or not places or "đặt lại" in s.said)
+        seen.add((len(there), kept, bool(strong and there)))
+    assert {(0, 0, False), (1, 0, False), (1, 1, False), (2, 0, False), (2, 2, False), (2, 2, True)} <= seen, "all kinds came up"
 
 
 @pytest.mark.parametrize("hands, pinch", [(((0.5, 0.85), (1.2, 0.85)), ()), (((0.5, 0.55), (1.2, 0.92)), ()), (((0.6, 0.5),), ()),

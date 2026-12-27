@@ -99,8 +99,8 @@ Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
 | Bước | Trên tường | Giáo viên |
 |---|---|---|
 | Khám phá | Hình đáp lại bàn tay, một câu mời ngắn | Để học sinh chơi 1 phút |
-| Dự đoán | Hình đứng yên, một câu hỏi, các lựa chọn có hình tam giác, tròn, vuông. Nếu Studio phải đặt thêm, dời hoặc đổi gì để hỏi, dưới cùng ghi "Ví dụ dựng lại: …" và nói đã đổi gì; ở cảnh 1, ánh sáng đi theo trước, chừng 1,5 giây, rồi mới đứng yên | Bấm **E**. Học sinh giơ tay vào lựa chọn, hoặc giáo viên chọn hộ trên laptop. Tay đã nằm sẵn trên một lựa chọn từ trước thì chưa tính là chọn nó: đưa ra ngoài rồi đưa lại |
-| Nói lý do | Chọn xong, câu hỏi đổi thành "Vì sao? Nói lý do với bạn bên cạnh, rồi cùng xem." Chưa có gì cho biết đúng hay sai | Dừng ở đây nửa phút. Mời hai em nói lý do. Muốn đổi lựa chọn thì chọn lại |
+| Dự đoán | Hình đứng yên, một câu hỏi, các lựa chọn có hình tam giác, tròn, vuông. Nếu Studio phải đặt thêm, dời hoặc đổi gì để hỏi, dưới cùng ghi "Ví dụ dựng lại: …" và nói đã đổi gì (ở phần giải thích chỉ còn "Ví dụ dựng lại"); ở cảnh 1, ánh sáng đi theo trước, chừng 1,5 giây, rồi mới đứng yên | Bấm **E**. Học sinh giơ tay vào lựa chọn, hoặc giáo viên chọn hộ trên laptop. Tay đã nằm sẵn trên một lựa chọn từ trước thì chưa tính là chọn nó: đưa ra ngoài rồi đưa lại |
+| Nói lý do | Chọn xong, câu hỏi vẫn còn đó và thêm "Vì sao? Nói với bạn bên cạnh." Chưa có gì cho biết đúng hay sai | Dừng ở đây nửa phút. Mời hai em nói lý do. Muốn đổi lựa chọn thì chọn lại |
 | Giải thích | Quy luật vẽ ngay trên khoảnh khắc vừa đóng băng, rồi đổi **đúng một** điều | Bấm **E** để sang từng bước |
 | Hỏi lại | Câu hỏi khác, câu đúng khác | Về Khám phá, bấm **E** lần nữa. Ở ba bài đầu và cảnh 7, câu đúng của lần sau khác lần trước: chọn theo chỗ hay theo lần trước thì không trúng |
 

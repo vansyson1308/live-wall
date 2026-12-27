@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 import pytest
@@ -361,13 +362,101 @@ def test_the_class_can_build_crest_meets_trough_itself():
 def test_what_was_changed_for_the_question_is_written_on_the_wall():
     s = w.Waves(1)
     assert "đặt cả hai nguồn" in s.ask().staged
-    s = w.Waves(2)                                            # begins with half a beat
-    s.last = {0: (A, 0.0), 1: (B, 0.0)}
-    q = s.ask()
-    assert q.right == w.FLAT and "chậm nửa nhịp" in q.staged and "đặt" not in q.staged
-    s.resume()
-    s.act("n")
-    assert "bỏ tường" in s.ask().staged
+    s = explore(two_hands(), 3.0)
+    s.do("act:n"), s.do("next")
+    assert "bỏ tường" in s.question.staged and "đặt" not in s.question.staged
+    for seed, key, words in ((2, None, "nguồn 2 chậm nửa nhịp"), (1, "act:v", "hai nguồn cùng nhịp")):
+        s = explore(two_hands(more=[(0.5, key)] if key else ()), 2.0, seed=seed)                # not asked in the beat of the class
+        s.do("next")
+        assert s.question.staged == words
+
+
+def test_the_label_names_every_source_that_the_question_has_put_or_moved():
+    """Compared from outside: the hands that are there when the key comes, and the sources of the question."""
+    rng, seen = np.random.default_rng(9), set()
+    for n in range(24):
+        s = Session("waves", int(rng.integers(1, 40)), Look(0.17))
+        places = [tuple(p) for p in rng.uniform((0.1, 0.15), (1.7, 0.95), (rng.integers(0, 3), 2))]
+        if n % 3 == 0:
+            places = [(0.6, 0.5 + 0.05 * rng.random()), (1.18, 0.5 + 0.05 * rng.random())][:1 + (n % 2 == 0)]
+        gone = float(rng.choice((0.0, 0.0, 1.0, 5.0)))
+        if n % 8 == 1:                                        # so near each other that one of them has to go farther up
+            places, gone = [(0.95, 0.46), (0.96, 0.25)], 0.0
+        source = Script([Move(0.1, 1.5, (p, p)) for p in places], length=99.0)
+        while s.time < 1.49 + gone:
+            s.advance(source, 1 / 30, 0.0)
+        there = [tuple(f.xy) for f in s.scene.fingers.values() if f.held]
+        s.do("next")
+        said, put = s.question.staged, (s.question.snapshot["a"], s.question.snapshot["b"])
+        kept = sum(min(math.dist(p, x) for x in put) < 0.011 for p in there)
+        words = {(0, 0): "đặt cả hai nguồn", (1, 1): "thêm một nguồn", (1, 0): "đặt lại hai nguồn", (2, 0): "dời hai nguồn",
+                 (2, 1): "dời một nguồn"}.get((len(there), kept))
+        assert (words in said) if words else not re.search("đặt|dời|thêm", said), (n, said, kept)
+        assert said, "after a second and a half there is no water of two steady hands"
+        seen.add((len(there), kept))
+    assert {(0, 0), (1, 1), (2, 0), (2, 1), (2, 2)} <= seen, "all kinds came up"
+
+
+def test_a_class_that_builds_crest_meets_trough_itself_is_not_asked_the_same_twice():
+    """V before the first question, the beat of the second one of seed 1: the class has just seen that one."""
+    for seed in (1, 2, 3):
+        s, asked = Session("waves", seed, Look(0.17)), []
+        s.do("act:v")
+        source = two_hands(99.0)
+        for _ in range(3):
+            for _ in range(round((4.0 + w.REACH * w.DT) * 30)):
+                s.advance(source, 1 / 30, 0.0)
+            s.do("next")
+            asked.append(s.question.right)
+            s.do("skip")
+            while s.state != EXPLORE:
+                s.do("next")
+        assert asked[0] == w.FLAT and all(a != b for a, b in zip(asked, asked[1:])), (seed, asked)
+
+
+def test_the_numbers_over_the_columns_add_up_as_they_are_written():
+    rng = np.random.default_rng(3)
+    for n in range(12):
+        s = w.Waves(int(rng.integers(1, 40)))
+        if n % 4:
+            s.last = {0: (tuple(rng.uniform((0.35, 0.35), (0.8, 0.7))), 0.0), 1: (tuple(rng.uniform((1.0, 0.35), (1.45, 0.7))), 0.0)}
+        s.ask()
+        for page in range(3):
+            words = s.explain(page)
+            while s.lesson["left"]:
+                s.explain_step(NOTHING)
+            f = Frame()
+            s.draw_page(f, page, 5.0)
+            told_ = [o for o in f.over if isinstance(o, Text) and re.fullmatch(r"0|[+–]\d(,\d)?", o.text)]
+            for side in (0, 1):
+                one, two, both = (float(o.text.replace("–", "-").replace(",", ".")) for o in
+                                  sorted((o for o in told_ if (o.at[0] > ASPECT / 2) == side), key=lambda o: o.at[0]))
+                assert one + two == pytest.approx(both), (n, page, side)
+                heights = s._heights(s.lesson["probes"][1 - side])
+                assert both == pytest.approx(heights[2] / abs(s.lesson["before"][0][0]), abs=0.11), "and it is the water that is there"
+            if page == 0:                                     # the sentence says what stands over the column of A
+                one, two, both = [o.text for o in sorted((o for o in told_ if o.at[0] > ASPECT / 2), key=lambda o: o.at[0])]
+                assert f"({one}) + ({two}) = {both}" in words
+
+
+@pytest.mark.parametrize("one, two, out", [(1, 1, w.HIGH), (1, 0.3, w.HIGH), (-1, -1, w.LOW), (1, -1, w.FLAT), (1, -0.7, w.FLAT),
+                                           (1, -0.6, None), (-1, 0.5, None), (1, 0.1, None)])
+def test_what_is_neither_clearly_more_nor_nearly_flat_is_not_asked_about(one, two, out):
+    assert w._comes_out(one, two) == out
+
+
+def test_two_waves_that_are_not_equally_high_are_not_told_as_equal():
+    """A hand that sways has made a weaker wave: then the question is about water that is made anew, and says so."""
+    s = explore(two_hands(20.0), 4.0 + w.REACH * w.DT)
+    water = s.scene.pond
+    for part, real in ((1.0, True), (0.95, True), (0.75, False)):
+        s.scene.pond = weaker = water.copy()
+        for field in (weaker.now, weaker.old):
+            field[1] *= part
+        q = s.scene.ask()
+        one, two, _ = s.scene.lesson["before"][0]
+        assert q.snapshot["real"] is real and abs(two / one) == pytest.approx(1, abs=0.12), part
+        s.scene.lesson, s.scene.trial, s.scene.before = None, 0, None
 
 
 def test_the_class_sees_each_wave_with_its_sign_and_not_the_sum():

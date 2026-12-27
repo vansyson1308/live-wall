@@ -104,13 +104,14 @@ def _phrases():
     yield "×2"
     yield make(SCENE).invite
     yield "giữa"
-    yield lesson.REASON
+    yield lesson.EXAMPLE
     for at in (((0.5, 0.5), (1.3, 0.5)), ((0.9, 0.25), (0.9, 0.75))):
         scene = make(SCENE)
         for _ in range(4):                                    # the middle, beside it, the middle, on the other side of it
             scene.last = list(at)
             q = scene.ask()
             yield q.text
+            yield lesson.why(q.text)
             for o in q.options:
                 yield o.text
                 yield lesson.guess(o.text)
@@ -173,7 +174,7 @@ def _lesson(s, t: float) -> dict:
     for name, at in (("grain", marks["grain"]), ("zero", marks["zero"]), ("mid", marks["centre"])):
         if at:
             out |= {f"{name}_on": 1, **_two(name, at)}
-    out["staged_row"] = find(lesson.rebuilt(q.staged))[0]
+    out["staged_row"] = find(lesson.rebuilt(q.staged, s.state == EXPLAIN))[0]
     for name, mark, pair in (("way", None, _ends(marks["way"])), ("one", "a", marks["a"]), ("two", "b", marks["b"]),
                              ("sum", "sum", marks["sum"])):
         if pair:

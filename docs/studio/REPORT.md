@@ -490,10 +490,17 @@ Then what a class does: seeds 1 to 12, 8 s of the scene's own trace, a question,
 | orbits, symmetry | 24 of 24 / 24 of 24 | the same, on trial |
 | shoal | 23 of 24 / 23 of 24 | the same, on trial |
 
+- These are twelve seeds, not twelve starts: the Studio starts with seed 1 if no other is given, so every start, and every R, begins with the same
+  question. A class that comes back tomorrow sees question 1 again, then the others in the same order.
+- With the keys too: V, N, F or A pressed by the class before every question, three rounds, three seeds: never the same question twice in a row. (V in
+  `waves` did bring crest and trough twice in the first version of this.)
 - No law was bent for this. In `field` the marked point stands in the middle, or off it to one side; in `waves` the two waves are both crests, crest and
   trough, or both troughs at the point and the moment that are marked; in `garden` the sun goes to the other side or above; `light` goes on to other lamps
   and to a lamp that goes out. The first question of `light` is the same in every run: it begins a lesson.
 - `orbits`, `shoal` and `symmetry` keep their one question. Whoever has seen it once knows the place. They are marked "thử nghiệm" on the panel.
+- What the program changed for a question stands under it, and is compared from outside: the hands or lamps before the key, and those of the question. 400
+  arrangements of the lamps, 60 of the sources in `field`, 24 in `waves`: the label named each one that was put, moved, switched or made as strong as the
+  other, and no other. The first version left some moves of the lamps and all hands that had gone some seconds before unsaid.
 - `tests/test_studio_lessons.py` holds all this, with the frozen picture of a question and that of its explanation.
 - Every step of two rounds in `light`, `field`, `waves` and `garden`, and of one round in the others, was drawn at 1280 × 720 in the highest and in the
   lowest step and looked at by the program's author, a program itself: accents whole, no words on each other, no answer before the class has chosen, marks

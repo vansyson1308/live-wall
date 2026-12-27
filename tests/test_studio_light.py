@@ -4,6 +4,7 @@ from __future__ import annotations
 import colorsys
 import itertools
 import math
+import re
 
 import numpy as np
 import pytest
@@ -397,6 +398,107 @@ def test_the_two_lamps_of_a_question_are_equal_and_the_third_is_dark():
                 assert want in q.staged if want else "bật" not in q.staged, q.staged
 
 
+def test_the_label_names_every_lamp_that_the_question_has_moved_or_switched_and_no_other():
+    """Compared from outside: the lamps before the key and in the picture of the question. Lamps lie anywhere, burn anyhow, and
+    now and then they lie in the ring of the second question, as a class leaves them there."""
+    rng, seen = np.random.default_rng(8), []
+    for n in range(400):
+        s = asked(rng.integers(0, 4), int(rng.integers(1, 40)))
+        s.resume()
+        at = rng.uniform((0.1, 0.2), (1.7, 0.95), (3, 2))
+        if n % 2:                                             # one of them, two or all in or near the ring
+            some = rng.random(3) < 0.75
+            at[some] = (li.GROUP + rng.uniform(-0.14, 0.14, (3, 2)))[some]
+        elif n % 4 == 0:                                      # all of them around its middle, so that each disc is seen
+            turn = rng.uniform(0, 2 * math.pi) + np.arange(3) * 2 * math.pi / 3
+            at = li.GROUP + 0.1 * np.stack([np.cos(turn), np.sin(turn)], 1)
+        s.stage.at[:], s.stage.want[:] = at, rng.choice(li.LEVELS, 3, p=(0.7, 0.1, 0.1, 0.1))
+        s.stage.level[:] = s.stage.want
+        before = s.stage.at.copy(), s.stage.want.copy()
+        q = s.ask()
+        after, pair = s.lesson["stage"], q.snapshot["pair"]
+        went = [k for k in pair if math.dist(before[0][k], after.at[k]) > 1e-4]
+        words = {0: None, 1: f"dời đèn {li.NAMES[went[0]] if went else ''}", 2: "dời hai đèn"}[len(went)]
+        assert (words in q.staged) if words else "dời" not in q.staged, (n, q.staged, went)
+        assert q.snapshot["real"] == (not went and before[1].tolist() == after.want.tolist()) == (q.staged == ""), n
+        assert q.snapshot["places"] == [tuple(p) for p in after.at[list(pair)].tolist()]
+        seen.append((q.snapshot["off"] is not None, len(went), bool(q.staged)))
+    assert {(True, 0, False), (True, 0, True), (True, 2, True), (False, 2, True)} <= set(seen), "all kinds came up"
+
+
+def test_two_lamps_that_the_class_laid_into_the_ring_stay_there_for_the_next_question():
+    """0.08 and 0.10 from the middle of the ring: both cover it, and the answer is seen as well as with the program's places."""
+    s = asked(0)
+    s.explain(2)
+    s.resume()
+    places = s.stage.at.copy()
+    places[[li.RED, li.BLUE]] = li.GROUP + ((-0.08, 0.0), (0.06, 0.085))
+    s.stage.at[:] = places
+    q = s.ask()
+    assert q.staged == "" and np.array_equal(s.lesson["stage"].at[[li.RED, li.BLUE]], places[[li.RED, li.BLUE]])
+    for page, name in ((0, q.snapshot["name"]), (1, "đỏ" if q.snapshot["name"] == "xanh dương" else "xanh dương")):
+        words, here = look_at(s, page)
+        assert name in words and li.colour_name(here) == name
+        assert np.allclose(s.lesson["stage"].at[[li.RED, li.BLUE]], places[[li.RED, li.BLUE]], atol=1e-3), "nor do the pages move them"
+
+
+@pytest.mark.parametrize("off", [(0.02, 0.02), (0.14, 0.0)])
+def test_two_lamps_on_top_of_each_other_are_laid_apart_for_the_next_question_and_it_says_so(off):
+    """Else there is one disc to be seen, in the colour of both."""
+    s = asked(0)
+    s.explain(2)
+    s.resume()
+    s.stage.at[[li.RED, li.BLUE]] = li.GROUP - np.array(off) / 2 + ((0.0, 0.0), off)
+    q = s.ask()
+    assert q.staged == "dời hai đèn" and math.dist(*s.lesson["stage"].at[[li.RED, li.BLUE]]) > 0.2
+
+
+def test_no_name_lies_on_the_ring_or_on_another_name(monkeypatch):
+    """Two lamps wherever a class may leave them, and three around the ring of the last page."""
+    told, rng, s = [], np.random.default_rng(1), li.Light(1)
+    monkeypatch.setattr(li, "_write", lambda f, words, at, cap, ground: told.append((text.width(words, cap) / 2, *at, cap)))
+    for ring, three in ((0.055, False), (0.020, False), (0.070, True)):
+        bad = 0
+        for _ in range(500):
+            turn, far = rng.uniform(0, 2 * math.pi, 3), rng.uniform(0, li.FULL - 0.02, 3)
+            at = li.GROUP + np.stack([np.cos(turn), np.sin(turn)], 1) * far[:, None]
+            if math.dist(at[li.RED], at[li.BLUE]) < 0.15:
+                continue
+            told.clear()
+            s._draw_names(None, li.Stage(at, (1, int(three), 1)), ring=ring)
+            boxes = [(x - half, x + half, y - 0.95 * cap, y + 0.25 * cap) for half, x, y, cap in told]
+            for n, (a, b, c, d) in enumerate(boxes):
+                near = min(max(li.GROUP[0], a), b), min(max(li.GROUP[1], c), d)
+                bad += math.dist(near, li.GROUP) < ring + 0.004
+                bad += any(a < b0 and a0 < b and c < d0 and c0 < d for a0, b0, c0, d0 in boxes[:n])
+        assert bad <= (10 if three else 2), (ring, bad)
+
+
+def test_the_invitation_names_two_lamps_that_burn():
+    s = li.Light(1)
+    assert s.invite == "Đưa đèn đỏ chồng lên đèn xanh lá"
+    for burn in itertools.product((0, 1), repeat=3):
+        s.stage.want[:] = burn
+        named = {k for k in range(3) if re.search(f"đèn {li.NAMES[k]}( chồng|$)", s.invite)}
+        assert named <= {k for k in range(3) if burn[k]} and len(named) == (2 if sum(burn) > 1 else 0), (burn, s.invite)
+    s.stage.want[:] = 1
+    s.met[li.RED, li.GREEN] = 1.0
+    assert s.invite == "Đưa đèn đỏ chồng lên đèn xanh dương", "what the class has not laid over each other yet"
+
+
+def test_no_pair_comes_twice_before_the_others_have_come():
+    for first in li.PAIRS:                                    # met by the class itself, before anything was asked
+        for second in li.PAIRS:
+            s = li.Light(1)
+            s.met[first] = s.met[second] = 1.0
+            pairs = []
+            for _ in range(12):
+                q = s.ask()
+                pairs += [q.snapshot["pair"]] * (q.snapshot["off"] is None)
+                s.resume()
+            assert all(len(set(pairs[i:i + 3])) == 3 for i in range(4)), (first, second, pairs)
+
+
 def look_at(s, page, seconds=2.5):
     words = s.explain(page)
     for _ in range(round(seconds * 120)):
@@ -641,10 +743,10 @@ def test_a_lamp_taken_on_its_way_to_its_place_goes_there_and_not_back_into_the_r
 
 
 def test_the_note_says_what_was_done_to_the_lamps():
-    """To the teacher in a sentence, and to the class in a few words at the edge of the wall."""
+    """To the teacher in a sentence, and to the class in a few words at the edge of the wall. (All cases: the test further up.)"""
     q = li.Light(1).ask()                                     # nobody has touched anything: red is there, blue is not
     assert q.staged == "dời hai đèn, bật đèn xanh dương, tắt đèn xanh lá" and q.note == f"Để hỏi, máy đã đổi: {q.staged}"
-    spots, _ = li._apart(*li.HOME[[0, 2]])
+    spots = li._apart(*li.HOME[[0, 2]])
     s = li.Light(1)
     s.stage = li.Stage([spots[0], (0.9, 0.9), spots[1]], (1, 0, 1))
     assert s.ask().note == ""

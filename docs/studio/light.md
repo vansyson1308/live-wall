@@ -13,7 +13,7 @@ Lúc vào cảnh có hai đèn sáng, đỏ và xanh lá. Đèn xanh dương t�
 1. **Khám phá.** Mời một em đưa tay vào: đèn gần nhất bay theo tay. Cho em đưa đèn đỏ chồng lên đèn xanh lá. Giữ yên tay chừng một giây rưỡi
    (hoặc chụm ngón) để đặt đèn xuống. Hỏi: "Chỗ chồng sáng hơn hay tối hơn? Màu gì?"
 2. **Đoán trước khi chồng.** Bấm **E**: "Ánh sáng đỏ chồng lên ánh sáng xanh dương sẽ thành màu gì?" Hai đèn đứng xa nhau, sáng bằng nhau,
-   đèn thứ ba tắt. Lớp chọn. Tường hỏi tiếp **"Vì sao?"**. Dừng ở đây: mời hai em nói lý do trước khi bấm tiếp.
+   đèn thứ ba tắt. Lớp chọn. Câu hỏi vẫn còn đó, tường hỏi thêm **"Vì sao?"**. Dừng ở đây: mời hai em nói lý do trước khi bấm tiếp.
 3. **Giải thích.** Bấm **E**: hai đèn chồng lên nhau, cả hai vẫn thấy rõ. Đọc cột bên phải như một phép cộng. Bấm **E**: hai đèn tách ra, màu
    chồng biến mất. Bấm **E**: đến lượt lớp đưa hai đèn vào vòng tròn để làm lại màu đó. Bấm **E** về Khám phá.
 4. **Đoán lần hai.** Bấm **E**: hai đèn vừa rồi đang chồng nhau. "Tắt đèn đỏ thì trong vòng tròn còn màu gì?" Lớp chọn, nói lý do, rồi **E** để
@@ -28,7 +28,7 @@ Lúc vào cảnh có hai đèn sáng, đỏ và xanh lá. Đèn xanh dương t�
 8. Trang 4: hai em cùng làm (cảnh theo tối đa hai tay). Đặt lần lượt ba đèn để vòng tròn thành trắng. Sau đó giảm một đèn xuống 50% và xem màu
    ngả đi.
 
-Hỏi tiếp thì máy đổi luân phiên: một cặp đèn, rồi tắt một trong hai đèn đó. Vị trí của câu đúng thay đổi, nên chọn theo chỗ thì không đoán được.
+Hỏi tiếp thì máy đổi luân phiên: một cặp đèn, rồi tắt một trong hai đèn đó; đủ ba cặp rồi mới quay lại cặp đầu. Bấm **R** thì bắt đầu lại từ câu 1. Vị trí của câu đúng thay đổi, nên chọn theo chỗ thì không đoán được.
 
 **Quan sát mong đợi**
 
@@ -56,7 +56,7 @@ Phím riêng: **A** đèn đỏ, **D** đèn xanh lá, **F** đèn xanh dương:
 màu. Viền cũng cho biết đèn nào: tia là đỏ, chuỗi hạt là xanh lá, hai đường lượn là xanh dương.
 
 Câu hỏi về cặp đèn lấy cặp mà lớp **chưa** chồng lên nhau: đỏ và xanh dương trước, rồi xanh lá và xanh dương, đỏ và xanh lá sau cùng. Trong câu hỏi
-hai đèn sáng 100%, đèn thứ ba tắt. Nếu máy phải bật, tắt hoặc dời đèn để hỏi, dưới cùng của tường ghi "Ví dụ dựng lại: …" và nói đã đổi gì.
+hai đèn sáng 100%, đèn thứ ba tắt. Hỏi "tắt đèn" thì hai đèn mà lớp đã đưa vào vòng tròn được giữ nguyên chỗ, miễn là còn thấy rõ cả hai. Nếu máy phải bật, tắt hoặc dời đèn để hỏi, dưới cùng của tường ghi "Ví dụ dựng lại: …" và nói đã đổi gì.
 
 ## Mô hình đơn giản hóa ở đâu
 

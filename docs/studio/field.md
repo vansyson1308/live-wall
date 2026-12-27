@@ -12,7 +12,7 @@
 4. Bấm **E**. Hai mũi tên bằng nhau, ngược chiều, tổng = 0.
 
 Máy đổi luân phiên hai câu hỏi. Lần sau hạt nằm **lệch về một phía**, có vạch và chữ "giữa" để thấy nó không ở giữa: nguồn ở gần kéo mạnh hơn, nên
-hạt đi về phía đó. Tùy lần mở cảnh, câu lệch có thể ra trước. Đọc kỹ chữ trên tường rồi mới hỏi lớp.
+hạt đi về phía đó. Lúc mới mở Studio, và sau phím **R**, câu "ở chính giữa" luôn ra trước. (Mở bằng `--seed` khác thì thứ tự khác.)
 
 ## 10 phút
 5. Trước khi bấm **E** lần nữa, hỏi: "Nếu chỉ một nguồn mạnh gấp đôi thì sao?" Rồi bấm. Mũi tên của nguồn kia giữ nguyên chiều dài: chỉ một điều đã đổi. Bấm **V** để nhân đôi nguồn bên kia và so sánh.
@@ -41,5 +41,6 @@ hạt đi về phía đó. Tùy lần mở cảnh, câu lệch có thể ra trư
 - Mũi tên, câu trả lời và đường bay của hạt thử tính từ đúng công thức đó, không có ma sát.
 - Các đốm sáng thì có thêm phần cho đẹp: chúng được kéo về chỗ cũ, bị cản, xoay quanh tay và già đi. Đừng dùng đốm sáng để đo.
 - Chiều dài mũi tên được phóng to cho dễ nhìn, và cùng **một tỉ lệ cho cả câu hỏi**, từ lúc hỏi tới bước cuối. Sát một nguồn, lực lớn gấp nhiều lần nên mũi tên không đủ chỗ: nó bị cắt ngắn và có **hai vạch ngang** ở chỗ cắt.
-- Mới có một tay (hoặc chưa có tay nào) khi bấm **E**: Studio tự đặt nguồn còn thiếu ở phía đối diện. Hai nguồn mạnh khác nhau thì máy chỉnh cho bằng
-  nhau. Khi đó dưới cùng của tường ghi "Ví dụ dựng lại: …", vì hình không còn đúng như lớp vừa làm.
+- Mới có một tay (hoặc chưa có tay nào) khi bấm **E**: Studio tự đặt nguồn còn thiếu ở phía đối diện. Tay vừa rút ra thì máy đặt lại hai nguồn ở chỗ
+  cũ. Hai tay quá gần nhau hoặc quá sát mép thì máy dời nguồn; hai nguồn mạnh khác nhau thì máy chỉnh cho bằng nhau. Khi đó dưới cùng của tường ghi "Ví
+  dụ dựng lại: …" và nói đã đổi gì, vì hình không còn đúng như lớp vừa làm.

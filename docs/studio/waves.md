@@ -20,7 +20,8 @@ có chỗ gần như phẳng.
 2. Trang 2 chỉ đổi nhịp của nguồn 2. Trước khi bấm **E**, hỏi: "Nếu nguồn 2 đổi nhịp thì A và B ra sao?"
 3. Trang 3 thay nguồn 2 bằng một bức tường: gợn dội lại giống như từ một nguồn 2 chậm nửa nhịp.
 4. Trang 4: một em đưa tay dời điểm thử, cả lớp chỉ đường tìm chỗ hiện chữ "phẳng lặng". Ghi lại số bước sóng chênh nhau.
-5. Về Khám phá rồi bấm **E** lần nữa: máy đổi luân phiên ba trường hợp, đỉnh gặp đỉnh, đỉnh gặp đáy, đáy gặp đáy. Hỏi: "Lần này dấu nào đã đổi?"
+5. Về Khám phá rồi bấm **E** lần nữa: máy đổi luân phiên ba trường hợp, đỉnh gặp đỉnh, đỉnh gặp đáy, đáy gặp đáy, không bao giờ hai lần liền như nhau.
+   Hỏi: "Lần này dấu nào đã đổi?"
 6. Muốn lớp tự tạo trường hợp đỉnh gặp đáy: ở Khám phá bấm **V** (nguồn 2 chậm nửa nhịp), giữ yên hai nguồn chừng ba giây, rồi **E**.
 7. Quay về Khám phá, dựng tường có khe (phím N hai lần) và xem gợn xòe ra sau khe.
 
@@ -51,7 +52,7 @@ nhịp sau thì sao?" (Phẳng; nửa nhịp sau vẫn phẳng, vì cả hai cù
 Phím riêng: **N** đặt tường, mở khe, bỏ tường. **D** dời tường sang nấc kế tiếp. **V** cho nguồn 2 chậm nửa nhịp.
 
 Nếu lúc bấm **E** chưa đủ hai nguồn giữ yên, đang có tường, hoặc nhịp không đúng trường hợp sẽ hỏi, cảnh tự dựng hai nguồn vừa với màn hình từ mặt
-nước lặng, gần chỗ các tay vừa đứng. Khi đó dưới cùng của tường ghi "Ví dụ dựng lại: …" và nói máy đã đổi gì.
+nước lặng, gần chỗ các tay vừa đứng. Tay đong đưa làm hai gợn cao thấp lệch nhau rõ thì cũng vậy. Khi đó dưới cùng của tường ghi "Ví dụ dựng lại: …" và nói máy đã đổi gì.
 
 ## Mô hình đơn giản hóa ở đâu
 

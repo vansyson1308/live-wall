@@ -6,6 +6,7 @@ are written there by hand; here nothing is said about physics."""
 import copy
 import json
 import math
+import re
 
 import numpy as np
 import pytest
@@ -64,13 +65,17 @@ def interactions():
         yield [Move(0.2, 6.0, walk[0], ((2.0, 3.0),) if rng.random() < 0.5 else ()), Move(1.0, 6.0, walk[1])][:rng.integers(1, 3)]
 
 
-def played(key, moves, seed=1, look=Look(0.17), rounds=2):
+def played(key, moves, seed=1, look=Look(0.17), rounds=2, keys=""):
     s, seen = Session(key, seed, look), []
     for n in range(rounds):
-        source = Script(moves, length=99.0)
-        source.begin = s.time
+        for key in keys:                                      # of the scene: another beat, another lamp
+            s.do("act:" + key)
+        s.hub.new_source()                                    # as the window does it, for its first packet has the number 1 again
+        source, there = Script(moves, length=99.0, begin=s.time), 0
         for _ in range(round(6.5 * 60)):
             s.advance(source, 1 / 60, 0.0)
+            there += bool(s.last_controls.hands)
+        assert there > 200, "the class was at the wall in every round"
         s.do("next")
         assert s.state == PREDICT, (key, n)
         seen.append(copy.deepcopy(s.question))
@@ -98,6 +103,14 @@ def test_two_outcomes_come_up_whatever_the_class_did_and_the_same_play_gives_the
     assert len(set(slots)) >= 2
 
 
+@pytest.mark.parametrize("key, keys", [("waves", "v"), ("waves", "n"), ("light", "f"), ("light", "a"), ("field", "v"), ("garden", "g")])
+def test_three_rounds_of_a_class_that_uses_the_keys_too_never_ask_the_same_twice_in_a_row(key, keys):
+    for seed, moves in zip((1, 2, 5), interactions()):
+        asked = played(key, moves, seed, rounds=3, keys=keys)
+        for one, two in zip(asked, asked[1:]):
+            assert meaning(one) != meaning(two) and one.text != two.text, (seed, one.text)
+
+
 @pytest.mark.parametrize("key", ORDER)
 def test_question_replay_and_explanation_are_about_one_frozen_setup(key):
     """Hands and keys on the pages of the explanation do not reach back into what was asked."""
@@ -115,6 +128,21 @@ def test_question_replay_and_explanation_are_about_one_frozen_setup(key):
         s.do("next")
 
 
+def test_a_line_ends_with_a_sentence_where_that_goes_and_never_between_a_number_and_its_word():
+    broken = 0
+    for key in ORDER:
+        for seed in (1, 2, 3, 4):
+            s = make(key, seed=seed)
+            for q in again(s, 1):
+                for words in (q.text, lesson.why(q.text), *(s.explain(page) for page in range(s.pages))):
+                    rows = lesson.lines(words)
+                    assert " ".join(rows) == words and len(rows) <= 3
+                    assert all(text.width(r, lesson.CAP) <= ASPECT - 2 * lesson.SAFE - 0.10 for r in rows)
+                    assert not any(re.search(r"\d$", a) or re.match(r"[\d(]", b) for a, b in zip(rows, rows[1:])), rows
+                    broken += len(rows) == 2 and rows[0][-1] in ".?"
+    assert broken > 40
+
+
 # ------------------------------------------------ why?
 def test_the_class_is_asked_for_a_reason_before_anything_is_explained():
     for key in ORDER:
@@ -124,12 +152,14 @@ def test_the_class_is_asked_for_a_reason_before_anything_is_explained():
         s.do("choose:1")
         for _ in range(30):
             s.advance(None, 1 / 60, 0.0)
-        assert s.state == PREDICT and s.saying() == lesson.REASON == next(iter(sentences(s))), key
+        assert s.state == PREDICT and s.saying() == next(iter(sentences(s))), key
+        asks = s.question.text.split(". ")[-1]
+        assert asks.endswith("?") and s.saying() == f"{asks} {lesson.REASON}", "what they argue about is still there"
         assert s.said == WHY and "E" in WHY, "and the teacher reads what to do next"
         told = " ".join(o.text for o in s.frame().over if isinstance(o, Text))
         assert s.question.because not in told and s.scene.explain(0) not in told
         s.do("next")
-        assert s.state == EXPLAIN and s.saying() == s.text != lesson.REASON
+        assert s.state == EXPLAIN and s.saying() == s.text and lesson.REASON not in s.text
 
 
 def sentences(s):
@@ -146,12 +176,12 @@ def test_what_the_program_built_or_changed_is_written_under_the_question_and_its
             for _ in range(3):
                 s.do("next")
                 q = s.question
-                for _ in range(2):                            # the question, and the first page of the answer
+                for said in (lesson.rebuilt(q.staged), "Ví dụ dựng lại"):                    # the question, and a page of the answer
                     s.advance(None, 0.05, 0.0)
                     for _ in range(12):
                         s.advance(None, 0.05, 0.0)
                     labels = [o.text for o in s.frame().over if isinstance(o, Text) and o.text.startswith("Ví dụ dựng lại")]
-                    assert labels == ([lesson.rebuilt(q.staged)] if q.staged else []), (key, seed)
+                    assert labels == ([said] if q.staged else []), (key, seed)
                     s.do("skip")
                 assert not q.note or q.staged, "what the operator reads, the class can read too"
                 while s.state != EXPLORE:
@@ -162,6 +192,17 @@ def test_nobody_has_touched_anything_so_every_core_lesson_says_that_it_is_an_exa
     for key in TAUGHT:
         for seed in SEEDS:
             assert make(key, seed=seed).ask().staged, (key, seed)
+
+
+def test_the_shoal_of_a_question_is_always_one_that_the_program_has_put_together():
+    for seed in SEEDS:
+        s = make("shoal", seed=seed)
+        for n in range(60 * (seed % 3)):
+            s.step(Controls((Hand(1, (0.6 + 0.005 * n, 0.5)),)))
+        places = s.school.x.copy()
+        q = s.ask()
+        assert not np.allclose(np.array(q.snapshot["places"])[:20], places[:20], atol=1e-3)
+        assert "gom đàn" in q.staged and "đặt một bàn tay" in q.staged, "the fish and the hand are put there"
 
 
 def test_the_label_has_room_on_the_wall_whatever_was_changed():

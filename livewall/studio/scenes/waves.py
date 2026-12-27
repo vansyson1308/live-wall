@@ -39,6 +39,7 @@ TURN = 2 * PERIOD                # steps in which a source comes to a new beat: 
 GAP, GRAB = 0.15, 0.07           # height of the gap in a wall; how near a pinch takes hold of the wall
 NO_WALL, WALL, OPEN = 0, 1, 2
 HIGH, FLAT, LOW = 0, 1, 2         # what the water does where the two waves meet
+EVEN = 0.15                      # the two waves of a question are told as equal: more than that apart, the water is made anew
 
 
 def stable(speed: float, dt: float, cell: float) -> bool:
@@ -266,6 +267,7 @@ class Waves(Scene):
         live = [f for f in self.fingers.values() if f.held]
         ready = not moved and not self.wall and len(live) == 2 and min(f.steady for f in live) > REACH * DT
         out = (self.seed - 1 + self.trial) % 3
+        out = (out + 1) % 3 if out == self.before else out    # the class has built that itself for the question before
         if ready and self.beat == -1 and self.before != FLAT:
             out = FLAT                                        # what the class has built itself
         late, at = out == FLAT, _probes(a, b)
@@ -274,7 +276,8 @@ class Waves(Scene):
             pond = self.pond.copy()
             yield from _until(pond, a, b, at[0], out, late)
             heights = pond.at(at[0]).tolist()
-            pond = pond if _comes_out(*heights) == out else None                          # hands that stand a little askew
+            if _comes_out(*heights) != out or abs(abs(heights[1] / heights[0]) - 1) > EVEN:                        # hands that sway
+                pond = None
         real = pond is not None
         if not real:
             pond = Pond(begin := self.pond.steps)
@@ -287,8 +290,9 @@ class Waves(Scene):
                        "turned": late, "late": late, "wall": None}
         w = self.lesson
         w["before"] = [self._heights(p) for p in at]
-        did = [("đặt cả hai nguồn", "đặt lại hai nguồn" if moved else "đặt thêm nguồn 2", "dời nguồn" * moved)[min(len(last), 2)],
-               "bỏ tường" if self.wall else "", "" if self.beat == (-1 if late else 1) else
+        went = sum(math.dist((a, b)[sorted(self.last).index(h.field)], h.xy) > 0.01 for h in live)      # sources that a hand holds
+        did = [("đặt cả hai nguồn", "đặt lại hai nguồn" if went else "thêm một nguồn",
+                ("", "dời một nguồn", "dời hai nguồn")[went])[min(len(live), 2)], "bỏ tường" if self.wall else "", "" if self.beat == (-1 if late else 1) else
                "nguồn 2 chậm nửa nhịp" if late else "hai nguồn cùng nhịp"]
         self.trial, self.before = self.trial + 1, out
         one, two = ("đỉnh (+)" if h > 0 else "đáy (–)" for h in heights)
@@ -458,6 +462,7 @@ class Waves(Scene):
         if name:
             f.text(name, (x - 0.115, y - 0.208), 0.032)
         unit = abs(self.lesson["before"][0][0]) if self.lesson["page"] != 3 and not self.lesson.get("left") else 0
+        told_ = [round(h / unit, 1) for h in heights[:2]] if unit else []                 # what is written adds up as it is written
         names = ("1", "dội" if self.lesson["wall"] else "2", "tổng")
         for k, (h, name, colour) in enumerate(zip(heights, names, (TURQUOISE, CORAL, IVORY))):
             cx, tall, half = x + (-0.095, -0.020, 0.075)[k], 0.150 * h / size * grow, (0.018, 0.018, 0.030)[k]
@@ -466,7 +471,7 @@ class Waves(Scene):
                 f.text(name, (cx, y + 0.200), 0.027, colour)
                 continue
             if unit and grow == 1:
-                f.text(_signed(round(h / unit, 1)), (cx, y - 0.166), 0.026, colour)
+                f.text(_signed([*told_, sum(told_)][k]), (cx, y - 0.166), 0.026, colour)
             if k == 2 and before[0] != before[1]:
                 lo, hi = (y - 0.150 * b / size for b in before)
                 box = [(cx + i * half, j) for i, j in ((-1, lo), (-1, hi), (1, hi), (1, lo), (-1, lo))]

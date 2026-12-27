@@ -203,7 +203,9 @@ def test_the_question_beside_the_middle_and_what_was_built_for_it(told):
     assert go["mid_on"] == 1 and go["p_s"] == go["q_s"] == 1
     rows = penumbra.rows()
     assert ask["staged_row"] == 0 or rows[ask["staged_row"]].startswith("Ví dụ dựng lại: "), "nothing was changed, or it is said"
-    assert rows[told["why"]["say"]].startswith("Vì sao?") and rows[ask["say"]].startswith("Hai nguồn mạnh bằng nhau")
+    assert rows[go["staged_row"]] == "Ví dụ dựng lại" or ask["staged_row"] == 0
+    say = told["why"]["say"]
+    assert "Vì sao?" in " ".join(rows[say:say + told["why"]["lines"]]) and rows[ask["say"]].startswith("Hai nguồn mạnh bằng nhau")
 
 
 def test_the_way_of_the_grain_is_straight_so_two_ends_are_enough():

@@ -112,7 +112,7 @@ class Field(Scene):
     @staticmethod
     def changes() -> list[str]:
         """All that a question can say about what is not as the class left it."""
-        return [_changed(added, moved, weak) for added in range(3) for moved in (False, True) for weak in (False, True)]
+        return [_changed(added, moved, weak) for added in range(3) for moved in range(3 - added) for weak in (False, True)]
 
     # ------------------------------------------------ explore
     def step(self, c: Controls) -> None:
@@ -244,8 +244,8 @@ class Field(Scene):
 
     # ------------------------------------------------ the lesson
     def ask(self) -> Question:
-        """Two equal sources where the hands are, or were until a moment ago. A missing one is put opposite, and the
-        snapshot says so. If they are not what the lights have moved by, the lights move by them first (`question_step`).
+        """Two equal sources where the hands are, or were until a moment ago. A missing one is put opposite. The wall says what
+        is not as the class left it. If they are not what the lights have moved by, the lights move by them first (`question_step`).
         In turn the grain rests in the middle, where the two pulls cancel, and nearer to one of them, where they do not."""
         turn = self.seed + self.trial
         aside = 0 if turn % 2 else 1 if turn // 2 % 2 else -1                              # -1: nearer to the first source
@@ -271,7 +271,8 @@ class Field(Scene):
         a, b = a + shift, b + shift
         shift = np.maximum(ROOM[0] - np.minimum(a, b), 0) + np.minimum(ROOM[1] - np.maximum(a, b), 0)
         a, b = a + shift, b + shift                           # both of them clear of the words, however the pair stands
-        moved = max((math.dist(p, q) for p, q in zip((a, b), there[:2 - added])), default=0.0) > MOVED
+        added = added if live else 2                          # no hand is there now: the program puts both
+        moved = sum(math.dist(p, q) > MOVED for p, q in zip((a, b), there[:2 - added]))
         if moved or len(live) < 2 or any(abs(s.strength - 1) > 0.15 for s in live):
             self._settle(live, there, (a, b))
         a, b = sorted((tuple(a), tuple(b)), key=lambda p: p[0] if abs(a[0] - b[0]) >= abs(a[1] - b[1])
@@ -301,6 +302,7 @@ class Field(Scene):
                          if weak else "",
                          "Mới có một tay: Studio tự đặt nguồn thứ hai" + (", và dời nguồn kia vào chỗ thấy rõ" if moved else
                                                                           " ở phía đối diện"),
+                         "Tay không còn ở đó: Studio đặt lại hai nguồn ở chỗ cũ" if self.last else
                          "Chưa có tay nào: Studio tự đặt cả hai nguồn")[added],
                         _changed(added, moved, weak))
 
@@ -575,9 +577,11 @@ class Field(Scene):
 SCENE = Field
 
 
-def _changed(added: int, moved: bool, weak: bool) -> str:
-    return ", ".join(filter(None, (["", "thêm một nguồn", "đặt cả hai nguồn"][added], "dời hai nguồn" if moved and added < 2 else "",
-                                   "chỉnh hai nguồn mạnh bằng nhau" if weak else "")))
+def _changed(added: int, moved: int, weak: bool) -> str:
+    """added: sources without a hand. moved, weak: what was done to those of the hands."""
+    return ", ".join(filter(None, (["", "thêm một nguồn", "đặt cả hai nguồn"][added],
+                                   ["", "dời nguồn kia" if added else "dời một nguồn", "dời hai nguồn"][moved],
+                                   "chỉnh hai nguồn mạnh bằng nhau" if weak and added < 2 else "")))
 
 
 def _ease(t: float) -> float:

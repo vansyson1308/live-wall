@@ -302,7 +302,7 @@ class Session:
     # ------------------------------------------------ the picture
     def saying(self) -> str:
         """The sentence at the top. When the class has chosen it is asked why, before anything is explained."""
-        return lesson.REASON if self.state == PREDICT and self.answer is not None else self.text
+        return lesson.why(self.text) if self.state == PREDICT and self.answer is not None else self.text
 
     def frame(self) -> Frame:
         f = Frame(dark=self.black)
@@ -328,7 +328,7 @@ class Session:
         else:
             self.scene.draw_page(f, self.page, t)
             lesson.sentence(f, self.text, min(t / 0.4, 1))
-            lesson.staged(f, self.question.staged)
+            lesson.staged(f, self.question.staged, page=True)
             if self.page == 0:
                 lesson.guessed(f, self.question, self.answer, self.guessing())
         f.exposure = self.exposure()
