@@ -253,7 +253,7 @@ class Garden(Scene):
                     self.sun, self.light = _sky(new.xy), 0.30
                 self.holder = self.known = new.id
         h = hands.get(self.holder)
-        if h and (h.seen or h.id in self.lines):
+        if h and h.seen:
             busy = self._draws(h, c)                          # the hand that held it draws: it rises over the line
             (x, y), k = (self.sun[0], 0.17) if busy else _sky(h.xy), 1 - math.exp(-DT / (0.35 if busy else 0.045))
             self.sun = [self.sun[0] + (x - self.sun[0]) * k, self.sun[1] + (y - self.sun[1]) * k]
@@ -271,7 +271,7 @@ class Garden(Scene):
         hands = {h.id: h for h in c.hands}
         for id in list(self.lines):
             h = hands.get(id)
-            if h is None or not h.seen or id in c.lost or id in c.began:                  # lost, not let go: it ends here
+            if h is None or not h.seen or id in c.lost | c.began | c.broken:              # lost, not let go: it ends here
                 self.dropped = [*self.dropped[-3:], (self.lines.pop(id), self.time)]
             elif id in c.released or not h.pinch:
                 self._sow(_trunk(self.lines.pop(id)))

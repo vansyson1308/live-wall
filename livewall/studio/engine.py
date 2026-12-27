@@ -85,7 +85,11 @@ class Session:
         self.paused = self.pinch = False
         self.said = ""
         self.clock.paused, self.clock.left = False, 0.0
-        self.hub.forget()
+        self.forget()
+
+    def forget(self, pins: bool = True) -> None:
+        """From now on only what a hand does after this moment counts."""
+        self.hub.forget(pins, *([self._now()] if self._now else []))
 
     def set_look(self, **change) -> None:
         self.look = replace(self.look, **change)
@@ -102,6 +106,8 @@ class Session:
         name, _, arg = what.partition(":")
         if name == "black":
             self.black = not self.black
+            self.forget(pins=False)                           # in the dark a hand does nothing (_step), and what it did there
+                                                              # does not go on in the light
         elif name == "scene":
             self.switch(arg)
         elif name == "reset":
@@ -109,7 +115,7 @@ class Session:
         elif name == "pause":
             self.paused = self.clock.paused = not self.paused
             if not self.paused:
-                self.hub.forget(pins=False)                   # what the hands did meanwhile does not count
+                self.forget(pins=False)                       # what the hands did meanwhile does not count
                 self.said = ASKING if self.asking is not None else self.said
         elif self.paused:
             self.said = "Đang tạm dừng: bấm Space để chạy tiếp"
@@ -188,14 +194,14 @@ class Session:
         self.lying, self.been = None if self.alone < AWHILE else {}, {}          # None: where a hand lies has still to be seen
         self.asked, self.said = self.time, ""
         self.rests, self.kept = {}, None
-        self.hub.forget(pins=False)                           # a hand that held on to something begins anew
+        self.forget(pins=False)                               # a hand that held on to something begins anew
 
     # ------------------------------------------------ time
     def advance(self, source, elapsed: float, now: float, clock=None) -> int:
         """Everything up to this picture. Returns the number of steps. clock: read again at every step, because the steps before
         it took time too, and a hand grows old meanwhile. Without it all of them happen at `now`."""
-        self._now = clock
         script = source is not None and source.kind == SCRIPT
+        self._now = None if script else clock                 # a trace has the time of the steps
         if source is not None and not script:
             at = clock() if clock else now                    # the pointer is there now, not when this picture was begun
             self.hub.take(source.poll(at), clock() if clock else now)
@@ -217,7 +223,7 @@ class Session:
         return steps
 
     def _step(self, now: float) -> None:
-        self.hub.purpose = self.state
+        self.hub.purpose, self.hub.dark = self.state, self.black
         c = self.last_controls = self.hub.step(now, DT)
         if any(not h.pinned for h in c.hands) or c.body:
             self.alone, self.busy = 0.0, self.busy + DT
@@ -260,7 +266,8 @@ class Session:
         if q.options:
             hit = self._meant(hands, {h.id: lesson.pointed(q, h) for h in hands}, c.pressed)
             over = hit[0] if hit else None
-            self.rest = self.rest + DT if over is not None and over == self.over else 0.0
+            seen = hit is not None and hit[1].seen            # else the time that it rested stands still, and it does not click
+            self.rest = self.rest + DT * seen if over is not None and over == self.over else 0.0
             self.over = over
             if hit and (hit[1].id in c.pressed or self.rest >= lesson.DWELL):
                 self.answer = Answer(over)
@@ -270,7 +277,7 @@ class Session:
             if old is None or math.dist(old, h.point) > 0.030:
                 self.at_place, self.rest = h.point, 0.0
             else:
-                self.rest += DT
+                self.rest += DT * h.seen
             if h.id in c.pressed or self.rest >= 1.4 * lesson.DWELL:
                 self.answer = Answer(place=h.point)
                 self.rest = 0.0

@@ -300,7 +300,7 @@ def test_a_picture_that_shows_no_step_makes_no_delay(wall):
     for i in range(9, 14):
         turn(.02, sample(i, clock.now, clock.now + .01))
     n = s.session.hub.ledger.totals(CAMERA)
-    assert s.session.last_controls.hands and len(delays(s)) == 3 and n["hidden"] == 5 and s.pace.run.seen[-1] == 0
+    assert not s.session.last_controls.hands and len(delays(s)) == 3 and n["aside"] + n["waiting"] == 5 and s.pace.run.seen[-1] == 0
     s.do("black")
     turn(.02)
     turn(.02)

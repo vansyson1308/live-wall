@@ -4,6 +4,7 @@
     .venv-studio/bin/python tools/studio_report.py pace [--renderer cpu]        pictures per second of every scene
     .venv-studio/bin/python tools/studio_report.py silence                      how long a hand stays that nobody reports any more
     .venv-studio/bin/python tools/studio_report.py keys [--times 10]            how long a dark wall and the way out wait for a question
+    .venv-studio/bin/python tools/studio_report.py commits [--times 200]        pinches that make something, and those that must not
     .venv-studio/bin/python tools/studio_report.py cycles --times 20            every scene again and again, faster than real time
     .venv-studio/bin/python tools/studio_report.py soak --minutes 30            the whole program, in real time, with an unquiet operator
     .venv-studio/bin/python tools/studio_report.py camera --picture hand.jpg    a still picture played as a webcam
@@ -23,6 +24,7 @@ import argparse
 import ctypes
 import gc
 import json
+import math
 import os
 import platform
 import random
@@ -323,6 +325,96 @@ def keys(a) -> dict:
                     "question is there"}
 
 
+def _attempt(kind: str, dice, fps: float = 30.0):
+    """Pictures of one attempt: (seconds, raw hands). A hand is open, pinches, moves with the fingers together, and opens. Written,
+    with the trembling and the wrong numbers of a detector, no recording. Returns them with the time of the real letting go."""
+    from livewall.studio.tracking import Raw
+    out, begin, close, hold = [], dice.uniform(.3, .6), dice.uniform(.05, .20), dice.uniform(.25, .9)
+    let_go, way = begin + close + hold, (dice.uniform(-.6, .6), dice.uniform(-.3, .3))
+    end, at = let_go + close + .6, dice.uniform(0, 1 / fps)
+    gap_from, gap_long = dice.uniform(begin + close, let_go + .5 * close), dice.choice((1, 2, 3, 4)) / fps
+    miss = {"a hand that is missing in 5 % of the pictures": .05, "a hand that is missing in 15 % of the pictures": .15}.get(kind, 0.0)
+    apart, near, middle = dice.uniform(-.06, .06), dice.uniform(.03, .20), let_go - hold / 2
+    far, turn, stays = dice.uniform(.08, .45), dice.uniform(0, 2 * math.pi), kind in ("two hands meet quickly and part", "another hand is found in its place")
+    while at < end:
+        k = min(max((at - begin) / close, 0), 1) - min(max((at - let_go) / close, 0), 1)                # 0 open, 1 pinched
+        if kind == "it comes in pinched, and opens":
+            k = float(at < let_go)
+        elif kind == "never quite closed":
+            k = .45 * k
+        elif stays:                                           # it stays pinched
+            k = min(max((at - begin) / close, 0), 1)
+        t = min(max(at - begin - close, 0), hold)
+        xy = .9 + way[0] * (t - hold / 2) + dice.gauss(0, .003), .5 + way[1] * (t - hold / 2) + dice.gauss(0, .003)
+        raw = [Raw(xy, xy, max(.85 - .75 * k + dice.gauss(0, .03), 0.0), .10)]
+        if dice.random() < miss or kind == "gone at the end of the pinch, back open" and gap_from <= at < max(gap_from + gap_long, let_go + close):
+            raw = []
+        elif kind == "gone for good while pinched" and at > gap_from:
+            raw = []
+        elif kind == "two hands meet quickly and part":       # each goes back to its own side; 2 units a second at most
+            s = near / 2 + .30 * (1 - math.cos(min(abs(at - middle) * 2 / .30, math.pi)))
+            one, other = ((.9 + q + dice.gauss(0, .003), .5 + p + dice.gauss(0, .003)) for q, p in ((-s, 0), (s, apart)))
+            raw = [Raw(one, one, raw[0].gap, .10), Raw(other, other, .85 + dice.gauss(0, .03), .10)]
+            dice.shuffle(raw)
+        elif kind == "another hand is found in its place" and at > gap_from:
+            other = xy[0] + far * math.cos(turn), xy[1] + far * math.sin(turn)
+            raw = [Raw(other, other, .85 + dice.gauss(0, .03), .10)]
+        out.append((at, raw))
+        at += dice.uniform(.8, 1.2) / fps
+    return out, math.inf if stays else let_go
+
+
+GOOD = "clear", "a hand that is missing in 5 % of the pictures", "a hand that is missing in 15 % of the pictures"
+BAD = ("gone at the end of the pinch, back open", "gone for good while pinched", "it comes in pinched, and opens", "never quite closed",
+       "two hands meet quickly and part", "another hand is found in its place")
+
+
+def commits(a) -> dict:
+    """Of attempts in which a hand really lets go: done, missed. Of all: made without a letting go that was seen from its beginning, and
+    how often a pinch that had been told was called off, because its hand went out of sight or was in doubt."""
+    from livewall.studio.hub import Hub
+    from livewall.studio.scenes import make
+    from livewall.studio.tracking import Tracker
+    out = {}
+    for key in ("orbits", "garden"):
+        for kind in (*GOOD, *BAD):
+            n = dict.fromkeys(("attempts", "done", "missed", "false", "called off"), 0)
+            for i in range(a.times):
+                dice = random.Random(f"{a.seed} {kind} {i}")
+                pictures, let_go = _attempt(kind, dice, a.fps)
+                late, t, h, scene, step = dice.uniform(.04, .09), Tracker(), Hub(), make(key, seed=1), 0
+                answers = [Observation(j + 1, at, at + late, CAMERA, t.update(raw, at)) for j, (at, raw) in enumerate(pictures)]
+                before, off, holds = scene.count, False, set()
+                done = false = 0
+                while answers or step / 120 < pictures[-1][0] + late + .3:
+                    now = step / 120
+                    while answers and answers[0].result <= now:
+                        h.take(answers.pop(0))
+                    had = scene.count
+                    c = h.step(now, 1 / 120)
+                    scene.step(c)
+                    off = off or bool(holds & (getattr(c, "broken", frozenset()) | c.lost))
+                    holds = holds - {h.id for h in c.hands if not h.pinch} - c.lost | c.pressed
+                    if scene.count > had:
+                        if kind in GOOD and now >= let_go:
+                            done += 1
+                        else:
+                            false += 1
+                    step += 1
+                assert scene.count - before == done + false
+                n["attempts"] += 1
+                n["done"] += done > 0
+                n["false"] += false + max(done - 1, 0)
+                n["missed"] += kind in GOOD and not done
+                n["called off"] += off
+            out[f"{key}: {kind}"] = n
+            print(f"{key:7} {kind:45} {n}")
+    return {"clock": "scene time", "input": f"written hands with trembling, {a.fps:g} pictures a second, answers 40 to 90 ms late; no recording", "result": out,
+            "what": "attempts to launch (orbits) and to plant (garden). false: something was made although the hand had not let go, or was not "
+                    "seen from the pinch to the open hand. called off: attempts in which a pinch that had been told ended because its hand was out of "
+                    "sight or in doubt; the hand may try again"}
+
+
 def cycles(a) -> dict:
     """Every scene is begun, played to its end and left, `times` times. Every third time it is left in the middle of a hand."""
     from livewall.studio.render_cpu import CPU
@@ -529,7 +621,7 @@ def _end(studio) -> str:
     return name
 
 
-PARTS = {f.__name__: f for f in (response, pace, silence, keys, cycles, soak, camera)}
+PARTS = {f.__name__: f for f in (response, pace, silence, keys, commits, cycles, soak, camera)}
 
 
 def main() -> int:
@@ -544,6 +636,7 @@ def main() -> int:
     p.add_argument("--every", type=float, default=15.0, help="soak: seconds between two lines of the log")
     p.add_argument("--warm", type=float, default=5.0, help="soak: minutes that do not count for the trend")
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--fps", type=float, default=30.0, help="commits: pictures of the camera a second")
     p.add_argument("--picture", default=None, metavar="FILE")
     p.add_argument("--webcam", type=int, default=None, metavar="N")
     p.add_argument("--hands", type=int, choices=(1, 2), default=None, help="camera: so many hands (or one body) are in view all the time, says who "

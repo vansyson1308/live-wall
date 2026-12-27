@@ -227,6 +227,7 @@ class Studio:
         elif what == "reach":
             if self.source.kind == CAMERA and self.source.what == "hands":
                 self.setup = Setup(self.source.shape)
+                s.forget(pins=False)                          # nobody plays while it is on
                 self._watch()
         elif what == "pinch" and self.source.kind != MOUSE:
             s.said = "C chỉ thay cho nút chuột. Với camera thì chụm ngón cái và ngón trỏ"
@@ -340,7 +341,7 @@ class Studio:
             if self.setup:
                 self.setup.mirror()
             self.source.reach = Reach(1 - self.source.reach.x, self.source.reach.y, self.source.reach.half, self.source.reach.shape)
-            self.session.hub.forget(pins=False)
+            self.session.forget(pins=False)
             self.session.said = "Đã đổi gương: đưa tay sang phải, ánh sáng phải đi sang phải"
         else:
             self.session.said = "Đổi gương chỉ có khi dùng camera"
@@ -358,7 +359,7 @@ class Studio:
         if self.windows.lost_wall and getattr(self.windows, "why", ""):         # said at the start, behind the words of the setup
             self.session.said = self.windows.why
         self.setup = None
-        self.session.hub.forget()
+        self.session.forget()
         self.session.look_again()
 
     # ------------------------------------------------ what the panel shows

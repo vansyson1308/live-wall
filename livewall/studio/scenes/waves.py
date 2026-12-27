@@ -151,7 +151,7 @@ class Finger:
         self.stood = self.xy                                  # where it has been swinging for `steady` seconds, without a wall
                                                               # and in step: so long the water had time to become what the lesson says
         self.drift = np.zeros(2)                              # its speed without the trembling of a hand in the air
-        self.held, self.drags = True, False
+        self.held, self.drags, self.seen = True, False, True                                  # not seen: it moves no water
 
 
 class Waves(Scene):
@@ -188,6 +188,8 @@ class Waves(Scene):
         self.beat = min(max((-1.0 if self.turned else 1.0), self.beat - 2 / TURN), self.beat + 2 / TURN)
         push = []
         for f in live:
+            if not f.seen:
+                continue
             push.append((f.field, *f.xy, PUSH * f.power * swing(self.pond.steps) * (self.beat if f.field else 1), "spot"))
             push.append((f.field, *f.xy, -WAKE * min(f.speed, 1.6) * (1 - f.power), "ring"))
         self.pond.step([p for p in push if p[3]])
@@ -206,7 +208,7 @@ class Waves(Scene):
             f.still = f.still + DT if math.hypot(*f.drift) < 0.07 else 0.0
             if h.id in c.pressed and self.wall and not h.pinned and abs(h.point[0] - self.wall_x) < GRAB:
                 f.drags = True
-            f.drags = f.drags and h.pinch
+            f.drags, f.seen = f.drags and h.pinch and h.id not in c.broken, h.seen
             on = (h.pinned or h.pinch or f.still > HOLD) and not f.drags
             f.power += (on - f.power) * (1 - math.exp(-DT / 0.12))
             if f.power < 0.97 or math.dist(f.stood, f.xy) > 0.03 or self.wall or self.beat != 1:
@@ -321,7 +323,7 @@ class Waves(Scene):
         w = self.lesson
         w["beat"] = min(max((-1.0 if w["turned"] else 1.0), w["beat"] - 2 / TURN), w["beat"] + 2 / TURN)
         if w["page"] == 3:
-            if c.hands:
+            if c.hands and c.hands[0].seen:
                 aim = np.clip(c.hands[0].point, (0.06, 0.22), (ASPECT - 0.06, 0.84))
                 w["probe"] = w["probe"] + (aim - w["probe"]) * (1 - math.exp(-DT / 0.06))
             if abs(w["probe"][0] - ASPECT / 2) > 0.08:        # the columns stay on the other side, and do not flutter

@@ -12,7 +12,8 @@ An answer has one fate, and only one:
     bridged      only hands that are not in this picture: they stand for a moment where they were last seen
     expired      somebody was there, but the answer was too old whenever a step asked (hub.AGE, hub.STALE)
     superseded   the next answer came before a step asked: the window was busy, paused, or the reach was being set up
-    aside        a step asked in time and had no place for the hand: it lies on the source that it pinned
+    aside        a step asked in time and the hand did not count: it lies on the source that it pinned, the wall was dark, or its
+                 picture is from before another scene, a reset or the end of a pause
     used         a step got a hand or a body that was seen in this picture
         presented    and the next picture of ours was handed over with it
         hidden       and that picture was dark, or was not handed over, or the answer had grown too old before the last step of

@@ -153,7 +153,7 @@ def tell(s, now: float) -> dict:
         for name, x in zip(SLOTS, sorted(shown, key=lambda x: x.id)):
             out |= {f"{name}_{k}": v for k, v in
                     {"on": x.held, "pin": x.pinned, "x": x.xy[0], "y": x.xy[1], "vx": x.v[0], "vy": x.v[1],
-                     "s": x.strength, "age": x.age, "gone": x.gone, "turn": x.turn, "x0": x.begun[0], "y0": x.begun[1]}.items()}
+                     "s": x.strength if x.seen else 0.0, "age": x.age, "gone": x.gone, "turn": x.turn, "x0": x.begun[0], "y0": x.begun[1]}.items()}
     return out | ({"invite": s.inviting()} if s.state == EXPLORE else _lesson(s, t))
 
 

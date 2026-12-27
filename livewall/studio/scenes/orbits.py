@@ -242,7 +242,7 @@ class Orbits(Scene):
         self._dust_step(c)
 
     def _hands(self, c: Controls) -> None:
-        for id in [*c.lost, *c.began, *(self.aims.keys() - {h.id for h in c.hands})]:
+        for id in [*c.lost, *c.began, *c.broken, *(self.aims.keys() - {h.id for h in c.hands})]:
             self.aims.pop(id, None)                           # a hand that is out of sight has not let go: nothing flies
         for h in c.hands:
             at = h.point[0] - STAR[0], h.point[1] - STAR[1]
@@ -337,7 +337,7 @@ class Orbits(Scene):
         v += (d * F(-9.0) - v * F(3.2)) * F(DT)
         lit = self.dust_lit[:n]
         lit *= F(math.exp(-DT / 0.5))
-        for h in c.hands:
+        for h in (h for h in c.hands if h.seen):
             at = self._dust(n) - (np.float32(h.point) - np.float32(STAR))
             r2 = (at * at).sum(1)
             near = np.exp(-r2 / F(0.075 ** 2))

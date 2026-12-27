@@ -40,6 +40,18 @@ def test_an_answer_to_a_hand_and_a_silent_source(tool, monkeypatch, tmp_path):
         assert len(row["ms"]) == 1 and limit - 1 <= row["most"] < 2000 and row["oldest at first use"] <= 250
 
 
+def test_attempts_are_counted_and_what_was_called_off(tool, monkeypatch, tmp_path):
+    d = run(tool, monkeypatch, tmp_path, "commits", "--times", "6")["result"]
+    for key in ("orbits", "garden"):
+        n = {kind: d[f"{key}: {kind}"] for kind in (*tool.GOOD, *tool.BAD)}
+        assert all(r["attempts"] == 6 and r["false"] == 0 for r in n.values()), n
+        assert (n["clear"]["done"], n["clear"]["called off"]) == (6, 0)
+        assert n["a hand that is missing in 15 % of the pictures"]["called off"] >= 3
+        assert n["gone for good while pinched"]["called off"] >= 4 and n["another hand is found in its place"]["called off"] >= 4
+        for kind in ("it comes in pinched, and opens", "never quite closed"):
+            assert n[kind]["called off"] == 0, "nothing was told, so nothing was called off"
+
+
 def test_a_scene_again_and_again(tool, monkeypatch, tmp_path):
     before = tool.memory()                                    # the tests before this one leave some GB
     d = run(tool, monkeypatch, tmp_path, "cycles", "--scene", "light", "--times", "2")
