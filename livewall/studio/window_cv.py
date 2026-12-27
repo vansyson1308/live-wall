@@ -75,6 +75,13 @@ class Windows:
         self.wall, self.lost_wall, self._checked = True, False, 0
         return True
 
+    def wall_window(self) -> tuple[int, int, int, int] | None:
+        """(x, y, width, height) of what the wall's window really takes. OpenCV says "full screen" of a small one too."""
+        try:
+            return tuple(cv2.getWindowImageRect(WALL)) if self.wall else None
+        except cv2.error:
+            return None
+
     def close_wall(self) -> None:
         app._close_window(WALL)
         self.seen.discard(WALL)
@@ -137,6 +144,7 @@ class Windows:
             found = None
         return {"card": None, "drawn by the processor": True, "windows by": cv2.currentUIFramework(), "picture": "{}x{}".format(*self.renderer.size),
                 "laptop window": "{}x{}".format(*self.size), "screens": found, "wall's screen": "{2}x{3}".format(*self.wall_box) if self.wall_box else None,
+                "wall's window": "{2}x{3} at {0},{1}".format(*real) if (real := self.wall_window()) else None,
                 "not known": {"hertz, scale": "OpenCV does not say"}}
 
     def close(self) -> None:

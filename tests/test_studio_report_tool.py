@@ -204,7 +204,8 @@ class Simulated:
     """The real program at 25 ms a picture on a clock of our own; a dark or a paused picture takes 10 ms. keys: {second: key}, clicks
     and hangs (how long) the same way."""
 
-    def __init__(self, tool, monkeypatch, gap=0.025, keys=None, box=(1366, 0, 1280, 720), lost=False, source=None, stop=None, clicks=None, hangs=None):
+    def __init__(self, tool, monkeypatch, gap=0.025, keys=None, box=(1366, 0, 1280, 720), lost=False, source=None, stop=None, clicks=None, hangs=None,
+                 window="the whole screen"):
         from livewall.studio import app
         from livewall.studio.inputs.mouse import Mouse
         from livewall.studio.pace import Governor
@@ -222,6 +223,7 @@ class Simulated:
                 me.begin, self.wall_box = me.t, box
                 self.keys, self.clicks, self.hangs = dict(keys or {}), dict(clicks or {}), dict(hangs or {})
                 self.wall, self.lost_wall = bool(box) and not lost, lost
+                self.wall_window = lambda: box if window == "the whole screen" else window
 
             def poll(self):
                 if stop is not None and me.t > me.begin + stop:
@@ -259,11 +261,20 @@ def test_a_trial_that_was_dark_paused_changed_or_not_on_the_wall_is_no_pass(tool
     for how, what in ((slow | {"keys": {3: "b"}}, "the picture was dark (second 3"), (slow | {"keys": {1: "b"}}, "the picture was dark (second 2.0"),
                       (slow | {"keys": {3: " "}}, "it was paused (second 3"), ({"keys": {3: "7"}}, "another scene (second 3"),
                       ({"keys": {3: "u"}}, "another input (second 3"), ({"lost": True}, "no picture on the wall (second 2.0"),
+                      ({"window": (1406, 40, 400, 225)}, "the wall's window did not fill its screen, 400x225 at 1406,40 instead of 1280x720 at 1366,0 (second 2.0"),
+                      ({"window": None}, "the wall's window did not fill its screen, of unknown size instead of 1280x720 at 1366,0 (second 2.0"),
                       ({"keys": {3: "l"}}, "a key or a button was used (second 3"), ({"clicks": {3: "right"}}, "a key or a button was used (second 3")):
         n = Simulated(tool, monkeypatch, **how).light()
         said = n["judged"]
         assert said["pictures a second"].startswith("PASS"), "that is why it has to be said"
         assert said["nothing else in it"].startswith("INCONCLUSIVE") and what in said["nothing else in it"], how
+
+
+def test_the_window_of_the_wall_has_to_fill_its_screen(tool):
+    box = (1366, 0, 1920, 1080)
+    assert all(tool.covers(w, box) for w in (box, (1366, 1, 1920, 1079), (1367, 1, 1918, 1078), (0, 0, 3286, 1080)))
+    assert not any(tool.covers(w, box) for w in (None, (1406, 40, 400, 225), (0, 0, 1366, 768), (1366, 0, 1920, 1040), (406, 0, 1920, 1080), (4000, 0, 1920, 1080),
+                                                 (1366, 0, 1280, 720)))
 
 
 def test_a_wall_that_stands_still_for_long_is_no_pass_however_fast_the_rest_is(tool, monkeypatch):
