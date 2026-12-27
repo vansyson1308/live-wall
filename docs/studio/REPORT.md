@@ -175,7 +175,8 @@ which nobody has measured. Whether a Windows laptop with a projector keeps the l
 
 **What was wrong at first:** the first numbers of this pull request were taken without a window manager. OpenCV called its window for the wall full screen, but it was 400 × 225 on the screen, and with
 OpenGL there was none at all, from which it had been concluded that a wall costs nothing there. Both independent looks found it; nothing of it is kept here. `pilot` had called the small window clean.
-Now the note of every measurement says what the wall's window really takes, and a trial is inconclusive if it leaves more than 2 % of its screen free.
+Now the note of every measurement says what the wall's window really takes, and a trial is inconclusive if it leaves more than 2 % of its screen free. It does not see whether another window covers the
+wall's or whether that was minimized (tried by the qc on Linux: such a trial is still called clean), so somebody has to look at the wall during the trial.
 
 ## From the camera to the picture
 ```

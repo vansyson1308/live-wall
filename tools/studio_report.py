@@ -744,7 +744,8 @@ STEP, REST, SMOOTH = 0.03, 5.0, 0.15                          # of the wall's he
 
 
 def covers(window, box) -> bool:
-    """Does the wall's window fill its screen? A small one costs less, and nobody at the back of the room can read it. 2 % for borders."""
+    """Does the wall's window fill its screen? A small one costs less, and nobody at the back of the room can read it. 2 % for borders.
+    It knows the place and the size only: a window that another one covers, or that was minimized, still counts. Somebody has to look at the wall."""
     if window is None:
         return False
     w, h = (min(window[i] + window[i + 2], box[i] + box[i + 2]) - max(window[i], box[i]) for i in (0, 1))
