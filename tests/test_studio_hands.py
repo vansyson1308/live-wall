@@ -508,6 +508,38 @@ def test_no_hand_from_before_a_change_goes_on_after_it(what, pinch):
     assert getattr(p.s.session.scene, "count", 0) == made, "nothing is planted or launched by what began before"
 
 
+@pytest.mark.parametrize("key", ["orbits", "garden"])
+@pytest.mark.parametrize("closed", [.02, .05, .30])
+def test_after_a_pause_only_what_was_seen_after_the_key_counts(key, closed):
+    """No step is made in a pause, so the last step is no measure for it. 30 pictures a second, each answered 90 ms later: three are
+    on their way when Space ends the pause, an open hand in the first of them. The fingers closed shortly before."""
+    p, pictures = Program(key), []
+    begin, end = p.now, p.now + 1.5
+    for i in range(90):
+        at = begin + i / 30
+        pictures.append(Observation(i + 1, at, at + .09, CAMERA, (Hand(1, (1.2, .5), pinch=end - closed <= at < end + .6, at=at),)))
+    pressed, made, first = [], None, None
+    while p.now < end + 1.2:
+        p.s.source.out = next((o for o in reversed(pictures) if o.result <= p.now + .016), None)
+        space = not pressed and p.now > begin + .8 or len(pressed) == 1 and p.now >= end
+        c = p.turn(*" " * space)
+        pressed += [p.now] * space
+        if len(pressed) == 2:
+            made = p.s.session.scene.count if made is None else made
+            first = first or next((h.at for h in c.hands), None)
+            assert not c.pressed
+    assert len(pressed) == 2 and first >= pressed[1] and p.s.session.scene.count == made
+
+
+def test_no_hand_of_the_scene_goes_on_in_the_setup():
+    p = Program()
+    p.tell()
+    assert p.turn().hands
+    assert not p.turn("k").hands and p.s.setup
+    p.tell()
+    assert not p.turn().hands
+
+
 def test_no_hand_of_the_setup_goes_on_in_the_scene():
     p = Program(setup=True)
     p.tell()

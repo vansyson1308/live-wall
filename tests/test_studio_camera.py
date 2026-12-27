@@ -487,7 +487,7 @@ def test_hands_go_on_pulling_with_a_slow_detector(cam):
             s.turn(s.clock(), 1 / 60)
             pulls.append(bool(s.session.scene.facts()["sources"]))
             time.sleep(0.005)
-        shares.append(np.mean(pulls))
+        shares.append(np.mean(pulls) if all(pulls[-20:]) else 0)
     assert max(shares) > 0.97, shares
 
 

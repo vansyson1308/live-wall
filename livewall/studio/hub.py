@@ -93,11 +93,12 @@ class Hub:
             self.ledger.passed(o)
             self.seen = replace(o, hands=(), body=None, valid=False)                        # nor does the one before it move anything now
 
-    def forget(self, pins: bool = True) -> None:
+    def forget(self, pins: bool = True, now: float = -math.inf) -> None:
         """Another scene, another source, a reset, the end of a pause: no hand and no pinch goes over, and what a hand did up to
-        now does not count either when its answer comes only after this."""
+        now does not count either when its answer comes only after this. now: without it, the last step or the last answer is the
+        end; after a pause both are older than the key."""
         self.hands, self.body = {}, None
-        self._after = max(self._now, self.seen.result if self.seen else -math.inf)
+        self._after = max(self._now, now, self.seen.result if self.seen else -math.inf)
         self._seq = self._newest
         if pins:
             self.unpin()

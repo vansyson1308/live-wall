@@ -85,7 +85,11 @@ class Session:
         self.paused = self.pinch = False
         self.said = ""
         self.clock.paused, self.clock.left = False, 0.0
-        self.hub.forget()
+        self.forget()
+
+    def forget(self, pins: bool = True) -> None:
+        """From now on only what a hand does after this moment counts."""
+        self.hub.forget(pins, *([self._now()] if self._now else []))
 
     def set_look(self, **change) -> None:
         self.look = replace(self.look, **change)
@@ -102,7 +106,7 @@ class Session:
         name, _, arg = what.partition(":")
         if name == "black":
             self.black = not self.black
-            self.hub.forget(pins=False)                       # in the dark a hand does nothing (_step), and what it did there
+            self.forget(pins=False)                           # in the dark a hand does nothing (_step), and what it did there
                                                               # does not go on in the light
         elif name == "scene":
             self.switch(arg)
@@ -111,7 +115,7 @@ class Session:
         elif name == "pause":
             self.paused = self.clock.paused = not self.paused
             if not self.paused:
-                self.hub.forget(pins=False)                   # what the hands did meanwhile does not count
+                self.forget(pins=False)                       # what the hands did meanwhile does not count
                 self.said = ASKING if self.asking is not None else self.said
         elif self.paused:
             self.said = "Đang tạm dừng: bấm Space để chạy tiếp"
@@ -190,14 +194,14 @@ class Session:
         self.lying, self.been = None if self.alone < AWHILE else {}, {}          # None: where a hand lies has still to be seen
         self.asked, self.said = self.time, ""
         self.rests, self.kept = {}, None
-        self.hub.forget(pins=False)                           # a hand that held on to something begins anew
+        self.forget(pins=False)                               # a hand that held on to something begins anew
 
     # ------------------------------------------------ time
     def advance(self, source, elapsed: float, now: float, clock=None) -> int:
         """Everything up to this picture. Returns the number of steps. clock: read again at every step, because the steps before
         it took time too, and a hand grows old meanwhile. Without it all of them happen at `now`."""
-        self._now = clock
         script = source is not None and source.kind == SCRIPT
+        self._now = None if script else clock                 # a trace has the time of the steps
         if source is not None and not script:
             at = clock() if clock else now                    # the pointer is there now, not when this picture was begun
             self.hub.take(source.poll(at), clock() if clock else now)
