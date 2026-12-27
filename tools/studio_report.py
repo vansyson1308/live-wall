@@ -865,6 +865,8 @@ def pilot(a) -> dict:
             if "judged" not in out[name]:
                 out[name]["judged"] = judge(out[name], a.hands if eyes else None)
             print(name, *(f"\n    {v}   ({k})" for k, v in out[name]["judged"].items()), flush=True)
+            if gap := (out[name].get("held up") or {}).get("longest without ms"):
+                print(f"    {gap} ms: lâu nhất không thấy đủ số bàn tay (không tính riêng vào kết luận)", flush=True)
             if goal := out[name].get("goal of 60 pictures a second at the highest quality"):
                 print(f"    {goal['fps']} hình mỗi giây; mục tiêu 60 ở mức cao: {'có' if goal['reached'] else 'chưa'} (không tính vào kết luận)", flush=True)
     end, lack = verdict(a, [n["judged"] for n in out.values()], a.box)

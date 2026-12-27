@@ -553,7 +553,9 @@ Ctrl+C or by an error, writes its file too, with `complete: false` and what it h
 
 `pilot` is the measurement for the real laptop: three trials of 120 s of `light`, `field` and `waves`, each after 10 s of warming up, on the wall, judged at the end
 with PASS, FAIL or INCONCLUSIVE, for the profile that it names (mouse, or so many hands; `--hands` without a camera is refused). The numbers are compared before
-they are rounded. A picture that stands still for more than a second fails the trial, however good the average is: this limit is ours, the order only says "no hangs". PASS needs all nine trials whole, with nothing missing. It is never PASS if a key or
+they are rounded. A picture that stands still for more than a second fails the trial, however good the average is: this limit is ours, the order only says "no hangs". What
+happens in the 10 s of warming up is written down and not judged. A camera that is silent for a while is judged only by the 90 % of the pictures that must have all
+hands; the longest time without them is told beside the trial. PASS needs all nine trials whole, with nothing missing. It is never PASS if a key or
 a button was used, if the picture was dark or paused, if the scene, the input or the screen of the wall changed, without `--display`, or with a still picture instead of
 a webcam: all of that is fast on every computer. A camera that stops is a FAIL, also if another one was opened after it. The goal of the highest step (60 pictures per
 second at 1280 × 720, all the time in that step) is written beside each trial, and is no part of the verdict.

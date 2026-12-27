@@ -311,6 +311,7 @@ def test_a_pilot_with_two_hands_wants_both_of_them(tool, monkeypatch, capsys, se
     assert sim.tiers == [None], "the program chooses the quality, as before a class"
     out = capsys.readouterr().out
     assert "Đo cấu hình: 2 bàn tay" in out and "KẾT LUẬN cho cấu hình 2 bàn tay" in out
+    assert ("ms: lâu nhất không thấy đủ số bàn tay" in out) == (seen == 1), "a camera that is silent for 11 of 120 s still has its 90 %: it is said"
 
 
 def test_hands_without_a_camera_are_not_measured_as_a_mouse(tool, monkeypatch, tmp_path, capsys):
