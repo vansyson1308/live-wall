@@ -102,7 +102,7 @@ Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
 | Dự đoán | Hình đứng yên, một câu hỏi, các lựa chọn có hình tam giác, tròn, vuông. Nếu Studio phải đặt thêm, dời hoặc đổi gì để hỏi, dưới cùng ghi "Ví dụ dựng lại: …" và nói đã đổi gì (ở phần giải thích chỉ còn "Ví dụ dựng lại"); ở cảnh 1, ánh sáng đi theo trước, chừng 1,5 giây, rồi mới đứng yên | Bấm **E**. Học sinh giơ tay vào lựa chọn, hoặc giáo viên chọn hộ trên laptop. Tay đã nằm sẵn trên một lựa chọn từ trước thì chưa tính là chọn nó: đưa ra ngoài rồi đưa lại |
 | Nói lý do | Chọn xong, câu hỏi vẫn còn đó và thêm "Vì sao? Nói với bạn bên cạnh." Chưa có gì cho biết đúng hay sai | Dừng ở đây nửa phút. Mời hai em nói lý do. Muốn đổi lựa chọn thì chọn lại |
 | Giải thích | Quy luật vẽ ngay trên khoảnh khắc vừa đóng băng, rồi đổi **đúng một** điều | Bấm **E** để sang từng bước |
-| Hỏi lại | Câu hỏi khác, câu đúng khác | Về Khám phá, bấm **E** lần nữa. Ở ba bài đầu và cảnh 7, câu đúng của lần sau khác lần trước: chọn theo chỗ hay theo lần trước thì không trúng |
+| Hỏi lại | Câu hỏi khác, câu đúng khác | Về Khám phá, bấm **E** lần nữa. Ở ba bài đầu và cảnh 7, câu đúng của lần sau khác lần trước, vì cách đặt hình đã đổi: nhắc lại câu cũ thì không trúng. Các trường hợp đi luân phiên và lời câu hỏi có nêu trường hợp, nên lớp vẫn có thể đúng nhờ thuộc thứ tự hay khớp chữ: phần "Vì sao?" mới cho biết các em hiểu |
 
 Mỗi cảnh có một thẻ một trang cho giáo viên:
 

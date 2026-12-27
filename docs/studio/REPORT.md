@@ -507,6 +507,11 @@ Then what a class does: seeds 1 to 12, 8 s of the scene's own trace, a question,
 
 - These are twelve seeds, not twelve starts: the Studio starts with seed 1 if no other is given, so every start, and every R, begins with the same
   question. A class that comes back tomorrow sees question 1 again, then the others in the same order.
+- Can a class be right by habit? The independent check asked 210 questions in each of the four scenes, seven in a row with 30 other seeds. The same words as last
+  time were never right. The same place as last time: `light` 13 %, the others never. Always one place: `light` 34 %, `field` 50 %, `waves` 33 %, `garden` 40 % (a
+  third is chance). **The cases take turns, and that can be learned**: in `waves` the place after the last one was right every time, in `field` the middle every other time.
+- **The words of the question name the case, so nobody needs the picture**: a rule that only matches words ("lệch về phía bên phải" with "Về nguồn bên phải")
+  was right in every question of `field`, `waves` and `garden`, and in 93 % of `light`. A right choice alone does not show that somebody has understood. That is what the page "Vì sao?" is for.
 - With the keys too: V, N, F or A pressed by the class before every question, three rounds, three seeds: never the same question twice in a row. (V in
   `waves` did bring crest and trough twice in the first version of this.)
 - No law was bent for this. In `field` the marked point stands in the middle, or off it to one side; in `waves` the two waves are both crests, crest and

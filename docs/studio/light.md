@@ -28,7 +28,7 @@ Lúc vào cảnh có hai đèn sáng, đỏ và xanh lá. Đèn xanh dương t�
 8. Trang 4: hai em cùng làm (cảnh theo tối đa hai tay). Đặt lần lượt ba đèn để vòng tròn thành trắng. Sau đó giảm một đèn xuống 50% và xem màu
    ngả đi.
 
-Hỏi tiếp thì máy đổi luân phiên: một cặp đèn, rồi tắt một trong hai đèn đó; đủ ba cặp rồi mới quay lại cặp đầu. Bấm **R** thì bắt đầu lại từ câu 1. Vị trí của câu đúng thay đổi, nên chọn theo chỗ thì không đoán được.
+Hỏi tiếp thì máy đổi luân phiên: một cặp đèn, rồi tắt một trong hai đèn đó; đủ ba cặp rồi mới quay lại cặp đầu. Bấm **R** thì bắt đầu lại từ câu 1. Câu đúng lần sau luôn khác lần trước, và không có một chỗ nào luôn đúng.
 
 **Quan sát mong đợi**
 
