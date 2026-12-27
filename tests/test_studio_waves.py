@@ -367,7 +367,7 @@ def test_the_class_builds_it_as_the_card_says_six_seconds_and_not_twice_in_a_row
     assert "chừng **sáu giây**, rồi **E**" in card and "vẫn để V, xong câu đó thì giữ yên sáu giây rồi bấm E lần nữa" in card
     s = Session("waves", 1, Look(0.17))
 
-    def asked(turn=False):
+    def asked(turn=False, places=places):
         s.hub.new_source()
         hands = Script([Move(0.1, 99.0, (p,)) for p in places], length=99.0, begin=s.time)
         for step in range(7 * 60):
@@ -386,6 +386,18 @@ def test_the_class_builds_it_as_the_card_says_six_seconds_and_not_twice_in_a_row
     assert asked() == (True, "")
     s.do("reset")
     assert asked(turn=True) == (True, ""), "as the first question"
+    s.do("reset")
+    assert "Hai tay cần ở gần giữa hình, ngang nhau, cách nhau chừng nửa đến ba phần tư chiều cao tường" in card
+    flat, staged = asked(turn=True, places=((0.30, 0.45), (1.45, 0.55)))
+    assert not flat and staged == "dời hai nguồn, hai nguồn cùng nhịp" and 'Nếu tường ghi "dời hai nguồn"' in card, "so far out the program moves them"
+    assert asked() == (True, ""), "back near the middle, with V left on"
+
+
+def test_near_the_middle_as_the_card_says_no_source_is_ever_moved():
+    rng = np.random.default_rng(5)
+    for _ in range(2000):
+        apart, x, y = rng.uniform(0.5, 0.75), rng.uniform(-0.05, 0.05) + ASPECT / 2, rng.uniform(0.42, 0.55, 2)
+        assert not w._places([(x - apart / 2, y[0]), (x + apart / 2, y[1])])[2], (apart, x, y)
 
 
 def test_what_was_changed_for_the_question_is_written_on_the_wall():
