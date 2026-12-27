@@ -110,6 +110,45 @@ def test_things_outside_the_wall_and_nothing_at_all_are_no_error():
     assert np.isfinite(draw(odd)).all()
 
 
+def over(f: Frame, x: float = 0.0) -> None:
+    """Every kind of thing that lies over a picture: a plate, a fading band, thin and thick lines, half and quite transparent ones,
+    beyond the edges, one twice, and one that is brighter than white."""
+    f.plate((0.2, 0.2, 0.5, 0.3), (0.02, 0.03, 0.08), 0.8, edge=IVORY)
+    f.mesh([(0, 0), (ASPECT, 0), (ASPECT, 0.25), (0, 0.25)], [(0, 0, 0, 0.9), (0, 0, 0, 0.9), (0, 0, 0.1, 0), (0, 0, 0.1, 0)],
+           [(0, 1, 2), (0, 2, 3)], over=True)
+    f.mesh([(1.0, 0.6), (1.3, 0.6), (1.3, 0.8), (1.0, 0.8)], [(1.4, 0.8, 0.3, 1.0)] * 3 + [(1.2, 0.7, 0.2, 1.0)],
+           [(0, 1, 2), (0, 2, 3), (0, 1, 3)], over=True)
+    for r, alpha in ((0.001, 1.0), (0.004, 0.5), (0.012, 1.0), (0.004, 0.0)):
+        f.line([(0.3 + x, 0.4), (0.9 + x, 0.7), (1.1 + x, 0.35)], r, (0.3, 0.9, 0.8), alpha, over=True)
+    f.ring((0.0, 1.0), 0.3, 0.01, (1.0, 0.5, 0.4), 0.7, over=True)
+    f.disc((3.0, 3.0), 0.1, IVORY, over=True)
+    f.line([(3.0, 3.0), (4.0, 3.0)], 0.004, IVORY, over=True)
+    f.disc((1.5, 0.5), 0.05, IVORY, 0.6, over=True)
+    f.disc((1.5, 0.5), 0.05, IVORY, 0.6, over=True)
+
+
+def test_what_stands_still_is_kept_and_looks_as_if_it_were_drawn_anew(monkeypatch):
+    """The light behind it moves. After four pictures the lines start to move, too. An edge may be off by a few of 255."""
+    kept, made = CPU(SIZE), []
+    monkeypatch.setattr(kept, "_stamp", lambda op, make=kept._stamp: made.append(op) or make(op))
+    for i in range(8):
+        f = Frame()
+        f.glow((0.3 + 0.15 * i, 0.4), 0.3, (0.5, 0.3, 0.9))
+        over(f, 0.05 * max(i - 3, 0))
+        anew = CPU(SIZE)
+        anew.draw(f)
+        kept.draw(f)
+        off = np.abs(kept.read().astype(int) - anew.read())
+        assert off.max() <= 12 and (off > 2).mean() < 0.002, i
+        assert kept.read()[int(0.7 * 360), int(1.15 * 360)].tolist()[2] == 255                 # never round again to black
+        if i == 1:
+            assert len(made) == len(kept._stamps) == len(f.over) - 1                           # one of them was there twice
+        assert len(made) == (0 if i == 0 else 12)             # each once, and never one that moves
+    assert len(kept._stamps) == 12
+    kept.draw(Frame())
+    assert kept._stamps == {} and kept.read().max() == 0      # gone from the picture, gone from the memory
+
+
 def test_trails_fade_and_stay_the_same_length_at_every_frame_rate():
     left = {}
     for fps in (30, 60):

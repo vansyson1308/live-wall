@@ -23,7 +23,7 @@ with the new ones. Every result file names its commit, and whether the tree was 
 |---|---|---|
 | A visible answer near the hand within 2 pictures, against the same seed without a hand | picture 1 in every scene, 3 seeds each | met (written traces) |
 | 60 pictures/s at 1280 × 720 | 12 to 26 with OpenGL in the highest step | **missed on this machine** |
-| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 16 to 21 | without a camera met in six scenes with OpenGL, missed in `garden` and with the processor alone. With two hands in front of a camera (2239208, two runs, below "From the camera to the picture"): 25 to 39 pictures/s, 95 % 34 to 50 ms; both limits kept in both runs only by `light` and `orbits`, in one of two by `waves`, `shoal` and `symmetry`, in none by `field` and `garden`. In a slower hour (bfa7099) 17 to 29, all missed |
+| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 16 to 21 up to #76, since #77 36 to 58 with 25 to 34 ms in `light`, `field` and `waves`, 28 to 47 with 32 to 58 ms in the others | without a camera met in six scenes with OpenGL, missed in `garden`; since #77 met with the processor alone in `light`, `field`, `waves`, `orbits` and `symmetry`, missed in `shoal` and by a tenth of a millisecond in `garden`. With two hands in front of a camera (2239208, two runs, below "From the camera to the picture"): 25 to 39 pictures/s, 95 % 34 to 50 ms; both limits kept in both runs only by `light` and `orbits`, in one of two by `waves`, `shoal` and `symmetry`, in none by `field` and `garden`. In a slower hour (bfa7099) 17 to 29, all missed |
 | Camera picture → our picture submitted, p95 ≤ 80 ms | 2239208, only pictures whose hands were used: two hands 91 to 128 ms, body 101 and 108 ms; in a slower hour (bfa7099) 135 to 185 and 138 ms. Up to 853c0ad, another count: two hands 114 to 150 ms, one hand 123 ms, body 91 to 116 ms | **missed on this machine**, by either count |
 | Hand of a silent source gone ≤ 250 ms after its last answer | 2239208: 217 ms at 60 pictures/s; 220 to 252 ms where the processor draws as fast as it can (bfa7099, a slower hour: up to 272) | met at normal rates, missed by up to one picture when drawing is that slow |
 | No hand is used that is older than 250 ms, counted from its camera picture (round 6) | 2239208: the oldest at its first use 179 ms with answers that come 150 ms late, 126 ms with the real model; an older one is dropped by rule (`AGE` in `livewall/studio/hub.py`) | met: a rule of the program, tested with written clocks and here |
@@ -58,6 +58,7 @@ python tools/studio_report.py pace --renderer gl
 15 s of each scene's own trace in real time, the whole program with the panel of the operator, nothing else running. "Highest" and "lowest" are
 the first and the last of the four steps between which the program moves by itself. The picture is 1280 × 720 in all of them. In the lowest one
 the light is computed at half the width and height, with a sixth of the particles and without the soft glow; words and lines stay sharp.
+(With the processor alone up to #76: at half the width and height in every step. See "Drawn by the processor alone" below.)
 The table is from the code of #67. As before, the command leaves out a warm-up of 2 s (`camera`: 4 s, the model has to wake up). Since round 6 it also gives
 the warm-up, changes of the quality and standstills their own rows, says how long it really measured and whether somebody ended the run before its time, and
 writes `null` and why where there are too few samples for a percentile.
@@ -76,6 +77,43 @@ Each cell: pictures per second; gap between two pictures at 50 % / 95 % / 99 % /
 - The longest gap of `shoal` (a quarter of a second) is the moment before its question: the program plays the next two seconds several times, with and without the hand.
 - Without drawing, a picture costs the scenes 1 to 7 ms of this processor. The rest is the work that a graphics card would do.
 - With the processor alone `field` in the highest step makes 3 pictures/s. The program does not choose that by itself: it begins low there.
+
+### Drawn by the processor alone, since #77
+```
+python tools/studio_report.py profile --renderer cpu --scene light --tiers 1,4
+python tools/studio_report.py pace --renderer cpu --scene light --tiers 1,3,4 --seconds 10
+```
+This is for a computer without OpenGL 3.3. `profile` said that in the lowest step 33 to 50 of the 44 to 68 ms for a picture of the three first lessons went into drawing it, and
+that `light` and `waves` were no quicker there than in the highest: only the number of particles and the glow followed the step, the light was always computed for
+640 × 360 points. With that repaired most was left in what lies over the light while a question is on the wall (timed list by list): 20 to 45 ms for plates and lines, about nine
+of ten of them exactly those of the picture before. Two changes:
+
+- The light follows the step as with OpenGL: 640 × 360 points in the two highest, 480 × 270 in the third, 320 × 180 in the lowest. That can be seen: edges of light are softer and small dots
+  coarser. All words, numbers, arrows, choices and marks are drawn at the full 1280 × 720 in every step, as before.
+- What lies over the light and stands still is computed once and kept as long as every picture has it. What moves is drawn as before, but only in the part that it lies in.
+
+Every picture of two rounds in all seven scenes, at two sizes of the picture (7,938 pictures, seeds 1 to 3), was drawn by the old and the new code, with as many points of light in both: in every scene
+at least 99.6 % of the values are the same, nearly all others differ by 1 of 255, at the edges of lines by 11 at most. One difference was a mistake of the old way: a colour brighter than 1, as on a planet that
+is lit, came out as 0 in that colour. Now it stays at the brightest value.
+
+Ten seconds each, three runs of each version in turn (old, new, old, new, …), nothing else running, 2026-12-27; the four scenes that are on trial once. Old: 8f5af09. Pictures
+per second of the three runs; 95 % of the gaps, ms:
+
+| Scene | Lowest step, old | Lowest step, **new** | Third step, old → new | Highest step, old → new |
+|---|---|---|---|---|
+| light | 22, 21, 21; 62, 69, 66 | **54, 58, 56; 26, 25, 25** | 21; 65 to 67 → 38 to 41; 32 to 35 | 20 to 21; 66 to 68 → 25 to 27; 46 to 51 |
+| field | 16, 16, 17; 80, 79, 75 | **41, 45, 42; 33, 28, 30** | 9; 149 to 152 → 18 to 20; 101 to 110 | 3; 408 to 413 → 3; 403 to 420 |
+| waves | 18, 18, 19; 93, 90, 94 | **36, 36, 38; 34, 33, 32** | 18 to 19; 89 to 92 → 20 to 22; 55 to 60 | 15 to 16; 93 to 96 → 18 to 19; 61 to 66 |
+| orbits | 23; 79 | **47; 32** | | |
+| shoal | 18; 101 | **28; 58** | | |
+| symmetry | 22; 87 | **42; 35** | | |
+| garden | 23; 125 | **38; 40.1** | | |
+
+So here the three first lessons keep 30 pictures a second and 40 ms in the lowest step, in which the program begins with this renderer and which it does not leave by itself. No camera, no
+trials of 120 s, no window on a wall: not the pilot's measurement.
+
+**What did not work:** drawing the light in four bands, one on each core. The numbers were the same, and it was slower, three runs in turn: `light` 21 → 18 to 20, `waves` 16 to 19 → 12 to 13
+pictures a second. It is not in the program.
 
 ## From the camera to the picture
 ```

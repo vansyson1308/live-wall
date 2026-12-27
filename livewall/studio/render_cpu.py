@@ -26,13 +26,13 @@ class CPU:
         self.bloom = bloom
         self._layers: dict[str, np.ndarray] = {}
         self._backs: dict[str, np.ndarray] = {}
+        self._stamps: dict[tuple, tuple | None] = {}          # of the shapes and lines over the last picture
         self.resize(size, scale)
 
     def resize(self, size, scale: float = 0.5) -> None:
         self.size, self.scale = tuple(size), scale
         self.art_size = max(round(size[0] * scale), 16), max(round(size[1] * scale), 9)
-        self._layers.clear()
-        self._backs.clear()
+        self.release()
         self._picture = np.zeros((self.size[1], self.size[0], 3), np.uint8)
         steps = np.linspace(0, 1, 4096)
         self._curve = np.rint(255 * paint.srgb(1 - np.exp(-8 * steps))).astype(np.uint8)       # light 0..8
@@ -40,6 +40,7 @@ class CPU:
     def release(self) -> None:
         self._layers.clear()
         self._backs.clear()
+        self._stamps.clear()
 
     def read(self) -> np.ndarray:
         return self._picture.copy()
@@ -65,8 +66,9 @@ class CPU:
         shown = self._curve[at][:, :, ::-1]
         self._picture = (np.ascontiguousarray(shown) if self.size == self.art_size else
                          cv2.resize(np.ascontiguousarray(shown), self.size, interpolation=cv2.INTER_LINEAR))
+        before, self._stamps = self._stamps, {}
         for op in frame.over:
-            self._read(op)
+            self._read(op, before)
 
     def _light(self, op, art: np.ndarray) -> np.ndarray:
         w, h = self.art_size
@@ -92,15 +94,15 @@ class CPU:
             return art + layer * F(op.gain)
         if isinstance(op, (paint.Strokes, paint.Mesh)):
             for where, colour, a in self._cover(op, w, h):
-                part = art[where]
+                part, a = art[where], a[:, :, None]
                 if not op.add:
                     part *= 1 - a
                 part += colour * a
             return art
         raise TypeError(f"no way to draw {type(op).__name__}")
 
-    def _read(self, op) -> None:
-        w, h = self.size
+    def _read(self, op, before: dict) -> None:
+        h = self.size[1]
         if isinstance(op, paint.Text):
             cap = round(op.cap * h * 2) / 2
             x = op.at[0] * h - {"start": 0.0, "middle": 0.5, "end": 1.0}[op.align] * text.width(op.text, cap)
@@ -108,33 +110,96 @@ class CPU:
             return
         if not isinstance(op, (paint.Strokes, paint.Mesh)):
             raise TypeError(f"{type(op).__name__} does not go over a finished picture")
-        if isinstance(op, paint.Mesh) and len(op.tri) > 2:    # as one thing: faces that touch must not add up to a line
-            for where, colour, a in self._cover(op, w, h):
-                part = self._picture[where]
-                part[:] = np.rint(part * (1 - a) + 255 * colour[:, :, ::-1] * a)
+        key = type(op), *(v.tobytes() for v in vars(op).values() if isinstance(v, np.ndarray))
+        stamp = self._stamps.get(key) or before.get(key)
+        if stamp is None and key in before:                   # it stands still: from now on it is not computed again
+            stamp = self._stamp(op)
+        self._stamps[key] = stamp                             # for as long as every picture has it
+        if stamp is None and isinstance(op, paint.Mesh) and len(op.tri) > 2:
+            stamp = self._plate(op)
+        if stamp is not None:
+            self._press(*stamp)
+        else:
+            for poly, rgba in zip(*_faces(op, h)):
+                _fill(self._picture, poly * h, rgba)
+
+    def _press(self, where=None, keep=None, add=None) -> None:
+        """keep: how much is left of the picture below, add: what comes on it, both for every value of the part. Nothing: outside."""
+        if where is None:
             return
-        for poly, rgba in zip(*_faces(op, h)):
-            _fill(self._picture, poly * h, rgba)
+        if isinstance(where, np.ndarray):                     # single pixels
+            part = self._picture.reshape(-1, 3)
+        else:
+            part = self._picture
+        part[where] = cv2.add(cv2.multiply(part[where], keep, dtype=cv2.CV_32F), add, dtype=cv2.CV_8U)       # never above 255
+
+    def _plate(self, op) -> tuple:
+        """Many faces as one thing: those that touch must not add up to a line."""
+        for where, colour, a in self._cover(op, *self.size):
+            a = cv2.merge([a, a, a])
+            return where, 1 - a, 255 * colour[:, :, ::-1] * a
+        return ()
+
+    def _stamp(self, op) -> tuple:
+        """What op does to any picture, for _press."""
+        w, h = self.size
+        if isinstance(op, paint.Mesh) and len(op.tri) > 2:
+            made = self._plate(op)
+            if not made:
+                return made
+            where, keep, add = made
+        else:
+            polys, rgba = _faces(op, h)
+            polys = polys * h
+            box = _box(polys.reshape(-1, 2), w, h) if polys.size else None
+            if box is None:
+                return ()
+            x0, y0, x1, y1 = box
+            black = np.zeros((y1 - y0, x1 - x0, 3), np.uint8)
+            white = ~black
+            for img in (black, white):                        # what it makes of these two says what it makes of all others
+                for poly, c in zip(polys, rgba):
+                    _fill(img, poly - (x0, y0), c)
+            add = black.astype(F)
+            where, keep = (slice(y0, y1), slice(x0, x1)), (white - add) / F(255)
+        y, x = np.nonzero((keep < 1).any(2))
+        if not len(y):                                        # a line that is quite transparent
+            return ()
+        if 8 * len(y) > keep.size // 3:
+            return where, keep, np.ascontiguousarray(add)
+        return (y + where[0].start) * w + x + where[1].start, keep[y, x], add[y, x]
 
     def _cover(self, op, w: int, h: int):
         """(where, colour, share 0..1) of the part that the shapes of op cover, all with their own colour, in one go."""
-        ink = np.zeros((h, w, 4), np.uint8)
-        light = max(float(op.rgba[:, :3].max(initial=0)), 1e-6)
-        if isinstance(op, paint.Strokes) and float(op.r.max()) * h < 1.6:
-            _threads(ink, op, h, light)
-        else:
-            self._shapes(ink, op, h, light)
-        x, y, wide, tall = cv2.boundingRect(cv2.extractChannel(ink, 3))
-        if wide:                                              # only the part that something is in
-            part = ink[y:y + tall, x:x + wide]
-            yield (slice(y, y + tall), slice(x, x + wide)), part[:, :, :3].astype(F) * F(light / 255), \
-                part[:, :, 3:].astype(F) / 255
-
-    def _shapes(self, ink: np.ndarray, op, h: int, light: float) -> None:
-        polys, rgba = _faces(op, h)
+        light, thin = max(float(op.rgba[:, :3].max(initial=0)), 1e-6), isinstance(op, paint.Strokes) and float(op.r.max()) * h < 1.6
+        polys, rgba = (op.xy, None) if thin else _faces(op, h)
+        if not polys.size:
+            return
         at = np.rint(polys * (h * (1 << SHIFT))).astype(np.int32)
-        for poly, c in zip(at, _ink(rgba, light)):
-            cv2.fillConvexPoly(ink, poly, c, cv2.LINE_AA, SHIFT)
+        box = _box(at.reshape(-1, 2) / (1 << SHIFT), w, h)
+        if box is None:
+            return
+        x0, y0, x1, y1 = box
+        ink = np.zeros((y1 - y0, x1 - x0, 4), np.uint8)
+        at -= np.int32((x0 << SHIFT, y0 << SHIFT))
+        if thin:
+            _threads(ink, op, at, h, light)
+        else:
+            for poly, c in zip(at, _ink(rgba, light)):
+                cv2.fillConvexPoly(ink, poly, c, cv2.LINE_AA, SHIFT)
+        share = cv2.extractChannel(ink, 3)
+        x, y, wide, tall = cv2.boundingRect(share)
+        if wide:                                              # only the part that something is in
+            here = slice(y, y + tall), slice(x, x + wide)
+            yield (slice(y0 + y, y0 + y + tall), slice(x0 + x, x0 + x + wide)), ink[here][:, :, :3].astype(F) * F(light / 255), \
+                share[here].astype(F) / 255
+
+
+def _box(xy: np.ndarray, w: int, h: int) -> tuple[int, int, int, int] | None:
+    """Left, top, right, bottom of the pixels that these corners reach, soft edges with them. None: outside the picture."""
+    x0, y0 = np.maximum(np.floor(xy.min(0)).astype(int) - 3, 0).tolist()
+    x1, y1 = np.minimum(np.ceil(xy.max(0)).astype(int) + 4, (w, h)).tolist()
+    return (x0, y0, x1, y1) if x0 < x1 and y0 < y1 else None
 
 
 def _ink(rgba: np.ndarray, light: float) -> list[list[float]]:
@@ -143,12 +208,11 @@ def _ink(rgba: np.ndarray, light: float) -> list[list[float]]:
     return c.tolist()
 
 
-def _threads(ink: np.ndarray, op, h: int, light: float) -> None:
-    """Lines thinner than three pixels: as many pieces as they have colours, no shape for each."""
+def _threads(ink: np.ndarray, op, at: np.ndarray, h: int, light: float) -> None:
+    """Lines thinner than three pixels: as many pieces as they have colours, no shape for each. at: op.xy in the pixels of ink."""
     n = len(op.xy)
     cuts = np.concatenate([np.arange(i, j - 1, 6) for i, j in zip(op.first, np.append(op.first[1:], n))])
     ends = np.minimum(cuts + 7, np.append(op.first[1:], n)[np.searchsorted(op.first, cuts, "right") - 1])
-    at = np.rint(op.xy * h * (1 << SHIFT)).astype(np.int32)
     middle = (cuts + ends) // 2
     r, rgba = op.r[middle] * h, op.rgba[middle].copy()
     thick = np.maximum(np.rint(2 * r), 1)
