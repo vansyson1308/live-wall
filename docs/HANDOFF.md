@@ -136,7 +136,7 @@ Bước 7 đến 9, bằng tay, ra máy chiếu:
 - **Nhận dạng tay** trong phòng tối có máy chiếu: mới thử trên ảnh làm tối bằng máy. Còn 1/4 ánh sáng thì thấy được phần lớn tay, còn 1/8 thì sót hơn một nửa. Tay vung nhanh trong phòng tối bị nhòe và mất. Nên có một đèn chiếu vào người chơi, không chiếu vào tường. Người chơi đứng chắn luồng sáng, da và áo sẫm màu, nhiều người trong hình đều chưa thử.
 - **Một chương trình bị treo không thể tự làm đen tường.** Biết trước nút Blank hoặc AV mute của máy chiếu.
 - **Penumbra** (tùy chọn, chỉ cảnh 1): đã chạy với Penumbra 0.12.0 thật trên Linux. Chương trình gửi bị tắt ngang thì hình đen sau 0,4 giây (đo riêng phần nhận tin, không phải cả hình). Windows, card đồ họa và máy chiếu chưa thử. Không cần nó để dạy. Hướng dẫn: `docs/STUDIO.md`, mục 9.
-- Khoảng cách và chu kỳ các hành tinh ở cảnh 4 ghi theo NASA Planetary Fact Sheet. Từ đây không mở được trang đó; theo yêu cầu của anh ngày 26/12/2026 thì chúng đã được đối chiếu độc lập, đủ tám số khớp.
+- Khoảng cách và chu kỳ các hành tinh ở cảnh 4 ghi theo NASA Planetary Fact Sheet. Từ đây không mở được trang đó; bản yêu cầu của anh ngày 26/12/2026 ghi rằng chúng đã được đối chiếu độc lập, đủ tám số khớp.
 
 ## A6. Quay lại R4
 Studio không đổi lệnh đo, `.venv-desktop`, `runs\` hay hiệu chuẩn nào. Bấm **Q**, mở lại thư mục đo cũ là xong. Webcam hoặc máy chiếu đã bị dời thì hiệu chuẩn lại.

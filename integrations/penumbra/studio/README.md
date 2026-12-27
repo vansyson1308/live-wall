@@ -49,7 +49,8 @@ the folder of the Studio:
    ```
    A copy that was used before remembers the display you chose and that it is on: it would take the projector without a
    question. A new copy knows none.
-3. In a second PowerShell, first with the mouse, then with a webcam that looks at the person:
+3. In a second PowerShell, first with the mouse, then with a webcam that looks at the person (for now only an adult who agreed,
+   docs/STUDIO.md, section 10):
    ```
    .\.venv-studio\Scripts\python.exe -m livewall studio --scene field --input mouse --renderer penumbra --port 7015
    .\.venv-studio\Scripts\python.exe -m livewall studio --scene field --input hands --webcam 0 --renderer penumbra --port 7015
