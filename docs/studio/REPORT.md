@@ -543,8 +543,10 @@ network. What is whole is left alone; what is not is repaired from the lock file
 The command copies the project into a folder with spaces and accents and breaks it there. On this computer (Linux, Python 3.11.18): 24 of 24 steps. A first setup
 (19 s), a second start without a network, an old note, another list of packages, a program and a data file that are gone with and without a network, a setup that was stopped, models that
 are missing, that are fetched once and never again, one changed bit in a model, a window with a trace, a camera that is not there, and the packing for a computer
-without a network. **On Windows it runs in `.github/workflows/studio-windows.yml`, on a computer without a webcam, a projector or a graphics card.** That it passes
-there says that the installation works, and nothing about a classroom.
+without a network. **On Windows it runs in `.github/workflows/studio-windows.yml`, on a computer without a webcam, a projector or a graphics card, with nobody in front of it.** There
+(Windows build 26100, Python 3.11.9) 25 of 25 steps passed the first time, with `Studio.cmd` started as by a double click: the installation took 28 s, the check 0.3 s. The Studio's own tests run there after
+it; the first time one of them failed, because it took the packages for files of the project where `.venv-studio` lies in the project's folder, on Linux too. The test was wrong, not the program. That all this
+passes says that the installation works, and nothing about a classroom: the window that was opened there was drawn by a processor, 15 pictures a second.
 
 ## What stands behind a number
 Every run of `tools/studio_report.py` writes a new file with a note (`livewall/studio/record.py`): the commit, what was changed since, which files of the program are not in it, one checksum of all files that
@@ -568,6 +570,6 @@ handing over, and with a camera the detector and the way of a camera's picture. 
 running.
 
 ## What is not known
-Windows; a real webcam; a graphics card; a projector; two hours in a warm laptop; more than one person in the picture; a hand that moves by itself
+A Windows laptop with somebody in front of it, two screens and 150 %; a real webcam; a graphics card; a projector; two hours in a warm laptop; more than one person in the picture; a hand that moves by itself
 in front of the real model, with sleeves, gloves, or skin close to the colour behind it. The soak has no real camera: `camera` above ran for
 seconds, not for 30 minutes. All delays end where a picture is handed to the system: what the graphics card, the cable and the projector add was never measured.

@@ -51,12 +51,14 @@ def test_every_file_that_a_running_studio_loads_is_in_the_number_and_the_referee
 
 
 def test_every_other_file_that_a_lesson_opens_is_in_the_number():
-    """Seen by Python itself: which files of this project does a lesson open, drawn once?"""
+    """Seen by Python itself: which files of this project does a lesson open, drawn once? The packages are not of it, also where
+    `.venv-studio` lies in the folder of the project, as on the laptop: the note names them by their versions."""
     ask = ("import json, sys; seen = []; sys.addaudithook(lambda e, a: seen.append(str(a[0])) if e == 'open' else None); "
            "from livewall.studio import selftest; from livewall.studio.render_cpu import CPU; "
            "selftest.response('light', CPU((320, 180)), 1); print(json.dumps(seen))")
     done = subprocess.run([sys.executable, "-c", ask], cwd=ROOT, capture_output=True, text=True, check=True)
-    ours = {p.relative_to(ROOT).as_posix() for f in json.loads(done.stdout.splitlines()[-1]) if ROOT in (p := Path(ROOT, f).resolve()).parents and p.is_file()}
+    opened = {Path(ROOT, f).resolve() for f in json.loads(done.stdout.splitlines()[-1])}
+    ours = {p.relative_to(ROOT).as_posix() for p in opened if ROOT in p.parents and Path(sys.prefix).resolve() not in p.parents and p.is_file()}
     assert "livewall/studio/font/atlas.png" in ours and not {f for f in ours if "__pycache__" not in f} - set(record.files())
 
 

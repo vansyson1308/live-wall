@@ -2,7 +2,7 @@
 
 Bài học khoa học chơi bằng tay trên một bức tường chiếu. Không cần bóng, không cần hiệu chuẩn phòng, không cần mạng khi chạy. **Đây là phần riêng, không phải phép đo:** Studio không đọc và không ghi hiệu chuẩn, nhật ký hay kết quả nào của các buổi đo.
 
-**Đã thử tới đâu:** chuột, chuyển động mẫu, hai màn hình ảo, và phần nhận dạng bàn tay thật trên ảnh tĩnh, tất cả trên Linux. **Chưa thử:** Windows, webcam thật, máy chiếu thật, lớp học thật. Chi tiết ở mục 8.
+**Đã thử tới đâu:** chuột, chuyển động mẫu, hai màn hình ảo, và phần nhận dạng bàn tay thật trên ảnh tĩnh, tất cả trên Linux; việc cài đặt đã thử thêm trên một máy Windows của GitHub. **Chưa thử:** laptop Windows có người ngồi trước, webcam thật, card đồ họa thật, máy chiếu thật, lớp học thật. Chi tiết ở mục 8.
 
 ![Bảy cảnh, mỗi cảnh năm hình: chưa có ai, có tay, câu hỏi, trả lời, chỉ đổi một điều](studio/seven.jpg)
 
@@ -206,7 +206,8 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 | Chạy lâu, mở và đóng mỗi cảnh 20 lần, mất nguồn | 30 phút liền, cửa sổ thật trên màn hình **ảo**, tay viết sẵn, không camera | [studio/REPORT.md](studio/REPORT.md): không lỗi, bộ nhớ không tăng mãi |
 | Hình từng cảnh, từng trang | đã xem tận mắt từng hình máy vẽ ra | `& $py tools/studio_pictures.py --renderer gl` vẽ lại đúng các hình đó vào thư mục `studio-pictures` |
 | Penumbra 0.12.0 thật (tùy chọn) | đã chạy trên Linux, vẽ bằng CPU | `integrations/penumbra/studio/README.md`: chương trình gửi bị tắt ngang thì hình đen sau 0,4 giây (đo riêng phần nhận tin, vì vẽ cả hình bằng CPU quá chậm để đo) |
-| Webcam thật, Windows, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
+| Windows | chỉ một máy của GitHub, **không** có webcam, card đồ họa, máy chiếu, không ai ngồi trước | cài mới, mở `Studio.cmd`, cài hỏng rồi sửa, chạy khi tắt mạng, tải và kiểm model, mở một cửa sổ: 25 trên 25 bước đạt, trong thư mục có dấu cách và chữ có dấu. Hai màn hình, tỉ lệ 150 %, tốc độ: **CHƯA THỬ** |
+| Webcam thật, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
 
 **Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây khi không dùng camera, còn 25 đến 39 khi máy theo hai bàn tay, và 17 đến 29 vào lúc máy ảo chậm hơn; ở mức cao nhất chỉ 12 đến 26, không dùng camera; từ camera tới hình là 91 đến 128 ms với hai bàn tay (95 % số hình camera được dùng), 101 và 108 ms với thân người, lúc máy ảo chậm là 135 đến 185 ms. Trước vòng 6 cách đếm khác, nên các số cũ (114 đến 150 ms) không so được với số này. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người (cũng theo cách đếm cũ). Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
 
