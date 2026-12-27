@@ -139,6 +139,7 @@ def test_a_line_ends_with_a_sentence_where_that_goes_and_never_between_a_number_
                     assert " ".join(rows) == words and len(rows) <= 3
                     assert all(text.width(r, lesson.CAP) <= ASPECT - 2 * lesson.SAFE - 0.10 for r in rows)
                     assert not any(re.search(r"\d$", a) or re.match(r"[\d(]", b) for a, b in zip(rows, rows[1:])), rows
+                    assert all(words.count(x) == "\n".join(rows).count(x) for x in ("vòng tròn", "mặt nước")), rows
                     broken += len(rows) == 2 and rows[0][-1] in ".?"
     assert broken > 40
 

@@ -330,7 +330,7 @@ def told(q) -> tuple:
     """Crest or trough of the two waves, as the sentence on the wall says it."""
     assert "Đúng lúc này" in q.text and "ở điểm A" in q.text, "a moment and a place"
     first = q.text.split("gợn 1 là ")[1].split(",")[0]
-    second = q.text.split(", gợn 2 ")[1].split(".")[0].removeprefix("cũng là ").removeprefix("là ").removesuffix(" cao thấp bằng nhau")
+    second = q.text.split(", gợn 2 ")[1].split(".")[0].removeprefix("cũng là ").removeprefix("là ").removesuffix(", cao thấp bằng nhau")
     return first, second
 
 

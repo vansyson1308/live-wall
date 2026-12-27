@@ -209,6 +209,10 @@ def test_the_label_names_every_source_that_the_question_has_put_moved_or_made_we
         assert (words in said) if words else "dời" not in said, (n, said, kept)
         assert ("chỉnh hai nguồn mạnh bằng nhau" in said) == bool(strong and there), (n, said)
         assert bool(s.said) == bool(said) and (gone != 1.0 or not places or "đặt lại" in s.said)
+        if "đặt lại" in s.said:                               # for the teacher: which of them had a hand, and are they where it was?
+            back = [min(math.dist(p, x) for x in put) < 0.011 for p in places]
+            assert ("đặt lại hai nguồn" in s.said, "thêm một nguồn" in s.said) == (len(places) == 2, len(places) == 1), (n, s.said)
+            assert ("dời vào chỗ" in s.said, "ở chỗ cũ" in s.said) == (not all(back), all(back) and len(places) == 2), (n, s.said, back)
         seen.add((len(there), kept, bool(strong and there)))
     assert {(0, 0, False), (1, 0, False), (1, 1, False), (2, 0, False), (2, 2, False), (2, 2, True)} <= seen, "all kinds came up"
 

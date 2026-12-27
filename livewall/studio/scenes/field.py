@@ -272,6 +272,7 @@ class Field(Scene):
         shift = np.maximum(ROOM[0] - np.minimum(a, b), 0) + np.minimum(ROOM[1] - np.maximum(a, b), 0)
         a, b = a + shift, b + shift                           # both of them clear of the words, however the pair stands
         added = added if live else 2                          # no hand is there now: the program puts both
+        gone = [] if live else [math.dist(p, q) > MOVED for p, q in zip((a, b), self.last)]          # where they were: put elsewhere?
         moved = sum(math.dist(p, q) > MOVED for p, q in zip((a, b), there[:2 - added]))
         if moved or len(live) < 2 or any(abs(s.strength - 1) > 0.15 for s in live):
             self._settle(live, there, (a, b))
@@ -302,7 +303,8 @@ class Field(Scene):
                          if weak else "",
                          "Mới có một tay: Studio tự đặt nguồn thứ hai" + (", và dời nguồn kia vào chỗ thấy rõ" if moved else
                                                                           " ở phía đối diện"),
-                         "Tay không còn ở đó: Studio đặt lại hai nguồn ở chỗ cũ" if self.last else
+                         f"Tay không còn ở đó: Studio đặt lại {'hai nguồn' if len(gone) == 2 else 'nguồn cũ và thêm một nguồn'}"
+                         f"{', dời vào chỗ thấy rõ' if any(gone) else ' ở chỗ cũ' if len(gone) == 2 else ''}" if gone else
                          "Chưa có tay nào: Studio tự đặt cả hai nguồn")[added],
                         _changed(added, moved, weak))
 
