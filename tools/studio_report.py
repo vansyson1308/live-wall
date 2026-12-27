@@ -832,7 +832,7 @@ def judge(n: dict, hands: int | None) -> dict[str, str]:
         check("pictures with all hands, %", exact["all hands %"], LIMITS["all hands %"], True, held)
         check("time with all hands, %", exact["all hands, % of the time"], OURS["all hands, % of the time"], True, held)
         check("answers used a second and hand", exact["answers a second and hand"], LIMITS["answers a second and hand"], True, held)
-        check("of that, time in which every hand moved, %", exact["moving %"], OURS["moving %"], True, "all hands were never seen", "INCONCLUSIVE")
+        check("of that, time in which as many hands as promised moved, %", exact["moving %"], OURS["moving %"], True, "all hands were never seen", "INCONCLUSIVE")
     return out
 
 
@@ -871,7 +871,8 @@ def pilot(a) -> dict:
                     out[name] = {"not measured": why, "judged": {"whole trial": f"INCONCLUSIVE: {why}"}}
                 else:
                     if not a.picture and a.ask:
-                        input(f"\n{name}: giơ {a.hands} bàn tay trong hình của camera và dời chậm qua lại suốt {WARMUP + a.seconds:.0f} giây. Sẵn sàng thì Enter: ")
+                        input(f"\n{name}: giơ {a.hands} bàn tay trong hình của camera và dời qua lại suốt {WARMUP + a.seconds:.0f} giây, "
+                              "mỗi lần khoảng một phần tư chiều cao của tường, 2 đến 4 giây một lần. Sẵn sàng thì Enter: ")
                     out[name] = _seen(a, key, None, source, WARMUP, a.seconds, lambda studio: Watch(studio, a.box, a.hands))
             else:
                 studio = _studio(a, key, None)

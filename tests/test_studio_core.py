@@ -242,6 +242,24 @@ def test_a_hand_that_comes_back_on_top_of_its_own_pin_is_not_a_second_source():
     assert {h.xy for h in hub.step(0.1, 0.01).hands} == {(0.4, 0.5), (0.6, 0.5)}
 
 
+def test_a_hand_that_was_away_from_its_pin_and_is_pinned_again_is_beside_the_new_one():
+    """What counts is where it was pinned last. And what an operator has put there is in no doubt, whatever the camera said of the hand."""
+    hub, a = Hub(), Hand(1, (0.4, 0.5), sure=False)
+    hub.take(told(1, (a,), 0.0))
+    hub.step(0.0, 0.01)
+    first = hub.pin()
+    assert hub.pins[first].sure and not hub.hands[1].sure
+    hub.take(told(2, (replace(a, xy=(0.42, 0.5)),), 0.02))    # still on it
+    assert [h.id for h in hub.step(0.02, 0.01).hands] == [first]
+    assert hub.unpin()
+    assert [h.id for h in hub.step(0.03, 0.01).hands] == [1], "the pin is gone: the hand that lay on it counts again"
+    hub.take(told(3, (replace(a, xy=(0.8, 0.5)),), 0.04))
+    hub.step(0.04, 0.01)
+    second = hub.pin()
+    hub.take(told(4, (replace(a, xy=(0.82, 0.5)),), 0.06))
+    assert [h.id for h in hub.step(0.06, 0.01).hands] == [second], "one source in one place"
+
+
 def test_a_camera_hand_glides_and_a_mouse_hand_is_where_the_mouse_is():
     for source, there in ((CAMERA, False), (MOUSE, True)):
         hub = Hub()

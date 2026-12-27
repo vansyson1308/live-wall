@@ -330,6 +330,8 @@ def test_the_menu_offers_the_models_that_hands_need_and_loads_nothing_without_a_
     monkeypatch.setattr(models, "prepare", lambda say: asked.append(1) or True)
     a, said = ask(["3", "", "1", "", "1"], monkeypatch=monkeypatch, lack="chưa tải")
     assert a.input == "mouse" and not asked and any("14 MB" in s for s in said)
+    who, what = ([i for i, s in enumerate(said) if w in s] for w in ("chỉ người lớn đã đồng ý", "14 MB"))
+    assert len(who) == len(what) == 1 and who < what, "who may stand there is said before anything is fetched for it"
     a, _ = ask(["3", "c", "", "0", "1"], monkeypatch=monkeypatch, lack="chưa tải")
     assert a.input == "hands" and asked
     monkeypatch.setattr(models, "prepare", lambda say: False)

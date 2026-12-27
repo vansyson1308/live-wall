@@ -178,7 +178,7 @@ def test_a_trial_is_judged_at_the_limits_and_a_missing_number_is_no_pass(tool):
     assert said["oldest answer that a step used, ms"].startswith("INCONCLUSIVE")
     for still in (74.99, None):                              # it may not be the computer's fault, but it is no trial with moving hands
         said = tool.judge(trial(**{"moving %": still}), 2)
-        assert [(k, v.split(":")[0]) for k, v in said.items() if not v.startswith("PASS")] == [("of that, time in which every hand moved, %", "INCONCLUSIVE")]
+        assert [(k, v.split(":")[0]) for k, v in said.items() if not v.startswith("PASS")] == [("of that, time in which as many hands as promised moved, %", "INCONCLUSIVE")]
     assert tool.judge(trial(seconds=128.9), None)["whole trial"].startswith("INCONCLUSIVE: its first picture came late"), "a shorter sample is no pass"
     assert tool.judge(trial(disturbed=["it was paused (second 11.0)"]), None)["nothing else in it"] == "INCONCLUSIVE: it was paused (second 11.0)"
 
@@ -387,10 +387,10 @@ def test_a_pilot_with_two_hands_wants_both_of_them(tool, monkeypatch, capsys, se
 
 def test_hands_that_are_only_held_still_are_no_trial_with_moving_hands(tool, monkeypatch):
     monkeypatch.setattr(tool, "NOTE", dict(tool.NOTE))
-    assert (tool.STEP, tool.REST) == (0.03, 5.0)
+    assert (tool.STEP, tool.REST, tool.SMOOTH) == (0.03, 5.0, 0.15)
     noise = np.random.default_rng(1).normal(0, 0.02, (2, 3000))
     monkeypatch.setattr(tool, "REST", 2.0)
-    way = "of that, time in which every hand moved, %"
+    way = "of that, time in which as many hands as promised moved, %"
     for what, said, place in (("once a second", "PASS", lambda i, t: 0.1 * np.sin(2 * np.pi * t)), ("quick", "PASS", lambda i, t: 0.08 * np.sin(4 * np.pi * t)),
                               ("slow", "PASS", lambda i, t: 0.05 * t), ("still", "INCONCLUSIVE", lambda i, t: 0.0),
                               ("trembling", "INCONCLUSIVE", lambda i, t: 0.012 * (-1) ** int(30 * t)),

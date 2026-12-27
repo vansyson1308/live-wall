@@ -223,7 +223,7 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 ```powershell
 & $py tools/studio_report.py pilot --display 1
 ```
-Với bàn tay (chỉ người lớn đã đồng ý; một người giơ hai tay và **dời chậm qua lại** suốt mỗi lượt, vì tay giơ yên thì lượt đó không thể là PASS):
+Với bàn tay (chỉ người lớn đã đồng ý; một người giơ hai tay và **dời qua lại suốt mỗi lượt**, mỗi lần khoảng một phần tư chiều cao của tường, 2 đến 4 giây một lần: tay giơ yên, hoặc vẫy nhỏ mà nhanh, thì lượt đó không thể là PASS):
 ```powershell
 & $py tools/studio_report.py pilot --display 1 --webcam 0 --hands 2
 ```
