@@ -740,7 +740,7 @@ LIMITS = {"fps": 30.0, "p95 ms": 40.0, "delay p95 ms": 80.0, "all hands %": 90.0
 # What the order says without a number, "sustain", "no hangs" and "real moving hands", with numbers of ours:
 OURS = {"slowest 10 s": 30.0, "slowest 2 s": 20.0, "late %": 5.0, "standing %": 1.0, "longest ms": 500.0, "all hands, % of the time": 90.0,
         "moving %": 75.0}
-STEP, REST = 0.03, 5.0                                        # of the wall's height: less is trembling; s without such a step: this hand rests
+STEP, REST, SMOOTH = 0.03, 5.0, 0.15                          # of the wall's height: less is trembling, s without such a step: this hand rests; s
 
 
 class Watch:
@@ -752,8 +752,8 @@ class Watch:
         self.key, self.source, self.tour = studio.session.key, studio.source, studio.tour
         self.found: dict[str, float] = {}                     # what, and at which second it was seen first
         self.lost = None
-        self.moving = [0.0, 0.0]                              # seconds with all hands in which none rested, and all seconds with all hands
-        self._steps, self._last = {}, None                    # of every hand, where and when it last went a step: any way counts, trembling does not
+        self.moving = [0.0, 0.0]                              # seconds with all hands in which so many of them moved, and all seconds with all hands
+        self._steps, self._last = {}, None                    # of every hand its place without the trembling, and where and when it last went a step
         poll, struck = studio.windows.poll, self._struck
 
         def polled():
@@ -781,10 +781,15 @@ class Watch:
         if getattr(self.source, "lost", False) and self.lost is None:                      # also if another one was opened after it
             self.lost = f"{self.source.reason} (second {now - self.first:.1f})"
         hands = {h.id: h.xy for h in s.last_controls.hands}
-        self._steps = {i: (xy, now) if i not in self._steps or math.dist(xy, self._steps[i][0]) >= STEP else self._steps[i] for i, xy in hands.items()}
+        new = 1.0 if self._last is None else 1 - math.exp(-(now - self._last) / SMOOTH)
+        for i, xy in hands.items():                           # one that has just come has not moved yet: a thing may come again and again
+            calm, at, when = self._steps.get(i, (xy, xy, -math.inf))
+            calm = tuple(c + new * (x - c) for c, x in zip(calm, xy))
+            self._steps[i] = (calm, calm, now) if math.dist(calm, at) >= STEP else (calm, at, when)
+        self._steps = {i: self._steps[i] for i in hands}
         if self.hands and len(hands) >= self.hands and now - self.first >= x.pace.run.warm:
             self.moving[1] += now - self._last
-            self.moving[0] += (now - self._last) * all(now - t < REST for _, t in self._steps.values())
+            self.moving[0] += (now - self._last) * (sum(now - t < REST for *_, t in self._steps.values()) >= self.hands)
         self._last = now
 
     def said(self, begin: float, end: float) -> dict:

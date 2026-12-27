@@ -108,11 +108,13 @@ def test_no_name_of_the_computer_or_of_a_folder_is_in_a_note():
     ("/home/an/kho", "<folder>"), ("C:/Users/Nguyen Van A/x.task", "x.task"), (r"\\?\C:\Users\An Binh\x.dll", "x.dll"), ("file:///home/an/x.so", "x.so"),
     (r"ở C:\Users\Nguyen Van A", "ở <folder>"), ("error:/home/an/x/y.so: gone", "error:y.so: gone"), (r"(C:\Users\An\x.dll), tiếp", "(x.dll), tiếp"),
     ("/home/nguyen van b/kho x/a.py failed", "a.py failed"), ("in /home/Nguyen Van B, no space left", "in <folder>, no space left"),
-    (r"OpenCV D:\a\opencv\src\cap.cpp:166: error", "OpenCV cap.cpp:166: error"), (f"{ROOT}/livewall/studio/app.py:12", "app.py:12"),
+    (r"OpenCV D:\a\opencv\src\cap.cpp:166: error", "OpenCV cap.cpp:166: error"), ("/srv/Lop cua An/live-wall/livewall/studio/app.py:12", "app.py:12"),
+    ("in /srv/Lop cua An/live-wall: gone", "in <folder>: gone"),
     ("GeForce RTX 3050 (OEM)/PCIe/SSE2", None), ("có/không, 30/60", None), ("tools/studio_report.py pilot --hands 2", None), ("15,08 hình/giây", None), ("AMD Radeon(TM) R7/PCIe/SSE2", None),
     ("https://example.org/a/b.html", None), ("Mesa/X.org / llvmpipe (LLVM 17, 256 bits)", None), ("light 1: 30.0, needs >= 30", None)])
 def test_no_folder_of_anybody_is_in_what_a_report_holds(said, told, monkeypatch):
     monkeypatch.setattr(record.Path, "home", lambda: Path("/home/Nguyen Van B"))
+    monkeypatch.setattr(record, "ROOT", Path("/srv/Lop cua An/live-wall"))
     assert record.nowhere({"a": [said, 3.5, None, True]}) == {"a": [told or said, 3.5, None, True]}
 
 

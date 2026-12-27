@@ -308,6 +308,7 @@ def test_what_a_slow_piece_does_wherever_it_is_and_however_often():
         assert exact["p95 ms"] < 40 and exact["slowest 10 s"] > 30 and exact["standing %"] == 0 and exact["longest ms"] < 100
         assert exact["late %"] == pytest.approx(100 * slow / (fast + slow), abs=2)
         assert (exact["slowest 2 s"] < 20) == (slow > 2), "a single second is seen by how often it comes"
+    assert paced((50, 60, 2), (2.1, 15, 2), (50, 60, 2)).exact()["slowest 2 s"] == pytest.approx(15, rel=0.01)
     assert paced((60, 60, 2), (60, 1 / 0.0501, 2)).exact()["late %"] == 0, "three pictures of a screen with 60: that is for the p95"
     stands = paced(*[(1, 60, 2), (0.12, 1 / 0.12, 2)] * 100).exact()
     assert stands["late %"] == stands["standing %"] == pytest.approx(100 * 0.12 / 1.12, abs=0.5), "more than 100 ms is a hang"
@@ -351,11 +352,12 @@ class Eyes:
 
     def poll(self, now):
         self.begin = now if self.begin is None else self.begin
+        hands = self.hands if isinstance(self.hands, int) else self.hands(now - self.begin)
         if self.last is None or now - self.last.result >= 1 / 30:
             self.count["answers"] += 1
             self.last = self.tool.Observation(self.count["answers"], now - 0.030, now, CAMERA,
                                               tuple(self.tool.Hand(i + 1, (0.3 + 0.4 * i, 0.5 + self.place(i, now - self.begin)))
-                                                    for i in range(self.hands)))
+                                                    for i in range(hands)))
         return self.last
 
     slow = picture = lambda self: None
@@ -385,17 +387,27 @@ def test_a_pilot_with_two_hands_wants_both_of_them(tool, monkeypatch, capsys, se
 
 def test_hands_that_are_only_held_still_are_no_trial_with_moving_hands(tool, monkeypatch):
     monkeypatch.setattr(tool, "NOTE", dict(tool.NOTE))
+    assert (tool.STEP, tool.REST) == (0.03, 5.0)
+    noise = np.random.default_rng(1).normal(0, 0.02, (2, 3000))
     monkeypatch.setattr(tool, "REST", 2.0)
     way = "of that, time in which every hand moved, %"
-    for what, said, place in (("once a second", "PASS", lambda i, t: 0.1 * np.sin(2 * np.pi * t)), ("quick", "PASS", lambda i, t: 0.05 * np.sin(4 * np.pi * t)),
+    for what, said, place in (("once a second", "PASS", lambda i, t: 0.1 * np.sin(2 * np.pi * t)), ("quick", "PASS", lambda i, t: 0.08 * np.sin(4 * np.pi * t)),
                               ("slow", "PASS", lambda i, t: 0.05 * t), ("still", "INCONCLUSIVE", lambda i, t: 0.0),
                               ("trembling", "INCONCLUSIVE", lambda i, t: 0.012 * (-1) ** int(30 * t)),
+                              ("trembling a lot", "INCONCLUSIVE", lambda i, t: noise[i, int(100 * t) % 3000]),
                               ("one of them lies there", "INCONCLUSIVE", lambda i, t: 0.1 * np.sin(2 * t) * i),
-                              ("4.3 s, and 2 of them are the warm-up's", "INCONCLUSIVE", lambda i, t: 0.1 * np.sin(12 * min(t, 4.3)))):
-        sim = Simulated(tool, monkeypatch, gap=0.010, source=(eyes := Eyes(tool, 2, place)))
+                              ("4.3 s, and 2 of them are the warm-up's", "INCONCLUSIVE", lambda i, t: 0.1 * np.sin(12 * min(t, 4.3))),
+                              ("still, and lost for 0.3 s now and then", "INCONCLUSIVE", lambda i, t: 0.0),
+                              ("one of them now and then lost while both move", "PASS", lambda i, t: 0.1 * np.sin(6 * t))):
+        lost = "lost" in what
+        sim = Simulated(tool, monkeypatch, gap=0.010, source=(eyes := Eyes(tool, (lambda t: 2 if t % 2 > 0.3 else 0 if "0.3" in what else 1) if lost else 2, place)))
         sim.a.hands = 2
         n = tool._seen(sim.a, "field", None, eyes, 2.0, 6.0, lambda studio: tool.Watch(studio, sim.a.box, 2))
-        assert {k: v.split(":")[0] for k, v in tool.judge(n, 2).items() if k == way or not v.startswith("PASS")} == {way: said}, what
+        assert {k: v.split(":")[0] for k, v in tool.judge(n, 2).items() if k == way or not v.startswith("PASS") and not lost} == {way: said}, what
+        assert n["exact"]["moving %"] < 95 or not lost, what
+    sim = Simulated(tool, monkeypatch, gap=0.010, source=(eyes := Eyes(tool, 2, lambda i, t: 0.1 * np.sin(2 * t) * i)))
+    n = tool._seen(sim.a, "field", None, eyes, 2.0, 6.0, lambda studio: tool.Watch(studio, sim.a.box, 1))
+    assert n["exact"]["moving %"] > 95, "one hand was promised; that the other one rests in the picture is nobody's fault"
 
 
 def test_hands_without_a_camera_are_not_measured_as_a_mouse(tool, monkeypatch, tmp_path, capsys):
