@@ -64,10 +64,14 @@ Hình của webcam chỉ hiện nhỏ trên laptop để căn chỗ đứng. Nó
 
 1. **Đóng mọi lệnh đo của LiveWall trước.** Cắm máy chiếu, bấm Windows + P, chọn **Extend (Mở rộng)**.
 2. Chạy `& $py -m livewall studio --doctor` để xem số của màn hình.
-3. Thêm `--display 1` vào lệnh ở trên (hoặc bấm đúp `Studio.cmd` rồi chọn màn hình):
+3. Bấm đúp `Studio.cmd` rồi chọn màn hình, hoặc thêm `--display 1` vào lệnh. Bằng chuột, không mở camera:
 ```powershell
 $py = ".\.venv-studio\Scripts\python.exe"
-& $py -m livewall studio --scene field --input hands --webcam 0 --display 1
+& $py -m livewall studio --scene light --input mouse --display 1
+```
+Bằng bàn tay, **chỉ người lớn đã đồng ý** (mục 10):
+```powershell
+& $py -m livewall studio --scene light --input hands --webcam 0 --display 1
 ```
 4. Đọc câu hỏi trong cửa sổ lệnh. Đúng là máy chiếu thì gõ `c` rồi Enter.
 
@@ -96,7 +100,7 @@ Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
 ```
 - Không để dây cáp cắt ngang chỗ người chơi bước. Không để ai nhìn thẳng vào ống kính máy chiếu.
 - Laptop đặt trước mặt, dùng webcam có sẵn: vẫn chơi được khi ngồi.
-- Webcam nhìn ra người chơi nên cũng nhìn thấy lớp ngồi sau. Tay ai giơ lên cách webcam dưới khoảng 4 m đều có thể được nhận là tay thứ hai. Để lớp ngồi xa hơn, hoặc lệch sang bên. Ngược lại, tay trẻ nhỏ thì nhỏ hơn: đứng xa hơn khoảng 2,5 m là không được tính.
+- Webcam nhìn ra người chơi nên cũng nhìn thấy người ngồi sau. **Lúc này, khi webcam mở thì không có học sinh nào trong tầm nhìn của nó, kể cả ngồi xa** (mục 10): lớp chơi bằng chuột. Tay ai giơ lên cách webcam dưới khoảng 4 m đều có thể được nhận là tay thứ hai. Người xem ngồi xa hơn, hoặc lệch sang bên. Ngược lại, tay trẻ nhỏ thì nhỏ hơn: đứng xa hơn khoảng 2,5 m là không được tính.
 - **Đang dùng một webcam để đo thì đừng dời nó.** Dùng webcam thứ hai (`--webcam 1`), hoặc chơi bằng chuột. Webcam hay máy chiếu đã bị dời thì phải hiệu chuẩn lại từ đầu trước khi đo tiếp (`docs/BUOI_DO.md`, bước 2).
 - Camera nhìn vào tường để chơi Studio: **không hỗ trợ**. Ánh sáng do chính chương trình chiếu lên có thể bị nhận nhầm là tay, và việc này chưa được chứng minh là tránh được.
 

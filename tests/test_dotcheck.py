@@ -230,11 +230,13 @@ def test_dots_in_place_are_not_said_to_prove_the_metres():
     assert "scale-check" in text[i + 1] and res["not_checked"] in text[i + 1]
 
 
-def test_an_error_that_is_no_shift_is_not_called_one():
-    turn = np.array([[math.cos(0.02), -math.sin(0.02), 0], [math.sin(0.02), math.cos(0.02), 0], [0, 0, 1]])
+@pytest.mark.parametrize("angle, within", [(0.02, False), (0.008, True)])
+def test_an_error_that_is_no_shift_is_not_called_one_and_is_told_within_the_limit_too(angle, within):
+    turn = np.array([[math.cos(angle), -math.sin(angle), 0], [math.sin(angle), math.cos(angle), 0], [0, 0, 1]])
     middle = _shift(W / 2, H / 2)
     res = dc.check(_camera(middle @ turn @ np.linalg.inv(middle) @ KEYSTONE), _room())
     text = "\n".join(dc.lines(res))
+    assert res["ac_6_1"]["within_limit"] is within
     assert "NOT IN PLACE: half of the dots are more than" in text and "MOVED" not in text and "far off" not in text
 
 

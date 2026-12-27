@@ -36,7 +36,7 @@ bài: lấy trung điểm của đoạn nối, rồi kẻ đường vuông góc.
 |---|---|---|
 | Vẽ | giơ tay và đưa đi, không cần chụm | di chuột trên hình |
 | Nét đậm hơn | đưa chậm lại, hoặc chụm ngón | đưa chậm, hoặc giữ nút trái |
-| Ngắt nét | hạ tay | đưa chuột ra khỏi hình |
+| Ngắt nét | hạ tay | đưa chuột ra khỏi cửa sổ. Với cửa sổ OpenCV thì không ngắt được: bấm **R** để vẽ lại |
 | Dời điểm ở trang cuối | đưa tay | di chuột |
 
 Nút riêng, trên laptop: **A** xoay trục, **N** dời trục, **F** gấp và mở, **V** đổi giữa soi gương và quay nửa vòng. Ngồi trước máy
