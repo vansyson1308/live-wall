@@ -204,14 +204,14 @@ def test_another_lock_another_setup_or_half_a_note_is_not_this_environment(made,
     made.LOCK.write_text(made.LOCK.read_text(encoding="utf-8") + "# another\n", encoding="utf-8")
     assert "danh sách gói" in made.wrong(whole)
     for text, why in ((json.dumps(note | {"setup": 1}), "bản cài khác"), (json.dumps(note)[:20], "bản cài cũ"), ("", "bản cài cũ"),
-                      ("[]", "bản cài khác")):
+                      ("[]", "bản cài khác"), (json.dumps(made.mark() | {"python": "3.10"}), "Python"), (json.dumps(made.mark() | {"system": "win32"}), "Python")):
         made.READY.write_text(text, encoding="utf-8")
         assert why in made.wrong(whole), text
     made.READY.unlink()
     assert "chưa xong" in made.wrong(whole)
 
 
-def test_the_look_finds_a_file_that_is_gone_shorter_or_changed_and_no_half_removed_package(setup, monkeypatch, tmp_path):
+def test_the_look_finds_a_file_that_is_gone_shorter_or_changed_and_no_half_removed_package(setup, monkeypatch, tmp_path, capsys):
     """Real files: what importlib says about them, without an environment."""
     good = b"x = 1\n"
     sha = base64.urlsafe_b64encode(hashlib.sha256(good).digest()).decode().rstrip("=")
@@ -234,6 +234,7 @@ def test_the_look_finds_a_file_that_is_gone_shorter_or_changed_and_no_half_remov
     assert found["packages"] == dict.fromkeys(("good-one", "gone", "short", "changed", "data"), "1.0") and found["works"] is None
     assert found["torn"] == ["data", "gone", "short"], "at every start: names and sizes. What Python itself writes is not looked at"
     assert setup.look(deep=True)["torn"] == ["changed", "data", "gone", "short"], "the setup reads them too"
+    assert setup.main(["--look"]) == 0 and json.loads(capsys.readouterr().out)["torn"] == ["changed", "data", "gone", "short"], "this is how it asks"
 
 
 def test_check_says_why_and_changes_nothing(made, monkeypatch, capsys):

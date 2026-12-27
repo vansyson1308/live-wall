@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from livewall.studio.contract import CAMERA
-from livewall.studio.pace import TIERS
+from livewall.studio.pace import TIERS, Run
 from livewall.studio.render_cpu import CPU
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -151,16 +151,17 @@ def test_a_profile_says_where_the_time_of_a_picture_goes(tool, monkeypatch, tmp_
 
 def trial(**changes) -> dict:
     """The numbers of one trial that meets every goal by a little."""
-    exact = {"fps": 30.0, "p95 ms": 40.0, "delay p95 ms": 80.0, "oldest ms": 250.0, "all hands %": 90.0, "answers a second and hand": 10.0}
+    exact = {"fps": 30.0, "p95 ms": 40.0, "longest ms": 1000.0, "delay p95 ms": 80.0, "oldest ms": 250.0, "all hands %": 90.0, "answers a second and hand": 10.0}
     n = {"complete": True, "seconds": 130.0, "wanted s": 130.0, "after the warm-up": {}, "camera picture to submission": {}, "held up": {}, "disturbed": []}
     return n | {k: v for k, v in changes.items() if k in n or k == "stopped before its end"} | {"exact": exact | {k: v for k, v in changes.items() if k in exact}}
 
 
 def test_a_trial_is_judged_at_the_limits_and_a_missing_number_is_no_pass(tool):
     said = tool.judge(trial(), 2)
-    assert len(said) == 8 and all(v.startswith("PASS") for v in said.values())
-    assert len(tool.judge(trial(), None)) == 4, "a mouse has no camera to judge"
+    assert len(said) == 9 and all(v.startswith("PASS") for v in said.values())
+    assert len(tool.judge(trial(), None)) == 5, "a mouse has no camera to judge"
     for change, name in (({"fps": 29.9996}, "pictures a second"), ({"p95 ms": 40.0004}, "ms between two pictures, p95"),
+                         ({"longest ms": 1000.4}, "ms between two pictures, longest"),
                          ({"delay p95 ms": 80.01}, "ms from the camera's picture to ours, p95"), ({"oldest ms": 250.3}, "oldest answer that a step used, ms"),
                          ({"all hands %": 89.99}, "pictures with all hands, %"), ({"answers a second and hand": 9.99}, "answers used a second and hand"),
                          ({"complete": False, "stopped before its end": "Mất camera"}, "whole trial")):
@@ -192,34 +193,38 @@ def test_only_the_whole_pilot_without_a_gap_is_a_pass(tool, a, box, bad, want):
 
 
 class Simulated:
-    """The real program at 25 ms a picture on a clock of our own; a dark or a paused picture takes 10 ms. keys: {second: key}."""
+    """The real program at 25 ms a picture on a clock of our own; a dark or a paused picture takes 10 ms. keys: {second: key}, clicks
+    and hangs (how long) the same way."""
 
-    def __init__(self, tool, monkeypatch, gap=0.025, keys=None, box=(1366, 0, 1280, 720), lost=False, source=None, stop=None):
+    def __init__(self, tool, monkeypatch, gap=0.025, keys=None, box=(1366, 0, 1280, 720), lost=False, source=None, stop=None, clicks=None, hangs=None):
         from livewall.studio import app
         from livewall.studio.inputs.mouse import Mouse
         from livewall.studio.pace import Governor
         self.t, clock = 100.0, lambda: self.t
         monkeypatch.setattr(tool, "time", SimpleNamespace(perf_counter=clock, sleep=lambda s: None))
         monkeypatch.setattr(app.panel, "draw", lambda boxes, view: (None, app.panel.Buttons()))
-        me = self
+        me, self.tiers = self, []
+
+        def due(what: dict) -> list:
+            return [what.pop(s) for s in sorted(what) if me.t >= self.begin + s]
 
         class W(Nowhere):
             def __init__(self):
                 super().__init__("", None)
-                self.begin, self.left, self.wall_box = me.t, dict(keys or {}), box
+                me.begin, self.wall_box = me.t, box
+                self.keys, self.clicks, self.hangs = dict(keys or {}), dict(clicks or {}), dict(hangs or {})
                 self.wall, self.lost_wall = bool(box) and not lost, lost
 
             def poll(self):
-                now = [k for s, k in self.left.items() if me.t >= self.begin + s]
-                self.left = {s: k for s, k in self.left.items() if me.t < self.begin + s}
-                if stop is not None and me.t > self.begin + stop:
+                if stop is not None and me.t > me.begin + stop:
                     raise KeyboardInterrupt
-                return now, None, []
+                return due(self.keys), None, [(name, True) for name in due(self.clicks)]
 
             def present(self, frame, *_):
-                me.t += 0.010 if me.studio.session.black or me.studio.session.paused else gap
+                me.t += sum(due(self.hangs)) + (0.010 if me.studio.session.black or me.studio.session.paused else gap)
 
         def studio(a, key, tier, given=None):
+            me.tiers.append(tier)
             me.studio = app.Studio(tool.Session(key, 1, tool.Look(0.17)), given or source or Mouse(), W(), setup=False, governor=Governor(0, False), clock=clock)
             tool.OPEN[:] = [me.studio]
             return me.studio
@@ -238,34 +243,89 @@ def test_a_trial_that_was_dark_paused_changed_or_not_on_the_wall_is_no_pass(tool
     n = Simulated(tool, monkeypatch).light()
     assert 1.9 < n["warm-up"]["seconds"] < 2.1 and 5.9 < n["after the warm-up"]["seconds"] < 6.1
     assert n["judged"] == {
-        "whole trial": "PASS", "nothing else in it": "PASS", "pictures a second": "PASS: 40.0, needs >= 30", "ms between two pictures, p95": "PASS: 25.0, needs <= 40"}
+        "whole trial": "PASS", "nothing else in it": "PASS", "pictures a second": "PASS: 40.0, needs >= 30", "ms between two pictures, p95": "PASS: 25.0, needs <= 40",
+        "ms between two pictures, longest": "PASS: 25.0, needs <= 1000"}
     assert Simulated(tool, monkeypatch, **slow).light()["judged"]["pictures a second"].startswith("FAIL: 22.2")
     for how, what in ((slow | {"keys": {3: "b"}}, "the picture was dark (second 3"), (slow | {"keys": {1: "b"}}, "the picture was dark (second 2.0"),
                       (slow | {"keys": {3: " "}}, "it was paused (second 3"), ({"keys": {3: "7"}}, "another scene (second 3"),
                       ({"keys": {3: "u"}}, "another input (second 3"), ({"lost": True}, "no picture on the wall (second 2.0"),
-                      ({"keys": {3: "l"}}, "a key or a button was used (second 3")):
+                      ({"keys": {3: "l"}}, "a key or a button was used (second 3"), ({"clicks": {3: "right"}}, "a key or a button was used (second 3")):
         n = Simulated(tool, monkeypatch, **how).light()
         said = n["judged"]
         assert said["pictures a second"].startswith("PASS"), "that is why it has to be said"
         assert said["nothing else in it"].startswith("INCONCLUSIVE") and what in said["nothing else in it"], how
 
 
+def test_a_wall_that_stands_still_for_long_is_no_pass_however_fast_the_rest_is(tool, monkeypatch):
+    """An average and a p95 do not see one hang."""
+    said = Simulated(tool, monkeypatch, gap=0.010, hangs={4: 1.5}).light()["judged"]
+    assert said["ms between two pictures, longest"] == "FAIL: 1510.0, needs <= 1000"
+    assert [k for k, v in said.items() if not v.startswith("PASS")] == ["ms between two pictures, longest"]
+    warm = Simulated(tool, monkeypatch, gap=0.010, hangs={0.5: 1.2}).light()["judged"]
+    assert all(v.startswith("PASS") for v in warm.values()), "a lesson that is being opened is not judged"
+
+
+def test_the_p95_that_is_judged_is_of_the_numbers_themselves():
+    run, t = Run(0.0), 0.0
+    for i in range(401):
+        run.picture(t, 0.0, False, False, 0, 0)
+        t += 0.060 if i % 16 == 0 else 0.020                  # 6 of 100 are slow: the p95 sees them, a p90 does not
+    exact = run.exact()
+    assert exact["p95 ms"] == pytest.approx(60) and exact["longest ms"] == pytest.approx(60) and exact["fps"] == pytest.approx(400 / (t - 0.060))
+
+
+class Eyes:
+    """A camera that sees so many hands, 30 times a second, each answer 30 ms after its picture."""
+    kind, what, name, mode, mirror, index, shape, reason, lost, alive = CAMERA, "hands", "Camera 0", None, True, 0, 16 / 9, None, False, False
+
+    def __init__(self, tool, hands: int):
+        self.reach, self.count, self.took = tool.Reach(), {"pictures": 0, "answers": 0, "dropped": 0}, []
+        self.tool, self.hands, self.last = tool, hands, None
+
+    def poll(self, now):
+        if self.last is None or now - self.last.result >= 1 / 30:
+            self.count["answers"] += 1
+            self.last = self.tool.Observation(self.count["answers"], now - 0.030, now, CAMERA,
+                                              tuple(self.tool.Hand(i + 1, (0.3 + 0.4 * i, 0.5)) for i in range(self.hands)))
+        return self.last
+
+    slow = picture = lambda self: None
+
+    def silent(self, now):
+        return now - self.last.result if self.last else 0.0
+
+    def stop(self):
+        pass
+
+    close = stop
+
+
+@pytest.mark.parametrize("seen, said", [(2, "PASS"), (1, "FAIL")])
+def test_a_pilot_with_two_hands_wants_both_of_them(tool, monkeypatch, capsys, seen, said):
+    monkeypatch.setattr(tool, "NOTE", dict(tool.NOTE))
+    sim = Simulated(tool, monkeypatch, gap=0.010, source=Eyes(tool, seen))
+    monkeypatch.setattr(tool, "_eyes", lambda a, key: (sim.studio.source if hasattr(sim, "studio") else Eyes(tool, seen), "hands", None))
+    sim.a.scene, sim.a.trials, sim.a.webcam, sim.a.hands = "field", 1, 0, 2
+    n = tool.pilot(sim.a)["trials"]["field 1"]
+    assert n["judged"]["pictures with all hands, %"].startswith(said) and n["judged"]["answers used a second and hand"].startswith("PASS")
+    assert sim.tiers == [None], "the program chooses the quality, as before a class"
+    out = capsys.readouterr().out
+    assert "Đo cấu hình: 2 bàn tay" in out and "KẾT LUẬN cho cấu hình 2 bàn tay" in out
+
+
+def test_hands_without_a_camera_are_not_measured_as_a_mouse(tool, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(tool, "_studio", None)
+    monkeypatch.setattr(sys, "argv", ["studio_report.py", "pilot", "--hands", "2", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit, match="--webcam N"):
+        tool.main()
+    sim = Simulated(tool, monkeypatch)
+    sim.light()
+    out = capsys.readouterr().out
+    assert sim.tiers == [None] and out.startswith("Đo cấu hình: chuột") and "KẾT LUẬN cho cấu hình chuột và bàn phím, không có bàn tay: " in out
+
+
 def test_a_camera_that_stopped_is_a_fail_also_when_another_one_was_opened(tool, monkeypatch):
-    class Eye:
-        kind, what, name, mode, mirror, index, shape, reach = CAMERA, "hands", "Camera 0", None, True, 0, 16 / 9, tool.Reach()
-        reason, lost = None, False
-        count, took = {"pictures": 0, "answers": 0, "dropped": 0}, []
-
-        def poll(self, now):
-            return None
-
-        silent = slow = picture = lambda self, *a: None if a == () else 0.0
-
-        def stop(self):
-            pass
-
-        close, alive = stop, False
-    old, new = Eye(), Eye()
+    old, new = Eyes(tool, 2), Eyes(tool, 2)
     monkeypatch.setattr(tool, "NOTE", dict(tool.NOTE))
     sim = Simulated(tool, monkeypatch, source=old)
     sim.a.hands = 2
@@ -300,20 +360,21 @@ def test_the_goal_of_60_is_told_beside_the_verdict_and_only_for_the_highest_qual
 
 def test_a_run_that_is_stopped_or_fails_keeps_what_it_has_measured(tool, monkeypatch, tmp_path):
     def broken(a):
-        a.sofar["light 1"] = {"judged": {"whole trial": "PASS"}}
+        a.sofar["light 1"] = {"judged": {"whole trial": "PASS", "pictures a second": f"{first}: 1"}}
         tool.OPEN[:] = [SimpleNamespace(pace=tool.Pace(), windows=Nowhere("", None), source=None, close=lambda: None)]
         raise ends
     monkeypatch.setitem(tool.PARTS, "pilot", broken)
-    for n, ends in enumerate((KeyboardInterrupt(), OSError("the screen is gone"))):
+    for n, (ends, first, verdict) in enumerate(((KeyboardInterrupt(), "PASS", "INCONCLUSIVE"), (OSError("the screen is gone"), "PASS", "INCONCLUSIVE"),
+                                                (KeyboardInterrupt(), "FAIL", "FAIL"))):
         out = tmp_path / str(n)
         monkeypatch.setattr(sys, "argv", ["studio_report.py", "pilot", "--out", str(out)])
-        if n:
+        if n == 1:
             with pytest.raises(OSError, match="the screen is gone"):
                 tool.main()
         else:
             assert tool.main() == 130
         d = json.loads(next(out.glob("pilot-*.json")).read_text(encoding="utf-8"))
-        assert d["complete"] is False and d["ended by"] == ("OSError" if n else "Ctrl+C") and d["verdict"] == "INCONCLUSIVE"
+        assert d["complete"] is False and d["ended by"] == ("OSError" if n == 1 else "Ctrl+C") and d["verdict"] == verdict
         assert list(d["until then"]) == ["light 1"] and d["what was running"]["pictures"] == 0 and d["windows"]["renderer"] == "nowhere" and "revision" in d
         assert "the screen" not in json.dumps(d), "what an error says may hold a folder"
 
@@ -328,8 +389,8 @@ def test_a_pilot_that_is_too_short_says_so_and_never_passes(tool, monkeypatch, t
     assert list(r["trials"]) == ["light 1", "light 2", "field 1", "field 2", "waves 1", "waves 2"] and r["profile"] == "mouse"
     assert r["verdict"] == "INCONCLUSIVE" and r["why"][0] == "2 trials of 0.8 s: the pilot needs 3 of 120 s" and len(r["why"]) == 2
     one = r["trials"]["field 2"]
-    assert one["complete"] and 0.7 < one["after the warm-up"]["seconds"] < 1.5 and len(one["judged"]) == 4
-    assert "KẾT LUẬN: INCONCLUSIVE" in capsys.readouterr().out and d["camera"] is None and d["windows"]["renderer"] == "nowhere"
+    assert one["complete"] and 0.7 < one["after the warm-up"]["seconds"] < 1.5 and len(one["judged"]) == 5
+    assert "không có bàn tay: INCONCLUSIVE" in capsys.readouterr().out and d["camera"] is None and d["windows"]["renderer"] == "nowhere"
 
 
 def test_a_pilot_with_hands_wants_to_know_how_many_and_a_webcam_that_is_missing_is_no_pass(tool, monkeypatch, tmp_path):

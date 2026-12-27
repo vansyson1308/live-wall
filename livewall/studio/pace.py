@@ -100,7 +100,7 @@ class Run:
         def p95(seconds):
             return 1000 * float(np.percentile(seconds, 95)) if len(seconds) >= NEED["p95"] else None
         w, first = self.waits(*COUNTS), self.at[0] if self.at else 0.0
-        out = {"fps": len(w) / float(w.sum()) if len(w) and w.sum() else None, "p95 ms": p95(w)}
+        out = {"fps": len(w) / float(w.sum()) if len(w) and w.sum() else None, "p95 ms": p95(w), "longest ms": 1000 * float(w.max()) if len(w) else None}
         if hands:
             held = self._held(begin, end, hands)
             out |= {"delay p95 ms": p95([u[2] for u in self.uses if u[0] - first >= self.warm]),

@@ -535,7 +535,7 @@ python3.11 tools/check_setup.py "<a new folder>/LiveWall lớp học/bản thử
 On 853c0ad `Studio.cmd` started whatever stood in `.venv-studio` as soon as `ready.txt` and `python.exe` were there: also with a file missing, with the packages of
 another version, or after the list of packages had changed. (A setup that was stopped was already noticed then.) Now both `Studio.cmd` and the setup look first whether the note is that of this version, of this lock
 file and of this Python (3.11, 64 bit), and whether every file that the packages have brought, program or data, is still there and has its length. Two bytes exchanged in a file of the same length are only
-found when the setup itself runs. That takes 0.2 s here and no
+found when the setup itself runs. The look at every start takes 0.2 s here and no
 network. What is whole is left alone; what is not is repaired from the lock file, whose checksums `pip` compares.
 
 The command copies the project into a folder with spaces and accents and breaks it there. On this computer (Linux, Python 3.11.18): 24 of 24 steps. A first setup
@@ -552,7 +552,8 @@ quality with their times, how long it warmed up, and how long it really ran. Wha
 Ctrl+C or by an error, writes its file too, with `complete: false` and what it had measured until then. `--doctor` shows the first twelve characters of the same checksum. No name of the computer, no folder, no serial number.
 
 `pilot` is the measurement for the real laptop: three trials of 120 s of `light`, `field` and `waves`, each after 10 s of warming up, on the wall, judged at the end
-with PASS, FAIL or INCONCLUSIVE. The numbers are compared before they are rounded. PASS needs all nine trials whole, with nothing missing. It is never PASS if a key or
+with PASS, FAIL or INCONCLUSIVE, for the profile that it names (mouse, or so many hands; `--hands` without a camera is refused). The numbers are compared before
+they are rounded. A picture that stands still for more than a second fails the trial, however good the average is: this limit is ours, the order only says "no hangs". PASS needs all nine trials whole, with nothing missing. It is never PASS if a key or
 a button was used, if the picture was dark or paused, if the scene, the input or the screen of the wall changed, without `--display`, or with a still picture instead of
 a webcam: all of that is fast on every computer. A camera that stops is a FAIL, also if another one was opened after it. The goal of the highest step (60 pictures per
 second at 1280 × 720, all the time in that step) is written beside each trial, and is no part of the verdict.

@@ -735,7 +735,7 @@ def _seen(a, key: str, tier: int | None, source, warm: float, seconds: float, wa
 CORE = "light", "field", "waves"                              # the order of the first demonstration
 WARMUP = 10.0                                                 # seconds of a trial that do not count, but are told
 SIXTY = 59.5                                                  # a screen with "60" pictures a second shows 59.94
-LIMITS = {"fps": 30.0, "p95 ms": 40.0, "delay p95 ms": 80.0, "all hands %": 90.0, "answers a second and hand": 10.0, "oldest ms": 1000 * AGE}
+LIMITS = {"fps": 30.0, "p95 ms": 40.0, "longest ms": 1000.0, "delay p95 ms": 80.0, "all hands %": 90.0, "answers a second and hand": 10.0, "oldest ms": 1000 * AGE}
 
 
 class Watch:
@@ -801,6 +801,7 @@ def judge(n: dict, hands: int | None) -> dict[str, str]:
     out["nothing else in it"] = f"INCONCLUSIVE: {'; '.join(n['disturbed'])}" if n["disturbed"] else "PASS"
     check("pictures a second", exact["fps"], LIMITS["fps"], True)
     check("ms between two pictures, p95", exact["p95 ms"], LIMITS["p95 ms"], False, w.get("why"))
+    check("ms between two pictures, longest", exact["longest ms"], LIMITS["longest ms"], False)     # the two above do not see one long hang
     if hands:
         held = n["held up"].get("why")
         check("ms from the camera's picture to ours, p95", exact["delay p95 ms"], LIMITS["delay p95 ms"], False, n["camera picture to submission"].get("why"))
@@ -827,10 +828,14 @@ def pilot(a) -> dict:
     --display N the wall. Without a camera the lesson goes round by itself, which is the profile of the mouse. With --webcam N
     --hands H somebody holds up H hands from the warm-up to the end of every trial."""
     eyes = a.webcam is not None or a.picture is not None
+    if a.hands and not eyes:
+        raise SystemExit("pilot: --hands cần thêm --webcam N. Không có hai lựa chọn này là đo chuột và bàn phím")
     if eyes:
         _needs_eyes(a)
         if not a.hands:
             raise SystemExit("pilot: --hands 1 hoặc --hands 2, số bàn tay được giơ lên suốt mỗi lượt đo")
+    profile = f"{a.hands} bàn tay" if eyes else "chuột và bàn phím, không có bàn tay"
+    print(f"Đo cấu hình: {profile}", flush=True)
     out = a.sofar
     for key in CORE if a.scene == "all" else (a.scene,):
         for trial in range(1, a.trials + 1):
@@ -864,7 +869,7 @@ def pilot(a) -> dict:
                 print(f"    {goal['fps']} hình mỗi giây; mục tiêu 60 ở mức cao: {'có' if goal['reached'] else 'chưa'} (không tính vào kết luận)", flush=True)
     end, lack = verdict(a, [n["judged"] for n in out.values()], a.box)
     results = [v.split(":")[0] for n in out.values() for v in n["judged"].values()]
-    print(f"\nKẾT LUẬN: {end}. {len(results)} phép kiểm: {results.count('PASS')} PASS, {results.count('FAIL')} FAIL, "
+    print(f"\nKẾT LUẬN cho cấu hình {profile}: {end}. {len(results)} phép kiểm: {results.count('PASS')} PASS, {results.count('FAIL')} FAIL, "
           f"{results.count('INCONCLUSIVE')} INCONCLUSIVE" + "".join(f". {w}" for w in lack) + ". Chỉ nói về tốc độ và camera của máy này")
     return {"clock": "wall time", "input": f"{_input(a)}, {a.hands} hands held up all the time, says who started this" if eyes else "written trace, in real time",
             "profile": "hands" if eyes else "mouse", "seconds": a.seconds, "warm-up s": WARMUP, "picture": "1280x720", "renderer": a.renderer,
