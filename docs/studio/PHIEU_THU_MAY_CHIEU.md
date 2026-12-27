@@ -23,7 +23,7 @@ Phiếu trống, dùng lại được. **Chép tệp này ra ngoài thư mục d
 | Dây điện, dây HDMI, dây webcam không nằm chỗ bước chân | |
 | Laptop cắm sạc, đã đóng Zoom, Teams và các chương trình nặng | |
 
-**Ghi cài đặt đang có, để trả lại ở mục 7** (Settings, System, Display): tỉ lệ hiển thị `____`, độ phân giải máy chiếu `____`, tần số `____`, chế độ hình của máy chiếu `____`. Máy chiếu này còn dùng cho buổi đo R4 thì dời nó, đổi độ phân giải hay chế độ hình của nó đều buộc phải hiệu chuẩn lại trước lần đo sau. Tỉ lệ hiển thị của màn hình laptop thì không, miễn là trả lại.
+**Ghi cài đặt đang có, để trả lại ở mục 7** (Settings, System, Display): tỉ lệ hiển thị của laptop `____` và của máy chiếu `____`, độ phân giải máy chiếu `____`, tần số `____`, chế độ hình của máy chiếu `____`. Máy chiếu này còn dùng cho buổi đo R4 thì dời nó, đổi độ phân giải hay chế độ hình của nó đều buộc phải hiệu chuẩn lại trước lần đo sau. Tỉ lệ hiển thị của màn hình laptop thì không, miễn là trả lại.
 
 **Ghi trước khi đo, không sửa sau:**
 
@@ -79,7 +79,7 @@ Bật mạng lại. Từ đây thay số `1` sau `--display` bằng số ở m�
 
 ## 2. Màn hình, phím khẩn cấp (cả hai hồ sơ)
 
-Máy chiếu vẫn ở chế độ **Mở rộng (Extend)**. Làm trọn bảng này hai lần: tỉ lệ hiển thị của **màn hình laptop** 100 %, rồi 150 % (Settings, System, Display, chọn màn hình laptop, Scale); máy chiếu để nguyên 100 %. Đổi tỉ lệ khi Studio đã đóng.
+Máy chiếu vẫn ở chế độ **Mở rộng (Extend)**. Làm trọn bảng này hai lần: tỉ lệ hiển thị của **màn hình laptop** 100 %, rồi 150 % (Settings, System, Display, chọn màn hình laptop, Scale); máy chiếu đặt 100 % cả hai lần. Đổi tỉ lệ khi Studio đã đóng.
 ```powershell
 .\.venv-studio\Scripts\python.exe -m livewall studio --scene light --input mouse --display 1
 ```
@@ -117,7 +117,7 @@ Cái gì đã thật sự vẽ hình (`--doctor` không biết: nó chỉ xem đ
 ```powershell
 Select-String -Path studio-report\pilot-*.json -Pattern '"card"|"vendor"|"drawn by the processor"'
 ```
-Lệnh chạy 30 phút **không tự báo** khi mất màn hình tường hoặc mất camera. Phải hỏi tệp số; không in ra dòng nào là tệp không ghi lần mất nào. Webcam bị treo mà không báo lỗi thì tệp cũng không ghi: người ngồi ở laptop để ý dòng "Camera không trả lời":
+Lệnh chạy 30 phút **không tự báo** khi mất màn hình tường hoặc mất camera. Phải hỏi tệp số; không in ra dòng nào là tệp không ghi lần mất nào. Webcam bị treo mà không báo lỗi thì tệp cũng không ghi: người ngồi ở laptop để ý dòng "Camera không trả lời" hay "Camera cũ chưa nhả ra":
 ```powershell
 Select-String -Path studio-report\soak-*.json -Pattern '^\s+"[^"]*(wall|input camera) lost[^"]*"\s*$'
 ```
@@ -134,7 +134,7 @@ Select-String -Path studio-report\soak-*.json -Pattern '^\s+"[^"]*(wall|input ca
 | 3.6 | Dòng KẾT LUẬN của lệnh `pilot` | "cho cấu hình chuột và bàn phím, không có bàn tay: PASS" | | |
 | 3.7 | 60 hình mỗi giây ở cảnh nào (mục tiêu chất lượng cao, ghi riêng, không quyết định đạt hay hỏng) | | | |
 | 3.8 | 30 phút: chạy hết, phần tóm tắt cuối ghi `"faults": []`; lệnh tìm chữ "lost" ở trên không in ra gì. Hình **có lúc** tự dừng hoặc tối tới 3 giây vì lệnh tự làm việc đó: không phải lỗi | không lỗi, không tự thoát, không mất tường | | |
-| 3.8b | Phút cuối: bấm chuột vào cửa sổ Studio trên laptop, bấm **B** trên bàn phím, đợi 2 giây, bấm **B** lần nữa (trong 1,1 giây sau khi tắt, máy cố ý không mở lại) | tường đổi ngay mỗi lần: phím vẫn tới chương trình sau 30 phút. Trùng đúng lúc máy tự tắt hay mở thì bấm lại | | |
+| 3.8b | Phút cuối: bấm chuột vào **phần hình** của cửa sổ Studio trên laptop (không vào nút nào), bấm **B** trên bàn phím, đợi 2 giây, bấm **B** lần nữa (trong 1,1 giây sau khi tắt, máy cố ý không mở lại) | tường đổi ngay mỗi lần: phím vẫn tới chương trình sau 30 phút. Trùng đúng lúc máy tự tắt hay mở thì bấm lại | | |
 | 3.9 | 30 phút: bộ nhớ, phần `"MB"` của tóm tắt: `after warm-up`, `end`, `most`, `trend per hour` | không có giới hạn trong yêu cầu; ghi cả bốn số. `end` hơn `after warm-up` quá 20 MB thì ghi CHƯA RÕ và chạy thêm một lần | | |
 
 Hỏng ở 3.1 đến 3.5 khi máy chiếu đang ở 1920 × 1080: giữ tệp số, đổi máy chiếu sang 1280 × 720 (Settings, System, Display, Display resolution) rồi đo lại thành **một lượt mới**, ghi cả hai. Hình của Studio vốn là 1280 × 720 nên không mất chi tiết nào. Độ phân giải nào đạt thì buổi dạy dùng đúng độ phân giải đó: `____` (trả lại độ phân giải cũ ở mục 7)
@@ -172,7 +172,7 @@ Bấm **Q**, rồi đo tốc độ. Một người lớn giơ **đúng số tay 
 | 4.4 | Phần số hình, và phần thời gian, thấy đủ số tay; lâu nhất không thấy đủ (ghi lại, không có giới hạn) | ≥ 90 % cả hai | | |
 | 4.4b | Phần thời gian mà mọi bàn tay đã hứa đều đang cử động | ≥ 75 % (do Studio đặt; dưới thì INCONCLUSIVE) | | |
 | 4.5 | Số lần mỗi bàn tay được cập nhật trong một giây | ≥ 10 | | |
-| 4.6 | 30 phút có camera: như 3.8 và 3.9, thêm mất camera | như 3.8 và 3.9. Lệnh tìm chữ "lost" in ra dòng nào, hoặc laptop từng ghi "Camera không trả lời", thì mục này HỎNG, dù `faults` trống | | |
+| 4.6 | 30 phút có camera: như 3.8 và 3.9, thêm mất camera | như 3.8 và 3.9. Lệnh tìm chữ "lost" in ra dòng nào, hoặc laptop từng ghi một trong hai dòng về camera ở mục 3, thì mục này HỎNG, dù `faults` trống | | |
 | 4.6b | Khi máy bận: phát một phim 4K trên laptop (tải sẵn từ trước), chạy lại lệnh `pilot` ở trên, ghi thành lượt riêng | 4.3 vẫn phải đạt. Các số khác ghi lại: yêu cầu bảo phải thử nhưng không nêu giới hạn riêng | | |
 
 Số tham khảo: một bàn tay mất tín hiệu còn đứng lại bao lâu. Lệnh in bốn dòng `most`. Hai dòng `60 pictures per second` **không vẽ hình nào**, hai dòng kia vẽ bằng CPU; không dòng nào dùng card đồ họa. Vì vậy số này không quyết định đạt hay hỏng; mục 4.3 và 4.7 mới nhìn đúng máy này:
@@ -188,8 +188,8 @@ Rút dây và tay rời hình, bằng lệnh này:
 | # | Làm | Phải thấy | Kết quả |
 |---|---|---|---|
 | 4.7 | Đưa tay ra khỏi hình, 10 lần | mắt thấy vòng sáng tắt gần như ngay, không chỗ nào còn "bàn tay" đứng lại | `__ / 10` |
-| 4.7b | Cả bốn số `most` của lệnh `silence` (tham khảo, không quyết định) | mốc 250 ms; quá thì ghi lại. Mắt không đo được 1/4 giây: muốn chắc thì quay 240 hình mỗi giây lúc tay rời hình rồi đếm, không quá 60 hình | |
-| 4.8 | Rút dây webcam (webcam gắn sẵn không rút được: ghi "gắn sẵn", bỏ qua 4.8 và 4.9) | vòng sáng tắt; laptop báo sau khoảng 2 giây; phím vẫn chạy; **U** dùng chuột được | |
+| 4.7b | Cả bốn số `most` của lệnh `silence` (tham khảo, không quyết định) | mốc 250 ms; quá thì ghi lại. Mắt không đo được 1/4 giây: muốn chắc thì quay 240 hình mỗi giây lúc tay rời hình rồi đếm (60 hình là 250 ms; phim còn gồm cả độ trễ của camera và máy chiếu) | |
+| 4.8 | Rút dây webcam (webcam gắn sẵn không rút được: ghi "gắn sẵn", chỉ thử bấm **U** rồi **O**) | vòng sáng tắt; laptop báo sau khoảng 2 giây; phím vẫn chạy; **U** dùng chuột được | |
 | 4.9 | Cắm lại, **O** | bàn tay trở lại | |
 
 **Chọn đáp án bằng tay** (việc duy nhất ba bài đầu làm theo bàn tay mà không lấy lại được bằng cách dời tay). Bấm **E** trước mỗi lần, **R** sau mỗi lần:
@@ -232,7 +232,7 @@ Chỗ nào không đọc được: `________________`
 | 3 tay thật, vươn bốn phía | 4.0 | CHƯA THỬ, đang chờ | bắt buộc |
 | 4 chụm ngón ở cảnh 4 | đoạn sau mục 4.11 | CHƯA THỬ, đang chờ | chỉ khi dùng cảnh 4 hoặc 7 |
 | 5 tay rời hình | 4.7 | CHƯA THỬ, đang chờ | bắt buộc |
-| 6 rút webcam | 4.8, 4.9 | CHƯA THỬ, đang chờ | bắt buộc |
+| 6 rút webcam | 4.8, 4.9 | CHƯA THỬ, đang chờ | bắt buộc, trừ webcam gắn sẵn |
 | 7 máy chiếu, **B** | 2.1 đến 2.6 | bắt buộc | bắt buộc |
 | 8 rút HDMI | 2.7 đến 2.9 | bắt buộc | bắt buộc |
 | 9 cảnh 6, cả thân người | không chép vào phiếu này: cảnh 6 là cảnh thử nghiệm | ngoài phạm vi | ngoài phạm vi |
@@ -245,14 +245,14 @@ Bảng này chỉ đối chiếu với A4. Những mục bắt buộc thì nhi�
 | Hồ sơ | Các mục bắt buộc |
 |---|---|
 | Chuột | mọi mục ở 0, 1, 2, 3 và 5, trừ 3.7 |
-| Bàn tay | mọi mục của hồ sơ chuột, thêm mọi mục ở 4. Ngoại lệ: 4.6b chỉ bắt buộc phần 4.3; 4.7b không quyết định; 4.8 và 4.9 bỏ qua khi webcam gắn sẵn trong laptop, và kết luận chỉ nói về webcam đó; phim 240 hình mỗi giây nếu có máy quay được; đếm chụm và thả chỉ khi dùng cảnh 4 hoặc 7 |
+| Bàn tay | mọi mục của hồ sơ chuột, thêm mọi mục ở 4. Ngoại lệ: 4.6b chỉ bắt buộc phần 4.3; 4.7b không quyết định; webcam gắn sẵn trong laptop thì 4.8 và 4.9 chỉ thử **U** và **O**, và kết luận chỉ nói về webcam đó; phim 240 hình mỗi giây nếu có máy quay được; đếm chụm và thả chỉ khi dùng cảnh 4 hoặc 7 |
 
 | Hồ sơ | Kết quả | Vì sao, mục nào còn thiếu |
 |---|---|---|
 | Chuột | | |
 | Bàn tay | | |
 
-Một hồ sơ chỉ ĐẠT khi mọi mục bắt buộc của nó ĐẠT. Còn một mục bắt buộc CHƯA THỬ hay để trống thì hồ sơ đó vẫn đang chờ. Hỏng một mục về tắt sáng, về màn hình (mục 2) hay về quyền riêng tư (ví dụ đèn webcam sáng khi đang chơi bằng chuột, có tệp hình hay phim nào được lưu) thì cả hai hồ sơ dừng.
+Một hồ sơ chỉ ĐẠT khi mọi mục bắt buộc của nó ĐẠT. Còn một mục bắt buộc CHƯA THỬ hay để trống thì hồ sơ đó vẫn đang chờ. Hỏng một mục về tắt sáng, về màn hình (mục 2) hay về quyền riêng tư (ví dụ đèn webcam sáng khi đang chơi bằng chuột, chương trình lưu lại hình hay phim nào) thì cả hai hồ sơ dừng.
 
 Người thử (vai trò, không cần tên): `________`  Người vận hành: `________`  Giờ kết thúc: `________`
 
