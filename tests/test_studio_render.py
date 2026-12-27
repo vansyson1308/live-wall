@@ -149,6 +149,35 @@ def test_what_stands_still_is_kept_and_looks_as_if_it_were_drawn_anew(monkeypatc
     assert kept._stamps == {} and kept.read().max() == 0      # gone from the picture, gone from the memory
 
 
+def test_what_is_kept_is_shown_only_for_the_very_same_shape_at_the_same_size():
+    """The same corners with other faces, the same line cut elsewhere, another colour, another size of the picture: nothing old
+    comes back. Each comes right after the one that is most like it, and the last one before a change of size is the first after it."""
+    corners, line = [(0.3, 0.3), (0.9, 0.3), (0.9, 0.8), (0.3, 0.8)], np.float32([[0.2, 0.2], [0.5, 0.7], [0.8, 0.2], [1.2, 0.7]])
+    one, thin, half = np.ones((4, 4), np.float32), np.full(4, 0.004, np.float32), np.float32([[1, 1, 1, 0.5]] * 4)
+    shapes = [lambda f, t=t, c=c: f.mesh(corners, c, [t], over=True) for c in (one, half) for t in ((0, 1, 2), (0, 2, 3))]
+    shapes += [lambda f, n=n, r=r: f.over.append(paint.Strokes(line, r, one, np.array(n))) for r in (thin, 3 * thin) for n in ([0], [0, 2])]
+    kept = CPU(SIZE)
+    for size in (SIZE, (960, 540)):
+        kept.resize(size, 0.5)
+        for draw in (*shapes, shapes[0]):
+            for _ in range(3):
+                f = Frame()
+                draw(f)
+                kept.draw(f)
+            anew = CPU(size)
+            anew.draw(f)
+            assert anew.read().max() > 100 and np.abs(kept.read().astype(int) - anew.read()).max() <= 12, size
+
+
+def test_a_dark_shape_in_the_light_covers_what_is_behind_it():
+    f = Frame()
+    f.glow((0.9, 0.5), 0.4, (0.9, 0.9, 0.9))
+    f.mesh([(0.8, 0.4), (1.0, 0.4), (1.0, 0.6), (0.8, 0.6)], (0, 0, 0, 1), [(0, 1, 2), (0, 2, 3)])
+    r = CPU(SIZE, bloom=False)
+    r.draw(f)
+    assert r.read()[180, 324].max() == 0 and r.read()[180, 250].max() > 40
+
+
 def test_trails_fade_and_stay_the_same_length_at_every_frame_rate():
     left = {}
     for fps in (30, 60):

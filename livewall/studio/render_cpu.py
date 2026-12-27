@@ -4,8 +4,8 @@
     r.draw(frame)
     r.read()                        uint8 BGR, top line first
 
-The same lists, order, film curve and bloom as render_gl.py. The light is drawn at 640 x 360 (scale 0.5) and enlarged, words
-and arrows at full size, so the lesson stays readable on the slow way.
+The same lists, order, film curve and bloom as render_gl.py. The light is drawn at scale times the size (640 x 360 with 0.5) and
+enlarged, words and arrows at full size, so the lesson stays readable on the slow way.
 """
 from __future__ import annotations
 
