@@ -371,3 +371,10 @@ you think the gate or the referee is wrong. Never change a protected file instea
   **Answer (the same order): open for anybody under age.** The pilot begins with the mouse; a camera only when an adult chooses it, for a trial with adults. No pupil in front of the camera before the school's rules and
   the consent that they ask for were looked at. A licence of the code is no permission for a class. What was read and what was tried: `docs/STUDIO.md`, section 10.
 - Neither holds up anything: the scenes run as they are.
+
+## Q-31 (2026-12-27) A pinch in which the camera misses the hand for one picture is called off
+- Since #73 a throw (scene 4) or a tree (scene 7) needs the hand to be seen without a gap from the pinch to the opening. That was the order for round 6: an uncertain hand makes nothing that nobody wanted.
+- The price, in written traces: with 5 % of the pictures without the hand 26 of 60 wanted pinches work. So the sheet's 18 of 20 can be missed in a dark room although the hand is right.
+- The three first lessons need no pinch, and the pilot with the mouse has none. It matters only if scenes 4 and 7 are wanted with hands.
+- Ask: only when the hands were counted on the real wall (`docs/studio/PHIEU_THU_MAY_CHIEU.md`, below 4.11): leave it, or let a pinch live through one missing picture (about 50 ms) at the price of some throws that
+  nobody meant? My proposal: leave it until there are real numbers. Nothing waits for this.

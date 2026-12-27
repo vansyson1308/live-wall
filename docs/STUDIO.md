@@ -29,8 +29,10 @@ Xem máy tự chơi mẫu (góc hình ghi rõ "Chuyển động mẫu"):
 
 **Đang giữ một bản LiveWall để đo?** Đừng cập nhật thư mục đó. Đặt Studio ở một thư mục khác, ví dụ tải tệp ZIP từ GitHub và giải nén ở chỗ mới, hoặc:
 ```powershell
-git clone https://github.com/vansyson1308/live-wall.git live-wall-studio
+git clone https://github.com/vansyson1308/live-wall.git live-wall-studio-moi
 ```
+Lệnh báo "already exists" thì đổi tên cuối dòng: đừng cài đè lên một bản Studio cũ, để còn quay lại được.
+
 Studio dùng môi trường riêng `.venv-studio`, không đụng tới `.venv-desktop`.
 
 **Kiểm tra bản cài bất cứ lúc nào** (chỉ đọc, không sửa gì, không cần mạng):
@@ -181,7 +183,7 @@ Không phải đổi chính sách bảo mật của PowerShell, không phải s�
 
 1. **Q** để thoát. Nếu đang dùng máy chiếu, cửa sổ lệnh phải ghi "Đã trả lại màn hình tường".
 2. Mở PowerShell **ở thư mục cũ** của buổi đo, dùng `.venv-desktop` như trước. Studio chưa đổi gì ở đó.
-3. Webcam hoặc máy chiếu có bị dời, dù chỉ một chút? Có: hiệu chuẩn lại và kiểm tra lại từ bước 2 của `docs/BUOI_DO.md`. Không: chạy `dot-check` một lần cho chắc.
+3. Webcam hoặc máy chiếu có bị dời, dù chỉ một chút, hoặc độ phân giải hay chế độ hình của máy chiếu có bị đổi? Có: trả lại như cũ, hiệu chuẩn lại và kiểm tra lại từ bước 2 của `docs/BUOI_DO.md`. Không: chạy `dot-check` một lần cho chắc.
 4. Muốn gỡ Studio: xóa thư mục `.venv-studio`, và `%LOCALAPPDATA%\livewall\studio` (hai model). Các lệnh đo không cần chúng.
 
 Bản trước khi có Studio, đã qua đủ các kiểm tra của vòng 4, là `0ce45fb3`. Lấy nó ra một thư mục riêng, không đụng thư mục đang dùng:
@@ -204,11 +206,13 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 
 ## 8. Đã kiểm chứng tới đâu
 
+**Thử với máy chiếu thật để xin duyệt:** làm theo [phiếu thử](studio/PHIEU_THU_MAY_CHIEU.md), từ cài sạch tới kết luận, có ô để điền. Bản nào đã được kiểm và còn thiếu gì: [UNG_VIEN_R6.md](studio/UNG_VIEN_R6.md). Phần dưới đây giải thích các con số.
+
 | Phần | Mức | Bằng chứng |
 |---|---|---|
 | Chuột, bài học, câu trả lời | đã chạy trên Linux | `python -m livewall studio --self-test --headless`, `tests/test_studio_*.py` |
 | Hai màn hình, tắt sáng, rút cáp | đã chạy trên Linux với hai màn hình **ảo** | rút màn hình thứ hai: cửa sổ tường đóng, không nhảy sang laptop, bấm W để mở lại |
-| **B** và **Q** trong lúc máy chuẩn bị câu hỏi | đã đo trên máy ảo, phím do chương trình tự gõ | hình tối được gửi đi chậm nhất 77 ms sau phím **B** với OpenGL, 129 ms khi vẽ bằng CPU; sau **Q** mọi cửa sổ đóng chậm nhất 77 và 189 ms. Đo lúc chỉ có cửa sổ laptop, chưa có cửa sổ tường ([studio/REPORT.md](studio/REPORT.md)). Từ phím thật và tới ánh sáng thật trên tường: **CHƯA ĐO** |
+| **B** và **Q** trong lúc máy chuẩn bị câu hỏi | đã đo trên máy ảo, phím do chương trình tự gõ | có cửa sổ tường 1920 × 1080: hình tối được gửi đi chậm nhất 92 ms sau phím **B** với OpenGL, 101 ms khi vẽ bằng CPU; sau **Q** mọi cửa sổ đóng chậm nhất 78 và 135 ms ([studio/REPORT.md](studio/REPORT.md)). Từ phím thật và tới ánh sáng thật trên tường: **CHƯA ĐO** |
 | Nhận dạng bàn tay và dáng người | model thật, trên **ảnh tĩnh** có giấy phép | tay mở, tay chụm, tay nhỏ như ở cách 2 đến 3 m; 13 trên 13 khớp của một ảnh cả người; khớp ngoài hình được báo là thiếu. Số và nguồn ảnh: [studio/REPORT.md](studio/REPORT.md). `tools/check_landmarks.py` thử với ảnh của anh. **Chưa phải** tay đang cử động trước camera |
 | Camera tới hình | model thật, camera **giả** 30 hình/giây, máy ảo không có card đồ họa | xem "Tốc độ" bên dưới |
 | Chạy lâu, mở và đóng mỗi cảnh 20 lần, mất nguồn | 30 phút liền, cửa sổ thật trên màn hình **ảo**, tay viết sẵn, không camera | [studio/REPORT.md](studio/REPORT.md): không lỗi, bộ nhớ không tăng mãi |
@@ -217,7 +221,12 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 | Windows | chỉ một máy của GitHub, **không** có webcam, card đồ họa, máy chiếu, không ai ngồi trước | cài mới, mở `Studio.cmd`, cài hỏng rồi sửa, chạy khi `pip` và phần tải model không tới được mạng, tải và kiểm model, mở một cửa sổ: 25 trên 25 bước đạt, trong thư mục có dấu cách và chữ có dấu. Đó là Windows Server 2025, không phải Windows 10 hay 11 của laptop. Hai màn hình, tỉ lệ 150 %, tốc độ: **CHƯA THỬ** |
 | Webcam thật, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
 
-**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp, và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển (không có card đồ họa) các mục tiêu này **không đạt đủ**: ở mức thấp nhất là 31 đến 52 hình/giây khi không dùng camera, còn 25 đến 39 khi máy theo hai bàn tay, và 17 đến 29 vào lúc máy ảo chậm hơn; ở mức cao nhất chỉ 12 đến 26, không dùng camera; khi cửa sổ lệnh ghi "Vẽ bằng CPU" (máy không có OpenGL 3.3) thì ba bài đầu chạy 35 đến 55 hình/giây ở mức thấp nhất, là mức chương trình tự chọn lúc đó: ánh sáng mềm và thô hơn, chữ và mũi tên vẫn sắc nét. Các số đó đo khi chưa có cửa sổ tường; có cửa sổ phủ kín tường 1920 × 1080 thì máy ảo này còn 21 đến 36 hình/giây ở ba bài đầu, **không giữ được mức 30**, nên phải đo trên đúng laptop và máy chiếu sẽ dùng; từ camera tới hình là 91 đến 128 ms với hai bàn tay (95 % số hình camera được dùng), 101 và 108 ms với thân người, lúc máy ảo chậm là 135 đến 185 ms. Trước vòng 6 cách đếm khác, nên các số cũ (114 đến 150 ms) không so được với số này. Máy bận việc khác thì chậm hơn nhiều: có lần 216 ms với bàn tay, 328 ms với thân người (cũng theo cách đếm cũ). Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
+**Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp (95 % khoảng cách hai hình không quá 40 ms), và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển, không có card đồ họa, bản ứng viên của vòng 6 **không đạt đủ**:
+- Ba bài đầu với cửa sổ phủ kín tường 1920 × 1080, mỗi bài ba lượt 120 giây: vẽ bằng CPU 27 đến 40 hình/giây, đạt 4 trên 9 lượt (cảnh 3 đạt cả ba, cảnh 2 không lượt nào); OpenGL do CPU tính 26 đến 33 hình/giây, không lượt nào đạt.
+- Bảy cảnh, không có tường, mức thấp nhất: 27 đến 53 hình/giây với OpenGL (cảnh 7 không giữ được 30), 25 đến 51 khi vẽ bằng CPU (chỉ cảnh 1, 3, 4 giữ được cả hai mức ở cả hai lượt). Mức cao nhất với OpenGL: 10 đến 24.
+- Từ camera tới hình: 114 đến 154 ms khi không có tường, 143 đến 171 ms khi có tường 1920 × 1080 (ba bài đầu); 95 % số hình camera được dùng, ảnh tĩnh.
+
+Vì vậy phải đo trên đúng laptop và máy chiếu sẽ dùng. Khi cửa sổ lệnh ghi "Vẽ bằng CPU" (máy không có OpenGL 3.3), chương trình tự chọn mức thấp nhất: ánh sáng mềm và thô hơn, chữ và mũi tên vẫn sắc nét. Máy bận việc khác thì chậm hơn nhiều. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
 
 Đo trên máy của anh (tắt các chương trình khác trước; `$py` như ở mục 1). Mỗi cảnh trong ba bài đầu ba lượt, mỗi lượt 10 giây làm nóng và 120 giây tính, khoảng 20 phút; cuối cùng lệnh ghi PASS, FAIL hay INCONCLUSIVE cho đúng cấu hình đã đo (chuột, hay mấy bàn tay). Mỗi lượt cần trung bình ít nhất 30 hình/giây và 95 % khoảng cách giữa hai hình không quá 40 ms. Hai số đó không thấy những lúc chậm xen giữa lúc nhanh, nên còn các giới hạn do Studio tự đặt: 10 giây chậm nhất phải có 30 hình/giây, 2 giây chậm nhất phải có 20; thời gian nằm trong những hình đứng quá 0,06 giây không hơn 5 %, quá 0,1 giây không hơn 1 % (1,2 giây trong 120); không hình nào đứng quá nửa giây. Màn hình hay máy chiếu 24 hoặc 30 Hz không đạt được mức này dù máy nhanh tới đâu: chọn 60 Hz trong Windows trước khi đo. **Trong lúc đo đừng bấm phím hay nút nào**: có phím, tường tối, tạm dừng, đổi cảnh, mất màn hình tường hoặc cửa sổ tường không phủ kín màn hình thì lượt đó không thể là PASS. Lệnh không biết tường có bị cửa sổ khác che hay bị thu nhỏ không, nên có người phải nhìn lên tường suốt lượt đo. Mục tiêu 60 hình/giây được ghi riêng và không tính vào kết luận:
 ```powershell
