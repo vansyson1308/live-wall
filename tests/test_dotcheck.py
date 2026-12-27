@@ -342,6 +342,7 @@ def test_a_late_picture_is_no_large_error(n, dx, by):
     assert res["mean_camera_err_px"] == pytest.approx(dx, abs=0.2)
     why = [res["each"][i - 2]["reason"] for i in n]
     assert all("perhaps the picture came late, try --settle-ms 500" in w for w in why if n != (2,))
+    assert all(res["each"][i - 2][k] is None for i in n for k in ("seen_px", *dc.UNITS)), "refused: it has no distance"
     assert n != (2,) or "no new light" in why[0]               # the first one shows the black picture
 
 

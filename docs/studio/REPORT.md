@@ -23,7 +23,7 @@ with the new ones. Every result file names its commit, and whether the tree was 
 |---|---|---|
 | A visible answer near the hand within 2 pictures, against the same seed without a hand | picture 1 in every scene, 3 seeds each | met (written traces) |
 | 60 pictures/s at 1280 × 720 | 12 to 26 with OpenGL in the highest step | **missed on this machine** |
-| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 14 to 21 up to #76, since #77 35 to 55 with 25 to 38 ms in `light`, `field` and `waves`, 29.9 to 52 with 28 to 55 ms in the others | without a camera met in six scenes with OpenGL, missed in `garden`; since #77 met with the processor alone in `light`, `field`, `waves`, `orbits` and `symmetry`, missed in `shoal` and `garden`. With two hands in front of a camera (2239208, two runs, below "From the camera to the picture"): 25 to 39 pictures/s, 95 % 34 to 50 ms; both limits kept in both runs only by `light` and `orbits`, in one of two by `waves`, `shoal` and `symmetry`, in none by `field` and `garden`. In a slower hour (bfa7099) 17 to 29, all missed |
+| Lower tier: 30 pictures/s, 95 % of the gaps ≤ 40 ms | lowest step, OpenGL: 31 to 52; 95 % of the gaps ≤ 24 to 35 ms, `garden` 48 ms. Processor alone: 14 to 24 up to #76, since #77 35 to 55 with 25 to 38 ms in `light`, `field` and `waves`, 29.9 to 52 with 28 to 55 ms in the others | without a camera met in six scenes with OpenGL, missed in `garden`; since #77 met with the processor alone in `light`, `field`, `waves`, `orbits` and `symmetry`, missed in `shoal` and `garden`. With two hands in front of a camera (2239208, two runs, below "From the camera to the picture"): 25 to 39 pictures/s, 95 % 34 to 50 ms; both limits kept in both runs only by `light` and `orbits`, in one of two by `waves`, `shoal` and `symmetry`, in none by `field` and `garden`. In a slower hour (bfa7099) 17 to 29, all missed |
 | Camera picture → our picture submitted, p95 ≤ 80 ms | 2239208, only pictures whose hands were used: two hands 91 to 128 ms, body 101 and 108 ms; in a slower hour (bfa7099) 135 to 185 and 138 ms. Up to 853c0ad, another count: two hands 114 to 150 ms, one hand 123 ms, body 91 to 116 ms | **missed on this machine**, by either count |
 | Hand of a silent source gone ≤ 250 ms after its last answer | 2239208: 217 ms at 60 pictures/s; 220 to 252 ms where the processor draws as fast as it can (bfa7099, a slower hour: up to 272) | met at normal rates, missed by up to one picture when drawing is that slow |
 | No hand is used that is older than 250 ms, counted from its camera picture (round 6) | 2239208: the oldest at its first use 179 ms with answers that come 150 ms late, 126 ms with the real model; an older one is dropped by rule (`AGE` in `livewall/studio/hub.py`) | met: a rule of the program, tested with written clocks and here |
@@ -96,7 +96,7 @@ of ten of them exactly those of the picture before. Two changes:
 
 Every picture of two rounds in all seven scenes, at two sizes of the picture (7,938 pictures, seeds 1 to 3), was drawn by the old and the new code, with as many points of light in both: in every scene
 at least 99.6 % of the values are the same, nearly all others differ by 1 of 255, at the edges of lines by 11 at most. The independent qc drew 11,760 others (other seeds, keys by chance): 15 at most, in one pixel, nothing missing, doubled or left over.
-One difference was a mistake of the old way: a colour brighter than 1, as on a planet that is lit, went round and came out dark in that colour (1.004 as 0, 1.4 as about a third). Now it stays at the
+One difference was a mistake of the old way: a colour brighter than 1, as on a planet that is lit, went round and came out dark in that colour (1.004 as 0, 1.4 as 0.4). Now it stays at the
 brightest value.
 
 Old and new in turn (old, new, old, new, …), nothing else running, 2026-12-27. Old: 8f5af09 (measured in its twin efeb047, the same tree), new: ced1936. First the command itself, with the
@@ -124,10 +124,11 @@ Then every step with `pace`, 10 s each, three runs (the four scenes that are on 
 | garden | 23; 123 → **37; 42** | | |
 
 So here the three first lessons keep 30 pictures a second and 40 ms in the lowest step, in which the program begins with this renderer and which it does not leave by itself. No camera, no
-trials of 120 s, no window on a wall: not the pilot's measurement.
+trials of 120 s, no window on a wall: not the pilot's measurement. `waves` has little room: in one of five further runs of the command by the independent qc 95 % of the gaps were at 41 ms, in the other four at
+32 to 35.
 
 **What was wrong at first:** the first version of #77 reached only the measuring tool. The program never told its window at which step it begins, and this renderer stays where it began, so the
-command drew as much light as before while `pace` showed three times the speed. The independent review and the qc found it by running the command. Now the program tells it, a test goes through
+command drew as much light as before while `pace` showed two to three times the speed. The independent review and the qc found it by running the command. Now the program tells it, a test goes through
 the command, and the first table above is of the command.
 
 **What did not work:** drawing the light in four bands, one on each core. The numbers were the same, and it was slower, three runs in turn: `light` 21 → 18 to 20, `waves` 16 to 19 → 12 to 13
@@ -624,9 +625,9 @@ from ours, which say what the order means by "sustain", "no hangs" and "real mov
 | at most 5 % of the time in pictures that stood for more than 60 ms | 6 s at 10 a second in every 29 s, or 0.8 s in every 4 s |
 | at most 1 % of the time in pictures that stood for more than 100 ms, and none for more than 500 ms | 0.9 s of standing after every 1.1 s; 3.5 pictures a second for 54 of 120 s |
 | all hands for 90 % of the time, not only of the pictures | nobody in front of the camera for those 54 s |
-| so many hands as were promised have moved in the last 5 s (0.03 of the wall's height or more, after smoothing over 0.15 s, so that trembling does not count; a hand that has just come has not moved yet) for 75 % of the time that all are seen; else INCONCLUSIVE, for it is not the computer that failed | a hand that lies there, or a thing that is taken for one, also when the camera loses it now and then |
+| so many hands as were promised have moved in the last 5 s (0.03 of the wall's height or more, after smoothing over 0.15 s, so that trembling up to about 0.02 does not count, nor does small and quick waving: two waves a second count from a width of about 0.14 on, up to 0.08 never; a hand that has just come has not moved yet) for 75 % of the time that all are seen; else INCONCLUSIVE, for it is not the computer that failed | a hand that lies there, or a thing that is taken for one, also when the camera loses it now and then |
 
-What still passes: short slow pieces that together take less than 5 % of the time, and pictures of 40 to 60 ms as long as they are not more than one in twenty (this is the order's p95), alone, in one piece or in pieces that come back: 7 s in a row at 20 a second, twice in a trial; 1 s at 17 in every 6.6 s. A computer that is only
+What still passes: short slow pieces that together take less than 5 % of the time, and pictures of 40 to 60 ms as long as they are not more than one in twenty (this is the order's p95), alone, in one piece or in pieces that come back: 7 s in a row at a little over 20 a second, twice in a trial; 1 s at 17 in every 7 s. A computer that is only
 just quick enough fails by one hang of half a second, through the slowest 10 s. A screen with 24 or 30 pictures a second (they are 29.97) cannot pass: set it to 60. How
 fast the pictures come in the 10 s of warming up is written down and not judged; a key, and a camera that stops, count there too. The longest time without all hands is told beside the trial. PASS needs all nine trials whole, with nothing missing. It is never PASS if a key or
 a button was used, if the picture was dark or paused, if the scene, the input or the screen of the wall changed, without `--display`, or with a still picture instead of

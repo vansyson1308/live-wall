@@ -30,7 +30,7 @@ def lines(words: str) -> list[str]:
 
 def wrap(words: str, cap: float, room: float) -> list[str]:
     """Lines not wider than room: a sentence on each of two if that goes, else as even as possible. A number stays with the
-    words around it, a bracket with the one before."""
+    words around it, a bracket with the one before, and two words that are one thing stay together."""
     def fits(line):
         return text.width(line, 1.0) * cap <= room
 
@@ -39,7 +39,7 @@ def wrap(words: str, cap: float, room: float) -> list[str]:
     ends = [m.end() for m in re.finditer(r"[.?] ", words)]
     if two := [(words[:n - 1], words[n:]) for n in ends if fits(words[:n - 1]) and fits(words[n:])]:
         return list(min(two, key=lambda x: max(text.width(line, 1.0) for line in x)))
-    split = re.split(r"(?<!\d) (?![\d(])", words)
+    split = re.split(r"(?<!\d) (?![\d(]|(?<=vòng )tròn|(?<=mặt )nước)", words)
     for lines in range(2, 5):
         aim = text.width(words, 1.0) * cap / lines * 1.03
         out, line = [], ""

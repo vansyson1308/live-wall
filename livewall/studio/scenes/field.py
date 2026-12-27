@@ -272,6 +272,7 @@ class Field(Scene):
         shift = np.maximum(ROOM[0] - np.minimum(a, b), 0) + np.minimum(ROOM[1] - np.maximum(a, b), 0)
         a, b = a + shift, b + shift                           # both of them clear of the words, however the pair stands
         added = added if live else 2                          # no hand is there now: the program puts both
+        gone = [] if live else [math.dist(p, q) > MOVED for p, q in zip((a, b), self.last)]          # where they were: put elsewhere?
         moved = sum(math.dist(p, q) > MOVED for p, q in zip((a, b), there[:2 - added]))
         if moved or len(live) < 2 or any(abs(s.strength - 1) > 0.15 for s in live):
             self._settle(live, there, (a, b))
@@ -297,13 +298,13 @@ class Field(Scene):
                          Option(f"Về nguồn {names[1]}", b, "square")), right, None,
                         "Nguồn ở gần kéo mạnh hơn: tổng hai lực hướng về phía nó." if aside else
                         "Hai lực bằng nhau, ngược chiều: chúng triệt tiêu.", dict(self.lesson),
-                        ("Hai tay quá gần nhau hoặc quá sát mép: Studio dời hai nguồn vào chỗ thấy rõ" if moved else
+                        (f"Hai nguồn quá gần nhau hoặc quá sát mép: Studio dời {('một', 'hai')[moved - 1]} nguồn vào chỗ thấy rõ" if moved else
                          "Có tay đang chụm mạnh hơn: trong câu hỏi Studio cho hai nguồn mạnh bằng nhau"
                          if weak else "",
-                         "Mới có một tay: Studio tự đặt nguồn thứ hai" + (", và dời nguồn kia vào chỗ thấy rõ" if moved else
+                         "Mới có một nguồn: Studio tự đặt nguồn thứ hai" + (", và dời nguồn kia vào chỗ thấy rõ" if moved else
                                                                           " ở phía đối diện"),
-                         "Tay không còn ở đó: Studio đặt lại hai nguồn ở chỗ cũ" if self.last else
-                         "Chưa có tay nào: Studio tự đặt cả hai nguồn")[added],
+                         "Không còn nguồn nào: Studio đặt lại " + _again(gone) if gone else
+                         "Không có nguồn nào: Studio tự đặt cả hai nguồn")[added],
                         _changed(added, moved, weak))
 
     def _settle(self, live: list[Source], there, places) -> None:
@@ -582,6 +583,14 @@ def _changed(added: int, moved: int, weak: bool) -> str:
     return ", ".join(filter(None, (["", "thêm một nguồn", "đặt cả hai nguồn"][added],
                                    ["", "dời nguồn kia" if added else "dời một nguồn", "dời hai nguồn"][moved],
                                    "chỉnh hai nguồn mạnh bằng nhau" if weak and added < 2 else "")))
+
+
+def _again(gone: list[bool]) -> str:
+    """The sources that hands have left are put back. gone: for each of them, is it now at another place?"""
+    far = "dời một nguồn vào chỗ thấy rõ" if gone in ([True, False], [False, True]) else "dời vào chỗ thấy rõ" if gone[0] else ""
+    if len(gone) == 1:
+        return f"nguồn cũ, {far}, và thêm một nguồn" if far else "nguồn cũ và thêm một nguồn"
+    return f"hai nguồn, {far}" if far else "hai nguồn ở chỗ cũ"
 
 
 def _ease(t: float) -> float:

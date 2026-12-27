@@ -150,12 +150,13 @@ def test_what_stands_still_is_kept_and_looks_as_if_it_were_drawn_anew(monkeypatc
 
 
 def test_what_is_kept_is_shown_only_for_the_very_same_shape_at_the_same_size():
-    """The same corners with other faces, the same line cut elsewhere, another colour, another size of the picture: nothing old
+    """The same corners with other faces, a line cut elsewhere or with another end, another colour, another size of the picture: nothing old
     comes back. Each comes right after the one that is most like it, and the last one before a change of size is the first after it."""
     corners, line = [(0.3, 0.3), (0.9, 0.3), (0.9, 0.8), (0.3, 0.8)], np.float32([[0.2, 0.2], [0.5, 0.7], [0.8, 0.2], [1.2, 0.7]])
     one, thin, half = np.ones((4, 4), np.float32), np.full(4, 0.004, np.float32), np.float32([[1, 1, 1, 0.5]] * 4)
     shapes = [lambda f, t=t, c=c: f.mesh(corners, c, [t], over=True) for c in (one, half) for t in ((0, 1, 2), (0, 2, 3))]
     shapes += [lambda f, n=n, r=r: f.over.append(paint.Strokes(line, r, one, np.array(n))) for r in (thin, 3 * thin) for n in ([0], [0, 2])]
+    shapes += [lambda f, p=p: f.over.append(paint.Strokes(np.float32([*line[:3], p]), thin, one, np.array([0]))) for p in ((1.2, 0.7), (1.2, 0.5))]
     kept = CPU(SIZE)
     for size in (SIZE, (960, 540)):
         kept.resize(size, 0.5)

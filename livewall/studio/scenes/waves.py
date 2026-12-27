@@ -296,7 +296,7 @@ class Waves(Scene):
                "nguồn 2 chậm nửa nhịp" if late else "hai nguồn cùng nhịp"]
         self.trial, self.before = self.trial + 1, out
         one, two = ("đỉnh (+)" if h > 0 else "đáy (–)" for h in heights)
-        second = f"gợn 2 cũng là {two}" if one == two else f"gợn 2 là {two} cao thấp bằng nhau"
+        second = f"gợn 2 cũng là {two}" if one == two else f"gợn 2 là {two}, cao thấp bằng nhau"
         return Question(f"Đúng lúc này, ở điểm A, gợn 1 là {one}, {second}. Mặt nước ở A sẽ thế nào?",
                         (Option("Cao hơn hẳn", at[0], "triangle"), Option("Gần như phẳng", at[0], "circle"),
                          Option("Trũng sâu hơn", at[0], "square")), _comes_out(*heights), None,
