@@ -127,7 +127,9 @@ def test_a_run_that_is_ended_by_somebody_is_not_a_whole_one(tool, monkeypatch, t
     assert 1.7 < row["seconds"] < 2.5 if ends else 2.4 < row["seconds"] < 3.0
 
 
-def test_a_profile_says_where_the_time_of_a_picture_goes(tool, monkeypatch, tmp_path):
+@pytest.mark.parametrize("quick", [False, True])
+def test_a_profile_says_where_the_time_of_a_picture_goes(quick, tool, monkeypatch, tmp_path):
+    """On a quick computer most pictures come between two steps of the simulation, and half of them have no time in it."""
     from livewall.studio import app, window_cv
     from livewall.studio.render_cpu import CPU
 
@@ -135,11 +137,15 @@ def test_a_profile_says_where_the_time_of_a_picture_goes(tool, monkeypatch, tmp_
         def __init__(self, title, tier, wall=None):
             super().__init__(title, tier, wall)
             self.renderer = CPU((320, 180), 0.5, True)
+            if quick:
+                self.renderer.draw = lambda frame: None
 
         def present(self, frame, image, box, sheet=None):
             self.renderer.draw(frame)
     monkeypatch.setattr(window_cv, "Windows", Draws)
     monkeypatch.setattr(tool, "WARM", 0.1)
+    if quick:
+        monkeypatch.setattr(app.panel, "draw", lambda boxes, view: (None, app.panel.Buttons()))
     panel = app.panel.draw
     d = run(tool, monkeypatch, tmp_path, "profile", "--renderer", "cpu", "--scene", "light", "--seconds", "0.6", "--tiers", "4")
     assert app.panel.draw is panel, "the next run has no clocks in it"
@@ -147,7 +153,7 @@ def test_a_profile_says_where_the_time_of_a_picture_goes(tool, monkeypatch, tmp_
     stages = row["window's thread, ms a picture"]
     assert name.startswith("light ") and row["pictures"] >= 2 and list(stages) == [*tool.Stages.ORDER, "one turn"]
     assert sum(s["share %"] for k, s in stages.items() if k != "one turn") == pytest.approx(100, abs=0.6), "nothing is left out or counted twice"
-    assert stages["simulation"]["p50"] > 0 and stages["rest"]["p50"] >= 0 and "a camera picture, ms" not in row
+    assert stages["simulation"]["share %"] > 0 and stages["rest"]["p50"] >= 0 and "a camera picture, ms" not in row
 
 
 def trial(**changes) -> dict:

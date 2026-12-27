@@ -304,12 +304,13 @@ def test_the_note_of_the_windows_says_what_draws_and_on_which_screens(monkeypatc
     assert said["screens"] == ["1366x768", "1280x800"] and said["wall's screen"] == "1280x800" and said["picture"] == "1280x720"
     assert said["drawn by the processor"] is True and "hertz, scale" in said["not known"]
     assert said["wall's window"] == "400x250 at 1406,40", "OpenCV says full screen of such a window too"
+    w.wall = False
+    assert w.wall_window() is None and w.about()["wall's window"] is None, "whatever OpenCV still says"
+    w.wall = True
     monkeypatch.setattr(window_cv.cv2, "getWindowImageRect", lambda name: (-1, -1, -1, -1))
     assert w.wall_window() is None, "that is what OpenCV says of a window that is gone"
     monkeypatch.setattr(window_cv.cv2, "getWindowImageRect", lambda name: (_ for _ in ()).throw(window_cv.cv2.error("no window")))
     assert w.wall_window() is None
-    w.wall = False
-    assert w.about()["wall's window"] is None
     monkeypatch.setattr(window_cv.hardware, "displays", lambda: (_ for _ in ()).throw(ValueError("no screens")))
     assert w.about()["screens"] is None
 
