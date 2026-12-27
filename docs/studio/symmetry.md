@@ -20,7 +20,7 @@ trục, và trục **chia đôi** đường nối đó.
 5. Trước khi bấm **E**: "Nếu chỉ nghiêng trục thêm nữa thì điều gì đổi, điều gì vẫn giữ?" Rồi bấm. Bấm **A** để nghiêng tiếp.
 6. Bấm **E**: hình xanh lục là hình quay nửa vòng quanh tâm. Nhìn mũi tên cong quanh điểm: qua gương nó đổi chiều, quay thì không.
 7. Bấm **E**: đưa tay dời điểm. Cả lớp chỉ đường tới chỗ hiện chữ "nằm trên trục".
-8. Bấm **E** về Khám phá. Bấm **A** đổi góc trục, mời hai em cùng vẽ một hình có trục đối xứng.
+8. Bấm **E** về Khám phá. Bấm **A** đổi góc trục, mời hai em vẽ chung một hình có trục đối xứng (một con chuột: thay phiên, mỗi em một nét).
 
 **Quan sát mong đợi:** trục nghiêng thì ảnh dời đi, nhưng ký hiệu góc vuông và hai đoạn bằng nhau không bao giờ mất. Điểm nằm trên
 trục trùng với ảnh của nó.
@@ -36,7 +36,7 @@ bài: lấy trung điểm của đoạn nối, rồi kẻ đường vuông góc.
 |---|---|---|
 | Vẽ | giơ tay và đưa đi, không cần chụm | di chuột trên hình |
 | Nét đậm hơn | đưa chậm lại, hoặc chụm ngón | đưa chậm, hoặc giữ nút trái |
-| Ngắt nét | hạ tay | đưa chuột ra khỏi cửa sổ. Với cửa sổ OpenCV thì không ngắt được: bấm **R** để vẽ lại |
+| Ngắt nét | hạ tay | đưa chuột ra khỏi cửa sổ. Nếu lúc mở có dòng "Vẽ bằng CPU" thì không ngắt được: bấm **R** để vẽ lại |
 | Dời điểm ở trang cuối | đưa tay | di chuột |
 
 Nút riêng, trên laptop: **A** xoay trục, **N** dời trục, **F** gấp và mở, **V** đổi giữa soi gương và quay nửa vòng. Ngồi trước máy

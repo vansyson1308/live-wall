@@ -100,7 +100,7 @@ Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
 ```
 - Không để dây cáp cắt ngang chỗ người chơi bước. Không để ai nhìn thẳng vào ống kính máy chiếu.
 - Laptop đặt trước mặt, dùng webcam có sẵn: vẫn chơi được khi ngồi.
-- Webcam nhìn ra người chơi nên cũng nhìn thấy người ngồi sau. **Lúc này, khi webcam mở thì không có học sinh nào trong tầm nhìn của nó, kể cả ngồi xa** (mục 10): lớp chơi bằng chuột. Tay ai giơ lên cách webcam dưới khoảng 4 m đều có thể được nhận là tay thứ hai. Người xem ngồi xa hơn, hoặc lệch sang bên. Ngược lại, tay trẻ nhỏ thì nhỏ hơn: đứng xa hơn khoảng 2,5 m là không được tính.
+- Webcam nhìn ra người chơi nên cũng nhìn thấy người ngồi sau. **Lúc này không để học sinh nào trong tầm nhìn của webcam đang mở, kể cả ngồi xa** (mục 10): lớp chơi bằng chuột. Tay ai giơ lên cách webcam dưới khoảng 4 m đều có thể được nhận là tay thứ hai. Người xem ngồi xa hơn, hoặc lệch sang bên. Ngược lại, tay trẻ nhỏ thì nhỏ hơn: đứng xa hơn khoảng 2,5 m là không được tính.
 - **Đang dùng một webcam để đo thì đừng dời nó.** Dùng webcam thứ hai (`--webcam 1`), hoặc chơi bằng chuột. Webcam hay máy chiếu đã bị dời thì phải hiệu chuẩn lại từ đầu trước khi đo tiếp (`docs/BUOI_DO.md`, bước 2).
 - Camera nhìn vào tường để chơi Studio: **không hỗ trợ**. Ánh sáng do chính chương trình chiếu lên có thể bị nhận nhầm là tay, và việc này chưa được chứng minh là tránh được.
 
@@ -255,7 +255,7 @@ C:\penumbra\penumbra-0.12.0-windows-x64\penumbra.exe --project $copy
 $py = ".\.venv-studio\Scripts\python.exe"
 & $py -m livewall studio --scene field --input mouse --renderer penumbra --port 7015
 ```
-Cửa sổ Penumbra đang ghi "Chưa nhận được Studio" phải đổi thành ánh sáng, và ánh sáng phải đi theo chuột. Với bàn tay: đổi `--input mouse` thành `--input hands --webcam 0`. Khi đó bước vươn tay lúc đầu chỉ hiện trên laptop, Penumbra không vẽ nó: đọc cho người chơi nghe rồi bấm **E**, hoặc bỏ qua bằng **S**.
+Cửa sổ Penumbra đang ghi "Chưa nhận được Studio" phải đổi thành ánh sáng, và ánh sáng phải đi theo chuột. Với bàn tay (lúc này chỉ người lớn đã đồng ý, mục 10): đổi `--input mouse` thành `--input hands --webcam 0`. Khi đó bước vươn tay lúc đầu chỉ hiện trên laptop, Penumbra không vẽ nó: đọc cho người chơi nghe rồi bấm **E**, hoặc bỏ qua bằng **S**.
 
 4. **Tập đường lui trước khi có lớp.** Bấm **B**: Penumbra phải đen. Bấm **B** lần nữa, rồi đóng hẳn cửa sổ lệnh của Studio: Penumbra phải đen trong nửa giây.
 5. Lên máy chiếu: trong Penumbra chọn ô `projector`, chọn máy chiếu **theo tên** ở `display`, rồi bật `active`. Studio từ chối `--display` khi đi cùng Penumbra: chỉ một chương trình phủ kín tường.

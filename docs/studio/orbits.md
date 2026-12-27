@@ -30,7 +30,7 @@ chụm ngón là giữ nút trái.
 |---|---|---|
 | Xem vòng tròn qua một chỗ | giơ bàn tay mở | di chuột trên hình |
 | Phóng | chụm, kéo, thả | giữ nút trái, kéo, thả |
-| Bỏ, không phóng | rút tay khỏi hình khi còn chụm | bấm **R** làm lại (hoặc đưa chuột ra khỏi cửa sổ, trừ cửa sổ OpenCV) |
+| Bỏ, không phóng | rút tay khỏi hình khi còn chụm | bấm **R** làm lại (hoặc đưa chuột ra khỏi cửa sổ, trừ khi lúc mở có dòng "Vẽ bằng CPU") |
 | Phóng không cần chụm | nút **G** gần tròn, **F** nhanh hơn, **X** cho thoát | như bên |
 | Cùng chỗ cũ, đổi tốc độ | nút **V** (ở bước 4: đổi tốc độ để so sánh) | như bên |
 | Hệ Mặt Trời | nút **N**, bấm lần nữa để về | như bên |

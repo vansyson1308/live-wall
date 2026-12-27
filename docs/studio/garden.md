@@ -21,7 +21,7 @@ mọc** đổi hướng, phần gỗ cũ thì không.
    các vạch cách đều nhau, cây một giọt nước có số vạch chỉ bằng nửa.
 6. Bấm **E**: hai cây chung một mặt trời. Một em dời nắng sang trái, chờ, rồi sang phải. Cả lớp chỉ vào chỗ thân bắt đầu đổi hướng.
 7. Hỏi: "Nhìn hình dáng thân cây, em đoán nắng đã đi qua những đâu?"
-8. Bấm **E** về Khám phá. Hai em: một em làm nắng, một em xòe tay làm mưa trên cây nào em muốn cho lớn thêm.
+8. Bấm **E** về Khám phá. Hai em: một em đặt nắng, một em làm mưa trên cây nào em muốn cho lớn thêm. Với một con chuột: em thứ nhất đưa nắng tới chỗ muốn rồi bấm nút phải để ghim, em thứ hai rê chuột lên cây để tưới; bấm nút phải lần nữa là bỏ ghim.
 9. Bấm **E** để hỏi lại. Lần này nắng đổi sang chỗ khác, nên chỗ đúng cũng khác. Phía của nắng lúc đầu lấy theo chỗ mặt trời lớp vừa để lại.
 
 **Quan sát mong đợi:** thân cây như một cuốn nhật ký: đoạn cũ giữ nguyên hướng cũ, đoạn mới cong về phía nắng lúc nó mọc. Ít nước hơn
@@ -38,7 +38,7 @@ hiểu bài: hình chữ S, phần dưới vẫn ngả trái, phần mới mọc
 | Làm nắng | xòe tay, đưa đi | di chuột |
 | Vẽ thân cây | chụm ngón, kéo, rồi thả | giữ nút trái, kéo, rồi thả |
 | Gieo hạt không cần chụm | nút **G** trên laptop | nút **G** |
-| Tưới | xòe tay thứ hai trên cây, hoặc nút **N** | nút **N** |
+| Tưới | xòe tay thứ hai trên cây, hoặc nút **N** | nút **N**, hoặc ghim nắng bằng nút phải rồi rê chuột lên cây |
 | Giữ nắng một chỗ | **P** ghim | nút phải (hoặc **P**) ghim |
 
 Trong lúc vẽ, mặt trời tự lên cao phía trên nét vẽ. Tay bị khuất giữa chừng thì nét vẽ đó tan đi, không thành cây và không nối vào

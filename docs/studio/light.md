@@ -28,7 +28,7 @@ Lúc vào cảnh có hai đèn sáng, đỏ và xanh lá. Đèn xanh dương t�
 
 6. Ở câu hỏi thứ ba, trang 2 chỉ thêm đèn thứ ba. Trước khi bấm, hỏi: "Thêm đèn đỏ thì chỗ có vòng tròn thành màu gì?"
 7. Trang 3 đặt ánh sáng cạnh **màu vẽ**. Cho các em so chỗ chồng của hai bên: bên nào sáng lên, bên nào sẫm đi. Đây là hai quy luật khác nhau.
-8. Trang 4: hai em cùng làm (cảnh theo tối đa hai tay). Đặt lần lượt ba đèn để vòng tròn thành trắng. Sau đó giảm một đèn xuống 50% và xem màu
+8. Trang 4: hai em cùng làm (một con chuột: thay phiên, mỗi em đặt một đèn; bằng tay: cảnh theo tối đa hai tay). Đặt lần lượt ba đèn để vòng tròn thành trắng. Sau đó giảm một đèn xuống 50% và xem màu
    ngả đi.
 
 Hỏi tiếp thì máy đổi luân phiên: một cặp đèn, rồi tắt một trong hai đèn đó; đủ ba cặp rồi mới quay lại cặp đầu. Bấm **R** thì bắt đầu lại từ câu 1. Câu đúng lần sau luôn khác lần trước, và không có một chỗ nào luôn đúng.

@@ -240,6 +240,19 @@ def test_an_error_that_is_no_shift_is_not_called_one_and_is_told_within_the_limi
     assert "NOT IN PLACE: half of the dots are more than" in text and "MOVED" not in text and "far off" not in text
 
 
+def test_one_dot_far_off_counts_in_full_and_one_that_was_not_seen_has_no_distance():
+    """The whole way from the pictures to the number: 23 dots, one of them 80 px off, the others a little."""
+    def change(img, n):                                       # pictures 0 and 1 are the white and the dark one
+        return np.roll(img, 80, axis=1) if n == 2 + 9 else 40 + 0 * img if n == 2 + 3 else img
+    res = dc.check(_camera(_shift(0.3, 0) @ KEYSTONE, change=change), _room())
+    off = [d["camera_err_px"] for d in res["each"]]
+    assert res["seen"] == 23 and sorted(res["seen_in_quarters"]) == [5, 6, 6, 6]
+    assert [i for i, x in enumerate(off) if x is None] == [3] and [res["each"][3][k] for k in dc.UNITS] == [None] * 3
+    assert off[9] == pytest.approx(80.3, abs=0.2) and all(0.1 < x < 0.6 for x in off if x is not None and x != off[9])
+    assert res["mean_camera_err_px"] == pytest.approx((80.3 + 22 * 0.3) / 23, abs=0.05), "the mean of the dots, not of the quarters"
+    assert res["ac_6_1"]["mean_px"] == pytest.approx(res["mean_camera_err_px"] * 1280 / W) and not res["ac_6_1"]["within_limit"]
+
+
 def test_covered_dots_are_said_and_are_no_small_error():
     def cover(x0):
         def change(img, n):
