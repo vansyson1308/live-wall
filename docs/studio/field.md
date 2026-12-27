@@ -1,5 +1,8 @@
 # Thẻ giáo viên · Cảnh 1: Vũ điệu lực hút
 
+**Lúc này học sinh chơi bằng chuột.** Chỉ người lớn đã đồng ý đứng trước camera ([STUDIO.md](../STUDIO.md), mục 10). Chỗ nào ghi đưa tay, giơ tay thì em đó di chuột;
+chụm ngón là giữ nút trái.
+
 **Môn:** Vật lý (lực, tổng hợp lực). **Tuổi gợi ý:** 11 đến 16. Gợi ý của người làm phần mềm, chưa đối chiếu với chương trình chính thức.
 
 **Một mục tiêu:** học sinh dự đoán được hai lực cùng tác dụng lên một hạt sẽ cộng lại hay triệt tiêu, bằng cách nhìn **độ lớn và chiều**.

@@ -41,6 +41,8 @@ Studio dùng môi trường riêng `.venv-studio`, không đụng tới `.venv-d
 
 ## 2. Chơi bằng bàn tay thật
 
+**Lúc này chỉ người lớn đã đồng ý đứng trước camera. Học sinh chơi bằng chuột**, cho tới khi trường đã xem xét việc dùng camera (mục 10).
+
 Bấm đúp `Studio.cmd`, chọn `3`: lần đầu nó hỏi rồi tải model (14 MB; từ đó về sau không cần mạng).
 
 **Hoặc trong PowerShell**, ở thư mục dự án. Mỗi lần mở cửa sổ mới, gõ dòng `$py` trước. Tải model một lần:
@@ -62,14 +64,18 @@ Hình của webcam chỉ hiện nhỏ trên laptop để căn chỗ đứng. Nó
 
 1. **Đóng mọi lệnh đo của LiveWall trước.** Cắm máy chiếu, bấm Windows + P, chọn **Extend (Mở rộng)**.
 2. Chạy `& $py -m livewall studio --doctor` để xem số của màn hình.
-3. Thêm `--display 1` vào lệnh ở trên (hoặc bấm đúp `Studio.cmd` rồi chọn màn hình):
+3. Bấm đúp `Studio.cmd` rồi chọn màn hình, hoặc thêm `--display 1` vào lệnh. Bằng chuột, không mở camera:
 ```powershell
 $py = ".\.venv-studio\Scripts\python.exe"
-& $py -m livewall studio --scene field --input hands --webcam 0 --display 1
+& $py -m livewall studio --scene light --input mouse --display 1
+```
+Bằng bàn tay, **chỉ người lớn đã đồng ý** (mục 10):
+```powershell
+& $py -m livewall studio --scene light --input hands --webcam 0 --display 1
 ```
 4. Đọc câu hỏi trong cửa sổ lệnh. Đúng là máy chiếu thì gõ `c` rồi Enter.
 
-Tường chỉ có hình và câu ngắn. Nút bấm, trạng thái camera và cảnh báo ở trên laptop. **B** tắt sáng tường ở hình kế tiếp, kể cả khi máy đang chuẩn bị câu hỏi, và giữ tắt cho tới khi bấm lại, kể cả khi đổi cảnh, mất camera hay cắm lại máy chiếu. Giữ **B** lâu thì tường vẫn tối; muốn mở lại thì bấm ngắn một lần. (Với cửa sổ OpenCV, bàn phím phải lặp phím từ 4 lần mỗi giây trở lên, như cài đặt thường của Windows; an toàn nhất là bấm **B** một cái rồi thả.) Trong lúc máy chuẩn bị câu hỏi, các phím của bài (**E**, **S**, **P** và phím riêng của cảnh) bấm vào bị bỏ qua, laptop ghi "Đang chuẩn bị câu hỏi"; bấm lại khi câu hỏi đã hiện. Thoát hẳn rồi mở lại Studio thì tường sáng bình thường. **Trước khi có lớp, tìm nút Blank hoặc AV mute trên điều khiển của máy chiếu và bấm thử:** đó là đường lui khi chương trình bị treo.
+Tường chỉ có hình và câu ngắn. Nút bấm, trạng thái camera và cảnh báo ở trên laptop. **B** tắt sáng tường ở hình kế tiếp, kể cả khi máy đang chuẩn bị câu hỏi, và giữ tắt cho tới khi bấm lại, kể cả khi đổi cảnh, mất camera hay cắm lại máy chiếu. Giữ **B** lâu thì tường vẫn tối; muốn mở lại thì bấm ngắn một lần. (Nếu lúc mở có dòng "Vẽ bằng CPU", bàn phím phải lặp phím từ 4 lần mỗi giây trở lên, như cài đặt thường của Windows; an toàn nhất là bấm **B** một cái rồi thả.) Trong lúc máy chuẩn bị câu hỏi, các phím của bài (**E**, **S**, **P** và phím riêng của cảnh) bấm vào bị bỏ qua, laptop ghi "Đang chuẩn bị câu hỏi"; bấm lại khi câu hỏi đã hiện. Thoát hẳn rồi mở lại Studio thì tường sáng bình thường. **Trước khi có lớp, tìm nút Blank hoặc AV mute trên điều khiển của máy chiếu và bấm thử:** đó là đường lui khi chương trình bị treo.
 
 ### Hai cách đặt camera: đừng nhầm
 ```
@@ -94,13 +100,15 @@ Camera nhìn NGƯỜI                             Camera nhìn TƯỜNG
 ```
 - Không để dây cáp cắt ngang chỗ người chơi bước. Không để ai nhìn thẳng vào ống kính máy chiếu.
 - Laptop đặt trước mặt, dùng webcam có sẵn: vẫn chơi được khi ngồi.
-- Webcam nhìn ra người chơi nên cũng nhìn thấy lớp ngồi sau. Tay ai giơ lên cách webcam dưới khoảng 4 m đều có thể được nhận là tay thứ hai. Để lớp ngồi xa hơn, hoặc lệch sang bên. Ngược lại, tay trẻ nhỏ thì nhỏ hơn: đứng xa hơn khoảng 2,5 m là không được tính.
+- Webcam nhìn ra người chơi nên cũng nhìn thấy người ngồi sau. **Lúc này không để học sinh nào trong tầm nhìn của webcam đang mở, kể cả ngồi xa** (mục 10): lớp chơi bằng chuột. Tay ai giơ lên cách webcam dưới khoảng 4 m đều có thể được nhận là tay thứ hai. Người xem ngồi xa hơn, hoặc lệch sang bên. Ngược lại, tay trẻ nhỏ thì nhỏ hơn: đứng xa hơn khoảng 2,5 m là không được tính.
 - **Đang dùng một webcam để đo thì đừng dời nó.** Dùng webcam thứ hai (`--webcam 1`), hoặc chơi bằng chuột. Webcam hay máy chiếu đã bị dời thì phải hiệu chuẩn lại từ đầu trước khi đo tiếp (`docs/BUOI_DO.md`, bước 2).
 - Camera nhìn vào tường để chơi Studio: **không hỗ trợ**. Ánh sáng do chính chương trình chiếu lên có thể bị nhận nhầm là tay, và việc này chưa được chứng minh là tránh được.
 
 ## 4. Một lượt chơi với lớp
 
 **Ba bài để bắt đầu, theo thứ tự này:** Xưởng pha ánh sáng (phím **3**), Vũ điệu lực hút (phím **1**), Mặt hồ biết hát (phím **2**). Trên bảng điều khiển chúng ghi "bài 1", "bài 2", "bài 3". Bốn cảnh còn lại ghi "**thử nghiệm**": chơi được, nhưng chưa nằm trong phần được kiểm tra để dạy.
+
+**Học sinh cầm chuột** (mục 10): di chuột là đưa tay, giữ nút trái là chụm ngón. Dưới đây "bàn tay", "giơ tay" cũng là nói về chuột.
 
 | Bước | Trên tường | Giáo viên |
 |---|---|---|
@@ -247,7 +255,7 @@ C:\penumbra\penumbra-0.12.0-windows-x64\penumbra.exe --project $copy
 $py = ".\.venv-studio\Scripts\python.exe"
 & $py -m livewall studio --scene field --input mouse --renderer penumbra --port 7015
 ```
-Cửa sổ Penumbra đang ghi "Chưa nhận được Studio" phải đổi thành ánh sáng, và ánh sáng phải đi theo chuột. Với bàn tay: đổi `--input mouse` thành `--input hands --webcam 0`. Khi đó bước vươn tay lúc đầu chỉ hiện trên laptop, Penumbra không vẽ nó: đọc cho người chơi nghe rồi bấm **E**, hoặc bỏ qua bằng **S**.
+Cửa sổ Penumbra đang ghi "Chưa nhận được Studio" phải đổi thành ánh sáng, và ánh sáng phải đi theo chuột. Với bàn tay (lúc này chỉ người lớn đã đồng ý, mục 10): đổi `--input mouse` thành `--input hands --webcam 0`. Khi đó bước vươn tay lúc đầu chỉ hiện trên laptop, Penumbra không vẽ nó: đọc cho người chơi nghe rồi bấm **E**, hoặc bỏ qua bằng **S**.
 
 4. **Tập đường lui trước khi có lớp.** Bấm **B**: Penumbra phải đen. Bấm **B** lần nữa, rồi đóng hẳn cửa sổ lệnh của Studio: Penumbra phải đen trong nửa giây.
 5. Lên máy chiếu: trong Penumbra chọn ô `projector`, chọn máy chiếu **theo tên** ở `display`, rồi bật `active`. Studio từ chối `--display` khi đi cùng Penumbra: chỉ một chương trình phủ kín tường.
@@ -257,8 +265,16 @@ Penumbra bị treo thì không phần mềm nào làm đen tường được: d�
 
 ## 10. Phần mềm bên trong và quyền riêng tư
 
-- **MediaPipe 0.10.32** (Google, Apache 2.0) nhận dạng bàn tay ngay trên máy. Bản được khóa ở 0.10.32 vì trong tệp cài đặt của các bản mới hơn (từ 0.10.33 trên Windows) có mã gửi thống kê sử dụng. Khi chạy bản này trên Linux với lời gọi hệ thống được theo dõi, không có kết nối mạng nào.
-- **Model** (Google, Apache 2.0, tải từ `storage.googleapis.com/mediapipe-models`): `hand_landmarker.task` 7,8 MB, SHA-256 `fbc2a300…3607cde1`; `pose_landmarker_lite.task` 5,8 MB, SHA-256 `59929e1d…690d574a`. Mã đầy đủ nằm trong `livewall/studio/models.py`. Chúng không nằm trong kho mã. Theo tài liệu của Google, chúng dành cho giải trí và nghiên cứu, **không dùng để giám sát hay nhận ra ai là ai**, và model dáng người chỉ dành cho một người trong hình.
+- **MediaPipe 0.10.32** (Google, Apache 2.0) nhận dạng bàn tay ngay trên máy. Bản được khóa ở 0.10.32 vì trong tệp cài đặt của các bản mới hơn (từ 0.10.33 trên Windows) có mã gửi thống kê sử dụng. Khi chạy bản này trên Linux với lời gọi hệ thống được theo dõi, không có kết nối mạng nào. Trên Windows chưa kiểm tra điều này.
+- **Model** (Google, Apache 2.0, tải từ `storage.googleapis.com/mediapipe-models`): `hand_landmarker.task` 7,8 MB, SHA-256 `fbc2a300…3607cde1`; `pose_landmarker_lite.task` 5,8 MB, SHA-256 `59929e1d…690d574a`. Mã đầy đủ nằm trong `livewall/studio/models.py`. Chúng không nằm trong kho mã.
+- **Bảng mô tả model của Google** ([bàn tay](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Hand%20Tracking%20(Lite_Full)%20with%20Fairness%20Oct%202021.pdf), [dáng người](https://storage.googleapis.com/mediapipe-assets/Model%20Card%20BlazePose%20GHUM%203D.pdf), đọc ngày 26/12/2026) viết:
+  - dùng để làm gì: bàn tay cho nghiên cứu và giải trí, "experimental usage"; dáng người cho giải trí. Không dùng cho quyết định liên quan tới tính mạng.
+  - **không dùng để giám sát hay nhận ra ai là ai.**
+  - bàn tay: không hợp khi đeo găng, tay bị che, đang cầm đồ, đeo trang sức hoặc có hình vẽ trên tay. Chưa được thử khi thiếu sáng, tay nhòe vì cử động nhanh, hay máy yếu.
+  - dáng người: một người trong hình, thấy cả đầu, không xa quá 4 m.
+  - **không có chữ nào về trẻ em hay độ tuổi.** Hai bảng này không trả lời được là model chạy tốt với tay trẻ em, cũng không cho phép hay cấm.
+- **Điều khoản và quyền riêng tư của MediaPipe:** [điều khoản](https://developers.google.com/edge/mediapipe/legal/tos), [quyền riêng tư](https://developers.google.com/edge/mediapipe/solutions/privacy). Máy viết tài liệu này không mở được hai trang đó, nên ở đây không tóm tắt. **Người phụ trách ở trường đọc trước khi dùng camera.** Giấy phép Apache 2.0 là cho mã và model, không phải là sự cho phép quay một lớp học.
+- **Camera và học sinh.** Mặc định là chuột: chương trình không mở camera và không tải model nào. Camera chỉ chạy khi người vận hành tự chọn nó. Trong đợt thử này chỉ **người lớn đã đồng ý** đứng trước camera. Trước khi có học sinh đứng trước camera: xem quy định của trường và cách trường lấy sự đồng ý của phụ huynh. Câu hỏi này (Q-30) còn mở.
 - Studio không ghi hình, không lưu hình, không nhận diện khuôn mặt, không có tài khoản hay hồ sơ người chơi.
 - OpenCV, NumPy, SciPy, ModernGL, GLFW: xem `scripts/studio.lock`. Phông chữ Be Vietnam Pro (OFL 1.1).
 - Studio chưa được nghiên cứu xem có giúp học tốt hơn hay không. Đừng giới thiệu nó như vậy.

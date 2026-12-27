@@ -54,6 +54,8 @@ Tốt là khi lệnh ra kết quả (**không** có `NO RESULT`), **không** có
 - Có chữ `unlike the others`, dù chỉ ở một chấm: có thể webcam, máy chiếu hoặc bàn bị chạm giữa lúc đo, có người trong hình, hoặc có đèn, vật phản sáng cạnh chấm đó. Dọn chỗ đó rồi chạy lại lệnh này, kể cả khi ghi `within the limit`; đừng chép số lần này. Chạy lại mà vẫn đúng những chấm đó thì đó là kết quả: chép số, kèm ghi chú.
 - Có `MOVED` hoặc `NOT IN PLACE`: hiệu chuẩn lại, kể cả khi ghi `within the limit`. Vẫn `NOT IN PLACE` dù không ai chạm vào gì: có thể ống kính webcam làm cong đường thẳng, hiệu chuẩn lại không sửa được. Ghi số đó và ghi chú như vậy.
 - Chép vào báo cáo số `FOR AC-6.1` của hiệu chuẩn mà anh dùng tiếp, kể cả khi vượt. Các lần khác ghi vào phần đã làm lại. Dòng này không nói gì về mét: vẫn làm bước b và c.
+- `NO RESULT`: thấy ít hơn 20 trên 24 chấm, hoặc ít hơn 4 trên 6 ở một góc. Không có số thì **không** phải là đạt. Lệnh ghi lý do của từng chấm.
+- Số này là của một phòng và một cách đặt máy. Sang phòng khác, hoặc đã dời, xoay, zoom hay đổi chế độ hình của webcam hoặc máy chiếu: hiệu chuẩn lại và đo lại. Không gộp số của nhiều phòng, không chọn lần đẹp nhất.
 
 **b. Mét có đúng không** (4 tờ A4 dán phẳng gần 4 dấu, hai tờ nằm, hai tờ đứng):
 ```powershell

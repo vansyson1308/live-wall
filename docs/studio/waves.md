@@ -1,5 +1,8 @@
 # Thẻ giáo viên · Cảnh 2: Mặt hồ biết hát
 
+**Lúc này học sinh chơi bằng chuột.** Chỉ người lớn đã đồng ý đứng trước camera ([STUDIO.md](../STUDIO.md), mục 10). Chỗ nào ghi đưa tay, giơ tay thì em đó di chuột;
+chụm ngón là giữ nút trái.
+
 **Môn:** Vật lí (sóng, giao thoa). **Tuổi gợi ý:** 13 đến 17; nhỏ hơn thì chỉ chơi phần Khám phá. Gợi ý của người làm phần mềm, chưa đối
 chiếu với chương trình chính thức.
 
@@ -9,7 +12,7 @@ có chỗ gần như phẳng.
 ## 3 phút
 
 1. Mời một em lướt tay trên mặt hồ, rồi giữ yên tay chừng nửa giây: đầu ngón tay thành một nguồn gợn đều.
-2. Mời thêm một tay nữa giữ yên ở chỗ khác. Chờ khoảng ba giây cho hai chùm gợn gặp nhau.
+2. Mời thêm một tay nữa giữ yên ở chỗ khác. Bằng chuột: nút phải ghim nguồn đầu, rồi dời chuột. Chờ khoảng ba giây cho hai chùm gợn gặp nhau.
 3. Bấm **E**. Câu hỏi nói về **một điểm và một thời điểm**: ở A, ngay lúc hình đứng yên, gợn 1 là đỉnh (+) hay đáy (−), gợn 2 là gì. Hai cột bên
    cạnh cho thấy từng gợn; cột tổng là dấu "?". Cả lớp chọn: cao hơn hẳn, gần như phẳng, hay trũng sâu hơn. Tường hỏi tiếp "Vì sao?": mời một em
    nói lý do, rồi mới bấm **E**.

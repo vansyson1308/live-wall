@@ -1,6 +1,6 @@
 # QUESTIONS — for the owner's QC
 
-**Q-1…Q-14 answered by the owner's QC on 2026-12-20: see DECISIONS.md D-020; Q-15…Q-18 on 2026-12-22: D-022; Q-19…Q-24 on 2026-12-25: D-023.** Q-25 answered by the owner on 2026-12-23, Q-26…Q-29 on 2026-12-25, see there. New questions go below.
+**Q-1…Q-14 answered by the owner's QC on 2026-12-20: see DECISIONS.md D-020; Q-15…Q-18 on 2026-12-22: D-022; Q-19…Q-24 on 2026-12-25: D-023.** Q-25 answered by the owner on 2026-12-23, Q-26…Q-29 on 2026-12-25 (Q-26 completed on 2026-12-26), see there. **Open: the half of Q-30 about pupils in front of a camera.** New questions go below.
 
 When a gate looks wrong or blocked: gate id, what was tried (PRs), numbers on seeds 0 and 2000, why
 you think the gate or the referee is wrong. Never change a protected file instead.
@@ -335,6 +335,12 @@ you think the gate or the referee is wrong. Never change a protected file instea
 - Done with it: `dot-check` prints this number with the limit of 3 ("FOR AC-6.1: …") and writes it as `ac_6_1`. Gate, threshold and status in `acceptance.yaml` are unchanged.
 - Note by the lead, not part of the question that was answered: (3) one calibration or one per classroom, (4) what a dot that was not seen is worth. Until the owner says otherwise the command stays as it was: such a dot is
   listed with its reason and is not in the mean, and with fewer than 20 of 24, or fewer than 4 in a quarter of the picture, there is no number.
+- **Answer to what was open (owner's order for round 6, 2026-12-26), in short:** the mean Euclidean error of the dots in camera px times 1280 / the width of the
+  camera's picture, not rounded, at most 3.0. 24 dots, at least 20 seen, at least 4 of 6 in every quarter. A dot that was not seen has no distance; too few of them give null
+  and the reason, never a pass. A calibration for each room and each setup, also after the camera or the projector was moved, zoomed or cropped. The three rooms of AC-6.6 stand for
+  themselves: no pooling of rooms, no choosing of a convenient retry. The fit of `calibrate` stays another number.
+- The command already did all of it. New are tests at the limit itself (2.25 px at 960, 3 at 1280, 4.5 at 1920), just above it, and for 19 dots, 3/5/6/6, 5/5/5/5 and none.
+  Q-26 is closed.
 
 ## Q-27 (2026-12-25) Weaker gravity: from the highest point or from the throw?
 - Your text for the lesson: "Keep the same estimated initial state and starting time." `g` in `lesson` (#55) begins the model at the **highest measured point** and offers the throw with key `t`.
@@ -358,6 +364,10 @@ you think the gate or the referee is wrong. Never change a protected file instea
 ## Q-30 (2026-12-26) Before the Studio is shown to a class
 - **The planets.** `orbits` names four planets with distances and periods after NASA's Planetary Fact Sheet. That page cannot be opened from here, so the numbers were written from memory of it and only checked
   against each other with Kepler's third law (the four agree to 0.02 %). Ask: compare them once with https://nssdc.gsfc.nasa.gov/planetary/factsheet/ .
+  **Answer (owner's order for round 6, 2026-12-26):** compared with NASA's pages of the four planets, all eight numbers agree (10^6 km, days): Mercury 57.909 / 87.969, Venus 108.210 / 224.701,
+  Earth 149.598 / 365.256, Mars 227.956 / 686.980. Nothing to change. The sources stand in the card of the scene, `docs/studio/orbits.md`. Closed.
 - **The models.** Google's description of the hand and body models names entertainment and research as their use, and forbids watching people or recognising who somebody is. The Studio does neither and keeps no picture.
   Ask: is a lesson in class within that for you? If not, everything works with the mouse, without the models.
+  **Answer (the same order): open for anybody under age.** The pilot begins with the mouse; a camera only when an adult chooses it, for a trial with adults. No pupil in front of the camera before the school's rules and
+  the consent that they ask for were looked at. A licence of the code is no permission for a class. What was read and what was tried: `docs/STUDIO.md`, section 10.
 - Neither holds up anything: the scenes run as they are.

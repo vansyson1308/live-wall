@@ -46,7 +46,8 @@ def ask(a, ask=input, say=print):
             a.scene = ORDER[pick("Bắt đầu từ cảnh nào? (đổi cảnh lúc nào cũng được bằng phím số)",
                                  [TITLES[k] for k in ORDER], ask, say)]
         if a.input == "hands":
-            say("\nWebcam phải nhìn về phía người chơi, không nhìn vào tường. Đang đo R4 thì đừng dời webcam đó: dùng webcam "
+            say("\nLúc này chỉ người lớn đã đồng ý đứng trước webcam; học sinh chơi bằng chuột (docs/STUDIO.md, mục 10).")
+            say("Webcam phải nhìn về phía người chơi, không nhìn vào tường. Đang đo R4 thì đừng dời webcam đó: dùng webcam "
                 "thứ hai, hoặc chơi bằng chuột")
             reply = ask("Số của webcam (Enter = 0): ").strip()
             a.webcam = int(reply) if reply.isdigit() else 0

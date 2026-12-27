@@ -317,7 +317,7 @@ def test_the_menu_starts_with_the_mouse_on_the_laptop(monkeypatch):
 def test_the_menu_takes_a_camera_and_a_wall_only_when_they_are_chosen(monkeypatch):
     a, said = ask(["3", "x", "9", "1", "1", "2"], monkeypatch=monkeypatch)
     assert (a.input, a.scene, a.webcam, a.display) == ("hands", ORDER[0], 1, 1)
-    assert any("Đang đo R4" in s for s in said)
+    assert any("Đang đo R4" in s for s in said) and any("chỉ người lớn đã đồng ý đứng trước webcam" in s for s in said)
     a, _ = ask(["2", ""], monkeypatch=monkeypatch)
     assert a.tour and a.input == "script" and a.display is None
     assert ask([], monkeypatch=monkeypatch)[0] is None
