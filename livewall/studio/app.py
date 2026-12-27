@@ -40,6 +40,7 @@ class Studio:
         self.reopen, self.sender = reopen, sender             # reopen(): a new camera source of the same kind
         self.pace, self.governor = Pace(), governor or Governor()
         self.governor.pace(getattr(windows, "hertz", 60.0))
+        windows.set_tier(TIERS[self.governor.tier])           # the window does not know where this begins, and may never be told again
         session.patience = PATIENCE
         self._later: list[tuple[str, str]] = []               # ("key", ...) or ("do", ...)
         self._struck = None                                   # when the key was here that has made the wall dark

@@ -1,13 +1,16 @@
 """The windows and the OpenGL renderer. What needs a graphics context is left out where there is none (on GitHub), and runs with
 `xvfb-run` or on a real screen. No test here takes a screen: the wall is imitated."""
 import copy
+import sys
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from livewall.studio import panel, selftest, window_cv
+from livewall.__main__ import build_parser
+from livewall.studio import cli, panel, selftest, window_cv
 from livewall.studio.engine import EXPLAIN, EXPLORE, PREDICT, Look, Session
+from livewall.studio.pace import TIERS
 from livewall.studio.paint import Frame
 from livewall.studio.render_cpu import CPU
 from livewall.studio.scenes import ORDER
@@ -61,6 +64,54 @@ def test_a_key_that_comes_while_the_wall_of_opencv_opens_is_kept(monkeypatch):
     one = w.Windows.__new__(w.Windows)
     one.wall_box, one.wall, one.kept, one.seen, one.mouse, one.buttons = (0, 0, 640, 360), False, [], set(), None, []
     assert one.open_wall() and one.poll()[0] == ["b"] and one.poll()[0] == []
+
+
+def test_a_lower_quality_of_opencv_has_less_light_to_compute_and_the_same_words(monkeypatch):
+    """Words, arrows and choices are drawn on the finished picture, at its full size, whatever the quality."""
+    monkeypatch.setattr(window_cv, "_open", lambda name: None)
+    monkeypatch.setattr(window_cv.cv2, "resizeWindow", lambda *a: None)
+    monkeypatch.setattr(window_cv.cv2, "setMouseCallback", lambda *a: None)
+    s = Session("light", 1, Look(0.17))
+    for what in (None, "next"):
+        for _ in range(60):
+            s.advance(None, 1 / 60, 0.0)
+        if what:
+            s.do(what)
+    for _ in range(120):
+        s.advance(None, 1 / 60, 0.0)
+    f, pictures, sizes = s.frame(), [], []
+    assert s.state == PREDICT and f.over
+    f.art = []
+    for first in TIERS:
+        w = window_cv.Windows("test", tier=first)
+        for tier in (first, *TIERS, first):
+            w.set_tier(tier)
+        sizes.append((w.renderer.art_size, w.renderer.bloom))
+        assert (window_cv.Windows("test", tier=first).renderer.art_size, first.bloom) == sizes[-1]
+        w.renderer.draw(copy.deepcopy(f))
+        pictures.append(w.renderer.read())
+    assert sizes == [((640, 360), True), ((640, 360), True), ((480, 270), True), ((320, 180), False)]
+    assert pictures[0].shape == (720, 1280, 3) and pictures[0].max() > 200 and all((p == pictures[0]).all() for p in pictures)
+
+
+@pytest.mark.parametrize("words, light, bloom", [("--renderer cpu", (320, 180), False), ("--renderer cpu --quality 4", (320, 180), False),
+                                                 ("--renderer cpu --quality 3", (480, 270), True), ("--renderer cpu --quality 1", (640, 360), True),
+                                                 ("", (320, 180), False)])
+def test_the_program_itself_begins_with_as_little_light_as_its_quality_says(words, light, bloom, monkeypatch):
+    """The command, not a window made for a test: without a graphics card it begins at the lowest quality, stays there, and so no
+    change of quality ever tells the window. The last one: no OpenGL 3.3 here, and the program finds that out by itself."""
+    def none(*a, **k):
+        raise RuntimeError("no OpenGL here")
+    monkeypatch.setitem(sys.modules, "livewall.studio.window_gl", SimpleNamespace(Windows=none))
+    monkeypatch.setattr(window_cv, "_open", lambda name: None)
+    for name in ("resizeWindow", "setMouseCallback", "imshow"):
+        monkeypatch.setattr(window_cv.cv2, name, lambda *a: None)
+    monkeypatch.setattr(window_cv.cv2, "waitKeyEx", lambda ms: -1)
+    monkeypatch.setattr(window_cv.hardware, "closed", lambda seen, names: False)
+    drawn, draw = set(), CPU.draw
+    monkeypatch.setattr(CPU, "draw", lambda self, frame: (draw(self, frame), drawn.add((self.art_size, self.bloom, self.size))))
+    a = build_parser().parse_args(["studio", "--scene", "light", "--input", "script", "--seconds", "0.3", *words.split()])
+    assert cli.main(a) == 0 and drawn == {(light, bloom, (1280, 720))}
 
 
 @pytest.mark.parametrize("size", [(620, 350), (960, 540), (1600, 900)])

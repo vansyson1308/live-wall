@@ -13,6 +13,7 @@ from livewall import app, hardware
 from livewall.studio.render_cpu import CPU
 
 LAPTOP, WALL = "LiveWall Studio", "LiveWall Studio: wall"
+LIGHT = 0.5                                                   # of the picture's width and height: the light at the highest quality
 INSTEAD = "without a window: python -m livewall studio --self-test --headless"
 
 
@@ -32,7 +33,9 @@ class Windows:
     name, why, hertz = "cpu", "", 60.0
 
     def __init__(self, title: str, size=(1240, 680), wall=None, picture=(1280, 720), tier=None, visible: bool = True):
-        self.renderer = CPU(picture, 0.5, True)
+        self.renderer = CPU(picture, LIGHT, True)
+        if tier is not None:
+            self.set_tier(tier)
         self.size, self.wall_box, self.wall = size, wall, False
         self.mouse, self.buttons, self.gone, self.lost_wall = None, [], False, False
         self.seen, self.panel, self.kept = set(), None, []
@@ -118,6 +121,8 @@ class Windows:
 
     def set_tier(self, tier) -> None:
         self.renderer.bloom = tier.bloom
+        if self.renderer.scale != LIGHT * tier.scale:         # words and arrows stay as sharp as they were
+            self.renderer.resize(self.renderer.size, LIGHT * tier.scale)
 
     def about(self) -> dict:
         """For the note of a report: what draws, and on which screens."""
