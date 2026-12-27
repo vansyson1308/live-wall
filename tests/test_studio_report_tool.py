@@ -502,6 +502,18 @@ def test_a_pilot_with_hands_wants_to_know_how_many_and_a_webcam_that_is_missing_
     assert r["verdict"] == "INCONCLUSIVE" and r["trials"]["field 1"]["not measured"].startswith("Không mở được camera 7")
 
 
+def test_before_each_trial_with_hands_they_are_told_how_many_how_far_and_how_often(tool, monkeypatch):
+    told = []
+    monkeypatch.setattr("builtins.input", lambda words: told.append(words) or "")
+    monkeypatch.setattr(tool, "_needs_eyes", lambda a: None)
+    monkeypatch.setattr(tool, "_eyes", lambda a, key: (None, None, None))
+    monkeypatch.setattr(tool, "_seen", lambda *_: {"judged": {}})
+    a = SimpleNamespace(webcam=0, picture=None, hands=2, ask=True, scene="waves", trials=2, seconds=120.0, box=None, sofar={}, renderer="cpu")
+    assert tool.pilot(a)["verdict"] == "INCONCLUSIVE"         # two trials are not nine
+    assert len(told) == 2 and list(a.sofar) == ["waves 1", "waves 2"]
+    assert all(w in told[0] for w in ("giơ 2 bàn tay", "dời qua lại suốt 130 giây", "một phần tư chiều cao của tường", "2 đến 4 giây một lần"))
+
+
 def test_the_projector_is_taken_only_after_the_question_of_the_studio(tool, monkeypatch, tmp_path):
     from livewall.studio import wall
     asked = []

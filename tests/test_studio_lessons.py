@@ -129,11 +129,12 @@ def test_question_replay_and_explanation_are_about_one_frozen_setup(key):
 
 
 def test_a_line_ends_with_a_sentence_where_that_goes_and_never_between_a_number_and_its_word():
-    broken = 0
+    broken, seen = 0, set()
     for key in ORDER:
         for seed in (1, 2, 3, 4):
             s = make(key, seed=seed)
-            for q in again(s, 1):
+            for q in again(s, 3 if key == "light" else 1):    # its third one speaks of the circle on the last page
+                seen.update(x for x in ("vòng tròn", "mặt nước") if any(x in s.explain(page) for page in range(s.pages)))
                 for words in (q.text, lesson.why(q.text), *(s.explain(page) for page in range(s.pages))):
                     rows = lesson.lines(words)
                     assert " ".join(rows) == words and len(rows) <= 3
@@ -141,7 +142,7 @@ def test_a_line_ends_with_a_sentence_where_that_goes_and_never_between_a_number_
                     assert not any(re.search(r"\d$", a) or re.match(r"[\d(]", b) for a, b in zip(rows, rows[1:])), rows
                     assert all(words.count(x) == "\n".join(rows).count(x) for x in ("vòng tròn", "mặt nước")), rows
                     broken += len(rows) == 2 and rows[0][-1] in ".?"
-    assert broken > 40
+    assert broken > 40 and len(seen) == 2
 
 
 # ------------------------------------------------ why?

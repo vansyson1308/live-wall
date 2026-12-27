@@ -190,8 +190,8 @@ def test_the_sources_of_a_question_are_clear_of_the_words_and_that_is_said():
 
 def test_the_label_names_every_source_that_the_question_has_put_moved_or_made_weaker():
     """Compared from outside: the hands that are there when the key comes, and the sources of the question."""
-    rng, seen = np.random.default_rng(9), set()
-    for n in range(60):
+    rng, seen, told = np.random.default_rng(9), set(), set()
+    for n in range(120):
         s = Session("field", int(rng.integers(1, 40)), Look(0.17))
         places = [tuple(p) for p in rng.uniform((0.1, 0.15), (1.7, 0.95), (rng.integers(0, 3), 2))]
         if n % 3 == 0:                                        # where nothing has to be changed
@@ -208,13 +208,24 @@ def test_the_label_names_every_source_that_the_question_has_put_moved_or_made_we
         words = {(2, 0): "dời hai nguồn", (2, 1): "dời một nguồn", (1, 0): "dời nguồn kia"}.get((len(there), kept))
         assert (words in said) if words else "dời" not in said, (n, said, kept)
         assert ("chỉnh hai nguồn mạnh bằng nhau" in said) == bool(strong and there), (n, said)
-        assert bool(s.said) == bool(said) and (gone != 1.0 or not places or "đặt lại" in s.said)
-        if "đặt lại" in s.said:                               # for the teacher: which of them had a hand, and are they where it was?
-            back = [min(math.dist(p, x) for x in put) < 0.011 for p in places]
-            assert ("đặt lại hai nguồn" in s.said, "thêm một nguồn" in s.said) == (len(places) == 2, len(places) == 1), (n, s.said)
-            assert ("dời vào chỗ" in s.said, "ở chỗ cũ" in s.said) == (not all(back), all(back) and len(places) == 2), (n, s.said, back)
+        assert bool(s.said) == bool(said)
+        # and for the teacher: how many sources there were, and which of them are where they were
+        back = sum(min(math.dist(p, x) for x in put) < 0.011 for p in places)
+        if there:
+            note = {(1, 1): "tự đặt nguồn thứ hai ở phía đối diện", (1, 0): "và dời nguồn kia vào", (2, 1): "Studio dời một nguồn vào",
+                    (2, 0): "Studio dời hai nguồn vào", (2, 2): "cho hai nguồn mạnh bằng nhau" if strong else ""}[len(there), back]
+        elif places and gone < 8:
+            note = {(1, 1): "đặt lại nguồn cũ và thêm một nguồn", (1, 0): "đặt lại nguồn cũ, dời vào chỗ thấy rõ, và thêm một nguồn",
+                    (2, 2): "đặt lại hai nguồn ở chỗ cũ", (2, 1): "đặt lại hai nguồn, dời một nguồn vào chỗ thấy rõ",
+                    (2, 0): "đặt lại hai nguồn, dời vào chỗ thấy rõ"}[len(places), back]
+        else:
+            note = "Không có nguồn nào: Studio tự đặt cả hai nguồn"
+        assert bool(note) == bool(s.said) and note in s.said, (n, s.said, note)
         seen.add((len(there), kept, bool(strong and there)))
-    assert {(0, 0, False), (1, 0, False), (1, 1, False), (2, 0, False), (2, 2, False), (2, 2, True)} <= seen, "all kinds came up"
+        told.add((len(there), len(places), back, gone > 8))
+    assert {(0, 0, False), (1, 0, False), (1, 1, False), (2, 0, False), (2, 1, False), (2, 2, False), (2, 2, True)} <= seen, "all kinds came up"
+    assert {(0, 1, 0, False), (0, 1, 1, False), (0, 2, 0, False), (0, 2, 1, False), (0, 2, 2, False)} <= told, "and with no hand there any more"
+    assert any(late for *_, late in told)
 
 
 @pytest.mark.parametrize("hands, pinch", [(((0.5, 0.85), (1.2, 0.85)), ()), (((0.5, 0.55), (1.2, 0.92)), ()), (((0.6, 0.5),), ()),

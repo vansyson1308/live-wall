@@ -22,7 +22,7 @@ hạt đi về phía đó. Lúc mới mở Studio, và sau phím **R**, câu "�
 6. Bấm **E**: hạt **bay từ ngoài vào**, qua đúng điểm giữa rồi bay ra, lặp lại mãi. "Ở giữa lực bằng 0 rồi, sao nó không dừng?"
 7. Bấm **E**: đưa tay dời hạt thử. Cho hai em tìm chỗ mũi tên trắng ngắn nhất, rồi giải thích vì sao ở đó.
 8. Bấm **E** để về Khám phá, rồi **E** lần nữa để hỏi câu kia. Hỏi lớp: "Lần này hạt nằm ở đâu, so với lần trước?" (Ở giữa, hay lệch về một
-   phía.) Hai tay gần nhau quá thì máy còn dời cả hai nguồn ra xa cho dễ thấy, và dưới cùng của tường ghi "dời hai nguồn" (hoặc "đặt cả hai nguồn", nếu tay đã rời tường).
+   phía.) Hai tay gần nhau quá thì máy còn dời nguồn ra xa cho dễ thấy, và dưới cùng của tường ghi "dời một nguồn" hoặc "dời hai nguồn" (hay "đặt cả hai nguồn", nếu tay đã rời tường).
 
 Ở câu hạt lệch, thứ tự các trang là: hạt lệch và mũi tên tổng của nó; đặt hạt về chính giữa, tổng = 0; hạt bay qua điểm giữa; tự dời hạt thử.
 
@@ -45,6 +45,7 @@ hạt đi về phía đó. Lúc mới mở Studio, và sau phím **R**, câu "�
 - Mũi tên, câu trả lời và đường bay của hạt thử tính từ đúng công thức đó, không có ma sát.
 - Các đốm sáng thì có thêm phần cho đẹp: chúng được kéo về chỗ cũ, bị cản, xoay quanh tay và già đi. Đừng dùng đốm sáng để đo.
 - Chiều dài mũi tên được phóng to cho dễ nhìn, và cùng **một tỉ lệ cho cả câu hỏi**, từ lúc hỏi tới bước cuối. Sát một nguồn, lực lớn gấp nhiều lần nên mũi tên không đủ chỗ: nó bị cắt ngắn và có **hai vạch ngang** ở chỗ cắt.
-- Mới có một tay (hoặc chưa có tay nào) khi bấm **E**: Studio tự đặt nguồn còn thiếu ở phía đối diện. Tay vừa rút ra thì máy đặt lại hai nguồn ở chỗ
-  cũ. Hai tay quá gần nhau hoặc quá sát mép thì máy dời nguồn; hai nguồn mạnh khác nhau thì máy chỉnh cho bằng nhau. Khi đó dưới cùng của tường ghi "Ví
-  dụ dựng lại: …" và nói đã đổi gì, vì hình không còn đúng như lớp vừa làm.
+- Mới có một tay (hoặc chưa có tay nào) khi bấm **E**: Studio tự đặt nguồn còn thiếu ở phía đối diện. Tay vừa rút ra (chưa quá
+  tám giây) thì máy đặt lại nguồn ở chỗ tay vừa rời; nếu lúc cuối chỉ còn một tay thì máy thêm một nguồn nữa. Hai nguồn quá gần nhau hoặc quá sát mép
+  thì máy dời một hoặc cả hai; mạnh khác nhau thì máy chỉnh cho bằng nhau. Khi đó dưới cùng của tường ghi "Ví dụ dựng lại: …" và nói đã đổi gì, vì
+  hình không còn đúng như lớp vừa làm; laptop nói rõ hơn một chút cho giáo viên.
