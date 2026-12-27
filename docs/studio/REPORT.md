@@ -678,32 +678,52 @@ fast the pictures come in the 10 s of warming up is written down and not judged;
 a button was used, if the picture was dark or paused, if the scene, the input or the screen of the wall changed, without `--display`, if the wall's window leaves more than 2 % of its screen free, or with a still picture instead of
 a webcam: all of that is fast on every computer. A camera that stops is a FAIL, also if another one was opened after it. The goal of the highest step (60 pictures per
 second at 1280 × 720, all the time in that step) is written beside each trial, and is no part of the verdict.
-Here it ran in trials of 20 s (above, "With a window that fills the wall's screen"): this computer has no graphics card and no projector, and its numbers are not the pilot's.
+Here it ran in trials of 20 s for #79 (above, "With a window that fills the wall's screen") and whole for the candidate (below): this computer has no graphics card and no projector, so neither says anything about the laptop's.
 
 `profile` says where the time of a picture goes, stage by stage: keys, simulation, the picture as data, the panel, drawing,
-handing over, and with a camera the detector and the way of a camera's picture. Its table for this computer comes with the candidate, measured with nothing else
-running.
+handing over, and with a camera the detector and the way of a camera's picture. Its table for this computer stands with the candidate, below.
 
 ## The candidate of round 6
 Measured at 3ea8f77b, the merge of #79 (its code: `8b48b290307e` in `--doctor`), tree unchanged, nothing else running, on the virtual computer of the first section. Evidence for the software only. "Old" is 853c0ad,
-where the round began, in turn with the new one in the same hour; the numbers further up are of other hours and other code and are not to be put beside these.
+where the round began (for the keys: 2c7e724, #71, see there), in turn with the new one in the same hour; the numbers further up are of other hours and other code and are not to be put beside these.
 
-**Without a window for the wall.** `pace --renderer gl` and `pace --renderer cpu`, lowest step, 10 s each, two runs: pictures per second; 95 % of the gaps, ms. `camera --picture`, OpenGL: a still photograph of a
+**Without a window for the wall.** `pace --renderer gl` and `pace --renderer cpu`, lowest step, 15 s each after 2 s of warming up, two runs: pictures per second; 95 % of the gaps, ms. Every picture counts in both columns, also
+those at a change of page. `camera --picture`, OpenGL: a still photograph of a
 woman who shows both hands (STILL, nothing moves). `cycles --times 20`.
 
 | Scene | OpenGL, old → **new** | Processor alone, old → **new** | Camera picture → ours, 95 %, ms (pictures/s) | MB after 4 and after 20 times |
 |---|---|---|---|---|
-| light | 52, 48; 25, 27 → **53, 45; 25, 30** | 19, 17; 84, 89 → **53, 48; 26, 29** | 114 (33) | 167.6 → 167.6 |
-| field | 40, 35; 32, 36 → **40, 33; 31, 39** | 16, 14; 79, 93 → **47, 40; 27, 34** | 154 (20) | 153.8 → 155.4 |
-| waves | 45, 39; 28, 33 → **45, 38; 28, 34** | 17, 14; 86, 106 → **38, 34; 31, 37** | 136 (26) | 167.7 → 168.0 |
-| orbits | 48, 42; 27, 29 → **47, 42; 27, 30** | 21, 19; 73, 81 → **48, 44; 31, 32** | 116 (29) | 168.0 → 168.0 |
-| shoal | 38, 35; 35, 39 → **40, 36; 33, 37** | 16, 15; 91, 96 → **30, 26; 51, 60** | 117 (26) | 169.5 → 169.5 |
-| symmetry | 40, 36; 31, 36 → **39, 36; 32, 35** | 21, 17; 74, 92 → **43, 38; 31, 38** | 114 (29) | 169.8 → 169.8 |
-| garden | 31, 28; 46, 54 → **31, 28; 47, 58** | 19, 17; 142, 147 → **39, 34; 38, 45** | 130 (27) | 169.9 → 169.9 |
+| light | 52, 48; 25, 27 → **53, 45; 25, 30** | 19, 17; 84, 89 → **51, 46; 28, 32** | 114 (33) | 167.6 → 167.6 |
+| field | 40, 35; 32, 36 → **39, 33; 31, 39** | 16, 14; 79, 93 → **46, 39; 28, 34** | 154 (20) | 153.8 → 155.4 |
+| waves | 45, 39; 28, 33 → **45, 37; 28, 34** | 17, 14; 86, 106 → **37, 33; 36, 40.4** | 136 (26) | 167.7 → 168.0 |
+| orbits | 48, 42; 27, 29 → **46, 42; 28, 30** | 21, 19; 73, 81 → **47, 43; 31, 33** | 116 (29) | 168.0 → 168.0 |
+| shoal | 38, 35; 35, 39 → **39, 35; 36, 39** | 16, 15; 91, 96 → **29, 25; 56, 63** | 117 (26) | 169.5 → 169.5 |
+| symmetry | 40, 36; 31, 36 → **39, 36; 33, 35** | 21, 17; 74, 92 → **42, 37; 33, 42** | 114 (29) | 169.8 → 169.8 |
+| garden | 31, 28; 46, 54 → **31, 27; 47, 58** | 19, 17; 142, 147 → **38, 33; 41, 47** | 130 (27) | 169.9 → 169.9 |
 
+Both runs keep 30 pictures/s and 40 ms: with OpenGL all but `garden`; with the processor alone `light`, `field` and `orbits`, old none. `waves` (40.4 ms) and `symmetry` (42) miss the 40 ms in one of two, `shoal` and `garden` in both.
 With OpenGL nothing changed beyond what two runs of the same code differ by. In the highest step with OpenGL: 10 to 24 pictures/s, old 11 to 25: the goal of 60 is missed. 80 ms from the camera's picture are missed in every scene.
 A visible answer in picture 1 in all seven scenes, three seeds each. The self-test passes 7 of 7. A hand of a silent source is gone after 217 ms at 60 pictures/s; where the processor draws as fast as it can after 127 to 267 ms:
 over 250 ms in 2 of 12, because a picture takes that long here.
+
+The camera **with** a wall of 1920 × 1080, OpenGL, the same still photograph, one run each, measured by the independent qc session on the same program (`8b48b290307e`), 95 %, without → with:
+`light` 127 → 143 ms (30 → 21 pictures/s), `field` 157 → 171 (19 → 15), `waves` 137 → 150 (24 → 18). So with hands and a wall no lesson keeps 30 pictures/s on this computer.
+
+The Studio's own tests with the Studio's interpreter on a virtual screen (`tests/test_studio_*.py`, `test_documented_commands.py`, `test_dotcheck.py`), run by the same session: 1194 passed, 1 skipped.
+
+Where the time of a picture goes (`profile`, OpenGL on the processor, no wall, median in ms; keys, panel and the rest are 1.1 ms or less together):
+
+| Scene, highest → lowest step | Simulation | Picture as data | Drawing | Handing over | One turn of the program |
+|---|---|---|---|---|---|
+| light | 1.1 → 0.6 | 1.3 → 1.2 | 29.6 → 10.3 | 4.9 → 4.8 | 38.8 → 18.5 |
+| field | 0.7 → 0.2 | 3.1 → 2.2 | 66.2 → 14.9 | 6.3 → 5.0 | 79.5 → 24.6 |
+| waves | 5.6 → 1.9 | 1.2 → 1.0 | 42.4 → 12.6 | 5.1 → 5.0 | 55.5 → 21.6 |
+| orbits | 0.4 → 0.2 | 2.0 → 1.7 | 43.1 → 11.7 | 5.0 → 4.8 | 53.2 → 20.0 |
+| shoal | 4.5 → 2.1 | 2.0 → 2.0 | 44.0 → 12.8 | 5.1 → 5.1 | 59.8 → 24.1 |
+| symmetry | 0.5 → 0.2 | 2.3 → 2.1 | 49.9 → 14.6 | 5.0 → 5.0 | 60.7 → 23.7 |
+| garden | 1.8 → 0.8 | 1.6 → 1.4 | 62.8 → 17.2 | 5.5 → 5.0 | 75.9 → 28.5 |
+
+Drawing is what a graphics card would do. Without one it is the most of every picture, in both steps.
 
 **The pilot with a window that fills a wall of 1920 × 1080**, on the desktop of "With a window that fills the wall's screen" above; the wall's window was looked at from outside and by the tool in every trial. Three
 trials of 120 s a scene, each with new windows, counting from 10 s on. Pictures per second; 95 % of the gaps, ms; pictures per second in the slowest 10 s; what the tool says of the trial:
@@ -720,7 +740,7 @@ python tools/studio_report.py pilot --renderer cpu --display 1
 **Both pilots FAIL here, as in #79.** Processor alone: 4 of 9 trials pass (`light` in all three). OpenGL: 0 of 9; by the averages alone 2 of 9 keep 30 and 40, but not in their slowest 10 s, which the tool asks for because the order
 says "sustain". The other limits (slowest 2 s, share of slow and of standing pictures, longest gap) passed in all 18. The goal of 60 in the highest step was reached in none.
 With the processor alone every trial ran in the lowest step throughout. With OpenGL the program begins in the highest one, as in a lesson: `field` and `waves` were in the lowest after 9 s, `light` only after 19.5 s, so
-9.5 of its 110 s are in the step above, and may be its slowest 10 s.
+9.5 of its 120 s are in the step above, and may be its slowest 10 s.
 With a projector set to **1280 × 720** (two runs of 20 s a scene; pictures per second; 95 % of the gaps, ms):
 
 | Scene | OpenGL on the processor | Processor alone |
@@ -731,7 +751,8 @@ With a projector set to **1280 × 720** (two runs of 20 s a scene; pictures per 
 
 2 of 6 and 4 of 6 keep 30 and 40: better, `waves` still not. A graphics card has not been measured.
 
-**Keys, with that wall.** `keys --times 4`, two runs each, old and new in turn; longest of eight, in ms, old → **new**:
+**Keys, with that wall.** `keys --times 4`, two runs each, old and new in turn; longest of eight, in ms, old → **new**.
+Old is here 2c7e724, the merge of #71: the last program before the keys were changed (#72), with the tool of #72 laid beside it, for 853c0ad has no such command. Its files name no commit:
 
 | Scene | B with E, OpenGL | B with E, processor | B after E, OpenGL | B after E, processor | Q after E, OpenGL | Q after E, processor |
 |---|---|---|---|---|---|---|

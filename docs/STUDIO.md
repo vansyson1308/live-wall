@@ -29,8 +29,10 @@ Xem máy tự chơi mẫu (góc hình ghi rõ "Chuyển động mẫu"):
 
 **Đang giữ một bản LiveWall để đo?** Đừng cập nhật thư mục đó. Đặt Studio ở một thư mục khác, ví dụ tải tệp ZIP từ GitHub và giải nén ở chỗ mới, hoặc:
 ```powershell
-git clone https://github.com/vansyson1308/live-wall.git live-wall-studio
+git clone https://github.com/vansyson1308/live-wall.git live-wall-studio-moi
 ```
+Lệnh báo "already exists" thì đổi tên cuối dòng: đừng cài đè lên một bản Studio cũ, để còn quay lại được.
+
 Studio dùng môi trường riêng `.venv-studio`, không đụng tới `.venv-desktop`.
 
 **Kiểm tra bản cài bất cứ lúc nào** (chỉ đọc, không sửa gì, không cần mạng):
@@ -181,7 +183,7 @@ Không phải đổi chính sách bảo mật của PowerShell, không phải s�
 
 1. **Q** để thoát. Nếu đang dùng máy chiếu, cửa sổ lệnh phải ghi "Đã trả lại màn hình tường".
 2. Mở PowerShell **ở thư mục cũ** của buổi đo, dùng `.venv-desktop` như trước. Studio chưa đổi gì ở đó.
-3. Webcam hoặc máy chiếu có bị dời, dù chỉ một chút? Có: hiệu chuẩn lại và kiểm tra lại từ bước 2 của `docs/BUOI_DO.md`. Không: chạy `dot-check` một lần cho chắc.
+3. Webcam hoặc máy chiếu có bị dời, dù chỉ một chút, hoặc độ phân giải hay chế độ hình của máy chiếu có bị đổi? Có: trả lại như cũ, hiệu chuẩn lại và kiểm tra lại từ bước 2 của `docs/BUOI_DO.md`. Không: chạy `dot-check` một lần cho chắc.
 4. Muốn gỡ Studio: xóa thư mục `.venv-studio`, và `%LOCALAPPDATA%\livewall\studio` (hai model). Các lệnh đo không cần chúng.
 
 Bản trước khi có Studio, đã qua đủ các kiểm tra của vòng 4, là `0ce45fb3`. Lấy nó ra một thư mục riêng, không đụng thư mục đang dùng:
@@ -221,8 +223,8 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 
 **Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp (95 % khoảng cách hai hình không quá 40 ms), và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển, không có card đồ họa, bản ứng viên của vòng 6 **không đạt đủ**:
 - Ba bài đầu với cửa sổ phủ kín tường 1920 × 1080, mỗi bài ba lượt 120 giây: vẽ bằng CPU 27 đến 40 hình/giây, đạt 4 trên 9 lượt (cảnh 3 đạt cả ba, cảnh 2 không lượt nào); OpenGL do CPU tính 26 đến 33 hình/giây, không lượt nào đạt.
-- Bảy cảnh, không có tường, mức thấp nhất: 28 đến 53 hình/giây với OpenGL, 26 đến 53 khi vẽ bằng CPU. Mức cao nhất với OpenGL: 10 đến 24.
-- Từ camera tới hình: 114 đến 154 ms (95 % số hình camera được dùng, ảnh tĩnh).
+- Bảy cảnh, không có tường, mức thấp nhất: 27 đến 53 hình/giây với OpenGL (cảnh 7 không giữ được 30), 25 đến 51 khi vẽ bằng CPU (chỉ cảnh 1, 3, 4 giữ được cả hai mức ở cả hai lượt). Mức cao nhất với OpenGL: 10 đến 24.
+- Từ camera tới hình: 114 đến 154 ms khi không có tường, 143 đến 171 ms khi có tường 1920 × 1080 (ba bài đầu); 95 % số hình camera được dùng, ảnh tĩnh.
 
 Vì vậy phải đo trên đúng laptop và máy chiếu sẽ dùng. Khi cửa sổ lệnh ghi "Vẽ bằng CPU" (máy không có OpenGL 3.3), chương trình tự chọn mức thấp nhất: ánh sáng mềm và thô hơn, chữ và mũi tên vẫn sắc nét. Máy bận việc khác thì chậm hơn nhiều. Số của laptop thật hiện ở dòng cuối bảng điều khiển và trong cửa sổ lệnh khi thoát.
 

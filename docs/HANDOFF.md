@@ -8,7 +8,7 @@ Chưa có tag, chưa có release, chưa đóng băng chính thức: việc đó 
 | Hồ sơ | Phần mềm | Trên máy thật | Đề nghị của tôi |
 |---|---|---|---|
 | **Chuột và bàn phím**, ba bài đầu: 3 Ánh sáng, 1 Lực hút, 2 Sóng nước | Kiểm tự động: **PASS**. Riêng tốc độ, trên máy ảo không có card đồ họa, với tường 1920 × 1080: **FAIL** (vẽ bằng CPU: 4 trên 9 lượt đạt; OpenGL: 0 trên 9) | NOT RUN: chưa có Windows, card đồ họa, máy chiếu | Thử ngay bằng phiếu. **Chưa** đề nghị dạy thử hay phát hành |
-| **Bàn tay** | Kiểm tự động với tay viết sẵn và ảnh tĩnh: **PASS**. Riêng độ trễ từ camera, trên máy ảo đó: **FAIL** (114 đến 154 ms, mốc 80 ms) | NOT RUN: chưa có webcam | Thử sau khi hồ sơ chuột đạt. Chỉ người lớn đã đồng ý |
+| **Bàn tay** | Kiểm tự động với tay viết sẵn và ảnh tĩnh: **PASS**. Riêng độ trễ từ camera, trên máy ảo đó: **FAIL** (không có tường 114 đến 154 ms, có tường 143 đến 171 ms; mốc 80 ms). Mất tín hiệu tay, mốc 250 ms: đạt ở 60 hình/giây, **FAIL** 2 trên 12 lần khi CPU phải vẽ từng hình | NOT RUN: chưa có webcam | Thử sau khi hồ sơ chuột đạt. Chỉ người lớn đã đồng ý |
 | Cảnh 4, 5, 6, 7 | chạy được, ghi là "thử nghiệm" trên laptop | NOT RUN | OUT OF SCOPE lần này: đừng dùng để dạy bài đầu |
 | Penumbra | tùy chọn, như vòng 5 | NOT RUN | OUT OF SCOPE lần này |
 | Buổi đo R4 | không đổi | NOT RUN: chưa có `reports/HW_<ngày>.md` nào | Việc riêng, phần B |
@@ -16,22 +16,22 @@ Chưa có tag, chưa có release, chưa đóng băng chính thức: việc đó 
 **Vướng nhất lúc này: chưa ai chạy Studio trên một laptop Windows có card đồ họa và máy chiếu.** Mọi con số tốc độ ở đây là của một máy ảo không có card đồ họa.
 
 **Ba việc đầu tiên, theo thứ tự** (buổi đo đang chạy thì khoan, đợi nó xong):
-1. Trên laptop sẽ dùng để dạy, làm mục 0 và 1 của [phiếu thử](studio/PHIEU_THU_MAY_CHIEU.md): cài ở một thư mục mới, rồi mở lại khi đã tắt mạng.
-2. Cắm máy chiếu, làm mục 2 của phiếu ở tỉ lệ 100 % rồi 150 %: tường đúng màn hình, **B** tắt sáng ngay, rút và cắm lại dây HDMI.
+1. Trên laptop sẽ dùng để dạy, cắm máy chiếu rồi làm mục 0 và 1 của [phiếu thử](studio/PHIEU_THU_MAY_CHIEU.md): cài ở thư mục mới `live-wall-studio-r6`, rồi mở lại khi đã tắt mạng.
+2. Làm mục 2 của phiếu ở tỉ lệ 100 % rồi 150 %: tường đúng màn hình, **B** tắt sáng ngay, rút và cắm lại dây HDMI.
 3. Chạy lệnh `pilot` ở mục 3 của phiếu (khoảng 20 phút, không cần ai chơi) và gửi lại dòng KẾT LUẬN.
 
 Bản nào đã được kiểm, từng lỗi đã sửa bằng gì, cách quay lại bản cũ: [UNG_VIEN_R6.md](studio/UNG_VIEN_R6.md).
 
 # Phần A. Studio: bảy bài học bằng ánh sáng
 
-**Chưa có webcam, máy chiếu, card đồ họa, máy Windows hay lớp học thật nào.** Mọi điều dưới đây chạy trên một máy ảo Linux không có card đồ họa.
+**Chưa có webcam, máy chiếu, card đồ họa, máy Windows hay lớp học thật nào.** Mọi điều dưới đây chạy trên một máy ảo Linux không có card đồ họa; riêng việc cài đặt đã chạy thêm trên một máy Windows của GitHub (A5).
 
 ## A1. Thấy ánh sáng đi theo tay nhanh nhất
 **Đang chạy một lệnh đo thì khoan cài và khoan mở Studio, kể cả chỉ chơi bằng chuột:** nó dùng hết sức máy để vẽ, có thể làm sai số đo độ trễ.
 
 Để nguyên thư mục đang đo. Máy cần Python 3.11 bản 64 bit. Đặt bản mới ở một thư mục khác (tải tệp ZIP từ GitHub rồi giải nén, hoặc lệnh dưới), rồi bấm đúp `Studio.cmd`, chọn `1`:
 ```powershell
-git clone https://github.com/vansyson1308/live-wall.git live-wall-studio
+git clone https://github.com/vansyson1308/live-wall.git live-wall-studio-r6
 ```
 Hoặc gõ lệnh, ở thư mục mới:
 ```powershell
@@ -69,14 +69,14 @@ Mỗi cảnh đi qua ba bước trên cùng một bức tường: Khám phá, D�
 | 1 Vũ điệu lực hút | PASS | PASS | PASS (tay mở) | NOT RUN | NOT RUN | PASS | PASS |
 | 2 Mặt hồ biết hát | PASS | PASS | PASS (tay mở) | NOT RUN | NOT RUN | PASS | PASS |
 | 3 Xưởng pha ánh sáng | PASS | PASS | PASS (tay mở) | NOT RUN | NOT RUN | PASS | PASS |
-| 4 Vườn quỹ đạo | PASS | PASS | PASS (chụm rồi thả: 24 trên 24) | NOT RUN | NOT RUN | PASS | PASS |
+| 4 Vườn quỹ đạo | PASS | PASS | PASS (chụm rồi thả, số ở dưới) | NOT RUN | NOT RUN | PASS | PASS |
 | 5 Đàn cá dưới trăng | PASS | PASS | PASS (tay mở) | NOT RUN | NOT RUN | PASS | PASS |
 | 6 Gương đối xứng | PASS | PASS | PASS (thân người) | NOT RUN | NOT RUN | PASS | PASS |
-| 7 Khu rừng từ nét vẽ | PASS | PASS | PASS (chụm rồi thả: 21 trên 24) | NOT RUN | NOT RUN | PASS | PASS |
+| 7 Khu rừng từ nét vẽ | PASS | PASS | PASS (chụm rồi thả, số ở dưới) | NOT RUN | NOT RUN | PASS | PASS |
 
 - *Chuột*: các phiên kiểm định tự động điều khiển con trỏ qua chương trình thật trên Linux: chơi, đặt câu hỏi, bấm đáp án, xem hết các trang. Chưa có người nào cầm chuột.
 - *Kiểm tra tự động*: `--self-test` chạy hết một lượt bài học bằng chuyển động viết sẵn, so với lần chạy cùng hạt giống mà không có tay: hình đổi ngay ở khung đầu tiên. Chỗ đổi nằm ngay tay ở cảnh 1 đến 5, cách tay một phần mười chiều cao hình ở cảnh 7. Cảnh 6 thì không đo chỗ.
-- *Model thật trên ảnh tĩnh*: ảnh chụp tay người thật có giấy phép dùng, phát như một webcam vào đúng chương trình và đúng cảnh. **Không phải** một bàn tay đang cử động trước camera. Cảnh 1, 2, 3, 5: hai tay mở được thấy ở mọi hình. Cảnh 4 và 7: 24 đoạn phim ghép từ ảnh tay mở và tay chụm; thả tay ra thì hành tinh bay đi 24 trên 24 lần, cây mọc 21 trên 24 lần. Cảnh 6: một ảnh thấy cả người, đủ 13 trên 13 khớp.
+- *Model thật trên ảnh tĩnh*: ảnh chụp tay người thật có giấy phép dùng, phát như một webcam vào đúng chương trình và đúng cảnh. **Không phải** một bàn tay đang cử động trước camera. Cảnh 1, 2, 3, 5: hai tay mở được thấy ở mọi hình. Cảnh 4 và 7, đo ở **vòng 5**: 24 đoạn phim ghép từ ảnh tay mở và tay chụm, thả tay ra thì hành tinh bay đi 24 trên 24 lần, cây mọc 21 trên 24 lần. Từ PR #73 của vòng 6, một cú chụm bị mất dấu giữa chừng thì bị bỏ: 33 trên 48 cặp ảnh thành công (đếm một lần, trong lúc làm #73); 12 trong 15 lần hỏng là mất dấu đúng chỗ ảnh này đổi sang ảnh kia, điều tay thật không có. Tay thật thì phải đếm trước tường. Cảnh 6: một ảnh thấy cả người, đủ 13 trên 13 khớp.
 - *Cảnh 6 bằng chuột* chỉ có nét vẽ và ảnh của nó, không có hình người: thân người cần camera.
 - *Kiểm tra kiến thức*: so với công thức hoặc cách tính độc lập với cảnh. Không phải là kiểm tra việc học.
 - *Đã xem hình*: các phiên làm việc tự động đã mở và xem từng hình mà chương trình vẽ ra, đủ mọi trang. Vẽ lại đúng các hình đó: `tools\studio_pictures.py`.
@@ -94,11 +94,11 @@ Số đo của **bản ứng viên** `3ea8f77b` trên máy ảo 4 nhân, **khôn
 | Hình đổi trong 2 khung kể từ khi có tay | khung thứ 1, cả bảy cảnh | đạt |
 | 60 hình/giây ở 1280 × 720 | mức cao nhất, OpenGL: 10 đến 24 | **không đạt** trên máy này |
 | 30 hình/giây, 95 % khoảng cách ≤ 40 ms, **ba bài đầu, tường 1920 × 1080**, ba lượt 120 giây mỗi bài | vẽ bằng CPU: 27 đến 40 hình/giây; OpenGL: 26 đến 33 | **không đạt** trên máy này: CPU 4 trên 9 lượt, OpenGL 0 trên 9 |
-| Như trên, không có tường, mức nhẹ nhất, hai lượt 10 giây mỗi cảnh | OpenGL: 28 đến 53 hình/giây. Chỉ dùng CPU: 26 đến 53 (đầu vòng 6: 14 đến 21) | OpenGL đạt ở 6 cảnh, cảnh 7 không. CPU đạt ở 5 cảnh, cảnh 5 và 7 không |
-| Từ camera tới hình ≤ 80 ms (95 % số hình), ảnh tĩnh | hai bàn tay (cảnh 6: thân người): 114 đến 154 ms; khi đó 20 đến 33 hình/giây, chỉ cảnh 3 giữ được 30 | **không đạt** |
-| Mất tay thì vòng sáng tắt trong 250 ms | 217 ms ở 60 hình/giây; khi CPU vẽ chậm hết sức thì 127 đến 267 ms | đạt ở 60 hình/giây; quá mốc 2 trên 12 lần khi vẽ chậm |
+| Như trên, không có tường, mức nhẹ nhất, hai lượt 15 giây mỗi cảnh | OpenGL: 27 đến 53 hình/giây. Chỉ dùng CPU: 25 đến 51 (đầu vòng 6: 14 đến 21) | Đạt ở cả hai lượt: OpenGL 6 cảnh (cảnh 7 không); CPU 3 cảnh (1, 3, 4). Cảnh 2 và 6 bằng CPU đạt một trong hai lượt |
+| Từ camera tới hình ≤ 80 ms (95 % số hình), ảnh tĩnh | hai bàn tay (cảnh 6: thân người), **không có tường**: 114 đến 154 ms; khi đó 20 đến 33 hình/giây, chỉ cảnh 3 giữ được 30. Có tường 1920 × 1080, ba bài đầu: 143 đến 171 ms, 15 đến 21 hình/giây | **không đạt** |
+| Mất tay thì vòng sáng tắt trong 250 ms | 217 ms ở 60 hình/giây; khi CPU phải vẽ từng hình thì 127 đến 267 ms | đạt ở 60 hình/giây; quá mốc 2 trên 12 lần khi CPU phải vẽ |
 | Mỗi cảnh chạy 20 lần | bộ nhớ sau lần 20 hơn sau lần 4 nhiều nhất 1,6 MB (cảnh 1), các cảnh khác dưới 0,4 MB | đạt (chạy nhanh hơn thời gian thật) |
-| Chạy 30 phút liền, bảy cảnh, có tường | cả hai cách vẽ đều không lỗi, bộ nhớ không tăng dần: CPU 242 MB sau phút thứ 5, 238 MB lúc cuối; OpenGL 402 và 402 MB. 325 phím bấm ngẫu nhiên, 25 lần đổi cảnh, 26 lần làm lại. Lần đứng hình lâu nhất 0,3 giây | đạt (chuyển động viết sẵn, không có camera) |
+| Chạy 30 phút liền, bảy cảnh, có tường | cả hai cách vẽ đều không lỗi, bộ nhớ không tăng dần: CPU 242 MB sau phút thứ 5, 238 MB lúc cuối; OpenGL 402 và 402 MB. 325 và 326 lần làm việc của một phím, 25 lần đổi cảnh, 26 lần làm lại. Lần đứng hình lâu nhất 0,3 giây | đạt (chuyển động viết sẵn, không có camera) |
 
 ## A4. Thử với thiết bị thật, sau khi đã đóng buổi đo (R4)
 Hai người lớn làm trước, chưa có học sinh: một người chơi, một người ngồi ở laptop bấm phím. Làm theo thứ tự, dừng ở bước hỏng. Xong một lệnh thì bấm **Q** rồi mới gõ lệnh sau, vì lệnh trước còn giữ camera. Webcam thứ hai thì thay `--webcam 0` bằng `--webcam 1`. Nếu đó là webcam của buổi đo thì sau khi thử phải hiệu chuẩn lại, vì bước 6 và 7 rút và dời nó (A6). Các lệnh, gõ ở thư mục của Studio:
@@ -140,11 +140,13 @@ Bước 7 đến 9, bằng tay, ra máy chiếu:
 | 9 | Phím **6**, chờ vài giây cho camera đổi cách nhìn, lùi ra cho webcam thấy cả vai và hai cổ tay | Bóng sáng theo thân người, cổ tay để lại nét, bên kia trục là hình đối xứng | Laptop ghi khớp nào bị khuất. Bóng một tay nhảy sang tay kia: lỗi đã biết, xem A5 |
 | 10 | Quay 240 hình/giây tay và tường cùng lúc (`docs/STUDIO.md`, mục 8) | Độ trễ từ tay tới ánh sáng: chưa ai biết số này | |
 
-Tốc độ trên laptop của anh: các lệnh `pilot` và `soak` trong [phiếu thử](studio/PHIEU_THU_MAY_CHIEU.md), mục 3 (chuột) và mục 4 (bàn tay). Phiếu đó chép lại đủ mười bước trên, có ô để điền và giới hạn của từng mục.
+Tốc độ trên laptop của anh: các lệnh `pilot` và `soak` trong [phiếu thử](studio/PHIEU_THU_MAY_CHIEU.md), mục 3 (chuột) và mục 4 (bàn tay). Phiếu đó chép lại các bước trên, trừ bước 9 (cảnh 6, ngoài phạm vi lần này), có ô để điền và giới hạn của từng mục.
 
 ## A5. Còn rủi ro gì
 - **Windows: mới chạy trên một máy của GitHub** (Windows Server 2025, không webcam, không card đồ họa, một màn hình): cài sạch, cài lại, gói hỏng, mất mạng, 25 trên 25 bước đạt; một cửa sổ phủ kín màn hình của máy đó. Laptop Windows 10 hay 11, hai màn hình, tỉ lệ 150 %, máy chiếu: chưa ai thử.
-- **Động tác chụm ngón** (cần cho cảnh 4 và 7, có tác dụng ở các cảnh khác): mới thử trên ảnh. Bản đầu bỏ sót hơn một nửa số lần chụm, bản này thấy 93 đến 100 %. **Nắm tay** có thể bị nhận là chụm (khoảng 1 trong 3 ảnh): dặn người chơi xòe tay khi không muốn chụm.
+- **Cửa sổ laptop có thể nằm vắt sang tường** khi chỉ vẽ bằng CPU: trên màn hình ảo, 357 trên 1240 cột của nó nằm bên phía tường, và khi có người bấm vào nó thì phần đó che mép trái của câu hỏi. Kéo nó về màn hình laptop trước khi dạy (phiếu thử, mục 2.1a). Trên Windows có như vậy không: chưa ai biết.
+- **Lệnh chạy 30 phút (`soak`) không tự báo** khi mất màn hình tường hay mất camera giữa chừng: chỗ đó chỉ nằm trong tệp số. Phiếu thử, mục 3, có lệnh để hỏi tệp. Tôi chưa sửa trong chương trình, để bản ứng viên đứng yên.
+- **Động tác chụm ngón** (cần cho cảnh 4 và 7, có tác dụng ở các cảnh khác): mới thử trên ảnh. Bản đầu bỏ sót hơn một nửa số ảnh chụm, bản cuối vòng 5 thấy 93 đến 100 % (đo ở vòng 5; vòng 6 bỏ thêm những cú chụm mất dấu giữa chừng, số ở A3). **Nắm tay** có thể bị nhận là chụm (khoảng 1 trong 3 ảnh): dặn người chơi xòe tay khi không muốn chụm.
 - **Đứng xa webcam**: bản đầu gần như không thấy tay ở cách 2 m, đúng chỗ hướng dẫn bảo đứng. Bản này thấy trên ảnh thu nhỏ tới cỡ của 2,7 m với tay người lớn; tay trẻ em nhỏ hơn, tương đương khoảng 2 m. Tay thứ hai có khi hiện chậm hơn tay thứ nhất tới gần 1 giây. Đổi lại, thỉnh thoảng nó nhận nhầm một vật màu da là tay (1 trong 164 ảnh). Tay của người ngồi phía sau, cách webcam dưới khoảng 4 m (ước tính), cũng có thể được nhận: người xem ngồi xa hơn hoặc lệch khỏi tầm nhìn của webcam. (Lúc này không để học sinh nào trong tầm nhìn của webcam đang mở.)
 - **Cảnh 6**: khi một cổ tay bị khuất sau cổ tay kia, bóng của nó có thể vẽ nhầm vào chỗ tay kia. Chưa sửa.
 - **Cảnh 5**: khoảng 1 trong 25 lần hỏi, sau 2 giây cả đàn chưa kịp đổi hướng, nên câu trả lời đúng là "chỉ một phần". Ngay trước câu hỏi, hình đứng yên thường dưới 1 giây, lâu nhất 1,5 giây (60 lần trên máy ảo), máy bận thì tới gần 3 giây, từng thấy gần 4 giây: không phải treo. Hình và lời khớp nhau, nhưng thầy cô nên biết trước.
@@ -185,9 +187,9 @@ Gỡ Studio: xóa thư mục của nó và `%LOCALAPPDATA%\livewall\studio`. M�
 | #77 | Máy không có OpenGL 3.3: mức nhẹ nhất tính ít ánh sáng hơn, từ 14 đến 21 lên 35 đến 55 hình/giây ở ba bài đầu khi chưa có cửa sổ tường |
 | #78 | Lời cho giáo viên ở cảnh 1 đúng với hình; dặn về người lớn trước khi tải model; vài test còn thiếu |
 | #79 | Máy không có card đồ họa: cửa sổ tường tốn ít hơn, hình trên tường giống hệt. Lệnh `pilot` nhận ra cửa sổ tường không phủ kín màn hình. **Đây là bản ứng viên** |
-| #80 | Chỉ tài liệu: tệp này, trang ứng viên, phiếu thử, số đo của bản ứng viên |
+| #80 | Tài liệu, và một tên tệp trong bài kiểm tra lệnh: tệp này, trang ứng viên, phiếu thử, số đo của bản ứng viên |
 
-Mỗi PR có một phiên duyệt mã và một phiên kiểm định độc lập, và CI xanh ở đúng bản được gộp. Đó là các phiên làm việc tự động khác, **không phải người**. Vòng 5 (#65 đến #70): bảng trong `docs/PROGRESS.md`.
+Mỗi PR từ #71 tới #79 có một phiên duyệt mã và một phiên kiểm định độc lập, và CI xanh ở đúng bản được gộp. Đó là các phiên làm việc tự động khác, **không phải người**. Vòng 5 (#65 đến #70): bảng trong `docs/PROGRESS.md`.
 
 Không chỉ tiêu nào (AC) bị đổi, thêm hay tính theo Studio. Năm lệnh của đề bài, chạy ở `4572af0` (cùng cây tệp với `3ea8f77b`): **67 đạt, 0 hỏng, 0 thiếu**, 3 không tính vì không phải máy chuẩn, 8 chờ thiết bị thật, ở seed 0, 2000 và 1000, đúng như lúc bắt đầu vòng. 66 trên 70 giá trị giống hệt; bốn giá trị kia đều là thời gian (AC-3.1, 3.2, 4.5, 5.7) và vẫn trong giới hạn. 3.371 test đạt, 9 bỏ qua vì môi trường đó không có `moderngl` hoặc không được chiếm màn hình.
 

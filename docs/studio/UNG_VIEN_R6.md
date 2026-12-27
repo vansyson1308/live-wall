@@ -21,16 +21,16 @@ Trang này và phiếu thử được thêm vào sau commit đó, không sửa g
 | Hồ sơ | Phần mềm | Thiết bị thật |
 |---|---|---|
 | Chuột và bàn phím | Kiểm tự động: **PASS**. Riêng tốc độ, trên máy ảo không có card đồ họa, với tường 1920 × 1080: **FAIL** (vẽ bằng CPU: 4 trên 9 lượt đạt; OpenGL: 0 trên 9) | **NOT RUN**: chưa có Windows, card đồ họa hay máy chiếu nào |
-| Bàn tay | Kiểm tự động với tay viết sẵn và ảnh tĩnh: **PASS**. Riêng độ trễ từ camera, trên máy ảo đó: **FAIL** (114 đến 154 ms, mốc 80 ms) | **NOT RUN**: chưa có webcam nào |
+| Bàn tay | Kiểm tự động với tay viết sẵn và ảnh tĩnh: **PASS**. Riêng độ trễ từ camera, trên máy ảo đó: **FAIL** (không có tường 114 đến 154 ms, có tường 143 đến 171 ms ở ba bài đầu; mốc 80 ms), và khi có tường thì không bài nào giữ được 30 hình/giây. Mất tín hiệu tay: đạt mốc 250 ms ở 60 hình/giây, **FAIL** 2 trên 12 lần khi CPU phải vẽ từng hình | **NOT RUN**: chưa có webcam nào |
 | Dáng người (cảnh 6), Penumbra, buổi đo R4 | OUT OF SCOPE | hồ sơ riêng, không nằm trong lần này |
 
-Theo cách gọi trong yêu cầu của anh: phần mềm của R6 đã **xong, đang chờ thiết bị** (AWAITING HARDWARE). Không có lỗi phần mềm nào đang chặn việc thử. Những mục FAIL ở phần 4 là về tốc độ trên một máy ảo không có card đồ họa; laptop thật có đạt không thì **chưa biết**.
+Theo cách gọi trong yêu cầu của anh: phần mềm của R6 đã **xong, đang chờ thiết bị** (AWAITING HARDWARE). Không có lỗi phần mềm nào đang chặn việc thử. Những mục FAIL ở phần 4 là về tốc độ trên một máy ảo không có card đồ họa; laptop thật có đạt không thì **chưa biết**. Những chỗ còn yếu đã biết: `docs/HANDOFF.md`, mục A5.
 
 ## 3. Từ lỗi tới sửa
 
 | Lỗi tìm thấy ở 853c0ad8 | Cách làm nó hiện ra | PR | Test giữ nó | Kết quả |
 |---|---|---|---|---|
-| Hình camera trả lời trễ 590 ms vẫn điều khiển ánh sáng tới giây 0,79 | mẫu thử thứ nhất trong yêu cầu của anh | #71 | `tests/test_studio_timing.py` | dùng tối đa 250 ms từ lúc camera chụp |
+| Hình camera trả lời trễ 590 ms vẫn điều khiển ánh sáng tới giây 0,79 | mẫu thử thứ nhất trong yêu cầu của anh | #71 | `tests/test_studio_timing.py` | dùng tối đa 250 ms từ lúc hình camera tới máy |
 | Báo "95 % là 662 ms" dù không bàn tay nào được dùng | mẫu thử thứ hai | #71 | như trên | không có số thì ghi trống và lý do |
 | **O** trong trang giải thích làm chương trình tắt | `crash.py` của người viết, hai mẫu của qc | #71 | `tests/test_studio_camera.py` | sáu cảnh có tay đều đi tiếp |
 | **B** cùng lúc với **E** phải chờ tới 434 ms | `tools/studio_report.py keys` | #72 | `tests/test_studio_keys.py` | hình tối ở ngay hình kế tiếp |
@@ -49,27 +49,38 @@ Số ở cột cuối đo lúc sửa từng lỗi, ở bản mã của PR đó. 
 
 ## 4. Bằng chứng
 
-Mục lục bằng chứng. Mọi số của Studio đo ở `3ea8f77b` trên một máy ảo Linux 4 nhân **không có card đồ họa**, không có gì khác chạy cùng. Chúng không nói gì về laptop thật. Số cũ (853c0ad8) và số mới đo xen kẽ trong cùng buổi thì mới đặt cạnh nhau.
+Mục lục bằng chứng. Trừ dòng về Windows, mọi số của Studio đo ở `3ea8f77b` trên một máy ảo Linux 4 nhân **không có card đồ họa**, không có gì khác chạy cùng. Chúng không nói gì về laptop thật. Số cũ (853c0ad8; riêng dòng **B** và **Q** là `2c7e724`, bản #71, ngay trước khi sửa phím) và số mới đo xen kẽ trong cùng buổi thì mới đặt cạnh nhau.
 
 | Kiểm | Kết quả | Tình trạng |
 |---|---|---|
-| Năm lệnh Core của đề bài, ở `4572af0` (cùng cây tệp) | 67 đạt, 0 hỏng, 0 thiếu, 3 không tính vì không phải máy chuẩn, 8 chờ thiết bị, ở seed 0, 2000, 1000; trước vòng: y như vậy, chỉ bốn số đo thời gian khác | PASS |
+| Năm lệnh Core của đề bài, ở `4572af0` (cùng cây tệp) | 67 đạt, 0 hỏng, 0 thiếu, 3 không tính vì không phải máy chuẩn, 8 chờ thiết bị, ở seed 0, 2000, 1000; trước vòng: y như vậy. Bốn số khác đi, đều là thời gian: bảng dưới | PASS |
 | Tệp được bảo vệ, `MILESTONE`, `acceptance.yaml` | không đổi | PASS |
 | `--self-test --headless`, bảy cảnh | 7 trên 7 | PASS |
+| Test của Studio, chạy bằng Python của Studio trên màn hình ảo (phiên qc, cùng chương trình) | 1194 đạt, 1 bỏ qua. Cả kho bằng Python của Core: 3371 đạt, 9 bỏ qua | PASS |
 | Hình đổi khi có tay (`response`) | ngay hình thứ 1, cả bảy cảnh, ba hạt giống | PASS |
 | **B** và **Q** trong lúc máy chuẩn bị câu hỏi, có tường 1920 × 1080 (`keys`) | lâu nhất, cũ → mới: **B** cùng lúc với **E** 407 → 30 ms; **B** sau **E** 342 → 101 ms; **Q** sau **E** 365 → 135 ms | PASS |
 | **B**, **Q** gõ thật vào cửa sổ, 18 lần ở ba bài đầu, không có tường | tối sau 34 đến 65 ms, thoát sau 167 đến 274 ms | PASS |
-| Tay mất tín hiệu (`silence`), mốc 250 ms | 217 ms ở 60 hình/giây; 2 trên 12 lần quá mốc (259 và 267 ms) khi CPU vẽ chậm hết sức | PASS ở 60 hình/giây, FAIL khi vẽ chậm |
+| Tay mất tín hiệu (`silence`), mốc 250 ms | 217 ms ở 60 hình/giây; 2 trên 12 lần quá mốc (259 và 267 ms) khi CPU phải vẽ từng hình | PASS ở 60 hình/giây, FAIL khi CPU phải vẽ |
 | Mỗi cảnh 20 lần (`cycles`) | bộ nhớ sau lần 20 hơn sau lần 4 nhiều nhất 1,6 MB (cảnh 1), các cảnh khác dưới 0,4 MB | PASS |
-| 30 phút liền, bảy cảnh, có tường 1920 × 1080 (`soak`) | cả hai cách vẽ đều không lỗi, bộ nhớ không tăng dần: CPU 242 MB sau phút thứ 5, 238 MB lúc cuối; OpenGL 402 và 402 MB. 325 phím bấm ngẫu nhiên, 25 lần đổi cảnh, 26 lần làm lại. Lần đứng hình lâu nhất 0,3 giây | PASS về độ bền; chuyển động viết sẵn, không có camera |
+| 30 phút liền, bảy cảnh, có tường 1920 × 1080 (`soak`) | cả hai cách vẽ đều không lỗi, bộ nhớ không tăng dần: CPU 242 MB sau phút thứ 5, 238 MB lúc cuối; OpenGL 402 và 402 MB. 325 và 326 lần làm việc của một phím, 25 lần đổi cảnh, 26 lần làm lại. Lần đứng hình lâu nhất 0,3 giây | PASS về độ bền; chuyển động viết sẵn, không có camera |
 | `pilot` chuột, tường 1920 × 1080, vẽ bằng CPU | 4 trên 9 lượt đạt: cảnh 3 cả ba, cảnh 1 một, cảnh 2 không | **FAIL** trên máy ảo này |
 | `pilot` chuột, tường 1920 × 1080, OpenGL không có card đồ họa | 0 trên 9 lượt | **FAIL** trên máy ảo này |
-| 60 hình/giây ở mức cao nhất | 10 đến 24, không có tường | **FAIL** trên máy ảo này |
-| Từ camera tới hình, mốc 80 ms (`camera`, ảnh tĩnh, OpenGL) | 114 đến 154 ms ở 95 % số hình, cả bảy cảnh | **FAIL** trên máy ảo này |
+| 30 hình/giây và 40 ms, không có tường, mức nhẹ nhất, hai lượt 15 giây mỗi cảnh (`pace`) | OpenGL: mọi cảnh trừ cảnh 7. CPU: cảnh 1, 3, 4 ở cả hai lượt; cảnh 2 và 6 một trong hai; cảnh 5 và 7 không | PASS hoặc **FAIL** theo từng cảnh như bên cạnh |
+| 60 hình/giây ở mức cao nhất, OpenGL (`pace`) | 10 đến 24, không có tường | **FAIL** trên máy ảo này |
+| Từ camera tới hình, mốc 80 ms (`camera`, ảnh tĩnh, OpenGL) | ở 95 % số hình: không có tường 114 đến 154 ms, cả bảy cảnh, 20 đến 33 hình/giây (chỉ cảnh 3 giữ được 30); có tường 1920 × 1080, ba bài đầu, phiên qc đo một lượt: 143 đến 171 ms, 15 đến 21 hình/giây | **FAIL** trên máy ảo này |
 | Cài trên Windows (máy của GitHub, #75 tới #79) | 25 trên 25 bước, một cửa sổ phủ kín màn hình | PASS; laptop thật: NOT RUN |
 | `pilot` với card đồ họa, máy chiếu, webcam, người chơi thật | | NOT RUN: không có thiết bị |
 
-Số đầy đủ và cách đo: `docs/studio/REPORT.md`, phần "The candidate of round 6". Tệp số gốc (JSON, mỗi tệp ghi bản mã và máy) không nằm trong kho công khai này: tôi gửi anh riêng, và lệnh nào cũng chạy lại được.
+Bốn giá trị của Core khác đi giữa đầu vòng (853c0ad8) và cuối vòng, mỗi seed một lần chạy; 66 giá trị kia giống hệt. Không lệnh Core nào nạp mã của Studio, nên đây là dao động của máy:
+
+| AC | Giới hạn | Seed 0 | Seed 2000 | Seed 1000 | Tình trạng |
+|---|---|---|---|---|---|
+| AC-3.1 (ms) | ≤ 25 | 11,51 → 13,01 | 11,38 → 10,60 | 11,57 → 10,10 | SKIP_MACHINE (PASS) |
+| AC-3.2 (ms) | ≤ 5 | 2,61 → 3,14 | 2,55 → 2,39 | 2,57 → 2,18 | SKIP_MACHINE (PASS) |
+| AC-4.5 (s) | ≤ 3 | 0,0055 → 0,0047 | 0,0024 → 0,0039 | 0,0038 → 0,0033 | PASS |
+| AC-5.7 (ms) | ≤ 33 | 7,88 → 6,54 | 5,73 → 5,95 | 7,76 → 5,58 | SKIP_MACHINE (PASS) |
+
+Số đầy đủ và cách đo: `docs/studio/REPORT.md`, phần "The candidate of round 6". Tệp số gốc (JSON, mỗi tệp ghi bản mã và máy; riêng bốn tệp cũ về phím không ghi được bản mã) không nằm trong kho công khai này: tôi gửi anh riêng, và lệnh nào cũng chạy lại được.
 
 ## 5. Việc còn trước khi được phép phát hành
 
@@ -91,8 +102,15 @@ git clone https://github.com/vansyson1308/live-wall.git live-wall-studio-r5
 ```powershell
 git -C live-wall-studio-r5 checkout 853c0ad8
 ```
-Mỗi thư mục có `.venv-studio` riêng, nên hai bản không đụng nhau. Bản cũ còn đủ các lỗi ở mục 3: chỉ dùng khi bản mới không chạy được.
+Rồi cài trong thư mục đó. Bước này cần mạng (khoảng 140 MB), nên làm **trước** ngày dạy, không đợi tới lúc bản mới hỏng:
+```powershell
+cd live-wall-studio-r5
+```
+```powershell
+py -3.11 scripts\setup_studio.py
+```
+Nếu bản vòng 5 anh đã cài đúng là `853c0ad8` thì dùng luôn, khỏi làm các bước trên. Mỗi thư mục có `.venv-studio` riêng, nên hai bản không đụng nhau. Bản cũ còn đủ các lỗi ở mục 3: chỉ dùng khi bản mới không chạy được.
 
 ## 7. Quay lại buổi đo R4
 
-Việc riêng, không liên quan tới mục 6. Bản `0ce45fb3`, `.venv-desktop`, tệp phòng và các buổi đo cũ không bị Studio đụng tới. Các bước: `docs/STUDIO.md`, mục 6. Webcam hoặc máy chiếu đã dời thì hiệu chuẩn lại và kiểm tỉ lệ lại.
+Việc riêng, không liên quan tới mục 6. Bản `0ce45fb3`, `.venv-desktop`, tệp phòng và các buổi đo cũ không bị Studio đụng tới. Các bước: `docs/STUDIO.md`, mục 6. Webcam hoặc máy chiếu đã dời, hoặc độ phân giải hay chế độ hình của máy chiếu đã đổi, thì hiệu chuẩn lại và kiểm tỉ lệ lại.
