@@ -1,0 +1,226 @@
+# Phiếu thử Studio với máy chiếu thật (R6.1)
+
+Phiếu trống, dùng lại được. **Chép tệp này ra ngoài thư mục dự án rồi mới điền.** Đừng gửi bản đã điền lên GitHub: kho mã này công khai.
+
+- Đây là bảng kiểm của riêng Studio. Nó không thay và không đổi chỉ tiêu nào trong `acceptance.yaml`.
+- Kết quả của mỗi mục là một trong bốn: **ĐẠT**, **HỎNG**, **CHƯA THỬ**, **CHƯA RÕ** (đã thử nhưng thiếu số). Ô để trống tính là CHƯA THỬ.
+- Hỏng thì ghi lại và giữ tệp số, đừng chạy lại cho tới khi đẹp. Chạy lại sau khi sửa máy là một lượt mới, ghi cả hai.
+- Thử **chuột** trước. Chuột đạt không nói gì về bàn tay.
+
+## 0. Trước khi bật máy
+
+| Điều kiện | Có / Không |
+|---|---|
+| Không có buổi đo R4 nào đang chạy trên máy này. Đang đo thì dừng ở đây | |
+| Hai người lớn đã đồng ý, chưa có học sinh | |
+| Đã tìm thấy nút Blank hoặc AV mute của máy chiếu và bấm thử, hình tắt | |
+| Không ai đứng trong luồng sáng, không ai nhìn vào ống kính máy chiếu | |
+| Dây điện, dây HDMI, dây webcam không nằm chỗ bước chân | |
+| Laptop cắm sạc, đã đóng Zoom, Teams và các chương trình nặng | |
+
+**Ghi trước khi đo, không sửa sau:**
+
+| Mục | Điền |
+|---|---|
+| Ngày, giờ bắt đầu | |
+| Hồ sơ: chuột, hay chuột và bàn tay | |
+| Cảnh: 3 Ánh sáng, 1 Lực hút, 2 Sóng nước (theo thứ tự dạy) | |
+| Laptop, card đồ họa, bản Windows | |
+| Máy chiếu, độ phân giải, tần số (chọn **60 Hz** trong Settings, System, Display, Advanced display: ở 24 hoặc 30 Hz mục 3 không thể đạt) | |
+| Số webcam, tên webcam, số bàn tay (1 hoặc 2) | |
+| Đèn trong phòng: bật, tắt, đèn nào chiếu vào người chơi | |
+| Tỉ lệ hiển thị của Windows (100 % hay 150 %) | |
+
+## 1. Cài sạch, rồi mở lại khi không có mạng
+
+Trong PowerShell, ở một thư mục **khác** thư mục đang đo:
+```powershell
+git clone https://github.com/vansyson1308/live-wall.git live-wall-studio
+```
+```powershell
+cd live-wall-studio
+```
+```powershell
+py -3.11 scripts\setup_studio.py
+```
+```powershell
+.\.venv-studio\Scripts\python.exe scripts\setup_studio.py --check
+```
+```powershell
+.\.venv-studio\Scripts\python.exe -m livewall studio --doctor
+```
+```powershell
+.\.venv-studio\Scripts\python.exe -m livewall studio --self-test --headless --out studio-check-1
+```
+
+| # | Kiểm | Phải thấy | Kết quả, ghi chú |
+|---|---|---|---|
+| 1.1 | Cài đặt | dòng cuối "Xong." | |
+| 1.2 | `--check` | "đúng bản, còn nguyên" | |
+| 1.3 | `--doctor` | dòng "Bản Studio" ghi `8b48b290307e`; không có dòng HỎNG; thấy màn hình máy chiếu và số của nó: `____` | |
+| 1.4 | tự kiểm tra | 7 trên 7 cảnh PASS | |
+| 1.5 | **Tắt Wi-Fi, rút dây mạng**, bấm đúp `Studio.cmd`, chọn `1` | mở được, không đòi tải gì, không hỏi camera | |
+
+Số ở 1.3 khác `8b48b290307e` thì đây không phải bản đã kiểm: kết quả không nói gì về ứng viên R6. Lấy đúng bản bằng lệnh này rồi làm lại mục 1:
+```powershell
+git checkout 3ea8f77ba6a21138471bc5666637b802b0c750fe01c72a202d5233de29667a63
+```
+
+Bật mạng lại. Từ đây thay số `1` sau `--display` bằng số ở mục 1.3.
+
+## 2. Màn hình, phím khẩn cấp (cả hai hồ sơ)
+
+Windows + P, chọn **Mở rộng (Extend)**. Làm trọn bảng này hai lần: tỉ lệ hiển thị 100 %, rồi 150 % (Settings, System, Display, Scale).
+```powershell
+.\.venv-studio\Scripts\python.exe -m livewall studio --scene light --input mouse --display 1
+```
+
+| # | Làm | Phải thấy | 100 % | 150 % |
+|---|---|---|---|---|
+| 2.1 | Trả lời `c` | hình đủ bốn góc trên **tường**, bảng điều khiển trên **laptop** | | |
+| 2.2 | Nhìn tường trong khi bấm **E**, **H** | lời nhắc cho giáo viên và trợ giúp chỉ có trên laptop | | |
+| 2.3 | **B** | tường đen ngay. Chờ 10 giây: vẫn đen | | |
+| 2.4 | **B** lần nữa | sáng lại, chỉ khi bấm | | |
+| 2.5 | Phím **2** (Sóng nước), chơi 20 giây, bấm **E** rồi bấm **B** ngay | tường đen ngay, không chờ câu hỏi; câu hỏi tới thì tường **vẫn đen** | | |
+| 2.6 | **B**, về Khám phá (**R**), bấm **E** rồi bấm **Q** ngay | thoát ngay, tường trả lại Windows | | |
+| 2.7 | Mở lại lệnh trên. Rút dây HDMI | hình không nhảy sang laptop, bảng điều khiển vẫn chạy | | |
+| 2.8 | Cắm lại, chờ 10 giây | tường **không** tự sáng | | |
+| 2.9 | **W** | tường mở lại, đúng màn hình | | |
+| 2.10 | Đổi cảnh **3**, **1**, **2** và **R** xen kẽ, đủ 20 lần | không lần nào đứng, đen hay lỗi. Số lần đã làm: `____` | | |
+
+Một mục trong 2.1 đến 2.9 hỏng thì **cả hai hồ sơ** dừng ở đây.
+
+## 3. Tốc độ, hồ sơ chuột
+
+Khoảng 20 phút, không cần ai chơi. **Không đụng vào máy, không bấm phím nào**: có phím, tường tối, tạm dừng hoặc mất màn hình tường thì lệnh không cho lượt đó là PASS. Lỡ bấm thì cứ để chạy hết, rồi chạy lại cả lệnh và giữ cả hai tệp. Cửa sổ tường không phủ kín màn hình thì lệnh cũng không cho PASS, nhưng nó **không thấy** được cửa sổ khác che lên hay tường bị thu nhỏ: một người ngồi nhìn tường. Ba cảnh, mỗi cảnh ba lượt riêng, mỗi lượt 10 giây làm nóng và 120 giây tính:
+```powershell
+.\.venv-studio\Scripts\python.exe tools\studio_report.py pilot --display 1
+```
+Rồi 30 phút liền, chương trình tự đổi cảnh, tự bấm phím và ghi bộ nhớ:
+```powershell
+.\.venv-studio\Scripts\python.exe tools\studio_report.py soak --minutes 30 --display 1
+```
+
+| # | Kiểm | Giới hạn | Số đo được | Kết quả |
+|---|---|---|---|---|
+| 3.0 | Mắt người nhìn tường suốt cả lượt đo: hình phủ kín, không có cửa sổ hay thông báo nào che | không lúc nào | | |
+| 3.1 | Ánh sáng, lượt 1 / 2 / 3: hình mỗi giây | ≥ 30 mỗi lượt | | |
+| 3.2 | Ánh sáng: 95 % khoảng cách hai hình | ≤ 40 ms mỗi lượt | | |
+| 3.3 | Lực hút: hình mỗi giây; 95 % | như trên | | |
+| 3.4 | Sóng nước: hình mỗi giây; 95 % | như trên | | |
+| 3.5 | Không giật, không đứng hình, năm dòng của mỗi lượt: 10 giây chậm nhất; 2 giây chậm nhất; thời gian trong hình đứng quá 60 ms; quá 100 ms; lần đứng lâu nhất | ≥ 30 hình/giây; ≥ 20; ≤ 5 %; ≤ 1 %; ≤ 500 ms (do Studio đặt) | | |
+| 3.6 | Dòng KẾT LUẬN của lệnh `pilot` | "cho cấu hình chuột và bàn phím, không có bàn tay: PASS" | | |
+| 3.7 | 60 hình mỗi giây ở cảnh nào (mục tiêu chất lượng cao, ghi riêng, không quyết định đạt hay hỏng) | | | |
+| 3.8 | 30 phút: lỗi, đứng hình, mất phím | không có | | |
+| 3.9 | 30 phút: bộ nhớ sau phút thứ 5 | không tăng mãi | | |
+
+Hỏng ở 3.1 đến 3.5 khi máy chiếu đang ở 1920 × 1080: giữ tệp số, đổi máy chiếu sang 1280 × 720 (Settings, System, Display, Display resolution) rồi đo lại thành **một lượt mới**, ghi cả hai. Hình của Studio vốn là 1280 × 720 nên không mất chi tiết nào. Độ phân giải nào đạt thì buổi dạy dùng đúng độ phân giải đó: `____`
+
+Dừng giữa chừng bằng Ctrl+C cũng để lại một tệp, ghi rõ là chưa xong. Tên các tệp số trong `studio-report` (giữ hết, kể cả lượt hỏng): `________________`
+
+## 4. Bàn tay (chỉ khi xin công nhận hồ sơ bàn tay)
+
+Chuẩn bị webcam như `docs/STUDIO.md`, mục 3. Tải model một lần, sau khi đã đọc mục 10 của tệp đó:
+```powershell
+.\.venv-studio\Scripts\python.exe -m livewall studio --prepare-models
+```
+Một người lớn giơ **đúng số tay đã ghi ở mục 0** trong tầm webcam và **dời chậm qua lại** suốt mỗi lượt, mỗi lần khoảng một phần tư chiều cao của tường (vẫy nhỏ mà nhanh bị tính là giơ yên). Tay nào giơ yên quá 5 giây thì lệnh ghi INCONCLUSIVE: yêu cầu là tay thật đang cử động. Lệnh hỏi trước từng lượt. Một bàn tay thì thay `--hands 2` bằng `--hands 1`. Dòng đầu của lệnh phải ghi đúng số bàn tay; thiếu `--webcam` thì lệnh không chạy.
+```powershell
+.\.venv-studio\Scripts\python.exe tools\studio_report.py pilot --display 1 --webcam 0 --hands 2
+```
+```powershell
+.\.venv-studio\Scripts\python.exe tools\studio_report.py soak --minutes 30 --display 1 --webcam 0
+```
+
+| # | Kiểm | Giới hạn | Số đo được | Kết quả |
+|---|---|---|---|---|
+| 4.1 | Hình mỗi giây; 95 % khoảng cách; năm dòng của mục 3.5, từng lượt | ≥ 30; ≤ 40 ms; như 3.5 | | |
+| 4.2 | Từ hình camera tới hình đầu tiên dùng nó, 95 % | ≤ 80 ms mỗi lượt | | |
+| 4.3 | Hình cũ nhất từng được dùng | ≤ 250 ms | | |
+| 4.4 | Phần số hình, và phần thời gian, thấy đủ số tay; lâu nhất không thấy đủ (ghi lại, không có giới hạn) | ≥ 90 % cả hai | | |
+| 4.5 | Số lần mỗi bàn tay được cập nhật trong một giây | ≥ 10 | | |
+| 4.6 | 30 phút có camera: lỗi, mất camera, bộ nhớ | không lỗi, không tăng mãi | | |
+
+Rút dây và tay rời hình, bằng lệnh này:
+```powershell
+.\.venv-studio\Scripts\python.exe -m livewall studio --scene light --input hands --webcam 0 --display 1
+```
+
+| # | Làm | Phải thấy | Kết quả |
+|---|---|---|---|
+| 4.7 | Đưa tay ra khỏi hình, 10 lần | vòng sáng tắt ngay (dưới 1/4 giây), không chỗ nào còn "bàn tay" đứng lại | `__ / 10` |
+| 4.8 | Rút dây webcam | vòng sáng tắt; laptop báo sau khoảng 2 giây; phím vẫn chạy; **U** dùng chuột được | |
+| 4.9 | Cắm lại, **O** | bàn tay trở lại | |
+
+**Chọn đáp án bằng tay** (việc duy nhất ba bài đầu làm theo bàn tay mà không lấy lại được bằng cách dời tay). Bấm **E** trước mỗi lần, **R** sau mỗi lần:
+
+| # | 20 lần cố ý, 20 lần không cố ý | Giới hạn | Đếm được |
+|---|---|---|---|
+| 4.10 | Đưa tay vào một lựa chọn và giữ 1 giây | ≥ 18 / 20 | |
+| 4.11 | Không chọn: 5 lần tay nắm lướt qua, 5 lần tay bị che giữa chừng, 5 lần hai tay bắt chéo, 5 lần đứng yên ngoài các ô | 0 / 20 bị tính là chọn | |
+
+Cảnh 4 và 7 còn có động tác chụm rồi thả. Chúng là cảnh thử nghiệm: muốn dùng thì đếm thêm 20 và 20 như trên cho phóng hành tinh và trồng cây. Máy cố ý bỏ một cú chụm khi có một hình không thấy tay, khi tay kéo quá nhanh hoặc run nhiều: dưới 18 trên 20 thì ghi lại số đếm, đừng kéo chậm dần cho tới khi đủ.
+
+**Độ trễ thật từ tay tới ánh sáng**: quay 240 hình mỗi giây, 10 lần, cách đếm ở `docs/STUDIO.md`, mục 8. Không có điện thoại quay được thì ghi CHƯA THỬ.
+
+| Lần | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | Trung vị |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| ms | | | | | | | | | | | |
+
+Số này **không** so với mốc 80 ms ở 4.2: hai số đo hai thứ khác nhau. Có người khác trong phim thì xóa phim sau khi đếm.
+
+## 5. Người lớn thứ hai, chỉ cầm thẻ bài
+
+Người này chưa từng dùng Studio. Đưa thẻ của cảnh 3 (`docs/studio/light.md`), không giải thích gì thêm.
+
+| # | Kiểm | Kết quả |
+|---|---|---|
+| 5.1 | Tự chạy hết Khám phá, Dự đoán, Giải thích, Làm lại | |
+| 5.2 | Đặt được một câu hỏi mới lần thứ hai và nói được đáp án từ quy luật | |
+| 5.3 | Đứng ở chỗ xa nhất của phòng, đọc to: câu hỏi, ba lựa chọn, dòng "Ví dụ dựng lại", các số trong bảng cộng màu; rồi tả viền của từng đèn: tia (đỏ), hạt tròn (xanh lá), hai sóng đan nhau (xanh dương). Viền là chỗ dựa của em không phân biệt được màu | |
+| 5.4 | Như 5.3 với cảnh 2: chữ A, B, dấu + và −, chữ "tổng" | |
+| 5.5 | Anh bấm phím lạ hoặc rút chuột; người đó đưa bài học trở lại bằng bàn phím | |
+
+Chỗ nào không đọc được: `________________`
+
+## 6. Mười bước của HANDOFF, phần A4
+
+| Bước ở A4 | Mục của phiếu này | Hồ sơ chuột | Hồ sơ bàn tay |
+|---|---|---|---|
+| 1 chuột, tốc độ | 2.1, 3.1 đến 3.4 | bắt buộc | bắt buộc |
+| 2 một bài học trọn | 5.1 | bắt buộc | bắt buộc |
+| 3 tay thật, vươn bốn phía | 4.1 đến 4.5 | chưa xét | bắt buộc |
+| 4 chụm ngón ở cảnh 4 | cuối bảng 4.11 | chưa xét | chỉ khi dùng cảnh 4 hoặc 7 |
+| 5 tay rời hình | 4.7 | chưa xét | bắt buộc |
+| 6 rút webcam | 4.8, 4.9 | chưa xét | bắt buộc |
+| 7 máy chiếu, **B** | 2.1 đến 2.6 | bắt buộc | bắt buộc |
+| 8 rút HDMI | 2.7 đến 2.9 | bắt buộc | bắt buộc |
+| 9 cảnh 6, cả thân người | không có trong phiếu này | ngoài phạm vi | ngoài phạm vi |
+| 10 quay 240 hình mỗi giây | bảng 10 lần ở mục 4 | chưa xét | bắt buộc |
+
+## 7. Kết luận
+
+| Hồ sơ | Kết quả | Vì sao, mục nào còn thiếu |
+|---|---|---|
+| Chuột | | |
+| Bàn tay | | |
+
+Một hồ sơ chỉ ĐẠT khi mọi mục bắt buộc của nó ĐẠT. Còn một ô CHƯA THỬ thì hồ sơ đó vẫn đang chờ.
+
+Người thử (vai trò, không cần tên): `________`  Người vận hành: `________`  Giờ kết thúc: `________`
+
+Quay lại buổi đo R4: `docs/STUDIO.md`, mục 6. Webcam hoặc máy chiếu đã bị dời thì hiệu chuẩn lại.
+
+## Cho buổi dạy thử sau này (chưa làm ở đây)
+
+Đếm theo cả lớp, không ghi tên, không ghi hình:
+
+| Quan sát | Số học sinh / tổng số |
+|---|---|
+| Tự đoán trước khi nghe bạn hoặc thầy cô | |
+| Nói được lý do bằng quy luật, không chỉ nói đáp án | |
+| Đoán đúng ở câu thứ hai, có điều kiện đã đổi | |
+| Áp dụng được vào ví dụ ngoài màn hình | |
+| Số lần thầy cô phải gợi ý, trung bình một nhóm | |
+
+Bảng này chỉ mô tả một buổi học. Nó không chứng minh học sinh học tốt hơn.

@@ -22,7 +22,7 @@ hạt đi về phía đó. Lúc mới mở Studio, và sau phím **R**, câu "�
 6. Bấm **E**: hạt **bay từ ngoài vào**, qua đúng điểm giữa rồi bay ra, lặp lại mãi. "Ở giữa lực bằng 0 rồi, sao nó không dừng?"
 7. Bấm **E**: đưa tay dời hạt thử. Cho hai em tìm chỗ mũi tên trắng ngắn nhất, rồi giải thích vì sao ở đó.
 8. Bấm **E** để về Khám phá, rồi **E** lần nữa để hỏi câu kia. Hỏi lớp: "Lần này hạt nằm ở đâu, so với lần trước?" (Ở giữa, hay lệch về một
-   phía.) Hai tay gần nhau quá thì máy còn dời nguồn ra xa cho dễ thấy, và dưới cùng của tường ghi "dời một nguồn" hoặc "dời hai nguồn" (hay "đặt cả hai nguồn", nếu tay đã rời tường).
+   phía.) Hai tay gần nhau quá thì máy còn dời nguồn ra xa cho dễ thấy, và dưới cùng của tường ghi "dời hai nguồn" (hay "đặt cả hai nguồn", nếu tay đã rời tường). Tay ở sát mép thì có thể chỉ một nguồn bị dời: "dời một nguồn".
 
 Ở câu hạt lệch, thứ tự các trang là: hạt lệch và mũi tên tổng của nó; đặt hạt về chính giữa, tổng = 0; hạt bay qua điểm giữa; tự dời hạt thử.
 
@@ -48,4 +48,4 @@ hạt đi về phía đó. Lúc mới mở Studio, và sau phím **R**, câu "�
 - Mới có một tay (hoặc chưa có tay nào) khi bấm **E**: Studio tự đặt nguồn còn thiếu ở phía đối diện. Tay vừa rút ra (chưa quá
   tám giây) thì máy đặt lại nguồn ở chỗ tay vừa rời; nếu lúc cuối chỉ còn một tay thì máy thêm một nguồn nữa. Hai nguồn quá gần nhau hoặc quá sát mép
   thì máy dời một hoặc cả hai; mạnh khác nhau thì máy chỉnh cho bằng nhau. Khi đó dưới cùng của tường ghi "Ví dụ dựng lại: …" và nói đã đổi gì, vì
-  hình không còn đúng như lớp vừa làm; laptop nói rõ hơn một chút cho giáo viên.
+  hình không còn đúng như lớp vừa làm; laptop ghi thêm vì sao, cho giáo viên.

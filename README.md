@@ -47,7 +47,7 @@ measurement and is kept apart from the commands above, with its own environment:
 py -3.11 scripts\setup_studio.py
 .\.venv-studio\Scripts\python.exe -m livewall studio --scene field --input mouse
 ```
-or a double-click on `Studio.cmd`. Guide, camera and projector: [`docs/STUDIO.md`](docs/STUDIO.md) (Vietnamese). Tried on Linux only.
+or a double-click on `Studio.cmd`. Guide, camera and projector: [`docs/STUDIO.md`](docs/STUDIO.md) (Vietnamese). Tried on Linux; on Windows only the installation and one window, on a hosted server without a graphics card.
 
 | Doc | What |
 |---|---|
