@@ -703,7 +703,7 @@ woman who shows both hands (STILL, nothing moves). `cycles --times 20`.
 
 Both runs keep 30 pictures/s and 40 ms: with OpenGL all but `garden`; with the processor alone `light`, `field` and `orbits`, old none. `waves` (40.4 ms) and `symmetry` (42) miss the 40 ms in one of two, `shoal` and `garden` in both.
 With OpenGL nothing changed beyond what two runs of the same code differ by. In the highest step with OpenGL: 10 to 24 pictures/s, old 11 to 25: the goal of 60 is missed. 80 ms from the camera's picture are missed in every scene.
-A visible answer in picture 1 in all seven scenes, three seeds each. The self-test passes 7 of 7. A hand of a silent source is gone after 217 ms at 60 pictures/s; where the processor draws as fast as it can after 127 to 267 ms:
+A visible answer in picture 1 in all seven scenes, three seeds each. The self-test passes 7 of 7. A hand of a silent source is gone after 217 ms at 60 pictures/s with nothing drawn; where the processor draws as fast as it can after 127 to 267 ms:
 over 250 ms in 2 of 12, because a picture takes that long here.
 
 The camera **with** a wall of 1920 × 1080, OpenGL, the same still photograph, one run each, measured by the independent qc session on the same program (`8b48b290307e`), 95 %, without → with:

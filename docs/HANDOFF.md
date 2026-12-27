@@ -8,7 +8,7 @@ Chưa có tag, chưa có release, chưa đóng băng chính thức: việc đó 
 | Hồ sơ | Phần mềm | Trên máy thật | Đề nghị của tôi |
 |---|---|---|---|
 | **Chuột và bàn phím**, ba bài đầu: 3 Ánh sáng, 1 Lực hút, 2 Sóng nước | Kiểm tự động: **PASS**. Riêng tốc độ, trên máy ảo không có card đồ họa, với tường 1920 × 1080: **FAIL** (vẽ bằng CPU: 4 trên 9 lượt đạt; OpenGL: 0 trên 9) | NOT RUN: chưa có Windows, card đồ họa, máy chiếu | Thử ngay bằng phiếu. **Chưa** đề nghị dạy thử hay phát hành |
-| **Bàn tay** | Kiểm tự động với tay viết sẵn và ảnh tĩnh: **PASS**. Riêng độ trễ từ camera, trên máy ảo đó: **FAIL** (không có tường 114 đến 154 ms, có tường 143 đến 171 ms; mốc 80 ms). Mất tín hiệu tay, mốc 250 ms: đạt ở 60 hình/giây, **FAIL** 2 trên 12 lần khi CPU phải vẽ từng hình | NOT RUN: chưa có webcam | Thử sau khi hồ sơ chuột đạt. Chỉ người lớn đã đồng ý |
+| **Bàn tay** | Kiểm tự động với tay viết sẵn và ảnh tĩnh: **PASS**. Riêng độ trễ từ camera, trên máy ảo đó: **FAIL** (không có tường 114 đến 154 ms, có tường 143 đến 171 ms; mốc 80 ms). Mất tín hiệu tay, mốc 250 ms: đạt ở 60 hình/giây khi không vẽ hình, **FAIL** 2 trên 12 lần khi CPU phải vẽ từng hình | NOT RUN: chưa có webcam | Thử sau khi hồ sơ chuột đạt. Chỉ người lớn đã đồng ý |
 | Cảnh 4, 5, 6, 7 | chạy được, ghi là "thử nghiệm" trên laptop | NOT RUN | OUT OF SCOPE lần này: đừng dùng để dạy bài đầu |
 | Penumbra | tùy chọn, như vòng 5 | NOT RUN | OUT OF SCOPE lần này |
 | Buổi đo R4 | không đổi | NOT RUN: chưa có `reports/HW_<ngày>.md` nào | Việc riêng, phần B |
@@ -17,7 +17,7 @@ Chưa có tag, chưa có release, chưa đóng băng chính thức: việc đó 
 
 **Ba việc đầu tiên, theo thứ tự** (buổi đo đang chạy thì khoan, đợi nó xong):
 1. Trên laptop sẽ dùng để dạy, cắm máy chiếu rồi làm mục 0 và 1 của [phiếu thử](studio/PHIEU_THU_MAY_CHIEU.md): cài ở thư mục mới `live-wall-studio-r6`, rồi mở lại khi đã tắt mạng.
-2. Làm mục 2 của phiếu ở tỉ lệ 100 % rồi 150 %: tường đúng màn hình, **B** tắt sáng ngay, rút và cắm lại dây HDMI.
+2. Làm mục 2 của phiếu với màn hình laptop ở tỉ lệ 100 % rồi 150 %: tường đúng màn hình, **B** tắt sáng ngay, rút và cắm lại dây HDMI.
 3. Chạy lệnh `pilot` ở mục 3 của phiếu (khoảng 20 phút, không cần ai chơi) và gửi lại dòng KẾT LUẬN.
 
 Bản nào đã được kiểm, từng lỗi đã sửa bằng gì, cách quay lại bản cũ: [UNG_VIEN_R6.md](studio/UNG_VIEN_R6.md).
@@ -96,7 +96,7 @@ Số đo của **bản ứng viên** `3ea8f77b` trên máy ảo 4 nhân, **khôn
 | 30 hình/giây, 95 % khoảng cách ≤ 40 ms, **ba bài đầu, tường 1920 × 1080**, ba lượt 120 giây mỗi bài | vẽ bằng CPU: 27 đến 40 hình/giây; OpenGL: 26 đến 33 | **không đạt** trên máy này: CPU 4 trên 9 lượt, OpenGL 0 trên 9 |
 | Như trên, không có tường, mức nhẹ nhất, hai lượt 15 giây mỗi cảnh | OpenGL: 27 đến 53 hình/giây. Chỉ dùng CPU: 25 đến 51 (đầu vòng 6: 14 đến 21) | Đạt ở cả hai lượt: OpenGL 6 cảnh (cảnh 7 không); CPU 3 cảnh (1, 3, 4). Cảnh 2 và 6 bằng CPU đạt một trong hai lượt |
 | Từ camera tới hình ≤ 80 ms (95 % số hình), ảnh tĩnh | hai bàn tay (cảnh 6: thân người), **không có tường**: 114 đến 154 ms; khi đó 20 đến 33 hình/giây, chỉ cảnh 3 giữ được 30. Có tường 1920 × 1080, ba bài đầu: 143 đến 171 ms, 15 đến 21 hình/giây | **không đạt** |
-| Mất tay thì vòng sáng tắt trong 250 ms | 217 ms ở 60 hình/giây; khi CPU phải vẽ từng hình thì 127 đến 267 ms | đạt ở 60 hình/giây; quá mốc 2 trên 12 lần khi CPU phải vẽ |
+| Mất tay thì vòng sáng tắt trong 250 ms | 217 ms ở 60 hình/giây khi **không vẽ hình**; khi CPU phải vẽ từng hình thì 127 đến 267 ms. Với card đồ họa: chưa đo | đạt khi không vẽ; quá mốc 2 trên 12 lần khi CPU phải vẽ |
 | Mỗi cảnh chạy 20 lần | bộ nhớ sau lần 20 hơn sau lần 4 nhiều nhất 1,6 MB (cảnh 1), các cảnh khác dưới 0,4 MB | đạt (chạy nhanh hơn thời gian thật) |
 | Chạy 30 phút liền, bảy cảnh, có tường | cả hai cách vẽ đều không lỗi, bộ nhớ không tăng dần: CPU 242 MB sau phút thứ 5, 238 MB lúc cuối; OpenGL 402 và 402 MB. 325 và 326 lần làm việc của một phím, 25 lần đổi cảnh, 26 lần làm lại. Lần đứng hình lâu nhất 0,3 giây | đạt (chuyển động viết sẵn, không có camera) |
 
@@ -164,7 +164,7 @@ Tốc độ trên laptop của anh: các lệnh `pilot` và `soak` trong [phiế
 - Khoảng cách và chu kỳ các hành tinh ở cảnh 4 ghi theo NASA Planetary Fact Sheet. Từ đây không mở được trang đó; bản yêu cầu của anh ngày 26/12/2026 ghi rằng chúng đã được đối chiếu độc lập, đủ tám số khớp.
 
 ## A6. Quay lại R4
-Studio không đổi lệnh đo, `.venv-desktop`, `runs\` hay hiệu chuẩn nào. Bấm **Q**, mở lại thư mục đo cũ là xong. Webcam hoặc máy chiếu đã bị dời thì hiệu chuẩn lại.
+Studio không đổi lệnh đo, `.venv-desktop`, `runs\` hay hiệu chuẩn nào. Bấm **Q**, mở lại thư mục đo cũ là xong. Webcam hoặc máy chiếu đã bị dời, hoặc độ phân giải hay chế độ hình của máy chiếu đã bị đổi, thì trả lại như cũ, hiệu chuẩn lại và kiểm tỉ lệ lại.
 
 Chỉ khi mất thư mục đo cũ: bản cuối trước Studio là `0ce45fb3`, lấy lại như dưới, rồi cài và hiệu chuẩn lại từ đầu theo `docs/BUOI_DO.md`:
 ```powershell

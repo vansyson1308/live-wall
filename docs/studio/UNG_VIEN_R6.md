@@ -21,7 +21,7 @@ Trang này và phiếu thử được thêm vào sau commit đó, không sửa g
 | Hồ sơ | Phần mềm | Thiết bị thật |
 |---|---|---|
 | Chuột và bàn phím | Kiểm tự động: **PASS**. Riêng tốc độ, trên máy ảo không có card đồ họa, với tường 1920 × 1080: **FAIL** (vẽ bằng CPU: 4 trên 9 lượt đạt; OpenGL: 0 trên 9) | **NOT RUN**: chưa có Windows, card đồ họa hay máy chiếu nào |
-| Bàn tay | Kiểm tự động với tay viết sẵn và ảnh tĩnh: **PASS**. Riêng độ trễ từ camera, trên máy ảo đó: **FAIL** (không có tường 114 đến 154 ms, có tường 143 đến 171 ms ở ba bài đầu; mốc 80 ms), và khi có tường thì không bài nào giữ được 30 hình/giây. Mất tín hiệu tay: đạt mốc 250 ms ở 60 hình/giây, **FAIL** 2 trên 12 lần khi CPU phải vẽ từng hình | **NOT RUN**: chưa có webcam nào |
+| Bàn tay | Kiểm tự động với tay viết sẵn và ảnh tĩnh: **PASS**. Riêng độ trễ từ camera, trên máy ảo đó: **FAIL** (không có tường 114 đến 154 ms, có tường 143 đến 171 ms ở ba bài đầu; mốc 80 ms), và khi có tường thì không bài nào giữ được 30 hình/giây. Mất tín hiệu tay: đạt mốc 250 ms ở 60 hình/giây khi không vẽ hình, **FAIL** 2 trên 12 lần khi CPU phải vẽ từng hình | **NOT RUN**: chưa có webcam nào |
 | Dáng người (cảnh 6), Penumbra, buổi đo R4 | OUT OF SCOPE | hồ sơ riêng, không nằm trong lần này |
 
 Theo cách gọi trong yêu cầu của anh: phần mềm của R6 đã **xong, đang chờ thiết bị** (AWAITING HARDWARE). Không có lỗi phần mềm nào đang chặn việc thử. Những mục FAIL ở phần 4 là về tốc độ trên một máy ảo không có card đồ họa; laptop thật có đạt không thì **chưa biết**. Những chỗ còn yếu đã biết: `docs/HANDOFF.md`, mục A5.
@@ -60,7 +60,7 @@ Mục lục bằng chứng. Trừ dòng về Windows, mọi số của Studio đ
 | Hình đổi khi có tay (`response`) | ngay hình thứ 1, cả bảy cảnh, ba hạt giống | PASS |
 | **B** và **Q** trong lúc máy chuẩn bị câu hỏi, có tường 1920 × 1080 (`keys`) | lâu nhất, cũ → mới: **B** cùng lúc với **E** 407 → 30 ms; **B** sau **E** 342 → 101 ms; **Q** sau **E** 365 → 135 ms | PASS |
 | **B**, **Q** gõ thật vào cửa sổ, 18 lần ở ba bài đầu, không có tường | tối sau 34 đến 65 ms, thoát sau 167 đến 274 ms | PASS |
-| Tay mất tín hiệu (`silence`), mốc 250 ms | 217 ms ở 60 hình/giây; 2 trên 12 lần quá mốc (259 và 267 ms) khi CPU phải vẽ từng hình | PASS ở 60 hình/giây, FAIL khi CPU phải vẽ |
+| Tay mất tín hiệu (`silence`), mốc 250 ms | 217 ms ở 60 hình/giây, không vẽ hình; 2 trên 12 lần quá mốc (259 và 267 ms) khi CPU phải vẽ từng hình | PASS khi không vẽ, FAIL khi CPU phải vẽ |
 | Mỗi cảnh 20 lần (`cycles`) | bộ nhớ sau lần 20 hơn sau lần 4 nhiều nhất 1,6 MB (cảnh 1), các cảnh khác dưới 0,4 MB | PASS |
 | 30 phút liền, bảy cảnh, có tường 1920 × 1080 (`soak`) | cả hai cách vẽ đều không lỗi, bộ nhớ không tăng dần: CPU 242 MB sau phút thứ 5, 238 MB lúc cuối; OpenGL 402 và 402 MB. 325 và 326 lần làm việc của một phím, 25 lần đổi cảnh, 26 lần làm lại. Lần đứng hình lâu nhất 0,3 giây | PASS về độ bền; chuyển động viết sẵn, không có camera |
 | `pilot` chuột, tường 1920 × 1080, vẽ bằng CPU | 4 trên 9 lượt đạt: cảnh 3 cả ba, cảnh 1 một, cảnh 2 không | **FAIL** trên máy ảo này |
