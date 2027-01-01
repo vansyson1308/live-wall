@@ -53,7 +53,8 @@ def begin(screens, **k):
     return s, w, found
 
 
-def click(s, w, command, now=0.1):
+def click(s, w, command, now=None):
+    now = s._looked + 1.5 if now is None else now             # a person, not a double click
     x, y, ww, h, _ = next(r for r in s.buttons.rects if r[4] == command)
     w.pointer, w.pressed = (x + ww / 2, y + h / 2), [("left", True)]
     s.turn(now, 0.01)
@@ -72,7 +73,7 @@ def test_the_wall_is_never_taken_before_the_page_that_asks_for_it_was_answered()
     s, w, _ = begin([LAPTOP, WALL])
     click(s, w, "screen:1")
     click(s, w, "begin")
-    assert not s.done and s.page == "wall" and {r[4] for r in s.buttons.rects} == {"yes", "back"}, "nothing behind the page can be pressed"
+    assert not s.done and s.page == "wall" and {r[4] for r in s.buttons.rects} == {"back", "yes"}, "nothing behind the page can be pressed"
     click(s, w, "back")
     assert not s.done and s.page == "home"
     click(s, w, "begin")
@@ -85,9 +86,9 @@ def test_a_cable_that_is_pulled_while_it_asks_takes_the_question_away():
     click(s, w, "screen:1")
     click(s, w, "begin")
     found.pop()
-    s.turn(5.0, 0.01)
-    assert s.page == "home" and s.plan.box is None
-    click(s, w, "begin", 5.1)
+    s.turn(9.0, 0.01)
+    assert s.page == "home" and s.plan.box is None and "Mất màn hình" in s.said
+    click(s, w, "begin", 10.1)
     assert s.answer.box is None
 
 
@@ -115,7 +116,6 @@ def test_hands_say_who_may_stand_there_and_fetch_nothing_without_a_click(monkeyp
     monkeypatch.setattr(models, "prepare", lambda *a: asked.append(1) or False)
     s, w, _ = begin([LAPTOP, WALL])
     click(s, w, "input:hands")
-    assert "Chỉ người lớn đã đồng ý" in next(t for k, _, t in start.INPUTS if k == "hands")
     click(s, w, "begin")
     assert s.page == "models" and not asked and not s.done
     click(s, w, "fetch")
@@ -169,6 +169,46 @@ def test_every_letter_is_in_the_font(monkeypatch):
     assert not lack, lack
 
 
+@pytest.mark.parametrize("size", [(1240, 680), (1000, 600), (1600, 900)])
+@pytest.mark.parametrize("way", [("check", "speed:quick"), ("begin",)])
+def test_a_double_click_never_answers_the_page_that_has_just_come(size, way):
+    s, w, _ = begin([LAPTOP, WALL], size=size)
+    click(s, w, "screen:1")
+    for command in way:
+        click(s, w, command)
+        pages = s.page
+        for later in (0.1, 0.3, 0.5):                         # the same place again, twice and more
+            w.pressed = [("left", True), ("left", False)]
+            s.turn(s._turned + later, 0.01)
+            assert not s.done and s.page == pages
+    assert s.page == "wall"
+    here = w.pointer
+    assert next(r for r in s.buttons.rects if r[4] == "yes")[0] > here[0] or way == ("begin",), "and a slow second click goes back, not on"
+
+
+@pytest.mark.parametrize("command", ["speed:quick", "yes"])
+def test_a_page_whose_screen_went_away_leads_home(command):
+    s, w, found = begin([LAPTOP, WALL])
+    click(s, w, "check")
+    found.pop()
+    s.turn(s._looked + 1.1, 0.01)
+    assert s.page == "home" and s.plan.box is None
+    s.page = "check" if command.startswith("speed") else "wall"
+    s.do(command)
+    assert s.page == "home" and not s.done
+
+
+@pytest.mark.parametrize("screens", [[LAPTOP], [LAPTOP, WALL]])
+@pytest.mark.parametrize("size", [(1240, 680), (1000, 600)])
+def test_who_may_stand_before_the_webcam_is_always_drawn(monkeypatch, screens, size):
+    s, w, _ = begin(screens, size=size)
+    s.do("input:hands")
+    drawn, line = [], panel._line
+    monkeypatch.setattr(panel, "_line", lambda img, t, *k: drawn.append(t) or line(img, t, *k))
+    s.turn(0.2, 0.01)
+    assert "Chỉ người lớn đã đồng ý" in " ".join(drawn) and "Không hình nào được lưu" in " ".join(drawn)
+
+
 # ------------------------------------------------ the chart
 def test_the_chart_reaches_the_corners_and_its_smallest_words_are_the_smallest_of_a_lesson():
     marks = np.concatenate([op.xy for op in chart.frame().over if isinstance(op, Strokes)])
@@ -202,6 +242,7 @@ def studio(key="light"):
 
 
 def press(s, w, turn, command):
+    turn(50)                                                  # a person, not a double click
     x, y, ww, h, _ = next(r for r in s.buttons.rects if r[4] == command)
     w.pointer, w.pressed = (x + ww / 2, y + h / 2), [("left", True), ("left", False)]
     turn(2)
@@ -244,7 +285,9 @@ def test_a_cable_that_stays_in_leaves_out_what_belongs_to_it():
     s, w, c, turn = studio()
     while c.now.key != "lost":
         c.answer(check.GOOD)
-    c.answer(check.SKIPPED)
+    turn(1)
+    assert w.wall and c.task()[1] == c.now.words
+    press(s, w, turn, "task:skip")
     assert c.over and [x.result for x in c.steps[-3:]] == [check.SKIPPED] * 3
 
 
@@ -254,7 +297,39 @@ def test_a_dark_wall_shows_no_chart_and_q_ends_the_check_with_what_was_done():
     assert w.shown[0].dark
     press(s, w, turn, "task:bad")
     turn(1, "q")
-    assert s.done and not c.over and [x.result for x in c.steps[:2]] == [check.BAD, check.OPEN]
+    assert s.done and not c.over and [x.result for x in c.steps[:2]] == [check.BAD, check.OPEN], "what is open stays open"
+
+
+def test_a_double_click_judges_one_step():
+    s, w, c, turn = studio()
+    press(s, w, turn, "task:good")
+    for _ in range(5):
+        w.pressed = [("left", True), ("left", False)]
+        turn(4)
+    assert c.now.key == "colours" and c.now.result == check.OPEN
+
+
+def test_nothing_is_good_that_nobody_tried():
+    s, w, c, turn = studio()
+    for _ in range(3):
+        press(s, w, turn, "task:good")
+    assert c.now.key == "dark"
+    press(s, w, turn, "task:skip")
+    assert c.now.key == "lesson" and [x.result for x in c.steps[3:6]] == [check.SKIPPED] * 3, "a wall that never was dark was not lit again"
+    c.answer(check.GOOD)
+    w.wall, w.lost_wall, w.why = False, False, "Cửa sổ tường ra 1536×864"                       # a window that was refused is no cable that was pulled
+    turn(60)
+    assert c.now.key == "lost" and "1536×864" in c.task()[1]
+
+
+def test_a_wall_that_is_gone_is_said_and_cannot_be_judged_good():
+    s, w, c, turn = studio()
+    w.wall, w.lost_wall = False, True
+    turn(50)
+    assert "bấm phím W" in c.task()[1] and "task:good" not in [x[1] for x in c.task()[2]]
+    w.wall, w.lost_wall = True, False
+    turn(1)
+    assert c.task()[1] == c.now.words
 
 
 def test_a_lesson_without_a_check_has_no_step_in_its_panel():
@@ -313,6 +388,16 @@ def test_a_measurement_that_cannot_begin_does_not_cost_the_steps(monkeypatch, tm
     assert "Chưa đo gì" in got["not measured"] and not check.rows(got)
 
 
+def test_q_in_the_measurement_is_no_fault_of_the_computer(tmp_path):
+    c = check.Check()
+    for x in c.steps:
+        x.result = check.GOOD
+    one = NUMBERS["result"]["trials"]
+    cut = {"until then": {"light 1": one["light 1"], "field 1": one["field 1"] | {"stopped by hand": True}}, "planned": ["light 1", "field 1", "waves 1"]}
+    assert [r for r, *_ in check.rows(cut)] == [check.GOOD, "CHƯA RÕ", check.OPEN]
+    assert check.save(c, cut, ABOUT, tmp_path).title == "Không mục nào hỏng, 2 mục chưa kiểm"
+
+
 def test_the_tool_for_the_speed_is_found_and_knows_the_core_lessons():
     tool = check._tool()
     assert set(tool.CORE) == {"light", "field", "waves"} and callable(tool.found)
@@ -343,6 +428,63 @@ def test_after_a_lesson_the_first_window_is_back_and_a_refusal_is_said(monkeypat
     assert desktop.main(SimpleNamespace(seconds=None)) == 0
     assert [p and p.scene for p in seen] == [None, "field", "light"], "it remembers what was chosen"
     assert len(told) == 1 and "Không có màn hình nào" in told[0]
+
+
+def playing(monkeypatch, tmp_path, turn):
+    """desktop._check with windows that draw nothing. turn(studio, n): what happens in turn n."""
+    windows, n = [], [0]
+    monkeypatch.setattr("livewall.studio.cli._open", lambda a, box: windows.append(Windows(wall=box)) or windows[-1])
+    monkeypatch.setattr(wall, "screens", lambda: [LAPTOP, WALL])
+    monkeypatch.setattr(product, "results", lambda: tmp_path)
+    monkeypatch.setattr(Studio, "turn", lambda self, now, elapsed: (n.__setitem__(0, n[0] + 1), turn(self, n[0])))
+    for name in ("TMPDIR", "TMP"):
+        monkeypatch.setenv(name, str(tmp_path))
+    return desktop._check(SimpleNamespace(seed=1, seconds=None), start.Plan("check", box=WALL, speed=start.QUICK)), windows
+
+
+def test_a_fault_in_the_check_costs_no_step_that_was_done(monkeypatch, tmp_path):
+    def turn(studio, n):
+        if n == 10:
+            raise RuntimeError("no window on <screen 2>")
+        studio.check.answer(check.GOOD)
+    saved, windows = playing(monkeypatch, tmp_path, turn)
+    page, data = read(saved.file)
+    assert [x["result"] for x in data["steps"]] == [check.GOOD] * 9 + [check.BAD] and "no window on" in data["steps"][9]["why"]
+    assert "&lt;screen 2&gt;" in page and data["speed"] is None and windows[0].closed and saved.title == "Có 1 mục hỏng"
+
+
+def test_the_whole_check_is_measured_and_saved_and_one_that_was_left_is_not_measured(monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr(check, "speed", lambda box, *k, **r: asked.append((box, k)) or NUMBERS)
+    saved, _ = playing(monkeypatch, tmp_path, lambda s, n: s.check.answer(check.GOOD) or setattr(s, "done", s.check.over))
+    assert asked == [(WALL, start.QUICK)] and read(saved.file)[1]["speed"]
+    saved, _ = playing(monkeypatch, tmp_path, lambda s, n: setattr(s, "done", True))
+    assert len(asked) == 1 and "chưa kiểm" in saved.title
+
+
+def test_another_screen_at_the_same_corner_is_not_the_one_that_was_agreed_to(monkeypatch, tmp_path):
+    for name in ("TMPDIR", "TMP"):
+        monkeypatch.setenv(name, str(tmp_path))
+    monkeypatch.setattr(wall, "screens", lambda: [LAPTOP, (1366, 0, 2560, 1440)])
+    with pytest.raises(wall.Refused, match="1920×1080"), wall.taken(None, WALL, agreed=True):
+        pass
+
+
+def test_results_go_beside_the_logs_when_the_documents_are_closed(monkeypatch, tmp_path):
+    closed = tmp_path / "Documents"
+    closed.write_text("no folder", encoding="utf-8")
+    monkeypatch.setattr(product, "_documents", lambda: closed / product.NAME)
+    monkeypatch.setattr(product, "_local", lambda: tmp_path / "local")
+    assert product.results() == tmp_path / "local" / "ket-qua"
+    closed.unlink()
+    assert product.results() == closed / product.NAME
+
+
+def test_a_full_disk_does_not_silence_the_word_to_the_person():
+    class Full:
+        def write(self, _):
+            raise OSError(28, "No space left on device")
+    assert product._Both(Full(), None).write("x") == 1
 
 
 def test_a_fault_is_told_with_the_log_and_not_shown_as_a_traceback(monkeypatch, capsys):
@@ -385,4 +527,14 @@ def test_the_guide_and_the_program_name_the_same_things():
     assert f"LiveWall-Studio-{product.VERSION}-Setup.exe" in guide
     iss = (product.ROOT / "packaging" / "windows" / "studio.iss").read_text(encoding="utf-8")
     assert f'#define Version "{product.VERSION}"' in iss
+    assert "AppMutex=LiveWallStudioIsOpen" in iss and '"LiveWallStudioIsOpen"' in (product.ROOT / "livewall" / "studio" / "product.py").read_text(encoding="utf-8")
     assert set(start.ORDERED) == set(ORDER)
+
+
+def test_the_pages_of_the_installer_link_to_each_other():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("package_build", product.ROOT / "packaging" / "windows" / "build.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    html_ = build.page("# A\n\n[x](light.md) [y](https://a.b) [z](../STUDIO.md)\n\n| a | b |\n|---|---|\n| 1 | **2** |\n\n- one\n- two")
+    assert '<a href="light.html">x</a>' in html_ and '<a href="https://a.b">y</a>' in html_ and "STUDIO" not in html_ and "<td><b>2</b></td>" in html_ and html_.count("<li>") == 2

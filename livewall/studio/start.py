@@ -23,8 +23,9 @@ FIRST = "light"                                               # the first lesson
 ORDERED = ("light", "field", "waves", *(k for k in ORDER if k not in panel.STAGE))
 INPUTS = (("mouse", "Chuột", "Di chuột là đưa tay, giữ nút trái là chụm tay. Không dùng camera"),
           ("script", "Xem mẫu", "Máy tự chơi mẫu, không cần ai"),
-          ("hands", "Bàn tay, qua webcam", "Chỉ người lớn đã đồng ý đứng trước webcam. Webcam nhìn về phía người chơi, không nhìn vào tường. Không hình nào được lưu"))
+          ("hands", "Bàn tay, qua webcam", "Chỉ người lớn đã đồng ý đứng trước webcam. Webcam nhìn người chơi, không nhìn vào tường. Không hình nào được lưu"))
 ALONE = "Chưa thấy máy chiếu. Cắm dây, bật máy chiếu, rồi bấm Mở rộng màn hình"
+CALM = 0.7                                                    # seconds after a new page in which no click counts: the second one of a double click
 LOOK = 1.0                                                    # seconds between two looks at the screens
 QUICK, WHOLE = (1, 30.0), (3, 120.0)                          # trials and seconds of each of the three lessons
 
@@ -52,6 +53,7 @@ class Start:
         self.wanted = "play"                                  # what the page "wall" leads to
         self.buttons, self.over, self.done, self.answer = panel.Buttons(), None, False, None
         self.said = ""
+        self._turned = float("-inf")                          # when the page became another one
         self.session = None
         self._preview()
 
@@ -86,11 +88,15 @@ class Start:
             self._looked, self.found = now, self.ask()
             if self.plan.box and self.plan.box not in self.found[1:]:
                 self.plan.box = None
-                self.page = "home" if self.page == "wall" else self.page
+                if self.page in ("wall", "check"):
+                    self.page, self.said = "home", "Mất màn hình của máy chiếu. Cắm lại dây rồi chọn lại"
         self.over = self.buttons.at(*pointer) if pointer else None
         for name, down in buttons:
-            if name == "left" and down and self.over:
+            if name == "left" and down and self.over and now - self._turned >= CALM:
+                page = self.page
                 self.do(self.over)
+                if self.page != page:
+                    self._turned = now
         for key in struck:
             if key in ("q", keys.ESC):
                 self.do("back" if self.page != "home" else "quit")
@@ -144,6 +150,8 @@ class Start:
                 self.said = ALONE
             else:
                 self.page = "check"
+        elif name in ("speed", "yes") and p.box is None and (name == "speed" or self.page == "wall"):
+            self.page, self.said = "home", ALONE              # the screen went away under the page
         elif name == "speed":
             p.speed = {"quick": QUICK, "whole": WHOLE, "none": None}[arg]
             self.wanted, self.page = "check", "wall"
@@ -212,9 +220,12 @@ class Start:
         x, room = x0 + 14, width - 28
         text.put(img, product.NAME, (x, y0 + 26), 13.0, panel.INK)
         text.put(img, f"bản {product.VERSION}, bản thử", (x + text.width(product.NAME, 13.0) + 12, y0 + 26), 8.5, panel.SOFT)
-        words = self.said or (ALONE if len(self.found) < 2 else next(t for k, _, t in INPUTS if k == self.plan.input))
-        for i, line in enumerate(panel.fold(words, 9.5, room)[:2]):
-            panel._line(img, line, (x, y0 + 50 + 18 * i), 9.5, panel.WARN if self.said or len(self.found) < 2 else panel.INK, room)
+        alone = len(self.found) < 2
+        said = [(self.said or ALONE, panel.WARN)] if self.said or alone else []
+        said.append((next(t for k, _, t in INPUTS if k == self.plan.input), panel.INK))                # who may stand there is never left out
+        lines = [(line, colour) for words, colour in said for line in panel.fold(words, 9.5, room)]
+        for i, (line, colour) in enumerate(lines[:3]):
+            panel._line(img, line, (x, y0 + 46 + 16 * i), 9.5, colour, room)
         at = x
         row = [("Mở rộng màn hình", "extend")] if len(self.found) < 2 else []
         row += [(f"Webcam số {self.plan.webcam}, bấm để đổi", "webcam")] if self.plan.input == "hands" else []
@@ -242,9 +253,9 @@ class Start:
                 y += round(cap * 2.1)
             y += round(cap * 0.5)
         v, at, inside = panel.View(self.plan.scene, over=self.over), x, panel.Buttons()
-        for i, (said, command) in enumerate(choices):
+        for i, (said, command) in enumerate(choices):         # "yes" is never where the button of the page before was
             wide = round(text.width(said, 9.0)) + 28
-            panel._button(img, inside, (at, last, wide, 32), said, command, v, strong=i == 0)
+            panel._button(img, inside, (at, last, wide, 32), said, command, v, strong=command == "yes" or i == 0 and choices[-1][1] != "yes")
             at += wide + 8
         self.buttons.rects += [(ax + bx, ay + by, bw, bh, c) for bx, by, bw, bh, c in inside.rects]
         return img
@@ -256,7 +267,7 @@ class Start:
         return (f"Phủ kín màn hình {w}×{h}, {side}?",
                 [("Đó đúng là máy chiếu, không phải màn hình ai đang làm việc.", panel.INK), ("Không ai đứng trong luồng sáng hay nhìn vào ống kính.", panel.INK),
                  ("Trong lúc chiếu: phím B tắt sáng tường ngay, phím Q thoát. Chương trình treo thì bấm nút Blank hoặc AV mute của máy chiếu: tìm nút đó trước.", panel.INK)],
-                [("Đúng, chiếu đi", "yes"), ("Quay lại", "back")])
+                [("Quay lại", "back"), ("Đúng, chiếu đi", "yes")])
 
     def _check(self):
         def minutes(trials, seconds):
@@ -276,7 +287,7 @@ class Start:
     def _saved(self):
         colours = {"ĐẠT": panel.GOOD, "HỎNG": panel.STOP}
         return (self.saved.title, [(f"{r}: {t}", colours.get(r, panel.WARN)) for r, t in self.saved.lines]
-                + [(f"Tệp kết quả: Documents, thư mục {product.NAME}, {self.saved.file.name}", panel.INK)],
+                + [(f"Tệp kết quả: {'' if self.saved.file.parent.name != product.NAME else 'Documents, '}thư mục {self.saved.file.parent.name}, {self.saved.file.name}", panel.INK)],
                 [("Mở tệp kết quả", "open:file"), ("Mở thư mục", "open:folder"), ("Xong", "back")])
 
 

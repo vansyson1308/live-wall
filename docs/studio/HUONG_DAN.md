@@ -26,7 +26,7 @@ Bài học về ánh sáng, lực và sóng, chơi trên bức tường có máy
 1. Cắm máy chiếu, bấm Windows + P, chọn **Mở rộng (Extend)**. Hoặc bấm nút **Mở rộng màn hình** trong chương trình.
 2. Trong chương trình, bấm **Kiểm tra với máy chiếu**, chọn **đo nhanh** hoặc **đo đầy đủ**.
 3. Xem lại đúng màn hình của máy chiếu rồi bấm **Đúng, chiếu đi**.
-4. Làm theo từng bước ở phía dưới cửa sổ. Thấy đúng thì bấm **Đạt**, sai thì bấm **Không đạt**. Không làm được thì bấm **Bỏ qua**.
+4. Làm theo từng bước ở phía dưới cửa sổ, bấm từng nút một lần. Thấy đúng thì bấm **Đạt**, sai thì bấm **Không đạt**. Không làm được thì bấm **Bỏ qua**.
 5. Khi máy đo tốc độ, đừng chạm vào chuột và bàn phím, và đừng để cửa sổ nào che tường.
 6. Xong, bấm **Mở thư mục** và gửi lại tệp `Ket-qua-….html`.
 
@@ -50,7 +50,7 @@ Bắt đầu với **Xưởng pha ánh sáng**. Ba bài ghi "bài 1, 2, 3" là p
 | **H** | xem mọi phím, chỉ hiện trên laptop |
 | **Q** | về cửa sổ đầu |
 
-Thẻ cho người dạy, mỗi bài một trang, nằm trong thư mục `THE_BAI` của chương trình.
+Thẻ cho người dạy, mỗi bài một trang: [Xưởng pha ánh sáng](light.md), [Vũ điệu lực hút](field.md), [Mặt hồ biết hát](waves.md). Còn thử nghiệm: [Vườn quỹ đạo](orbits.md), [Đàn cá dưới trăng](shoal.md), [Gương đối xứng](symmetry.md), [Khu rừng từ nét vẽ](garden.md).
 
 ## Xin cho chúng tôi biết thêm
 
@@ -67,6 +67,7 @@ Thẻ cho người dạy, mỗi bài một trang, nằm trong thư mục `THE_BA
 | Tường đen | Bấm **B** một lần. Vẫn đen thì xem dây, nguồn và nút Blank của máy chiếu |
 | Mất hình trên tường | Cắm lại dây, đợi vài giây, bấm **W** |
 | Giật | Cắm sạc, đóng chương trình khác. Vẫn giật thì đổi máy chiếu sang 1280 × 720 rồi kiểm tra lại, gửi cả hai kết quả |
+| Cửa sổ báo "Chưa có hình trên tường" | Xem lại dây, đợi vài giây, bấm **W** |
 | Chương trình báo lỗi | Gửi kèm tệp nhật ký mà hộp thoại nêu tên |
 
 ## Quyền riêng tư
@@ -74,7 +75,9 @@ Thẻ cho người dạy, mỗi bài một trang, nằm trong thư mục `THE_BA
 - Chương trình không dùng mạng, không có tài khoản, không gửi gì đi đâu. Ngoại lệ duy nhất là khi bạn tự bấm tải model nhìn bàn tay, nếu máy chưa có.
 - Chơi bằng chuột thì camera không bao giờ được mở.
 - Chơi bằng bàn tay thì hình camera chỉ được dùng ngay trong máy rồi bỏ. Không hình nào được lưu. **Lúc này chỉ người lớn đã đồng ý đứng trước camera**, không để học sinh trong tầm nhìn của nó.
-- Tệp kết quả ghi: bước nào đạt hay hỏng, tốc độ, loại bộ xử lý, card đồ họa, bản Windows, kích thước màn hình. Không có tên, hình hay tệp nào của bạn.
+- Tệp kết quả ghi: bước nào đạt hay hỏng, ngày giờ, tốc độ, bộ xử lý, bộ nhớ, card đồ họa, nguồn điện, bản Windows, kích thước và tỉ lệ các màn hình, bản của chương trình và các gói đi kèm. Không có tên, hình hay tệp nào của bạn. Mở nó ra là đọc được hết trước khi gửi.
+- Bên cạnh nó có thư mục `số đo`: các số đo tốc độ, cùng loại thông tin như trên. Không cần gửi.
+- Nhật ký lỗi nằm ở `%LOCALAPPDATA%\livewall\studio\logs`, chỉ trên máy bạn, và được xóa khi gỡ.
 
 ## Gỡ
 

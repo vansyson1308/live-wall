@@ -72,11 +72,13 @@ class Studio:
 
     # ------------------------------------------------ the loop
     def run(self, seconds: float | None = None) -> None:
+        from livewall.studio import product
         last = begin = self.clock()
-        while not self.done and (seconds is None or last - begin < seconds):
-            now = self.clock()
-            self.turn(now, now - last)
-            last = now
+        with product.awake():
+            while not self.done and (seconds is None or last - begin < seconds):
+                now = self.clock()
+                self.turn(now, now - last)
+                last = now
 
     def _now(self) -> tuple:
         """What a report calls a change when it is another."""
@@ -226,7 +228,7 @@ class Studio:
             self.done = True
         elif what.startswith("task:"):
             if self.check:
-                self.check.answer({"good": "ĐẠT", "bad": "HỎNG", "skip": "BỎ QUA"}[what[5:]])
+                self.check.press({"good": "ĐẠT", "bad": "HỎNG", "skip": "BỎ QUA"}[what[5:]])
         elif what == "help":
             self.help = not self.help
         elif what == "mouse" or (what == "play" and self.source.kind == SCRIPT):

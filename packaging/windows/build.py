@@ -15,6 +15,7 @@ import subprocess
 import sys
 from importlib.metadata import distributions
 from pathlib import Path
+from py_compile import PycInvalidationMode
 
 HERE = Path(__file__).resolve().parents[2]
 NOT = shutil.ignore_patterns("__pycache__", "test", "tests", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "site-packages", "*.pdb", "*.lib",
@@ -123,7 +124,8 @@ STYLE = ("body{font:17px/1.6 system-ui,Segoe UI,sans-serif;max-width:820px;margi
 
 def words(t: str) -> str:
     t = html.escape(t, quote=False)
-    t = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", lambda m: f'<a href="{m[2]}">{m[1]}</a>' if m[2].startswith("https://") else m[1], t)
+    t = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", lambda m: f'<a href="{m[2]}">{m[1]}</a>' if m[2].startswith("https://") else
+               f'<a href="{m[2][:-3]}.html">{m[1]}</a>' if m[2].removesuffix(".md") in CARDS else m[1], t)
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t))
 
 
@@ -151,8 +153,8 @@ def page(text: str) -> str:
 
 
 def pages(out: Path) -> None:
-    (out / "HUONG_DAN.html").write_text(page((HERE / "docs" / "studio" / "HUONG_DAN.md").read_text(encoding="utf-8")).replace(
-        "the-bai/", "THE_BAI/"), encoding="utf-8")
+    guide = page((HERE / "docs" / "studio" / "HUONG_DAN.md").read_text(encoding="utf-8"))
+    (out / "HUONG_DAN.html").write_text(re.sub(r'href="(\w+\.html)"', r'href="THE_BAI/\1"', guide), encoding="utf-8")
     (out / "THE_BAI").mkdir()
     for key in CARDS:
         (out / "THE_BAI" / f"{key}.html").write_text(page((HERE / "docs" / "studio" / f"{key}.md").read_text(encoding="utf-8")), encoding="utf-8")
@@ -189,7 +191,7 @@ def main() -> int:
     licences(out, site)
     pages(out)
     icon(out, exe)
-    compileall.compile_dir(out, quiet=2, workers=0, stripdir=str(out), invalidation_mode=None)
+    compileall.compile_dir(out, quiet=2, workers=0, stripdir=str(out), invalidation_mode=PycInvalidationMode.UNCHECKED_HASH)                # the installer changes the times
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
     print(f"{out}: {size / 1e6:.0f} MB, {sum(1 for _ in out.rglob('*'))} files")
     return 0

@@ -8,6 +8,8 @@ sentence in a box, never with a window that is simply gone.
 """
 from __future__ import annotations
 
+import traceback
+
 from livewall.studio import check, product, record, start, wall
 from livewall.studio.engine import Look, Session
 from livewall.studio.inputs.mouse import Mouse
@@ -17,6 +19,8 @@ from livewall.studio.tours import Loop
 
 
 def main(a) -> int:
+    if not product.first():
+        return 0
     log = product.log()
     try:
         return _main(a)
@@ -42,7 +46,7 @@ def _main(a) -> int:
             if plan.what == "check":
                 saved = _check(a, plan)
             elif plan.box:
-                with wall.taken(None, plan.box[:2], agreed=True) as box:
+                with wall.taken(None, plan.box, agreed=True) as box:
                     _play(a, plan, box)
             else:
                 _play(a, plan, None)
@@ -68,6 +72,7 @@ def _play(a, plan: start.Plan, box, steps: check.Check | None = None) -> dict:
         if plan.input == "script" and not steps:
             studio.tour = Loop(session)
         note = record.about("studio --start", windows)
+        NOTE[:] = [note]
         studio.run(a.seconds)
         print(cli._words(studio.pace.run.numbers()))
         return note
@@ -78,9 +83,21 @@ def _play(a, plan: start.Plan, box, steps: check.Check | None = None) -> dict:
 
 
 def _check(a, plan: start.Plan) -> check.Saved:
+    """Whatever happens in it, what was done until then is in a file: a fault with a projector is what this is there to find."""
     steps, numbers = check.Check(), None
-    with wall.taken(None, plan.box[:2], agreed=True) as box:
-        note = _play(a, plan, box, steps)
+    NOTE.clear()
+    try:
+        with wall.taken(None, plan.box, agreed=True) as box:
+            _play(a, plan, box, steps)
+    except wall.Refused:                                      # before anything was done
+        raise
+    except Exception as e:                                    # noqa: BLE001
+        print(traceback.format_exc())
+        steps.stopped(f"{type(e).__name__}: {e}"[:300])
+    note = NOTE[0] if NOTE else record.about("studio --start", None)
     if plan.speed and steps.over:                             # somebody who left in the middle does not want to wait for numbers
         numbers = check.speed(plan.box, *plan.speed, renderer=note["windows"].get("renderer") or "cpu")
     return check.save(steps, numbers, note)
+
+
+NOTE = []                                                     # about the windows of the last lesson, also if it ended with a fault

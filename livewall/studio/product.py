@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import time
 import traceback
+from contextlib import contextmanager
 from pathlib import Path
 
 NAME, VERSION = "LiveWall Studio", "0.9.0"
@@ -33,7 +35,19 @@ def _local() -> Path:
 
 
 def results() -> Path:
-    """Where a person finds the results: in the documents, also if Windows keeps those somewhere else."""
+    """Where a person finds the results: in the documents, also if Windows keeps those somewhere else; if nothing can be
+    written there (Windows guards the folder, or it lies on a server that is off), beside the logs."""
+    for folder in (_documents(), _local() / "ket-qua"):
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryFile(dir=folder):
+                return folder
+        except OSError as e:
+            print(f"no results in {folder.name}: {e.strerror or e}")
+    return folder
+
+
+def _documents() -> Path:
     home = None
     if sys.platform == "win32":
         import ctypes
@@ -52,8 +66,11 @@ class _Both:
 
     def write(self, text: str) -> int:
         from livewall.studio import record
-        self.file.write(record.nowhere(text))
-        self.file.flush()
+        try:
+            self.file.write(record.nowhere(text))
+            self.file.flush()
+        except (OSError, ValueError):                         # a full disk: the word to the person must still come
+            pass
         if self.old is not None:
             try:
                 self.old.write(text)
@@ -86,6 +103,42 @@ def log() -> Path | None:
     sys.stdout, sys.stderr = _Both(file, sys.stdout), _Both(file, sys.stderr)
     print(f"{NAME} {VERSION}, {time.strftime('%Y-%m-%d %H:%M')}")
     return path
+
+
+@contextmanager
+def awake():
+    """The screens stay on meanwhile: who plays at the wall does not touch the laptop, and Windows turns them off after minutes."""
+    def ask(what: int) -> None:
+        if sys.platform == "win32":
+            import ctypes
+            ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(what))
+    ask(0x80000003)                                           # until it is taken back: the system, the display
+    try:
+        yield
+    finally:
+        ask(0x80000000)
+
+
+def first() -> bool:
+    """False: the program is open already, and its window was put in front. The name of the mutex is also in studio.iss: nobody
+    takes the program away or puts a new one over it while it runs."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    kernel, user = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.windll.user32
+    kernel.CreateMutexW.restype = user.FindWindowW.restype = ctypes.c_void_p
+    MUTEX.append(kernel.CreateMutexW(None, False, "LiveWallStudioIsOpen"))
+    if ctypes.get_last_error() != 183:
+        return True
+    window = ctypes.c_void_p(user.FindWindowW(None, NAME))
+    if not window or user.IsHungAppWindow(window):            # it still begins, or it hangs: then another one is what is wanted
+        return True
+    user.ShowWindow(window, 9)
+    user.SetForegroundWindow(window)
+    return False
+
+
+MUTEX = []
 
 
 def tell(words: str, title: str = NAME) -> None:

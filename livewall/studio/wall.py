@@ -41,9 +41,10 @@ def choose(display: int | None, pos=None) -> tuple[int, int, int, int]:
                       "Windows của nó") from e
     text = "; ".join(names(found)) or "không có"
     if pos is not None:
-        box = next((d for d in found if d[:2] == tuple(pos)), None)
+        box = next((d for d in found if d[:len(pos)] == tuple(pos)), None)     # its corner, or its corner and size
         if box is None:
-            raise Refused(f"Không có màn hình nào bắt đầu ở {pos[0]},{pos[1]}. Đang thấy: {text}")
+            size = f" và rộng {pos[2]}×{pos[3]}" if len(pos) == 4 else ""
+            raise Refused(f"Không có màn hình nào bắt đầu ở {pos[0]},{pos[1]}{size}. Đang thấy: {text}")
     elif not 0 <= display < len(found):
         raise Refused(f"Không có màn hình {display}. Đang thấy: {text}. Máy chiếu đã bật chưa, Windows đã đặt \"Extend\" (Mở rộng) "
                       "chưa? \"Duplicate\" (Nhân bản) chỉ cho một màn hình")

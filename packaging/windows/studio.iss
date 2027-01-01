@@ -25,6 +25,8 @@ SetupIconFile={#From}\studio.ico
 UninstallDisplayIcon={app}\studio.ico
 WizardStyle=modern
 CloseApplications=yes
+; livewall/studio/product.py, first(): while the program is open it is neither replaced nor removed
+AppMutex=LiveWallStudioIsOpen
 [Files]
 Source: "{#From}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [InstallDelete]
@@ -34,6 +36,7 @@ Type: filesandordirs; Name: "{app}\livewall"
 Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\scripts"
 [UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\livewall\studio\logs"
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\livewall"
 Type: filesandordirs; Name: "{app}\tools"
@@ -72,5 +75,7 @@ ClickFinish=Bấm Xong để đóng.
 ExitSetupTitle=Dừng cài đặt
 ExitSetupMessage=Chưa cài xong. Dừng ở đây?
 ConfirmUninstall=Gỡ %1? Các tệp kết quả trong thư mục Documents được giữ lại.
+SetupAppRunningError=%1 đang mở.%n%nĐóng chương trình đó, rồi bấm OK để cài tiếp, hoặc Cancel để dừng.
+UninstallAppRunningError=%1 đang mở.%n%nĐóng chương trình đó, rồi bấm OK để gỡ tiếp, hoặc Cancel để dừng.
 UninstalledAll=%1 đã được gỡ.
 StatusUninstalling=Đang gỡ %1...

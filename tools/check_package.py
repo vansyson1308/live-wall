@@ -84,7 +84,7 @@ class Hand:
         for flag in (2, 4):
             self.user.mouse_event(flag, 0, 0, 0, 0)
             time.sleep(0.12)
-        time.sleep(0.5)
+        time.sleep(1.0)                                       # right after a new page or step a click does not count
 
     def key(self, letter: str) -> None:
         code = ord(letter.upper())
@@ -171,16 +171,21 @@ def drive(a, out: Path) -> None:                              # with the Python 
         hand.click(h, (bx[0] + bx[2] / 2, bx[1] + bx[3] / 2), fake.zoom)
 
     def begin():
-        os.startfile(Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/LiveWall Studio.lnk")
         t = time.time()
+        os.startfile(Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/LiveWall Studio.lnk")
         h = hand.wait()
         step(f"the shortcut opens the first window, {time.time() - t:.1f} s", h)
         time.sleep(5)                                         # what the scenes need is computed behind it
-        return h
+        return hand.wait()                                    # a window without OpenGL 3.3 was given up for another one meanwhile
 
     h = begin()
+    os.startfile(Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/LiveWall Studio.lnk")
+    time.sleep(6)
+    count = int(run("powershell", "-NoProfile", "-Command", "@(Get-Process pythonw -ErrorAction SilentlyContinue).Count")[1].strip() or 0)
+    step("a second click on the shortcut opens no second program", count == 1, count)
+    h = hand.wait()
     x, y, cw, ch = hand.box(h)
-    step(f"the window lies wholly on the laptop: {x},{y} {cw}x{ch}", x >= 0 and y >= 0 and x + cw <= found[0][2] + 8 and y + ch <= found[0][3] + 8)
+    step(f"the window lies wholly on the laptop: {x},{y} {cw}x{ch}", cw > 300 and x >= 0 and y >= 0 and x + cw <= found[0][2] + 8 and y + ch <= found[0][3] + 8)
     look("first-window")
     first(h, "screen:1", "check", "speed:none" if a.fast else "speed:quick")
     look("asks-for-the-wall")
@@ -200,6 +205,8 @@ def drive(a, out: Path) -> None:                              # with the Python 
     img = look("chart")
     corner = [img[:60, :60], img[:60, -60:], img[-60:, :60], img[-60:, -60:]]
     step("the chart reaches all four corners of the wall", all(c.max() > 200 for c in corner), [int(c.max()) for c in corner])
+    said = run("powercfg", "/requests")[1].lower()
+    step("Windows is asked to leave the screens on", "pythonw.exe" in said.split("system:")[0], said)
     c = check.Check()
     hands_on = panel.layout(*Fake(h).size).art
 

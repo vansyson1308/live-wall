@@ -43,7 +43,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from livewall.studio import app, record, selftest, tours, wall  # noqa: E402
+from livewall.studio import app, product, record, selftest, tours, wall  # noqa: E402
 from livewall.studio.contract import CAMERA, Hand, Observation  # noqa: E402
 from livewall.studio.engine import EXPLORE, PREDICT, Look, Session  # noqa: E402
 from livewall.studio.hub import AGE, STALE  # noqa: E402
@@ -918,6 +918,7 @@ def pilot(a) -> dict:
             if "judged" not in out[name]:
                 out[name]["judged"] = judge(out[name], a.hands if eyes else None)
             if LED and not eyes and stopped:
+                out[name]["stopped by hand"] = True           # no fault of the computer
                 raise KeyboardInterrupt
             print(name, *(f"\n    {v}   ({k})" for k, v in out[name]["judged"].items()), flush=True)
             if gap := (out[name].get("held up") or {}).get("longest without ms"):
@@ -1007,9 +1008,14 @@ def found(argv: list[str], box) -> dict | None:
     LED[:] = [len(CORE) * int(argv[argv.index("--trials") + 1])]
     try:
         main(argv, box)
+    except Exception as e:                                    # noqa: BLE001  the trials before it are in the file
+        if not WRITTEN:
+            raise
+        print(f"stopped: {type(e).__name__}: {e}")
     finally:
         LED.clear()
-    return json.loads(WRITTEN[0].read_text(encoding="utf-8")) if WRITTEN else None
+    planned = [f"{key} {n}" for key in CORE for n in range(1, int(argv[argv.index("--trials") + 1]) + 1)]
+    return json.loads(WRITTEN[0].read_text(encoding="utf-8")) | {"planned": planned} if WRITTEN else None
 
 
 PARTS = {f.__name__: f for f in (response, pace, profile, silence, keys, commits, cycles, soak, camera, pilot)}
@@ -1061,7 +1067,7 @@ def main(argv=None, box=None) -> int:
     begin, a.box, a.ask = time.perf_counter(), None, bool(sys.stdin and sys.stdin.isatty())
     a.sofar, ended = {}, None                                 # what a part has measured until now
     try:
-        with (wall.taken(None, box[:2], agreed=True) if box else wall.taken(a.display) if a.display is not None else nullcontext()) as a.box:
+        with product.awake(), (wall.taken(None, box, agreed=True) if box else wall.taken(a.display) if a.display is not None else nullcontext()) as a.box:
             result = PARTS[a.part](a)
     except wall.Refused as e:
         raise SystemExit(f"Chưa đo gì. {e}") from None
