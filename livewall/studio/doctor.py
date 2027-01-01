@@ -81,8 +81,8 @@ def checks() -> list[tuple[str, str, str, str]]:
         add(GOOD if problem is None else WARN, f"Model {m.what}", "đúng bản đã kiểm tra" if problem is None else problem,
             "" if problem is None else f"Khi có mạng: {models.command()}")
     try:
-        from livewall import hardware
-        found = hardware.displays()
+        from livewall.studio import wall
+        found = wall.screens()                                # in real pixels, also at a scale of 150 %
         add(GOOD, "Màn hình", "; ".join(f"{i}: {w}×{h}" for i, (_, _, w, h) in enumerate(found)) or "không thấy",
             "" if len(found) > 1 else "Một màn hình là đủ để tập. Có máy chiếu thì đặt Windows ở chế độ Extend (Mở rộng)")
     except (ValueError, ImportError):

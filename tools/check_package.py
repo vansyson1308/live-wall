@@ -23,6 +23,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
 APP = Path(os.environ.get("LOCALAPPDATA", ".")) / "Programs" / "LiveWall Studio"
+POWERSHELL = Path(os.environ.get("SYSTEMROOT", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
 RESULTS = []
 
 
@@ -181,7 +182,7 @@ def drive(a, out: Path) -> None:                              # with the Python 
     h = begin()
     os.startfile(Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/LiveWall Studio.lnk")
     time.sleep(6)
-    count = int(run("powershell", "-NoProfile", "-Command", "@(Get-Process pythonw -ErrorAction SilentlyContinue).Count")[1].strip() or 0)
+    count = int(run(POWERSHELL, "-NoProfile", "-Command", "@(Get-Process pythonw -ErrorAction SilentlyContinue).Count")[1].strip() or 0)
     step("a second click on the shortcut opens no second program", count == 1, count)
     h = hand.wait()
     x, y, cw, ch = hand.box(h)
@@ -391,7 +392,7 @@ def main() -> int:
     bad = subprocess.run([str(x) for x in cmd], env=bare, cwd=out, timeout=1500).returncode
     step("the program, by mouse and keyboard", bad == 0)
     watch_network(False)
-    code, said = run("powershell", "-NoProfile", "-Command", ASKED, seconds=300)
+    code, said = run(POWERSHELL, "-NoProfile", "-Command", ASKED, seconds=300)
     print(said)
     opened = [line for line in said.splitlines() if line.startswith("program")]
     step("the watch sees a connection of the program's Python", any("192.0.2.1:9" in x for x in opened), opened)
