@@ -1,0 +1,19 @@
+name: r7-probe
+on: {push: {branches: ["r7/probe"]}}
+permissions: {contents: read}
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: what is there
+        shell: pwsh
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          foreach ($r in "VirtualDrivers/Virtual-Display-Driver","pal1000/mesa-dist-win") {
+            echo "== $r"; gh api "repos/$r/releases?per_page=3" --jq '.[]|.tag_name,.published_at,(.assets[]|[.name,.size,.digest]|@tsv)'
+          }
+          echo "== devcon"; Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Tools" -Recurse -Filter devcon.exe -ErrorAction SilentlyContinue | % FullName
+          echo "== inno"; Get-Command iscc -ErrorAction SilentlyContinue | % Source; Get-ChildItem "C:\Program Files (x86)\Inno Setup*" | % FullName
+          echo "== session"; query session; [System.Environment]::OSVersion.VersionString; (Get-CimInstance Win32_VideoController | % { "$($_.Name) $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" })
+          Get-CimInstance Win32_ComputerSystem | % { "$($_.NumberOfLogicalProcessors) cpu, $([math]::Round($_.TotalPhysicalMemory/1GB)) GB" }
