@@ -31,7 +31,7 @@ Máy của GitHub: Windows Server 2025, 4 nhân, màn hình thứ hai là màn h
 - Windows ghi lại mọi kết nối mạng của chương trình: **không có kết nối nào**, kể cả khi hai model nhìn tay và dáng người chạy 40 giây mỗi cái. Kết nối thử duy nhất là của chính bài kiểm, để chắc rằng việc ghi có hoạt động.
 - Nhật ký không có lỗi, và tệp kết quả không có tên người hay tên máy.
 
-**Tốc độ trên máy này không đạt** (không có card đồ họa): ba bài đầu với tường 1920 × 1080, mỗi bài một lượt 30 giây, 24 đến 39 hình/giây tùy lượt chạy, mốc là 30. Số này không nói gì về một laptop có card đồ họa.
+**Tốc độ trên các máy này lúc đạt lúc không** (không có card đồ họa, mỗi lần chạy là một máy khác): ba bài đầu với tường 1920 × 1080, mỗi bài một lượt 30 giây, vẽ bằng CPU 24 đến 49 hình/giây, OpenGL do CPU tính 26 đến 32, mốc là 30. Số này không nói gì về một laptop có card đồ họa.
 
 Hai lượt soát độc lập đọc mã và tìm ra 25 lỗi, đã sửa hết và có test giữ. Nặng nhất: bấm đúp thì qua luôn câu hỏi trước khi chiếu; Windows tự tắt màn hình giữa lúc đo; một lỗi giữa chừng làm mất mọi bước đã làm. Driver đồ họa làm chương trình tắt ngang thì lần mở sau máy tự vẽ bằng CPU.
 
