@@ -1,7 +1,7 @@
 """Does what a person does who got the installer from somebody else, on a hosted Windows with a second screen (second_screen.py).
 Development only, for .github/workflows/studio-package.yml: it installs, moves the mouse, presses keys and pulls the screen's cable.
 
-    python tools/check_package.py LiveWall-Studio-0.9.0-Setup.exe [--mesa FOLDER] [--out FOLDER]
+    python tools/check_package.py LiveWall-Studio-0.9.0-Setup.exe [--mesa FOLDER] [--scaled] [--out FOLDER]
 
 Installs without a question, starts the program by its shortcut, and goes through "Kiểm tra với máy chiếu" with the real mouse and
 the real keyboard, looking at the pixels of both screens. Then the same program without a network, a second time, and the
@@ -187,7 +187,7 @@ def drive(a, out: Path) -> None:                              # with the Python 
     x, y, cw, ch = hand.box(h)
     step(f"the window lies wholly on the laptop: {x},{y} {cw}x{ch}", cw > 300 and x >= 0 and y >= 0 and x + cw <= found[0][2] + 8 and y + ch <= found[0][3] + 8)
     look("first-window")
-    first(h, "screen:1", "check", "speed:none" if a.fast else "speed:quick")
+    first(h, "screen:1", "check", "speed:none" if a.fast or a.scaled else "speed:quick")
     look("asks-for-the-wall")
     step("nothing covers the other screen before the yes", "LiveWall Studio: tường" not in hand.windows() and "LiveWall Studio: wall" not in hand.windows())
     fake = Fake(h)
@@ -203,7 +203,13 @@ def drive(a, out: Path) -> None:                              # with the Python 
     time.sleep(3)
     h = hand.wait()
     img = look("chart")
-    corner = [img[:60, :60], img[:60, -60:], img[-60:, :60], img[-60:, -60:]]
+    s = min(ww / 16, wh / 9)                                  # a projector of another shape keeps black edges
+    pw, ph = round(16 * s), round(9 * s)
+    pic = img[(wh - ph) // 2:(wh - ph) // 2 + ph, (ww - pw) // 2:(ww - pw) // 2 + pw]
+    step("what the picture leaves free is black", img.sum() == pic.sum())
+    if a.scaled:
+        step(f"the laptop has a scale of 150 % and the wall {ww}x{wh} another one", hand.user.GetDpiForWindow(h) == 144, hand.user.GetDpiForWindow(h))
+    corner = [pic[:60, :60], pic[:60, -60:], pic[-60:, :60], pic[-60:, -60:]]
     step("the chart reaches all four corners of the wall", all(c.max() > 200 for c in corner), [int(c.max()) for c in corner])
     said = run("powercfg", "/requests")[1].lower()
     step("Windows is asked to leave the screens on", "pythonw.exe" in said.split("system:")[0], said)
@@ -244,6 +250,21 @@ def drive(a, out: Path) -> None:                              # with the Python 
         hand.key("e")
         time.sleep(1.2)
     c.answer("ĐẠT")
+    if a.scaled:                                              # the screen that could be pulled is the laptop's own here
+        task(h, c, "task:skip")
+        hand.wait("LiveWall Studio: tường", gone=True, seconds=30)
+        time.sleep(6)
+        look("result-page")
+        folder = Path(os.path.expanduser("~/Documents/LiveWall Studio"))
+        text = "".join(p.read_text(encoding="utf-8") for p in folder.glob("Ket-qua-*.html"))
+        data = json.loads(html.unescape(re.search(r'<pre id="data">(.*?)</pre>', text, re.S)[1])) if text else {"steps": []}
+        step("seven steps good, three left out", [s["result"] for s in data["steps"]] == ["ĐẠT"] * 7 + ["BỎ QUA"] * 3, data["steps"])
+        h = hand.wait()
+        hand.click(h, (ax + aw / 2, ay + 20), z)
+        hand.key("q")
+        hand.key("q")
+        step("Q leaves the program", hand.wait(gone=True, seconds=30))
+        return
     run(sys.executable, HERE / "tools" / "second_screen.py", "pull")
     time.sleep(3)
     look("pulled")
@@ -328,6 +349,7 @@ def main() -> int:
     p.add_argument("--out", default="package-check")
     p.add_argument("--drive", action="store_true")
     p.add_argument("--cpu", action="store_true")
+    p.add_argument("--scaled", action="store_true", help="after second_screen.py laptop: two screens with different scales, no cable is pulled")
     p.add_argument("--fast", action="store_true")
     a = p.parse_args()
     for stream in (sys.stdout, sys.stderr):
@@ -359,7 +381,7 @@ def main() -> int:
     if a.mesa:
         for f in Path(a.mesa).glob("*.dll"):
             shutil.copy(f, APP / "python")
-    cmd = [exe, "-X", "utf8", HERE / "tools" / "check_package.py", "--drive", "--out", out, *([] if a.mesa else ["--cpu"]), *(["--fast"] if a.fast else [])]
+    cmd = [exe, "-X", "utf8", HERE / "tools" / "check_package.py", "--drive", "--out", out, *([] if a.mesa else ["--cpu"]), *(["--fast"] if a.fast else []), *(["--scaled"] if a.scaled else [])]
     watch_network()
     run(exe, "-c", "import socket; s = socket.socket(); s.settimeout(2); s.connect_ex(('192.0.2.1', 9))", env=bare)                # the watch itself: this one has to be seen
     code, said = run(exe, "-X", "utf8", "-c", "import time, numpy as np\nfrom livewall.studio.inputs import camera\nr = np.random.default_rng(0)\n"

@@ -52,7 +52,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: {window: [opengl, processor]}
+      matrix: {window: [opengl, processor, scaled]}
     steps:
       - *checkout
       - uses: actions/download-artifact@v4
@@ -67,15 +67,16 @@ jobs:
           if ($sig.Status -ne "Valid") { throw "the driver is not signed" }
           $store = New-Object System.Security.Cryptography.X509Certificates.X509Store("TrustedPublisher","LocalMachine"); $store.Open("ReadWrite"); $store.Add($sig.SignerCertificate); $store.Close()
           python tools/second_screen.py install vdd
-          if ("${{ matrix.window }}" -eq "opengl") {
+          if ("${{ matrix.window }}" -eq "scaled") { python tools/second_screen.py laptop }
+          if ("${{ matrix.window }}" -ne "processor") {
             Get "https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z" 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c mesa.7z
             7z e mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll | Out-Null; Get-ChildItem mesa
           }
       - name: install it and use it
         shell: pwsh
         run: |
-          $mesa = if ("${{ matrix.window }}" -eq "opengl") { @("--mesa", "mesa") } else { @() }
-          python tools/check_package.py (Get-ChildItem setup\*.exe).FullName @mesa --out "$env:RUNNER_TEMP\seen"
+          $with = @{opengl = @("--mesa", "mesa"); processor = @(); scaled = @("--mesa", "mesa", "--scaled")}["${{ matrix.window }}"]
+          python tools/check_package.py (Get-ChildItem setup\*.exe).FullName @with --out "$env:RUNNER_TEMP\seen"
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: "seen-${{ matrix.window }}", path: "${{ runner.temp }}/seen"}
