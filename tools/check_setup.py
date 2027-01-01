@@ -20,7 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[1]
 WINDOWS = os.name == "nt"
 NOBODY = "http://127.0.0.1:9"
-NEEDS = "livewall", "scripts", "tools", "tests", "Studio.cmd", "pyproject.toml", "NOTICE", ".gitignore", "integrations", "docs"
+NEEDS = "livewall", "scripts", "tools", "tests", "Studio.cmd", "pyproject.toml", "NOTICE", ".gitignore", "integrations", "docs", "packaging"
 PIP = "-m pip install"                                        # what the setup writes when it asks for packages
 
 
