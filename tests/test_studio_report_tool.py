@@ -93,6 +93,18 @@ class Nowhere:
         self.closed = True
 
 
+def test_a_long_run_says_by_itself_that_the_wall_or_the_camera_went_away(tool):
+    from types import SimpleNamespace as N
+    studio, faults = N(windows=N(lost_wall=False), source=N()), []
+    tool._lost(studio, faults, 1.0)
+    assert not faults
+    studio.windows.lost_wall = True
+    tool._lost(studio, faults, 2.0), tool._lost(studio, faults, 3.0)
+    studio.source.lost = True
+    tool._lost(studio, faults, 4.0), tool._lost(studio, faults, 5.0)
+    assert len(faults) == 2 and "wall" in faults[0] and "2.00" in faults[0] and "camera" in faults[1]
+
+
 def test_a_short_soak_counts_what_it_shows_and_presses_keys(tool, monkeypatch, tmp_path):
     from livewall.studio import window_cv
     monkeypatch.setattr(window_cv, "Windows", Nowhere)

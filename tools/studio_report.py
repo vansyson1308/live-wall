@@ -555,6 +555,14 @@ def cycles(a) -> dict:
             "scenes": out}
 
 
+def _lost(studio, faults: list, minute: float) -> None:
+    """A wall or a camera that went away while nobody looked: said once each, the run goes on."""
+    for what, gone in (("wall", studio.windows.lost_wall), ("camera", getattr(studio.source, "lost", False))):
+        if gone and not any(x.startswith(f"the {what} ") for x in faults):
+            faults.append(f"the {what} was lost at minute {minute:.2f}: what comes after that is a run without it")
+            print(faults[-1], flush=True)
+
+
 def soak(a) -> dict:
     """The whole program with its window, tour after tour, while keys are pressed that a class would press."""
     source = None
@@ -577,6 +585,7 @@ def soak(a) -> dict:
         studio.turn(now, now - last)
         last = now
         seen.add(studio.session.key)
+        _lost(studio, faults, (now - begin) / 60)
         for item in [x for x in undo if now >= x[0]]:
             undo.remove(item)
             studio.do(item[1])

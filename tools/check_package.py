@@ -57,6 +57,11 @@ class Hand:
         self.user.EnumWindows(one, 0)
         return out
 
+    def kind(self, h) -> str:
+        n = ctypes.create_unicode_buffer(200)
+        self.user.GetClassNameW(h, n, 200)
+        return n.value
+
     def wait(self, title="LiveWall Studio", seconds=60, gone=False) -> int:
         end = time.time() + seconds
         while time.time() < end:
@@ -87,6 +92,26 @@ class Hand:
             self.user.keybd_event(code, self.user.MapVirtualKeyW(code, 0), flag, 0)
             time.sleep(0.08)
         time.sleep(0.4)
+
+
+AUDIT = "{0CCE9226-69AE-11D9-BED3-505054503030}"              # "Filtering Platform Connection", in every language of Windows
+ASKED = r"""
+$e = Get-WinEvent -FilterHashtable @{LogName='Security'; Id=5154,5155,5156,5157} -ErrorAction SilentlyContinue
+"events $($e.Count)"
+$e | ? { $_.Message -match 'python(w)?\.exe' -and $_.Message -match 'livewall studio' } | % {
+  $x = ([xml]$_.ToXml()).Event.EventData.Data; $get = { param($n) ($x | ? Name -eq $n).'#text' }
+  "program $($_.Id) $(& $get 'Direction') $(& $get 'SourceAddress') -> $(& $get 'DestAddress'):$(& $get 'DestPort')" } | Sort-Object -Unique
+"names"; Get-DnsClientCache | % Entry | Sort-Object -Unique
+"""
+
+
+def watch_network(on=True) -> None:
+    """Windows writes down every connection that any program opens or tries to open."""
+    run("wevtutil", "sl", "Security", "/ms:268435456")
+    onoff = "enable" if on else "disable"
+    code, said = run("auditpol", "/set", f"/subcategory:{AUDIT}", f"/success:{onoff}", f"/failure:{onoff}")
+    if code:
+        step("Windows writes down connections", False, said)
 
 
 def drive(a, out: Path) -> None:                              # with the Python of the installed program
@@ -269,6 +294,20 @@ def drive(a, out: Path) -> None:                              # with the Python 
     hand.click(h, (ax + aw / 2, ay + 20), z)
     hand.key("q")
     step("... and there it leaves", hand.wait(gone=True, seconds=30))
+    time.sleep(2)
+    h = begin()                                               # hands, on a computer that has no webcam
+    first(h, "input:hands", "begin")
+    time.sleep(15)
+    look("no-webcam")
+    h = hand.wait()
+    step("without a webcam the lesson is there and says so", h and hand.kind(h) != "#32770", hand.windows())
+    hand.click(h, (ax + aw / 2, ay + ah / 2), z)
+    hand.key("q")
+    time.sleep(6)
+    h = hand.wait(seconds=30)
+    hand.click(h, (ax + aw / 2, ay + 20), z)
+    hand.key("q")
+    step("... and is left like the others", hand.wait(gone=True, seconds=30), hand.windows())
     logs = sorted((Path(os.environ["LOCALAPPDATA"]) / "livewall/studio/logs").glob("*.log"))
     said = "\n".join(p.read_text(encoding="utf-8") for p in logs)
     print("---- log\n" + said[-6000:])
@@ -314,8 +353,20 @@ def main() -> int:
         for f in Path(a.mesa).glob("*.dll"):
             shutil.copy(f, APP / "python")
     cmd = [exe, "-X", "utf8", HERE / "tools" / "check_package.py", "--drive", "--out", out, *([] if a.mesa else ["--cpu"]), *(["--fast"] if a.fast else [])]
+    watch_network()
+    run(exe, "-c", "import socket; s = socket.socket(); s.settimeout(2); s.connect_ex(('192.0.2.1', 9))", env=bare)                # the watch itself: this one has to be seen
+    code, said = run(exe, "-X", "utf8", "-c", "import time, numpy as np\nfrom livewall.studio.inputs import camera\nr = np.random.default_rng(0)\n"
+                     "for k in ('hands', 'pose'):\n    d = camera._detector(k)\n    t = time.time()\n    while time.time() < t + 40:\n"
+                     "        d(r.integers(0, 255, (360, 640, 3), dtype=np.uint8), time.time())\n    d.close()\nprint('looked')", env=bare, cwd=out)
+    step("both models look at pictures for 40 s each", code == 0 and "looked" in said, said[-1500:])
     bad = subprocess.run([str(x) for x in cmd], env=bare, cwd=out, timeout=1500).returncode
     step("the program, by mouse and keyboard", bad == 0)
+    watch_network(False)
+    code, said = run("powershell", "-NoProfile", "-Command", ASKED, seconds=300)
+    print(said)
+    opened = [line for line in said.splitlines() if line.startswith("program")]
+    step("the watch sees a connection of the program's Python", any("192.0.2.1:9" in x for x in opened), opened)
+    step("... and that one is the only one: lessons, measurement and both models use no network", all("192.0.2.1:9" in x for x in opened), opened)
     folder = Path(os.path.expanduser("~/Documents/LiveWall Studio"))
     kept = len(list(folder.glob("Ket-qua-*.html")))
     run(APP / "unins000.exe", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
