@@ -14,6 +14,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from livewall.studio import product
+
 FROM = "https://storage.googleapis.com/mediapipe-models"
 MEDIAPIPE = "0.10.32"                                         # the last one without usage statistics in it: docs/STUDIO.md
 
@@ -32,7 +34,10 @@ class Model:
 
     @property
     def file(self) -> Path:
-        return cache() / Path(self.path).name
+        """The one that came with the installed program, else the one that was downloaded."""
+        name = Path(self.path).name
+        own = product.bundled() / name
+        return own if own.is_file() else cache() / name
 
 
 HANDS = Model("hands", "hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", 7819105,

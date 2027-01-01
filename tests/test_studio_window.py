@@ -72,7 +72,8 @@ def test_a_key_that_comes_while_the_wall_of_opencv_opens_is_kept(monkeypatch):
 def test_a_lower_quality_of_opencv_has_less_light_to_compute_and_the_same_words(monkeypatch):
     """Words, arrows and choices are drawn on the finished picture, at its full size, whatever the quality."""
     monkeypatch.setattr(window_cv, "_open", lambda name: None)
-    monkeypatch.setattr(window_cv.cv2, "resizeWindow", lambda *a: None)
+    for name in ("resizeWindow", "moveWindow"):
+        monkeypatch.setattr(window_cv.cv2, name, lambda *a: None)
     monkeypatch.setattr(window_cv.cv2, "setMouseCallback", lambda *a: None)
     s = Session("light", 1, Look(0.17))
     for what in (None, "next"):
@@ -163,7 +164,7 @@ def test_the_program_itself_begins_with_as_little_light_as_its_quality_says(word
         raise RuntimeError("no OpenGL here")
     monkeypatch.setitem(sys.modules, "livewall.studio.window_gl", SimpleNamespace(Windows=none))
     monkeypatch.setattr(window_cv, "_open", lambda name: None)
-    for name in ("resizeWindow", "setMouseCallback", "imshow"):
+    for name in ("resizeWindow", "moveWindow", "setMouseCallback", "imshow"):
         monkeypatch.setattr(window_cv.cv2, name, lambda *a: None)
     monkeypatch.setattr(window_cv.cv2, "waitKeyEx", lambda ms: -1)
     monkeypatch.setattr(window_cv.hardware, "closed", lambda seen, names: False)
@@ -352,3 +353,13 @@ def test_a_real_full_screen_window_fills_its_screen_and_a_small_one_is_noticed()
         assert wide < 0.9 * box[2] and high < 0.9 * box[3]
     finally:
         w.close()
+
+
+@pytest.mark.parametrize("main", [(0, 0, 1366, 768), (0, 0, 1280, 720), (0, 0, 1920, 1080), (-1920, 200, 1920, 1080), (0, 0, 1024, 768)])
+def test_the_laptop_window_lies_wholly_on_the_main_screen(monkeypatch, main):
+    """What lies on the projector's side covers the left edge of the wall as soon as somebody clicks into it."""
+    monkeypatch.setattr(window_cv.hardware, "displays", lambda: [main, (main[0] + main[2], 0, 1920, 1080)])
+    (w, h), (x, y) = window_cv._room((1240, 680))
+    assert main[0] <= x and x + w <= main[0] + main[2] and main[1] <= y and y + h <= main[1] + main[3] and w >= 1000 and h >= 600
+    monkeypatch.setattr(window_cv.hardware, "displays", lambda: (_ for _ in ()).throw(ValueError("no screen")))
+    assert window_cv._room((1240, 680)) == ((1240, 680), None)

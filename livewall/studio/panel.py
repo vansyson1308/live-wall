@@ -61,6 +61,8 @@ class View:
     guide_box: tuple | None = None
     help: bool = False
     over: str | None = None                                   # the button under the pointer
+    task: tuple | None = None                                 # (where it is, what to do, ((words, command), ...)): somebody is led
+                                                              # through a check, and this is the step
 
 
 @dataclass
@@ -189,6 +191,9 @@ def _column(img, b: Boxes, v: View, buttons: Buttons) -> None:
 def _strip(img, b: Boxes, v: View, buttons: Buttons) -> None:
     x0, y0, width, height = b.strip
     x, y, right = x0 + 14, y0 + 22, x0 + width - 12
+    if v.task:
+        _task(img, v, buttons, (x, y, right - x))
+        return
     if v.guide is not None:
         h = height - 16
         w = round(h * v.guide.shape[1] / v.guide.shape[0])
@@ -231,6 +236,31 @@ def _strip(img, b: Boxes, v: View, buttons: Buttons) -> None:
         at += int(w * less) + 6
     y += 44
     _line(img, " · ".join(s for s in (v.wall, v.pace) if s), (x, y), 8.5, SOFT, room)
+
+
+def _task(img, v: View, buttons: Buttons, at) -> None:
+    """A step of a check takes the whole strip: nothing else is to be read meanwhile."""
+    x, y, room = at
+    where, words, choices = v.task
+    text.put(img, where, (x, y), 9.0, MAIN)
+    for i, line in enumerate(fold(words, 11.0, room)[:2]):
+        _line(img, line, (x, y + 24 + 21 * i), 11.0, INK, room)
+    for i, (said, command) in enumerate(choices):
+        wide = round(text.width(said, 9.0)) + 28
+        _button(img, buttons, (x, y + 62, wide, 30), said, command, v, strong=command == "task:good")
+        x += wide + 8
+
+
+def fold(words: str, cap: float, room: float) -> list[str]:
+    """Lines not wider than room."""
+    out = [""]
+    for w in words.split():
+        longer = f"{out[-1]} {w}".strip()
+        if out[-1] and text.width(longer, cap) > room:
+            out.append(w)
+        else:
+            out[-1] = longer
+    return out
 
 
 def _line(img, words: str, at, cap: float, colour, room: float) -> None:

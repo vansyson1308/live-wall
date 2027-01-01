@@ -3,6 +3,8 @@
 Update after every merge. A fresh session reads this first and continues from "Next".
 
 ## Status (main)
+- **Round 7, a program for strangers** (owner's order of 2027-01-02: go on until it can be given to other people to try with a projector, then stop and report). Installer, first window, guided check with a projector that writes its own result,
+  log, and a hosted Windows with a virtual second screen that installs and uses it on every change (`studio-package`). State, evidence, what only real devices can tell: [UNG_VIEN_R7.md](studio/UNG_VIEN_R7.md). No gate moves, no tag, no release.
 - **Round 6, Studio pilot** (owner's order of 2026-12-26, from main 853c0ad; no new scene, no tag, no release before the owner has approved hardware results). Repairs of what the qc reproduced, three lessons
   that test understanding, a setup that can be repeated on Windows, evidence that names its commit. Before the first line, on 853c0ad: the five commands of the order all end with 0; 67 / 0 / 0 / 3 skip-machine / 8 pending hw on seeds 0, 2000 and 1000.
   **At the end the candidate is 3ea8f77b** (#79; [UNG_VIEN_R6.md](studio/UNG_VIEN_R6.md)): 67 / 0 / 0 / 3 / 8 as before, 66 of 70 values identical, the other four are times. All parts A to I merged. Missed on this VM without a graphics card: 30 pictures/s with a wall
@@ -27,6 +29,11 @@ Update after every merge. A fresh session reads this first and continues from "N
   M1–M5 passes.
 - Round 1 (#1–#14, merged 2026-12-20): 20 pass / 30 fail / 5 missing → 50 pass / 4 fail (then blocked by the referee,
   answered in D-020).
+
+## Rounds — round 7 (a program for strangers)
+| Date | PR | Hypothesis | Gates before → after | Result |
+|---|---|---|---|---|
+| 2027-01-02 | #81 | Somebody without Python, Git or us can install the Studio, try it with a projector and send back what we need to know | No gate; no other command loads it | Installer of 121 MB, 532 MB unpacked, with its own Python, first window, guided check of ten steps, result file, log. `tools/check_package.py` on a hosted Windows with a virtual second screen: the whole way of a stranger with real mouse and keyboard, three drives (processor; OpenGL by Mesa; OpenGL with a laptop at 150 % and a 4:3 wall), all steps good, no network connection by the program. Speed there, without a graphics card: 24 to 49 pictures/s from one hosted computer to the next, missed on most. Two independent looks: CHANGES (17), CHANGES (8), all mended with tests in `tests/test_studio_program.py`. With only two of Mesa's files the program died without a word: now a driver that does this is not asked again for a week. Code signing, a projector, a graphics card, a webcam: NOT RUN |
 
 ## Rounds — round 6 (Studio pilot)
 The order's parts: A times that can be trusted, B the keys B and Q during work, C hands that fail predictably, D lessons that test understanding, E Windows setup and provenance, F AC-6.1 and the open questions, G what drawing costs without a graphics card, then the candidate.
@@ -242,5 +249,5 @@ Round 2:
 ## Next
 1. The owner's first visit: `docs/BUOI_DO.md`, results in `reports/HW_<date>.md` (from `reports/HW_TEMPLATE.md`). Its problems come first.
 2. Q-26 to Q-29 are answered (QUESTIONS.md, 2026-12-25; the 1280 px and the rest of Q-26: 2026-12-26); of Q-30 the planets are answered, the camera with pupils is open (HANDOFF.md, A8); the wording for `docs/DECISIONS.md` is in HANDOFF.md, section 9. After the measurements the owner tries Penumbra once on the laptop (Q-29).
-3. Studio, after the measurements are closed: the sheet `docs/studio/PHIEU_THU_MAY_CHIEU.md` on the owner's laptop, at the candidate 3ea8f77b (`docs/studio/UNG_VIEN_R6.md`), the profile with the mouse first; an independent qc reads the filled sheet and its files; then the owner decides about a tag. No tag, release or freeze before that. A Windows laptop (only the installation ran, on a hosted server), a webcam, a graphics card, a projector and a class have never been tried. Known and not mended: HANDOFF.md, A5.
+3. Studio: the owner gives the installer and `docs/studio/HUONG_DAN.md` to people with a projector; their `Ket-qua-*.html` files come first. What is left before a release: UNG_VIEN_R7.md, section 5. For his own full evening: the sheet `docs/studio/PHIEU_THU_MAY_CHIEU.md` on the owner's laptop, at the candidate 3ea8f77b (`docs/studio/UNG_VIEN_R6.md`), the profile with the mouse first; an independent qc reads the filled sheet and its files; then the owner decides about a tag. No tag, release or freeze before that. A Windows laptop (only the installation ran, on a hosted server), a webcam, a graphics card, a projector and a class have never been tried. Known and not mended: HANDOFF.md, A5.
 4. With real pictures: hands of different colour, a ball that comes out from behind an arm, throws and swings for the lesson. No more tracking on drawn scenes before that.

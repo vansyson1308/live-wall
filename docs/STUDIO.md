@@ -4,6 +4,8 @@ Bài học khoa học chơi bằng tay trên một bức tường chiếu. Khôn
 
 **Đã thử tới đâu:** chuột, chuyển động mẫu, hai màn hình ảo, và phần nhận dạng bàn tay thật trên ảnh tĩnh, tất cả trên Linux; việc cài đặt đã thử thêm trên một máy Windows của GitHub. **Chưa thử:** laptop Windows có người ngồi trước, webcam thật, card đồ họa thật, máy chiếu thật, lớp học thật. Chi tiết ở mục 8.
 
+**Đưa cho người khác thử:** có bộ cài Windows, không cần Python, Git hay mạng. Người thử chỉ đọc [studio/HUONG_DAN.md](studio/HUONG_DAN.md). Bản nào, lấy ở đâu, đã thử gì: [studio/UNG_VIEN_R7.md](studio/UNG_VIEN_R7.md). Trang này dành cho người chạy từ kho mã.
+
 ![Bảy cảnh, mỗi cảnh năm hình: chưa có ai, có tay, câu hỏi, trả lời, chỉ đổi một điều](studio/seven.jpg)
 
 *Hình thật do chương trình vẽ từ chuyển động mẫu, không phải ảnh chụp trong phòng. Vẽ lại ở máy khác: `& $py tools/studio_pictures.py --renderer gl`.*
@@ -219,6 +221,7 @@ Mọi gói đều được so mã kiểm tra với `scripts/studio.lock`; khác 
 | Hình từng cảnh, từng trang | đã xem tận mắt từng hình máy vẽ ra | `& $py tools/studio_pictures.py --renderer gl` vẽ lại đúng các hình đó vào thư mục `studio-pictures` |
 | Penumbra 0.12.0 thật (tùy chọn) | đã chạy trên Linux, vẽ bằng CPU | `integrations/penumbra/studio/README.md`: chương trình gửi bị tắt ngang thì hình đen sau 0,4 giây (đo riêng phần nhận tin, vì vẽ cả hình bằng CPU quá chậm để đo) |
 | Windows | chỉ một máy của GitHub, **không** có webcam, card đồ họa, máy chiếu, không ai ngồi trước | cài mới, mở `Studio.cmd`, cài hỏng rồi sửa, chạy khi `pip` và phần tải model không tới được mạng, tải và kiểm model, mở một cửa sổ: 25 trên 25 bước đạt, trong thư mục có dấu cách và chữ có dấu. Đó là Windows Server 2025, không phải Windows 10 hay 11 của laptop. Hai màn hình, tỉ lệ 150 %, tốc độ: **CHƯA THỬ** |
+| Bộ cài Windows, hai màn hình, rút dây | đã chạy trên máy của GitHub với màn hình thứ hai **ảo** | cài, mở, đi hết mục "Kiểm tra với máy chiếu" bằng chuột và phím thật, rút và cắm lại màn hình, gỡ: [studio/UNG_VIEN_R7.md](studio/UNG_VIEN_R7.md) |
 | Webcam thật, card đồ họa thật, máy chiếu, lớp học | **CHƯA THỬ** | |
 
 **Tốc độ.** Mục tiêu trên laptop thật: 60 hình/giây ở 1280 × 720, ít nhất 30 ở mức thấp (95 % khoảng cách hai hình không quá 40 ms), và 95 % hình đi từ camera tới lúc gửi ra màn hình trong 80 ms. Trên máy ảo dùng để phát triển, không có card đồ họa, bản ứng viên của vòng 6 **không đạt đủ**:

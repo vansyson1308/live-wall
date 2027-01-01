@@ -41,9 +41,10 @@ def choose(display: int | None, pos=None) -> tuple[int, int, int, int]:
                       "Windows của nó") from e
     text = "; ".join(names(found)) or "không có"
     if pos is not None:
-        box = next((d for d in found if d[:2] == tuple(pos)), None)
+        box = next((d for d in found if d[:len(pos)] == tuple(pos)), None)     # its corner, or its corner and size
         if box is None:
-            raise Refused(f"Không có màn hình nào bắt đầu ở {pos[0]},{pos[1]}. Đang thấy: {text}")
+            size = f" và rộng {pos[2]}×{pos[3]}" if len(pos) == 4 else ""
+            raise Refused(f"Không có màn hình nào bắt đầu ở {pos[0]},{pos[1]}{size}. Đang thấy: {text}")
     elif not 0 <= display < len(found):
         raise Refused(f"Không có màn hình {display}. Đang thấy: {text}. Máy chiếu đã bật chưa, Windows đã đặt \"Extend\" (Mở rộng) "
                       "chưa? \"Duplicate\" (Nhân bản) chỉ cho một màn hình")
@@ -79,12 +80,14 @@ def _agreed(question: str, ask) -> None:
 
 
 @contextmanager
-def taken(display: int | None, pos=None, ask=input):
-    """The wall for the time of the block. Refused if it cannot be had."""
+def taken(display: int | None, pos=None, ask=input, agreed: bool = False):
+    """The wall for the time of the block. Refused if it cannot be had. agreed: somebody has just said yes to this very
+    screen with a click (start.Start), so nobody is asked at a console that is not there."""
     with ExitStack() as last:
         _lock("studio", last)
         x, y, w, h = box = choose(display, pos)
-        _agreed(f"Phủ kín màn hình {w}×{h} tại {x},{y}? Đó có đúng là máy chiếu, và không chương trình nào khác đang cần nó?", ask)
+        if not agreed:
+            _agreed(f"Phủ kín màn hình {w}×{h} tại {x},{y}? Đó có đúng là máy chiếu, và không chương trình nào khác đang cần nó?", ask)
         try:
             yield box
         finally:

@@ -2,6 +2,8 @@
 
 Đọc tệp này trước. **Phần A** là Studio: vòng 5 dựng bảy cảnh, vòng 6 sửa cho chắc để thử trên máy thật. **Phần B** là buổi đo của vòng 4, vẫn nguyên giá trị. Đi đo thì mở `docs/BUOI_DO.md`. Đã thử gì, còn gì: `docs/PROGRESS.md`.
 
+**Vòng 7 (02/01/2027):** Studio có bộ cài Windows, màn hình mở đầu và mục "Kiểm tra với máy chiếu" tự ghi kết quả, để gửi cho người khác thử. Đọc [UNG_VIEN_R7.md](studio/UNG_VIEN_R7.md) trước phần A. Các số ở phần A là của vòng 6.
+
 ## A0. Nói ngắn
 Chưa có tag, chưa có release, chưa đóng băng chính thức: việc đó đợi anh và qc duyệt kết quả trên máy thật.
 
@@ -144,8 +146,7 @@ Tốc độ trên laptop của anh: các lệnh `pilot` và `soak` trong [phiế
 
 ## A5. Còn rủi ro gì
 - **Windows: mới chạy trên một máy của GitHub** (Windows Server 2025, không webcam, không card đồ họa, một màn hình): cài sạch, cài lại, gói hỏng, mất mạng, 25 trên 25 bước đạt; một cửa sổ phủ kín màn hình của máy đó. Laptop Windows 10 hay 11, hai màn hình, tỉ lệ 150 %, máy chiếu: chưa ai thử.
-- **Cửa sổ laptop có thể nằm vắt sang tường** khi chỉ vẽ bằng CPU: trên màn hình ảo, 357 trên 1240 cột của nó nằm bên phía tường, và khi có người bấm vào nó thì phần đó che mép trái của câu hỏi. Kéo nó về màn hình laptop trước khi dạy (phiếu thử, mục 2.1a). Trên Windows có như vậy không: chưa ai biết.
-- **Lệnh chạy 30 phút (`soak`) không tự báo** khi mất màn hình tường hay mất camera giữa chừng: chỗ đó chỉ nằm trong tệp số. Phiếu thử, mục 3, có lệnh để hỏi tệp. Tôi chưa sửa trong chương trình, để bản ứng viên đứng yên.
+- **Đã sửa ở vòng 7:** cửa sổ laptop vắt sang tường khi vẽ bằng CPU; lệnh `soak` không tự báo khi mất tường hay camera; Windows tự tắt màn hình khi không ai chạm vào máy. Bản ứng viên R6 (`3ea8f77b`) vẫn còn ba lỗi này.
 - **Động tác chụm ngón** (cần cho cảnh 4 và 7, có tác dụng ở các cảnh khác): mới thử trên ảnh. Bản đầu bỏ sót hơn một nửa số ảnh chụm, bản cuối vòng 5 thấy 93 đến 100 % (đo ở vòng 5; vòng 6 bỏ thêm những cú chụm mất dấu giữa chừng, số ở A3). **Nắm tay** có thể bị nhận là chụm (khoảng 1 trong 3 ảnh): dặn người chơi xòe tay khi không muốn chụm.
 - **Đứng xa webcam**: bản đầu gần như không thấy tay ở cách 2 m, đúng chỗ hướng dẫn bảo đứng. Bản này thấy trên ảnh thu nhỏ tới cỡ của 2,7 m với tay người lớn; tay trẻ em nhỏ hơn, tương đương khoảng 2 m. Tay thứ hai có khi hiện chậm hơn tay thứ nhất tới gần 1 giây. Đổi lại, thỉnh thoảng nó nhận nhầm một vật màu da là tay (1 trong 164 ảnh). Tay của người ngồi phía sau, cách webcam dưới khoảng 4 m (ước tính), cũng có thể được nhận: người xem ngồi xa hơn hoặc lệch khỏi tầm nhìn của webcam. (Lúc này không để học sinh nào trong tầm nhìn của webcam đang mở.)
 - **Cảnh 6**: khi một cổ tay bị khuất sau cổ tay kia, bóng của nó có thể vẽ nhầm vào chỗ tay kia. Chưa sửa.
