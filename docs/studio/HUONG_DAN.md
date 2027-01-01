@@ -68,6 +68,7 @@ Thẻ cho người dạy, mỗi bài một trang: [Xưởng pha ánh sáng](ligh
 | Mất hình trên tường | Cắm lại dây, đợi vài giây, bấm **W** |
 | Giật | Cắm sạc, đóng chương trình khác. Vẫn giật thì đổi máy chiếu sang 1280 × 720 rồi kiểm tra lại, gửi cả hai kết quả |
 | Cửa sổ báo "Chưa có hình trên tường" | Xem lại dây, đợi vài giây, bấm **W** |
+| Chương trình tự tắt ngay khi mở | Mở lại: lần sau nó tự vẽ bằng CPU thay cho card đồ họa, và báo cho bạn biết |
 | Chương trình báo lỗi | Gửi kèm tệp nhật ký mà hộp thoại nêu tên |
 
 ## Quyền riêng tư

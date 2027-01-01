@@ -30,12 +30,15 @@ AppMutex=LiveWallStudioIsOpen
 [Files]
 Source: "{#From}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [InstallDelete]
+; livewall/studio/product.py, crashed(): after a new driver an installation tries the graphics card again
+Type: files; Name: "{localappdata}\livewall\studio\opengl-*.txt"
 ; an older version: no file of it may stay between the new ones
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\livewall"
 Type: filesandordirs; Name: "{app}\tools"
 Type: filesandordirs; Name: "{app}\scripts"
 [UninstallDelete]
+Type: files; Name: "{localappdata}\livewall\studio\opengl-*.txt"
 Type: filesandordirs; Name: "{localappdata}\livewall\studio\logs"
 Type: filesandordirs; Name: "{app}\python"
 Type: filesandordirs; Name: "{app}\livewall"

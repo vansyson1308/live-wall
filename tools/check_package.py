@@ -389,6 +389,12 @@ def main() -> int:
         bare["GALLIUM_DRIVER"] = "llvmpipe"                   # the processor, and not Direct3D of a computer that has no graphics card
     code, said = run(exe, "-X", "utf8", "-X", "faulthandler", "-m", "livewall", "studio", "--start", "--seconds", "6", env=bare, cwd=out, seconds=90)
     step("the first window stays open for 6 s and closes by itself", code == 0, (code, said[-3000:]))
+    note = Path(os.environ["LOCALAPPDATA"]) / "livewall/studio/opengl-0.9.0.txt"
+    step("... and leaves no note of a crash", not note.exists())
+    note.write_text("as if the driver had killed it", encoding="utf-8")
+    code, said = run(exe, "-X", "utf8", "-m", "livewall", "studio", "--start", "--seconds", "3", env=bare, cwd=out, seconds=90)
+    step("after a crash of the driver the processor draws", code == 0 and "the processor draws now" in said, (code, said[-3000:]))
+    note.unlink(missing_ok=True)
     cmd = [exe, "-X", "utf8", HERE / "tools" / "check_package.py", "--drive", "--out", out, *([] if a.mesa else ["--cpu"]), *(["--fast"] if a.fast else []), *(["--scaled"] if a.scaled else [])]
     watch_network()
     run(exe, "-c", "import socket; s = socket.socket(); s.settimeout(2); s.connect_ex(('192.0.2.1', 9))", env=bare)                # the watch itself: this one has to be seen

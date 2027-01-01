@@ -68,6 +68,31 @@ def _documents() -> Path:
     return (home or Path.home() / "Documents") / NAME
 
 
+def _trying() -> Path:
+    return _local() / f"opengl-{VERSION}.txt"
+
+
+def trying(on: bool) -> None:
+    """A note is there while the first pictures of a window go through the graphics driver. A driver that is broken takes the
+    program with it, without a word, and the note stays."""
+    try:
+        if on:
+            _trying().parent.mkdir(parents=True, exist_ok=True)
+            _trying().write_text("first pictures\n", encoding="utf-8")
+        else:
+            _trying().unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def crashed() -> bool:
+    """Did the graphics driver take this version down within the last week? Then the processor draws: coarser, but it is there."""
+    try:
+        return time.time() - _trying().stat().st_mtime < 7 * 86400
+    except OSError:
+        return False
+
+
 class _Both:
     """A stream that writes into the log, and to the console if there is one."""
     encoding, errors = "utf-8", "replace"

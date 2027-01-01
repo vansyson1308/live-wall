@@ -29,13 +29,48 @@ def main(a) -> int:
         return 1
 
 
-def _main(a) -> int:
+def _open(a, box):
+    """The windows of cli.py. If they die with the whole program, product.crashed() knows it the next time."""
     from livewall.studio import cli
+    if a.renderer == "cpu":
+        return cli._open(a, box)
+    product.trying(True)
+    try:
+        windows = cli._open(a, box)
+    except Exception:
+        product.trying(False)
+        raise
+    present, close, left = windows.present, windows.close, [FIRST]
+
+    def first(*pictures):
+        present(*pictures)
+        left[0] -= 1
+        if left[0] == 0:
+            product.trying(False)
+
+    def last():
+        close()
+        product.trying(False)
+    windows.present, windows.close = first, last
+    return windows
+
+
+FIRST = 60                                                    # pictures after which a driver is trusted
+
+
+def _main(a) -> int:
     plan = saved = None
+    slow = a.renderer != "cpu" and product.crashed()
+    if slow:
+        print("the graphics driver ended this program the last time: the processor draws now")
+        a.renderer = "cpu"
     while True:
-        windows = cli._open(a, None)
+        windows = _open(a, None)
         try:
-            plan = start.Start(windows, plan, saved).run(a.seconds)
+            page = start.Start(windows, plan, saved)
+            if slow:
+                page.said, slow = SLOW, False
+            plan = page.run(a.seconds)
         finally:
             windows.close()
         if plan is None:
@@ -65,7 +100,7 @@ def _play(a, plan: start.Plan, box, steps: check.Check | None = None) -> dict:
     source = camera(make(plan.scene).needs, later=False) if plan.input == "hands" and not steps else Mouse()
     windows = studio = None
     try:
-        windows = cli._open(a, box)
+        windows = _open(a, box)
         governor = Governor(0 if windows.name == "gl" else 3)
         session = Session(plan.scene, a.seed, Look(TIERS[governor.tier].amount))
         studio = Studio(session, source, windows, reopen=camera, governor=governor, check=steps)
@@ -100,4 +135,5 @@ def _check(a, plan: start.Plan) -> check.Saved:
     return check.save(steps, numbers, note)
 
 
+SLOW = "Lần trước card đồ họa làm chương trình tắt ngang, nên lần này máy vẽ bằng CPU: thô hơn, bài học không đổi. Cập nhật driver rồi cài lại để thử lại"
 NOTE = []                                                     # about the windows of the last lesson, also if it ended with a fault

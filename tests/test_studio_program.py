@@ -2,6 +2,7 @@
 that is set by hand; the real thing, with a mouse, a keyboard and a cable, is tools/check_package.py on a hosted Windows."""
 import html
 import json
+import os
 import re
 from types import SimpleNamespace
 
@@ -459,7 +460,7 @@ def test_after_a_lesson_the_first_window_is_back_and_a_refusal_is_said(monkeypat
     monkeypatch.setattr("livewall.studio.cli._open", lambda a, box: Windows(wall=box))
     monkeypatch.setattr(desktop, "_play", lambda a, plan, box: None)
     monkeypatch.setattr(wall, "screens", lambda: [LAPTOP])    # the cable went out after the yes
-    assert desktop.main(SimpleNamespace(seconds=None)) == 0
+    assert desktop.main(SimpleNamespace(seconds=None, renderer=None)) == 0
     assert [p and p.scene for p in seen] == [None, "field", "light"], "it remembers what was chosen"
     assert len(told) == 1 and "Không có màn hình nào" in told[0]
 
@@ -473,7 +474,7 @@ def playing(monkeypatch, tmp_path, turn):
     monkeypatch.setattr(Studio, "turn", lambda self, now, elapsed: (n.__setitem__(0, n[0] + 1), turn(self, n[0])))
     for name in ("TMPDIR", "TMP"):
         monkeypatch.setenv(name, str(tmp_path))
-    return desktop._check(SimpleNamespace(seed=1, seconds=None), start.Plan("check", box=WALL, speed=start.QUICK)), windows
+    return desktop._check(SimpleNamespace(seed=1, seconds=None, renderer=None), start.Plan("check", box=WALL, speed=start.QUICK)), windows
 
 
 def test_a_fault_in_the_check_costs_no_step_that_was_done(monkeypatch, tmp_path):
@@ -533,6 +534,27 @@ def test_a_full_disk_does_not_silence_the_word_to_the_person():
         def write(self, _):
             raise OSError(28, "No space left on device")
     assert product._Both(Full(), None).write("x") == 1
+
+
+def test_a_graphics_driver_that_kills_the_program_is_not_asked_again_for_a_week(monkeypatch, tmp_path):
+    monkeypatch.setattr(product, "_local", lambda: tmp_path)
+    opened = []
+    monkeypatch.setattr("livewall.studio.cli._open", lambda a, box: opened.append(a.renderer) or Windows())
+    a = SimpleNamespace(seconds=0.0, renderer=None)
+    desktop._open(a, None).present(None, None, None)
+    assert product.crashed(), "killed after one picture: nobody took the note away"
+    said = []
+    monkeypatch.setattr(start.Start, "run", lambda self, s: said.append(self.said))
+    assert desktop._main(a) == 0 and opened[-1] == "cpu" and "CPU" in said[0]
+    os.utime(product._trying(), (1, 1))
+    assert not product.crashed()
+    w = desktop._open(SimpleNamespace(renderer=None), None)
+    assert product.crashed()
+    for _ in range(desktop.FIRST):
+        w.present(None, None, None)
+    assert not product.crashed()
+    desktop._open(SimpleNamespace(renderer=None), None).close()
+    assert not product.crashed(), "closed in the usual way"
 
 
 def test_a_fault_is_told_with_the_log_and_not_shown_as_a_traceback(monkeypatch, capsys):
