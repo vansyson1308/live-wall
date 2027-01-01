@@ -4,7 +4,7 @@ Bài học về ánh sáng, lực và sóng, chơi trên bức tường có máy
 
 ## Cần có
 
-- Laptop Windows 10 hoặc 11, bản 64 bit, cắm sạc.
+- Laptop Windows 10 hoặc 11, bản 64 bit, cắm sạc, còn trống 1 GB.
 - Máy chiếu cắm bằng dây, và một con chuột.
 - Không cần mạng, không cần tài khoản, không cần quyền quản trị.
 

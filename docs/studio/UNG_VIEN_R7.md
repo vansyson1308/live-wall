@@ -4,7 +4,7 @@
 
 ## 1. Người thử nhận gì
 
-- Một tệp `LiveWall-Studio-0.9.0-Setup.exe`. Không cần Python, Git, quyền quản trị hay mạng: Python, mọi gói và hai model đi kèm.
+- Một tệp `LiveWall-Studio-0.9.0-Setup.exe`, 121 MB, sau khi cài là 532 MB. Không cần Python, Git, quyền quản trị hay mạng: Python, mọi gói và hai model đi kèm.
 - [HUONG_DAN.md](HUONG_DAN.md): cài, kiểm tra với máy chiếu, chơi một bài, gửi lại kết quả. Chương trình mở được đúng trang đó bằng nút **Hướng dẫn**.
 - Trong chương trình, mục **Kiểm tra với máy chiếu** dẫn qua mười bước và đo tốc độ, rồi ghi một tệp `Ket-qua-….html` để người thử gửi lại. Nó thay cho một phiếu điền tay.
 
