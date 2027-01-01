@@ -566,9 +566,9 @@ def test_a_folder_that_takes_no_file_is_said_before_anything_is_measured(tool, m
     with pytest.raises(SystemExit, match="Chưa đo gì. Không ghi được vào thư mục"):
         tool.main()
 
-    def refused(**_):
+    def refused(*_):
         raise PermissionError(13, "Permission denied")
-    monkeypatch.setattr(tool.tempfile, "TemporaryFile", refused)                           # it is there, and takes nothing
+    monkeypatch.setattr(tool.product.Path, "write_bytes", refused)                         # it is there, and takes nothing
     monkeypatch.setattr(sys, "argv", ["studio_report.py", "pilot", "--out", str(tmp_path)])
     with pytest.raises(SystemExit, match="Permission denied"):
         tool.main()

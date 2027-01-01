@@ -182,8 +182,20 @@ def test_a_double_click_never_answers_the_page_that_has_just_come(size, way):
             s.turn(s._turned + later, 0.01)
             assert not s.done and s.page == pages
     assert s.page == "wall"
-    here = w.pointer
-    assert next(r for r in s.buttons.rects if r[4] == "yes")[0] > here[0] or way == ("begin",), "and a slow second click goes back, not on"
+
+
+@pytest.mark.parametrize("size", [(1240, 680), (1000, 600), (1366, 700), (1600, 900)])
+def test_yes_lies_where_no_button_was_that_leads_to_it(size):
+    """A second click that comes late must not cover a screen either."""
+    s, w, _ = begin([LAPTOP, WALL], size=size)
+    click(s, w, "screen:1")
+    before = [r for r in s.buttons.rects if r[4] in ("begin", "check")]
+    click(s, w, "check")
+    before += [r for r in s.buttons.rects if r[4].startswith("speed")]
+    click(s, w, "speed:quick")
+    x, y, ww, h, _ = next(r for r in s.buttons.rects if r[4] == "yes")
+    for X, Y, W, H, command in before:
+        assert x + ww <= X or X + W <= x or y + h <= Y or Y + H <= y, command
 
 
 @pytest.mark.parametrize("command", ["speed:quick", "yes"])
@@ -332,6 +344,28 @@ def test_a_wall_that_is_gone_is_said_and_cannot_be_judged_good():
     assert c.task()[1] == c.now.words
 
 
+def test_keys_without_a_wall_prove_nothing_about_it():
+    s, w, c, turn = studio()
+    for _ in range(3):
+        c.answer(check.GOOD)
+    w.wall, w.lost_wall = False, True
+    turn(2, "b"), turn(2, "b"), turn(2, "b")
+    assert c.now.key == "dark"
+
+
+def test_a_cable_that_is_back_early_is_no_dead_end():
+    s, w, c, turn = studio()
+    while c.now.key != "lost":
+        c.answer(check.GOOD)
+    turn(1)
+    w.wall, w.lost_wall = False, True
+    turn(1)
+    assert c.now.key == "stays"
+    turn(2, "w")
+    press(s, w, turn, "task:good")
+    assert c.over and {x.result for x in c.steps} == {check.GOOD}
+
+
 def test_a_lesson_without_a_check_has_no_step_in_its_panel():
     s = Studio(Session("light"), Mouse(), Windows())
     assert s._look(0.0).task is None
@@ -445,12 +479,12 @@ def playing(monkeypatch, tmp_path, turn):
 def test_a_fault_in_the_check_costs_no_step_that_was_done(monkeypatch, tmp_path):
     def turn(studio, n):
         if n == 10:
-            raise RuntimeError("no window on <screen 2>")
+            raise RuntimeError("no window on <screen 2> in C:\\Users\\Nguyen Van A\\x.dll")
         studio.check.answer(check.GOOD)
     saved, windows = playing(monkeypatch, tmp_path, turn)
     page, data = read(saved.file)
     assert [x["result"] for x in data["steps"]] == [check.GOOD] * 9 + [check.BAD] and "no window on" in data["steps"][9]["why"]
-    assert "&lt;screen 2&gt;" in page and data["speed"] is None and windows[0].closed and saved.title == "Có 1 mục hỏng"
+    assert "&lt;screen 2&gt;" in page and "Nguyen" not in page and data["speed"] is None and windows[0].closed and saved.title == "Có 1 mục hỏng"
 
 
 def test_the_whole_check_is_measured_and_saved_and_one_that_was_left_is_not_measured(monkeypatch, tmp_path):
@@ -478,6 +512,20 @@ def test_results_go_beside_the_logs_when_the_documents_are_closed(monkeypatch, t
     assert product.results() == tmp_path / "local" / "ket-qua"
     closed.unlink()
     assert product.results() == closed / product.NAME
+
+
+def test_a_disk_that_is_full_costs_the_file_and_not_the_page(monkeypatch, tmp_path):
+    monkeypatch.setattr(product, "_local", lambda: tmp_path / "local")
+    write, full = product.Path.write_text, [True, False]
+
+    def one(self, *a, **k):
+        if full.pop(0) if full else True:
+            raise OSError(28, "No space left on device")
+        return write(self, *a, **k)
+    monkeypatch.setattr(product.Path, "write_text", one)
+    assert check.save(check.Check(), None, ABOUT, tmp_path / "x").file.parent == tmp_path / "local" / "ket-qua"
+    lost = check.save(check.Check(), None, ABOUT, tmp_path / "x")
+    assert "Không ghi được" in lost.title and lost.lines
 
 
 def test_a_full_disk_does_not_silence_the_word_to_the_person():

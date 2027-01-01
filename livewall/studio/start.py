@@ -253,8 +253,9 @@ class Start:
                 y += round(cap * 2.1)
             y += round(cap * 0.5)
         v, at, inside = panel.View(self.plan.scene, over=self.over), x, panel.Buttons()
-        for i, (said, command) in enumerate(choices):         # "yes" is never where the button of the page before was
+        for i, (said, command) in enumerate(choices):
             wide = round(text.width(said, 9.0)) + 28
+            at = w - x - wide if command == "yes" else at     # at the other end: no button of the page before was there
             panel._button(img, inside, (at, last, wide, 32), said, command, v, strong=command == "yes" or i == 0 and choices[-1][1] != "yes")
             at += wide + 8
         self.buttons.rects += [(ax + bx, ay + by, bw, bh, c) for bx, by, bw, bh, c in inside.rects]

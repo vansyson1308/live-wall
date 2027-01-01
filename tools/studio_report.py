@@ -33,7 +33,6 @@ import math
 import os
 import random
 import sys
-import tempfile
 import threading
 import time
 from contextlib import nullcontext, suppress
@@ -974,7 +973,7 @@ def _studio(a, key: str, tier: int | None, source=None):
     else:
         from livewall.studio.window_cv import Windows
     first = 0 if a.renderer == "gl" else 3
-    windows = Windows("LiveWall Studio: đo", wall=a.box, tier=TIERS[first if tier is None else tier])
+    windows = Windows(product.NAME if LED else "LiveWall Studio: đo", wall=a.box, tier=TIERS[first if tier is None else tier])
     s = Session(key, 1, Look(TIERS[first if tier is None else tier].amount))
 
     def again(what: str):
@@ -1053,12 +1052,8 @@ def main(argv=None, box=None) -> int:
     a.seconds = a.seconds or (120.0 if a.part == "pilot" else 15.0)
     folder = Path(a.out)
     file = folder / f"{a.part}-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    try:                                                      # before anybody has stood there for 20 minutes
-        folder.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryFile(dir=folder):
-            pass
-    except OSError as e:
-        raise SystemExit(f"Chưa đo gì. Không ghi được vào thư mục {folder}: {e.strerror or e}") from None
+    if why := product.writable(folder):                       # before anybody has stood there for 20 minutes
+        raise SystemExit(f"Chưa đo gì. Không ghi được vào thư mục {folder}: {why}")
     while file.exists():                                      # two in the same second
         file = file.with_name(f"{file.stem}-2.json")
     said |= {"picture": "<picture>"} if a.picture else {}     # no name and no folder of anybody

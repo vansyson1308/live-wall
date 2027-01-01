@@ -88,7 +88,7 @@ class Check:
         self.away = ""
         if not there and (step.key not in ("lost", "stays", "back") or step.key == "lost" and not self._other or step.key == "back" and why):
             self.away = f"{why or 'Chưa có hình trên tường'}. Xem lại dây, đợi vài giây, rồi bấm phím W."
-        if not step.seen:
+        if not step.seen or self.away:                        # without a wall a key shows nothing of it
             return
         if step.seen == "lesson":
             self._explained |= s.state == EXPLAIN and s.page + 1 == s.scene.pages
@@ -96,7 +96,7 @@ class Check:
         else:
             done = {"dark": s.black, "light": not s.black, "lost": not there, "back": there}[step.seen]
             self._other |= not done
-            done = done and self._other                       # it was dark already, or there was no wall to lose: nobody tried it
+            done = done and (self._other or step.seen == "back")                       # it was dark already, or there was no wall to lose: nobody tried it
         if done:
             self.answer(GOOD)
 
@@ -107,8 +107,9 @@ class Check:
 
     def stopped(self, why: str) -> None:
         """A fault of the program ends the check. What was done before stays."""
+        from livewall.studio import record
         if self.now:
-            self.now.result, self.now.why = BAD, why
+            self.now.result, self.now.why = BAD, record.nowhere(why)                                   # a folder has the name of a person in it
 
     def answer(self, result: str) -> None:
         step = self.now
@@ -177,14 +178,9 @@ class Saved:
 
 
 def save(check: Check | None, numbers: dict | None, about: dict, folder: Path | None = None) -> Saved:
-    """about: record.about(...) of the window that the steps were done in."""
+    """about: record.about(...) of the window that the steps were done in. A disk that is full costs the file, not the page that
+    says what came out."""
     from livewall.studio import record
-    folder = folder or product.results()
-    folder.mkdir(parents=True, exist_ok=True)
-    stem = f"Ket-qua-{time.strftime('%Y%m%d-%H%M%S')}"
-    file = folder / f"{stem}.html"
-    while file.exists():
-        file = file.with_name(f"{file.stem}-2.html")
     done = check.steps if check else []
     measured = rows(numbers) if numbers else []
     bad = [s.title for s in done if s.result == BAD] + [f"Tốc độ, {n}" for r, n, _ in measured if r == BAD]
@@ -192,7 +188,19 @@ def save(check: Check | None, numbers: dict | None, about: dict, folder: Path | 
     title = (f"Có {len(bad)} mục hỏng" if bad else f"Không mục nào hỏng, {len(left)} mục chưa kiểm" if left else "Mọi mục đều đạt")
     data = record.nowhere({"program": f"{product.NAME} {product.VERSION}", "about": about, "steps": [
         {"key": s.key, "title": s.title, "result": s.result, "seconds": s.took} | ({"why": s.why} if s.why else {}) for s in done], "speed": numbers or None})
-    file.write_text(_page(title, done, measured, about, data), encoding="utf-8")
+    page, stem = _page(title, done, measured, about, data), f"Ket-qua-{time.strftime('%Y%m%d-%H%M%S')}"
+    for place in (folder or product.results(), product.spare()):
+        file = place / f"{stem}.html"
+        try:
+            place.mkdir(parents=True, exist_ok=True)
+            while file.exists():
+                file = file.with_name(f"{file.stem}-2.html")
+            file.write_text(page, encoding="utf-8")
+            break
+        except OSError as e:
+            print(f"no result in {place.name}: {e.strerror or e}")
+    else:
+        title += ". Không ghi được tệp kết quả: ổ đĩa đầy?"
     lines = [(s.result, s.title) for s in done if s.result != GOOD][:4]
     lines = lines or ([(GOOD, f"{len(done)} bước với tường")] if done else [])
     return Saved(file, title, lines + [(r, f"{n}: {told}") for r, n, told in measured][:4])

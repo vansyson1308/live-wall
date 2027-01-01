@@ -75,7 +75,7 @@ Thẻ cho người dạy, mỗi bài một trang: [Xưởng pha ánh sáng](ligh
 - Chương trình không dùng mạng, không có tài khoản, không gửi gì đi đâu. Ngoại lệ duy nhất là khi bạn tự bấm tải model nhìn bàn tay, nếu máy chưa có.
 - Chơi bằng chuột thì camera không bao giờ được mở.
 - Chơi bằng bàn tay thì hình camera chỉ được dùng ngay trong máy rồi bỏ. Không hình nào được lưu. **Lúc này chỉ người lớn đã đồng ý đứng trước camera**, không để học sinh trong tầm nhìn của nó.
-- Tệp kết quả ghi: bước nào đạt hay hỏng, ngày giờ, tốc độ, bộ xử lý, bộ nhớ, card đồ họa, nguồn điện, bản Windows, kích thước và tỉ lệ các màn hình, bản của chương trình và các gói đi kèm. Không có tên, hình hay tệp nào của bạn. Mở nó ra là đọc được hết trước khi gửi.
+- Tệp kết quả ghi: bước nào đạt hay hỏng, ngày giờ, tốc độ, bộ xử lý, bộ nhớ, card đồ họa, nguồn điện, bản Windows, kích thước và tỉ lệ các màn hình, bản của chương trình và các gói đi kèm, và lời báo lỗi nếu có. Không có tên, hình hay tệp nào của bạn. Mở nó ra là đọc được hết trước khi gửi.
 - Bên cạnh nó có thư mục `số đo`: các số đo tốc độ, cùng loại thông tin như trên. Không cần gửi.
 - Nhật ký lỗi nằm ở `%LOCALAPPDATA%\livewall\studio\logs`, chỉ trên máy bạn, và được xóa khi gỡ.
 

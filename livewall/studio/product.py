@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import os
 import sys
-import tempfile
 import time
 import traceback
 from contextlib import contextmanager
@@ -37,14 +36,25 @@ def _local() -> Path:
 def results() -> Path:
     """Where a person finds the results: in the documents, also if Windows keeps those somewhere else; if nothing can be
     written there (Windows guards the folder, or it lies on a server that is off), beside the logs."""
-    for folder in (_documents(), _local() / "ket-qua"):
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryFile(dir=folder):
-                return folder
-        except OSError as e:
-            print(f"no results in {folder.name}: {e.strerror or e}")
-    return folder
+    return next((f for f in (_documents(), spare()) if writable(f) is None), spare())
+
+
+def spare() -> Path:
+    return _local() / "ket-qua"
+
+
+def writable(folder: Path) -> str | None:
+    """None, or why not. With a file of a fixed name: tempfile takes a folder that is closed for a name that is taken, and tries
+    the next one two thousand million times (Windows, Python 3.11)."""
+    probe = folder / f"livewall-{os.getpid()}.tmp"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe.write_bytes(b"x" * 4096)
+        probe.unlink()
+    except OSError as e:
+        print(f"{folder.name} cannot be written: {e.strerror or e}")
+        return e.strerror or str(e)
+    return None
 
 
 def _documents() -> Path:
@@ -126,12 +136,23 @@ def first() -> bool:
         return True
     import ctypes
     kernel, user = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.windll.user32
-    kernel.CreateMutexW.restype = user.FindWindowW.restype = ctypes.c_void_p
+    kernel.CreateMutexW.restype = user.FindWindowExW.restype = ctypes.c_void_p
+    user.FindWindowExW.argtypes = ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p
     MUTEX.append(kernel.CreateMutexW(None, False, "LiveWallStudioIsOpen"))
     if ctypes.get_last_error() != 183:
         return True
-    window = ctypes.c_void_p(user.FindWindowW(None, NAME))
-    if not window or user.IsHungAppWindow(window):            # it still begins, or it hangs: then another one is what is wanted
+
+    def find():                                               # not the folder of the results, whose window has the same name
+        at, kind = None, ctypes.create_unicode_buffer(100)
+        while at := user.FindWindowExW(None, at, None, NAME):
+            user.GetClassNameW(ctypes.c_void_p(at), kind, 100)
+            if kind.value.startswith(("GLFW", "Main HighGUI")):
+                return ctypes.c_void_p(at)
+        return None
+    end = time.monotonic() + 20                               # the other one may have been started a moment ago, or is between two windows
+    while not (window := find()) and time.monotonic() < end:
+        time.sleep(0.2)
+    if not window or user.IsHungAppWindow(window):            # it hangs: then another one is what is wanted
         return True
     user.ShowWindow(window, 9)
     user.SetForegroundWindow(window)
