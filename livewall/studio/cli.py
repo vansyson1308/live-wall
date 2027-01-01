@@ -15,6 +15,7 @@ def add_arguments(p) -> None:
                                                                     "option that uses the network")
     what.add_argument("--self-test", action="store_true", help="play every scene's trace and check what it did. With --headless "
                                                                "without a window")
+    what.add_argument("--start", action="store_true", help="the program's own first window, and no console: what the installed shortcut opens")
     what.add_argument("--menu", action="store_true", help="ask for input, scene and screen, in Vietnamese")
     p.add_argument("--models-from", default=None, metavar="FOLDER", help="--prepare-models: take them from there, no network")
     p.add_argument("--models-to", default=None, metavar="FOLDER", help="--prepare-models: put a copy there too")
@@ -78,6 +79,9 @@ def _main(a) -> int:
     if a.self_test:
         from livewall.studio import selftest
         return selftest.main(a)
+    if a.start:
+        from livewall.studio import desktop
+        return desktop.main(a)
     if a.headless:
         raise ValueError("--headless chỉ đi cùng --self-test")
     if a.menu:

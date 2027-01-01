@@ -13,6 +13,7 @@ from livewall import app, hardware
 from livewall.studio.render_cpu import CPU
 
 LAPTOP, WALL = "LiveWall Studio", "LiveWall Studio: wall"
+LEAST = 1000, 600                                             # every button of the panel has its place in it (window_gl.py)
 LIGHT = 0.5                                                   # of the picture's width and height: the light at the highest quality
 INSTEAD = "without a window: python -m livewall studio --self-test --headless"
 
@@ -29,6 +30,16 @@ def _open(name: str) -> None:
     app.open_window(name, instead=INSTEAD)
 
 
+def _room(size) -> tuple[tuple[int, int], tuple[int, int] | None]:
+    """(size of the laptop's window, where it goes): all of it on the main screen, with its title and the bar of Windows."""
+    try:
+        x, y, w, h = hardware.displays()[0]
+    except (ValueError, IndexError):
+        return size, None
+    wide, high = min(size[0], max(w - 16, LEAST[0])), min(size[1], max(h - 90, LEAST[1]))
+    return (wide, high), (x + max((w - wide) // 2 - 8, 0), y + max((h - high) // 2 - 45, 0))
+
+
 class Windows:
     name, why, hertz = "cpu", "", 60.0
 
@@ -36,12 +47,15 @@ class Windows:
         self.renderer = CPU(picture, LIGHT, True)
         if tier is not None:
             self.set_tier(tier)
-        self.size, self.wall_box, self.wall = size, wall, False
+        self.size, place = _room(size)
+        self.wall_box, self.wall = wall, False
         self.mouse, self.buttons, self.gone, self.lost_wall = None, [], False, False
         self.seen, self.panel, self.kept = set(), None, []
         os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")                 # Linux: a window of this size, not of twice as much
         _open(LAPTOP)
-        cv2.resizeWindow(LAPTOP, *size)
+        cv2.resizeWindow(LAPTOP, *self.size)
+        if place:
+            cv2.moveWindow(LAPTOP, *place)                    # wholly on the laptop: what lies on the projector's side covers the wall
         cv2.setMouseCallback(LAPTOP, self._pointer)
         if wall:
             self.open_wall()

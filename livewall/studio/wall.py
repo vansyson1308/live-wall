@@ -79,12 +79,14 @@ def _agreed(question: str, ask) -> None:
 
 
 @contextmanager
-def taken(display: int | None, pos=None, ask=input):
-    """The wall for the time of the block. Refused if it cannot be had."""
+def taken(display: int | None, pos=None, ask=input, agreed: bool = False):
+    """The wall for the time of the block. Refused if it cannot be had. agreed: somebody has just said yes to this very
+    screen with a click (start.Start), so nobody is asked at a console that is not there."""
     with ExitStack() as last:
         _lock("studio", last)
         x, y, w, h = box = choose(display, pos)
-        _agreed(f"Phủ kín màn hình {w}×{h} tại {x},{y}? Đó có đúng là máy chiếu, và không chương trình nào khác đang cần nó?", ask)
+        if not agreed:
+            _agreed(f"Phủ kín màn hình {w}×{h} tại {x},{y}? Đó có đúng là máy chiếu, và không chương trình nào khác đang cần nó?", ask)
         try:
             yield box
         finally:

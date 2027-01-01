@@ -892,6 +892,9 @@ def pilot(a) -> dict:
                 studio = _studio(a, key, None)
                 studio.pace = Pace(warm=WARMUP)
                 studio.tour = tours.Loop(studio.session)
+                if LED:
+                    studio.banner = (f"Đang đo tốc độ, lượt {len(out) + 1} trên {LED[0]}. Đừng chạm vào chuột và bàn phím. "
+                                     "Muốn dừng thì bấm Q: các lượt đã đo vẫn được giữ.")
                 watch = Watch(studio, a.box)
                 last = begin = time.perf_counter()
                 while last < begin + WARMUP + a.seconds and not studio.done:
@@ -901,9 +904,12 @@ def pilot(a) -> dict:
                     watch.look(now)
                 out[name] = (_whole(studio, WARMUP + a.seconds) | {"scene seconds dropped": round(studio.session.clock.dropped, 2)}
                              | watch.said(begin + WARMUP, last))
+                stopped = studio.done
                 _end(studio)
             if "judged" not in out[name]:
                 out[name]["judged"] = judge(out[name], a.hands if eyes else None)
+            if LED and not eyes and stopped:
+                raise KeyboardInterrupt
             print(name, *(f"\n    {v}   ({k})" for k, v in out[name]["judged"].items()), flush=True)
             if gap := (out[name].get("held up") or {}).get("longest without ms"):
                 print(f"    {gap} ms: lâu nhất không thấy đủ số bàn tay (không tính riêng vào kết luận)", flush=True)
@@ -982,10 +988,28 @@ def _end(studio) -> str:
     return name
 
 
+WRITTEN = []                                                  # the file of the last run
+LED = []                                                      # the program's own check runs this: [trials that there will be]
+
+
+def found(argv: list[str], box) -> dict | None:
+    """For livewall/studio/check.py: the same run on a wall that somebody has just agreed to, and what it wrote."""
+    WRITTEN.clear()
+    LED[:] = [len(CORE) * int(argv[argv.index("--trials") + 1])]
+    try:
+        main(argv, box)
+    finally:
+        LED.clear()
+    return json.loads(WRITTEN[0].read_text(encoding="utf-8")) if WRITTEN else None
+
+
 PARTS = {f.__name__: f for f in (response, pace, profile, silence, keys, commits, cycles, soak, camera, pilot)}
 
 
-def main() -> int:
+def main(argv=None, box=None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")              # into a file, an old Windows writes letters that are not Vietnamese
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("part", choices=PARTS)
     p.add_argument("--scene", choices=("all", *ORDER), default="all")
@@ -1006,7 +1030,8 @@ def main() -> int:
     p.add_argument("--hands", type=int, choices=(1, 2), default=None, help="camera, pilot: so many hands (or one body) are in view all the time, says who "
                                                                            "started this. Without it the share of the pictures that have them is not told")
     p.add_argument("--out", default="studio-report", metavar="FOLDER")
-    a = p.parse_args()
+    a = p.parse_args(argv)
+    a.wall = box
     if a.display is not None and a.part not in ("pace", "profile", "keys", "soak", "camera", "pilot"):
         p.error(f"{a.part} needs no projector")
     said = {k: v for k, v in vars(a).items() if k not in ("part", "out") and v != p.get_default(k)}
@@ -1027,7 +1052,7 @@ def main() -> int:
     begin, a.box, a.ask = time.perf_counter(), None, bool(sys.stdin and sys.stdin.isatty())
     a.sofar, ended = {}, None                                 # what a part has measured until now
     try:
-        with wall.taken(a.display) if a.display is not None else nullcontext() as a.box:
+        with (wall.taken(None, box[:2], agreed=True) if box else wall.taken(a.display) if a.display is not None else nullcontext()) as a.box:
             result = PARTS[a.part](a)
     except wall.Refused as e:
         raise SystemExit(f"Chưa đo gì. {e}") from None
@@ -1047,6 +1072,7 @@ def main() -> int:
         result |= {"verdict": "INCONCLUSIVE"} if result.get("verdict") == "PASS" else {}
     file.write_text(json.dumps(record.nowhere(about | result), ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"written: {file}")
+    WRITTEN[:] = [file]
     if ended is not None and not isinstance(ended, KeyboardInterrupt):
         raise ended
     return 0 if ended is None else 130

@@ -1,0 +1,81 @@
+# LiveWall Studio as an installer, and a hosted Windows that installs and uses it as a stranger would: no Python, no network, a
+# second screen whose cable is pulled. No projector, no graphics card and no webcam: a pass is no evidence about any of them.
+# The installer is an artifact of the run, nothing is released.
+name: studio-package
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["livewall/studio/**", "packaging/**", "scripts/studio.lock", "tools/check_package.py", "tools/second_screen.py", "tools/studio_report.py", "docs/studio/HUONG_DAN.md",
+            ".github/workflows/studio-package.yml"]
+  pull_request:
+    paths: ["livewall/studio/**", "packaging/**", "scripts/studio.lock", "tools/check_package.py", "tools/second_screen.py", "tools/studio_report.py", "docs/studio/HUONG_DAN.md",
+            ".github/workflows/studio-package.yml"]
+permissions: {contents: read}
+concurrency:
+  group: studio-package-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      # This repository uses SHA-256 object IDs; actions/checkout@v4 cannot fetch them, so check out by ref.
+      - &checkout
+        name: checkout (sha256 repo)
+        shell: bash
+        env: {TOKEN: "${{ github.token }}"}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", architecture: x64}
+      - name: the program in one folder
+        shell: pwsh
+        env: {PYTHONUTF8: "1"}
+        run: python packaging/windows/build.py "$env:RUNNER_TEMP\built\LiveWall Studio"
+      - name: the installer
+        shell: pwsh
+        run: |
+          iscc /Qp packaging\windows\studio.iss "/DFrom=$env:RUNNER_TEMP\built\LiveWall Studio" "/O$env:RUNNER_TEMP\setup"
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem "$env:RUNNER_TEMP\setup" | % { "$($_.Name) $([math]::Round($_.Length/1MB)) MB $((Get-FileHash $_.FullName).Hash.ToLower())" }
+          Get-Content "$env:RUNNER_TEMP\built\LiveWall Studio\GIAY_PHEP\DOC-TRUOC.txt" -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with: {name: LiveWall-Studio-Setup, path: "${{ runner.temp }}/setup/*.exe", compression-level: 0, if-no-files-found: error}
+  use:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix: {window: [opengl, processor]}
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@v4
+        with: {name: LiveWall-Studio-Setup, path: setup}
+      - name: a second screen, and OpenGL without a graphics card
+        shell: pwsh
+        run: |
+          function Get($url, $sha, $to) { Invoke-WebRequest $url -OutFile $to; if ((Get-FileHash $to).Hash -ne $sha) { throw "other content: $to" } }
+          Get "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/26.12.3/VirtualDisplayDriver-x64.Driver.Only.zip" 9238068c6288e05445381e7bfb111d71e1a554d44f5f9293d5156d181c83c066 vdd.zip
+          Expand-Archive vdd.zip vdd
+          $sig = Get-AuthenticodeSignature (Get-ChildItem vdd -Recurse -Filter *.cat | Select-Object -First 1).FullName
+          if ($sig.Status -ne "Valid") { throw "the driver is not signed" }
+          $store = New-Object System.Security.Cryptography.X509Certificates.X509Store("TrustedPublisher","LocalMachine"); $store.Open("ReadWrite"); $store.Add($sig.SignerCertificate); $store.Close()
+          python tools/second_screen.py install vdd
+          if ("${{ matrix.window }}" -eq "opengl") {
+            Get "https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z" 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c mesa.7z
+            7z e mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll | Out-Null; Get-ChildItem mesa
+          }
+      - name: install it and use it
+        shell: pwsh
+        run: |
+          $mesa = if ("${{ matrix.window }}" -eq "opengl") { @("--mesa", "mesa") } else { @() }
+          python tools/check_package.py (Get-ChildItem setup\*.exe).FullName @mesa --out "$env:RUNNER_TEMP\seen"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "seen-${{ matrix.window }}", path: "${{ runner.temp }}/seen"}

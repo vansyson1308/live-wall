@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import time
 
-from livewall.studio import keys, lesson, panel, tours
+from livewall.studio import chart, keys, lesson, panel, tours
 from livewall.studio.contract import CAMERA, JOINTS, MOUSE, SCRIPT
 from livewall.studio.engine import EXPLORE, Session
 from livewall.studio.hub import fresh
@@ -35,9 +35,10 @@ WAITING = 16                                                  # commands that ma
 
 class Studio:
     def __init__(self, session: Session, source, windows, *, tour: bool = False, setup: bool = True, reopen=None,
-                 governor: Governor | None = None, sender=None, clock=time.perf_counter):
+                 governor: Governor | None = None, sender=None, clock=time.perf_counter, check=None):
         self.session, self.source, self.windows, self.clock = session, source, windows, clock
         self.reopen, self.sender = reopen, sender             # reopen(): a new camera source of the same kind
+        self.check, self.banner = check, ""                   # check.Check: somebody is led through the steps; banner: a report runs
         self.pace, self.governor = Pace(), governor or Governor()
         self.governor.pace(getattr(windows, "hertz", 60.0))
         windows.set_tier(TIERS[self.governor.tier])           # the window does not know where this begins, and may never be told again
@@ -100,7 +101,11 @@ class Studio:
             what = [str(b) or f"no longer {a}" for a, b in zip(self._was, after) if a != b and isinstance(b, str)]
             self.pace.change(now, ", ".join(what) or "again")
             self._was = after
-        frame = s.frame()
+        if self.check:
+            self.check.look(self)
+            if self.check.over:
+                self.done = True
+        frame = chart.frame() if self.check and not s.black and self.check.now and self.check.now.chart else s.frame()
         if self.setup and not s.black:
             lesson.reaching(frame, self.setup, self.source, now)
         elif self.source.kind == SCRIPT and not s.black:
@@ -219,6 +224,9 @@ class Studio:
         self._drawn = None
         if what == "quit":
             self.done = True
+        elif what.startswith("task:"):
+            if self.check:
+                self.check.answer({"good": "ĐẠT", "bad": "HỎNG", "skip": "BỎ QUA"}[what[5:]])
         elif what == "help":
             self.help = not self.help
         elif what == "mouse" or (what == "play" and self.source.kind == SCRIPT):
@@ -410,7 +418,8 @@ class Studio:
             reach=src.kind == CAMERA and src.what == "hands" and not self.setup and not trouble,
             wall=(self.sender.status() if self.sender else "Tường: đang chiếu" if w.wall else
                   "Tường: mất màn hình" if w.lost_wall else "Chỉ trên laptop"),
-            lost_wall=w.lost_wall, setup=SETUP if self.setup else "", guide=guide, guide_box=box, help=self.help, over=self._over)
+            lost_wall=w.lost_wall, setup=SETUP if self.setup else "", guide=guide, guide_box=box, help=self.help, over=self._over,
+            task=self.check.task() if self.check else ("Đang đo", self.banner, ()) if self.banner else None)
 
 
 def _joints(body) -> str:
