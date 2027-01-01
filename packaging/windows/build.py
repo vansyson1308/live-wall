@@ -68,7 +68,7 @@ def imports(file: Path) -> set[str]:
 def runtime(out: Path) -> None:
     """Microsoft's C++ runtime beside python.exe, as far as something asks for it: a new Windows has none, and this computer does."""
     files = [f for f in (out / "python").rglob("*") if f.suffix.lower() in (".pyd", ".dll", ".exe")]
-    wanted = {d for f in files for d in imports(f) if re.match(r"(msvcp|vcruntime|concrt|vcomp|mfc|vccorlib)\d", d)}
+    wanted = {d for f in files for d in imports(f) if re.fullmatch(r"(msvcp|vcruntime|concrt|vcomp|mfc|vccorlib)\d+(_\w+)?\.dll", d)}   # not numpy's own, msvcp140-<hash>.dll
     lack = sorted(wanted - {f.name.lower() for f in (out / "python").iterdir()})
     vs = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Microsoft Visual Studio"
     for name in lack:
