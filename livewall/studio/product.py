@@ -6,6 +6,7 @@ holds no picture, no name and no folder of a person (record.nowhere). Nothing is
 """
 from __future__ import annotations
 
+import faulthandler
 import os
 import sys
 import time
@@ -110,6 +111,7 @@ def log() -> Path | None:
         file = path.open("w", encoding="utf-8")
     except OSError:
         return None
+    faulthandler.enable(file)                                 # a graphics driver that takes the whole program down leaves the line where it was
     sys.stdout, sys.stderr = _Both(file, sys.stdout), _Both(file, sys.stderr)
     print(f"{NAME} {VERSION}, {time.strftime('%Y-%m-%d %H:%M')}")
     return path

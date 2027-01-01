@@ -337,10 +337,11 @@ def drive(a, out: Path) -> None:                              # with the Python 
     hand.click(h, (ax + aw / 2, ay + 20), z)
     hand.key("q")
     step("... and is left like the others", hand.wait(gone=True, seconds=30), hand.windows())
-    logs = sorted((Path(os.environ["LOCALAPPDATA"]) / "livewall/studio/logs").glob("*.log"))
-    said = "\n".join(p.read_text(encoding="utf-8") for p in logs)
-    print("---- log\n" + said[-6000:])
-    step("the log has no fault in it", logs and "Traceback" not in said)
+    step("the log has no fault in it", logs() and "Traceback" not in logs() and "Fatal" not in logs() and "exception:" not in logs())
+
+
+def logs() -> str:
+    return "\n".join(p.read_text(encoding="utf-8") for p in sorted((Path(os.environ["LOCALAPPDATA"]) / "livewall/studio/logs").glob("*.log")))
 
 
 def main() -> int:
@@ -358,7 +359,10 @@ def main() -> int:
     out = Path(a.out).resolve()
     out.mkdir(exist_ok=True)
     if a.drive:
-        drive(a, out)
+        try:
+            drive(a, out)
+        finally:
+            print("---- log\n" + logs()[-9000:])
         bad = RESULTS.count(False)
         print(f"{len(RESULTS) - bad} of {len(RESULTS)} steps of the program passed")
         return int(bad > 0)
@@ -382,6 +386,9 @@ def main() -> int:
     if a.mesa:
         for f in Path(a.mesa).glob("*.dll"):
             shutil.copy(f, APP / "python")
+        bare["GALLIUM_DRIVER"] = "llvmpipe"                   # the processor, and not Direct3D of a computer that has no graphics card
+    code, said = run(exe, "-X", "utf8", "-X", "faulthandler", "-m", "livewall", "studio", "--start", "--seconds", "6", env=bare, cwd=out, seconds=90)
+    step("the first window stays open for 6 s and closes by itself", code == 0, (code, said[-3000:]))
     cmd = [exe, "-X", "utf8", HERE / "tools" / "check_package.py", "--drive", "--out", out, *([] if a.mesa else ["--cpu"]), *(["--fast"] if a.fast else []), *(["--scaled"] if a.scaled else [])]
     watch_network()
     run(exe, "-c", "import socket; s = socket.socket(); s.settimeout(2); s.connect_ex(('192.0.2.1', 9))", env=bare)                # the watch itself: this one has to be seen

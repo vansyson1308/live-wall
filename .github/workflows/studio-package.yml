@@ -70,7 +70,7 @@ jobs:
           if ("${{ matrix.window }}" -eq "scaled") { python tools/second_screen.py laptop }
           if ("${{ matrix.window }}" -ne "processor") {
             Get "https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z" 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c mesa.7z
-            7z e mesa.7z -omesa x64\opengl32.dll x64\libgallium_wgl.dll | Out-Null; Get-ChildItem mesa
+            7z e mesa.7z -omesa x64\*.dll | Out-Null; Get-ChildItem mesa | % { "$($_.Name) $($_.Length)" }
           }
       - name: install it and use it
         shell: pwsh
