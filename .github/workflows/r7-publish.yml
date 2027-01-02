@@ -1,0 +1,27 @@
+# Once: the installer that run 53206525782 built from main and tried in three ways becomes the test release 0.9.0, unchanged.
+name: r7-publish
+on: {push: {branches: [r7/probe]}}
+permissions: {contents: write, actions: read}
+env:
+  TAG: studio-v0.9.0
+  FILE: LiveWall-Studio-0.9.0-Setup.exe
+  SUM: 7c8835387cbe7fb3790948f5dca5ba31157a0007418aac14ed637b263ceaa3d9
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          gh run download 53206525782 --repo "$GITHUB_REPOSITORY" --name LiveWall-Studio-Setup --dir setup
+          echo "$SUM  setup/$FILE" | sha256sum -c
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/release-0.9.0.md?ref=$GITHUB_REF_NAME" -H "Accept: application/vnd.github.raw" > notes.md
+          gh release create "$TAG" "setup/$FILE" --repo "$GITHUB_REPOSITORY" --prerelease --target b6ee7ee4b4de65a5e49b0aabab64bba1858c70d82ee932133ff7abbc3327f6a9 --title "LiveWall Studio 0.9.0, bản thử" --notes-file notes.md
+  as-a-stranger:
+    needs: publish
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -fsSL --retry 5 -o "$FILE" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$FILE"
+          echo "$SUM  $FILE" | sha256sum -c
+          curl -fsS -o /dev/null -w "%{http_code} guide\n" "https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/studio/HUONG_DAN.md"
