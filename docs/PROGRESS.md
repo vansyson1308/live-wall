@@ -4,7 +4,7 @@ Update after every merge. A fresh session reads this first and continues from "N
 
 ## Status (main)
 - **Round 7, a program for strangers** (owner's order of 2027-01-02: go on until it can be given to other people to try with a projector, then stop and report). Installer, first window, guided check with a projector that writes its own result,
-  log, and a hosted Windows with a virtual second screen that installs and uses it on every change (`studio-package`). State, evidence, what only real devices can tell: [UNG_VIEN_R7.md](studio/UNG_VIEN_R7.md). No gate moves, no tag, no release.
+  log, and a hosted Windows with a virtual second screen that installs and uses it on every change (`studio-package`). State, evidence, what only real devices can tell: [UNG_VIEN_R7.md](studio/UNG_VIEN_R7.md). No gate moves. The owner had the installer published as a pre-release on 2027-01-02, tag `studio-v0.9.0`; no final release.
 - **Round 6, Studio pilot** (owner's order of 2026-12-26, from main 853c0ad; no new scene, no tag, no release before the owner has approved hardware results). Repairs of what the qc reproduced, three lessons
   that test understanding, a setup that can be repeated on Windows, evidence that names its commit. Before the first line, on 853c0ad: the five commands of the order all end with 0; 67 / 0 / 0 / 3 skip-machine / 8 pending hw on seeds 0, 2000 and 1000.
   **At the end the candidate is 3ea8f77b** (#79; [UNG_VIEN_R6.md](studio/UNG_VIEN_R6.md)): 67 / 0 / 0 / 3 / 8 as before, 66 of 70 values identical, the other four are times. All parts A to I merged. Missed on this VM without a graphics card: 30 pictures/s with a wall

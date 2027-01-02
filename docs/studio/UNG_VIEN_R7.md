@@ -1,6 +1,6 @@
 # Bản thử 0.9 của LiveWall Studio, để gửi cho người thử
 
-**Đây không phải bản phát hành.** Chưa có tag, chưa có release. Trang này nói bản thử có gì, đã chạy thử thế nào, và điều gì chỉ máy chiếu thật mới trả lời được. Bản trước nó, chạy bằng lệnh và dành cho buổi thử của riêng anh: [UNG_VIEN_R6.md](UNG_VIEN_R6.md).
+**Đây là bản thử, chưa phải bản chính thức.** Anh duyệt đăng công khai ngày 02/01/2027, tag `studio-v0.9.0`, ghi là pre-release. Trang này nói bản thử có gì, đã chạy thử thế nào, và điều gì chỉ máy chiếu thật mới trả lời được. Bản trước nó, chạy bằng lệnh và dành cho buổi thử của riêng anh: [UNG_VIEN_R6.md](UNG_VIEN_R6.md).
 
 ## 1. Người thử nhận gì
 
@@ -8,7 +8,7 @@
 - [HUONG_DAN.md](HUONG_DAN.md): cài, kiểm tra với máy chiếu, chơi một bài, gửi lại kết quả. Chương trình mở được đúng trang đó bằng nút **Hướng dẫn**.
 - Trong chương trình, mục **Kiểm tra với máy chiếu** dẫn qua mười bước và đo tốc độ, rồi ghi một tệp `Ket-qua-….html` để người thử gửi lại. Nó thay cho một phiếu điền tay.
 
-Lấy tệp cài: trang Actions của kho mã, workflow `studio-package`, lần chạy trên `main`, mục Artifacts, `LiveWall-Studio-Setup`. Phải đăng nhập GitHub, và GitHub xóa nó sau một thời gian.
+Lấy tệp cài, không cần tài khoản: https://github.com/vansyson1308/live-wall/releases/tag/studio-v0.9.0. Đó đúng là tệp đã qua ba lượt thử ở mục 2, SHA-256 `7c883538…ceaa3d9`. Bản dựng của mỗi lần sửa sau này: trang Actions, workflow `studio-package`, mục Artifacts (phải đăng nhập GitHub).
 
 | | |
 |---|---|
@@ -56,8 +56,8 @@ Chưa ai chạy bản này với: máy chiếu, card đồ họa, webcam, ngư�
 - Bốn bài còn lại vẫn ghi là thử nghiệm. Các chỗ yếu khác: [HANDOFF.md](../HANDOFF.md), mục A5.
 - Chưa có nghiên cứu nào cho biết các bài này giúp học tốt hơn.
 
-## 5. Trước khi gọi là bản phát hành
+## 5. Trước khi gọi là bản chính thức
 
 - [ ] Tệp kết quả từ ít nhất ba laptop và ba máy chiếu khác nhau, không mục nào hỏng ở hồ sơ chuột
 - [ ] Ít nhất một người chưa từng thấy chương trình đi hết một bài mà không cần hỏi
-- [ ] Anh duyệt. Chỉ khi đó mới có tag và release
+- [ ] Anh duyệt bản chính thức
